@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: pending.** Every block of this plan was applied by a program to a clean tree of the base and the single node test files named in each task were run there (the red and the green results below are measured). The unit part of the mutation table (Appendix A) was run once and the node tests of every task were run on the replayed tree; the browser part (the live rows, every live test, the whole suites) has NOT been run yet. This line is removed when it has.
+> **Status of the checks: pending.** Every block of this plan was applied by a program to a clean tree of the base and the single node test files named in each task were run there (the red and the green results below are measured). The unit rows of every task were run on the replayed tree right after that task's green, and the whole unit table once more at the end; the browser part (the live rows, every live test, the whole suites) has NOT been run yet. This line is removed when it has.
 
 **Goal:** Give the island of the canvas, in the design system and nothing else, every part that stage B needs, without changing what the island looks like or does today: the design-system tooltip above the island with the key as a `kbd`, the send end-cap, the neutral count end-cap, the shimmer on the working word, the top section for the composer with its reveal motion, the «Коментарі» group with a mode menu (menu items of type `radio`, a menu `side`), the removable and read-only chips, the bubble's live dot and check, and the prompt block with «Скопіювати».
 
@@ -37,16 +37,16 @@
 - **No new «hollow» bubble tone.** The spec's «in the batch: paper, hollow» is the existing `paper` tone; B2 decides whether its look must change. Task 7 adds only the live dot and the check.
 - **The long inspector hint** («Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід») no longer hangs on hover: it lives in `aria-description` of the button. A visible home for it (a help popover in the inspector panel) needs an owner decision and is not part of B1.
 - **The «Коментарі» tooltip stays name-only** (`cmtTitle`); its key `C` is shown when B2 wires the group (decision C1).
-- **Three more differences of the shell island come with the review fixes (Task 9):** a locked Flow tool is `aria-disabled="true"` instead of `disabled` (so its tooltip can show; the look and the refusal of click and key are unchanged), the freeze button does not take the pressed background (its colour `isl-freeze--on` stays; B2-3 replaces it), and the island buttons with a key carry `aria-keyshortcuts` beside `data-tip-kbd`.
-- **The dark stop of the island shimmer is `--ds-fg-2`, not `--ds-fg-3`** (review S3: `fg-3` is 3.2:1 on the pressed pill); the chat panel shimmer is not touched.
-- **Tasks 9 and 10 are the fixes of the independent review** and come after the live task so that the live files they edit already exist; Task 11 (release notes and the gates) is last.
+- **Three more differences of the shell island:** a locked Flow tool is `aria-disabled="true"` instead of `disabled` (so its tooltip can show; the look and the refusal of click and key are unchanged; Task 1), the freeze button does not take the pressed background (its colour `isl-freeze--on` stays; B2-3 replaces it; Task 1), and the island buttons with a key carry `aria-keyshortcuts` beside `data-tip-kbd` (Task 1).
+- **The dark stop of the island shimmer is `--ds-fg-2`, not `--ds-fg-3`** (`fg-3` is 3.2:1 on the pressed pill; Task 4); the chat panel shimmer is not touched.
+- **Every piece of code is written once.** An independent review found fixes that rewrote earlier code; this plan carries them inside the task of the code they belong to, so an implementer who stops after any task has no known bug behind them.
 - **A separate live task (Task 8)** holds every browser test of this plan, so that the unit tasks stay runnable without a browser.
 
 ## File map (plan B1)
 
 | File | Responsibility |
 |---|---|
-| `app/ds-tooltip.js`, `app/tooltip.js`, `app/app.js` | `tipSide` (side from the nearest `data-tip-side`); the general tooltip ignores everything inside `.island` (`legacyTarget`); `mountTooltips(islandEl)` |
+| `app/ds-tooltip.js`, `app/tooltip.js`, `app/app.js`, `app/key-hint.js` | `tipSide` (side from the nearest `data-tip-side`); an open tip follows its element (one observer); `ariaKeys` (the ARIA key syntax); the general tooltip ignores everything inside `.island` (`legacyTarget`); `mountTooltips(islandEl)` |
 | `app/island.js` | `splitTip`, `tipFor`: shell buttons get `data-tip` / `data-tip-kbd` / `aria-description`, preview keeps `title`; no `isl-btn--on`; the builders `islGroupHTML` and `islMenuTriggerHTML` (not used by `islandToolsHTML` until B2) |
 | `app/ds-island.js` | `data-tip-side="above"` on the root; `agent.send` with `syncSend`; `count.cap` with `syncCount`; `agent.shimmer` with `BUSY_STATES`; `topHTML`, `topClip` and `setIslandTop` |
 | `app/island-host.js` | `staticKey` knows `shimmer` (exported for the test) |
@@ -55,8 +55,7 @@
 | `app/ds-prompt.js` (new) | `promptHTML`, `copyPrompt`, `attachPrompt` |
 | `app/ds.css`, `app/styles.css` | the rules of every part above (tokens and private variables only); the pressed style by `aria-pressed` |
 | `app/ds-gallery.js` | the gallery cases of every new state |
-| `tests/` | `island-b1-same`, `island-b1-wiring`, `island-b1-group`, `ds-island-send`, `ds-island-tally`, `ds-island-shimmer`, `ds-island-top`, `ds-menu-radio`, `ds-chip-item`, `ds-bubble-extras`, `ds-prompt` (new); `_fake-island.mjs` (the fake DOM of the motion tests); edits of `island`, `ds-island`, `ds-tooltip`, `tooltip`, `island-wave4-css`, `ds-gallery`; live: `island-b1` (new), `ds-gallery`, `flow-2g1-ui`, `flow-edits` |
-| review fixes | `ds-tooltip.js` (an open tip follows its element), `key-hint.js` (`ariaKeys`), `island.js` / `ds-island.js` / `ds.css` / `styles.css` (Task 9), `setIslandTop` (Task 10); tests `ds-tooltip-follow`, `island-b1-review`, `ds-island-review`, `ds-island-top-review` (new), the fake island learns to count puts and to throw |
+| `tests/` | `ds-tooltip-follow`, `island-b1-review`, `ds-island-review`, `ds-island-top-review`, `island-b1-same`, `island-b1-wiring`, `island-b1-group`, `ds-island-send`, `ds-island-tally`, `ds-island-shimmer`, `ds-island-top`, `ds-menu-radio`, `ds-chip-item`, `ds-bubble-extras`, `ds-prompt` (new); `_fake-island.mjs` (the fake DOM of the motion tests); edits of `island`, `ds-island`, `ds-tooltip`, `tooltip`, `island-wave4-css`, `ds-gallery`; live: `island-b1` (new), `ds-gallery`, `flow-2g1-ui`, `flow-edits` |
 | release prep | `CHANGELOG.md` (`## [Unreleased]`) |
 
 Live port band of this plan: `46000`–`46999`, one constant `ISLAND_B1_PORT_BASE = 46100` in `tests/live/island-b1.test.mjs` (lanes of 100; the shell test uses `+ 50`). `tests/live-ports.test.mjs` sees it because it is its own `const`.
@@ -127,7 +126,7 @@ Expected: no match; `# fail 0`.
 
 ## Task 1: The island tooltips of the design system, and the pressed state by `aria-pressed`
 
-**Files:** Create `tests/island-b1-same.test.mjs`, `tests/island-b1-wiring.test.mjs`; modify `app/ds-tooltip.js`, `app/tooltip.js`, `app/app.js`, `app/island.js`, `app/ds-island.js`, `app/styles.css`, `tests/ds-tooltip.test.mjs`, `tests/tooltip.test.mjs`, `tests/ds-island.test.mjs`, `tests/island.test.mjs`, `tests/island-wave4-css.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
+**Files:** Create `tests/ds-tooltip-follow.test.mjs`, `tests/island-b1-review.test.mjs`, `tests/island-b1-same.test.mjs`, `tests/island-b1-wiring.test.mjs`; modify `app/app.js`, `app/ds-island.js`, `app/ds-tooltip.js`, `app/island.js`, `app/key-hint.js`, `app/styles.css`, `app/tooltip.js`, `tests/ds-island.test.mjs`, `tests/ds-tooltip.test.mjs`, `tests/island-wave4-css.test.mjs`, `tests/island.test.mjs`, `tests/live/flow-2g3.test.mjs`, `tests/live/module-example.test.mjs`, `tests/live/module-page.test.mjs`, `tests/live/module-tools.test.mjs`, `tests/tooltip.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
 
 Today the tool buttons of the island show a native `title`, and the general tooltip (`tooltip.js`) places anything inside `.island` with a `center` argument. The spec (rule 9) wants the design-system tooltip, always above the island, with the key as a `kbd`, and never two tooltips at once.
 
@@ -137,6 +136,15 @@ Today the tool buttons of the island show a native `title`, and the general tool
 - `splitTip` in `island.js` splits a dictionary line «Name · K» (key of at most three characters) or «Name (K)» (at most six) into name and key; a third part («Інспектор · I · Alt — …») is the help. The shell buttons get `data-tip`, `data-tip-kbd` and, for the help, `aria-description`: nothing is lost, only the long line no longer hangs on hover. The preview island keeps `title`. `aria-label`s are unchanged.
 - The pressed tool is marked by `aria-pressed` alone. The class `isl-btn--on` goes from the markup and the two rules in `styles.css` move to `:where([aria-pressed="true"])`.
 - `tests/island-b1-same.test.mjs` is a characterisation test: its goldens were taken from the island markup BEFORE this task, and it passes before and after; only its last test fails until the code is in.
+
+Also in this task (found by the independent review, so the code is written once and right):
+
+- **An open tooltip follows its element.** `mountTooltips` keeps ONE `MutationObserver` per mount, connected only while a tip is visible: when `data-tip` or `data-tip-kbd` of the current element change, the tip is rewritten and placed again (no new delay, no flicker); when the element leaves the document or loses its `data-tip` the tip hides (it asks `isConnected` and the attribute, not `tipText`, so no layout is forced per batch; a `data-tip-overflow` tip stays); the tip's own changes are ignored; `hide` and `destroy` disconnect. A hand-made fake document proves it in node; the real browser in Task 8.
+- **A locked Flow tool still shows its tooltip.** A `disabled` button may not get `pointerover`, so a locked tool takes `aria-disabled="true"` and keeps the disabled look (the two `fxtool:disabled` rules also match `[aria-disabled="true"]`). Click and key are still refused: `toolActive` is `!dead && canEdit()`, `setTool` maps to `select`, and `onToolKey` returns early; two tests run that real code (cut from `flow-edit.js`) on stubs, for a click and for Enter. A locked tool stays focusable. The live test (Task 8) hovers a locked tool; if Chromium does deliver the pointer event to a disabled button, the plan can go back to `disabled`.
+- **The freeze button keeps its look.** The three pressed rules exclude it: `:where([aria-pressed="true"]:not(.isl-freeze))` (same specificity, so hover still wins as before). Its pressed state is the colour `isl-freeze--on`. B2-3 replaces this button by the mode menu and the exclusion goes with it.
+- **`aria-keyshortcuts` beside `data-tip-kbd`.** `ariaKeys(kbd, mac)` of `key-hint.js` turns the shown key into the ARIA syntax: a single Latin letter or digit stays, «Esc» is `Escape`, «↵» is `Enter`, ⌘ is `Meta` on Apple and `Control` elsewhere (the same test `keyHint` uses); what ARIA cannot write (Cyrillic, symbols) gives an empty string and then no attribute is set, so the Cyrillic twin of a key is not announced.
+- **The readers of the old `title`** (live tests `module-example`, `module-tools`, `module-page`, `flow-2g3`) move to `data-tip`, `data-tip-kbd` and `aria-keyshortcuts`; they only change what they read and are syntax-checked here, run at the live gate.
+- **More goldens.** `island-b1-same` also holds the option sets the first draft missed (big counts, mod tools without a letter, with an unknown icon, a long letter and a `null` entry, bogus comment modes, no team, the transition tool, an unknown mode, the preview with each single tool and with none, home without a team), taken from the markup of the OLD code.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -174,6 +182,117 @@ Replace with:
   const html = islandHTML({ agent: agent("working", { key: "k1" }), toolsHTML: "<b>T</b>" });
   assert.match(html, /^<div class="ds-island" data-tip-side="above" data-state="working"><div class="ds-island__row"><div class="ds-island__agent" role="group" aria-label="Agent">/);
   assert.match(html, /<button type="button" class="ds-island__pill" data-island="agent" aria-pressed="false" aria-label="Agent: Working" data-tip="Agent">/);
+```
+
+Create `tests/ds-tooltip-follow.test.mjs`:
+
+```javascript
+/* Тултіп ДС іде за своїм елементом (B1, ревʼю): видима підказка переписується й ставиться знову, коли змінився `data-tip` чи `data-tip-kbd`; ховається, коли
+   елемент зник із документа чи втратив текст; спостерігач один на монтування і живе лише поки плашку видно. Підробка документа — лише те, чого торкається
+   `mountTooltips` (плашка, поповер, спостерігач, слухачі). Справжній браузер — живий `island-b1`. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { mountTooltips, TIP_SELECTOR } from "../app/ds-tooltip.js";
+
+function setup() {
+  const handlers = {}, timers = [];
+  class MO {
+    static all = [];
+    constructor(cb) { this.cb = cb; this.watch = []; this.live = false; MO.all.push(this); }
+    observe(target, opts) { this.watch.push([target, opts]); this.live = true; }
+    disconnect() { this.live = false; this.watch = []; }
+  }
+  const tip = { open: false, nodes: [], style: {}, offsetWidth: 80, offsetHeight: 20, painted: 0, setAttribute() {}, remove() {},
+    matches(s) { return s === ":popover-open" && this.open; }, showPopover() { this.open = true; }, hidePopover() { this.open = false; },
+    replaceChildren(...n) { this.nodes = n; this.painted += 1; } };
+  const box = { n: 0, html: "", set innerHTML(v) { this.n += 1; this.html = v; }, get firstElementChild() { return this.n === 1 ? tip : { childNodes: [this.html] }; } };
+  const doc = { nodeType: 9, body: { append() {} }, createElement: () => box,
+    addEventListener: (t, f) => { handlers[t] = f; },  removeEventListener() {},
+    defaultView: { MutationObserver: MO, innerWidth: 1000, innerHeight: 800, performance: { now: () => 0 } } };
+  tip.ownerDocument = doc;
+  const root = { ...doc, nodeType: 9, addEventListener: (t, f) => { handlers[t] = f; }, removeEventListener() {} };
+  root.ownerDocument = doc;
+  const env = { now: () => 0, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].dead = true; } };
+  const api = mountTooltips(doc, env);
+  const mk = (attrs) => {
+    const el = { attrs: { ...attrs }, isConnected: true, getAttribute(n) { return this.attrs[n] ?? null; }, hasAttribute(n) { return n in this.attrs; }, closest: () => el,
+      getBoundingClientRect: () => ({ left: 400, right: 440, top: 700, bottom: 730, width: 40, height: 30 }), contains: () => false };
+    return el;
+  };
+  const hover = (el) => { handlers.pointerover({ target: { closest: (sel) => (sel === TIP_SELECTOR ? el : null) } }); timers.filter((t) => !t.dead && !t.ran).forEach((t) => { t.ran = true; t.fn(); }); };
+  return { tip, MO, mk, hover, api, handlers, mutate: (records) => MO.all.at(-1).cb(records) };
+}
+
+test("зміна data-tip і data-tip-kbd видимого елемента: текст і клавіша переписуються, плашка ставиться знову (без нової затримки)", () => {
+  const s = setup(), el = s.mk({ "data-tip": "Comments", "data-tip-kbd": "C" });
+  s.hover(el);
+  assert.equal(s.tip.open, true);
+  assert.match(s.tip.nodes.join(""), /Comments.*C/);
+  const painted = s.tip.painted;
+  el.attrs["data-tip"] = "Notes"; el.attrs["data-tip-kbd"] = "N";
+  s.mutate([{ type: "attributes", target: el }]);
+  assert.equal(s.tip.open, true, "не блимнула");
+  assert.equal(s.tip.painted, painted + 1);
+  assert.match(s.tip.nodes.join(""), /Notes.*N/);
+  assert.equal(s.tip.nodes.join("").includes("Comments"), false);
+});
+
+test("атрибути, що не належать поточному елементу, і власні зміни плашки підказку не переписують і не зациклюють", () => {
+  const s = setup(), el = s.mk({ "data-tip": "A" }), other = s.mk({ "data-tip": "B" });
+  s.hover(el);
+  const painted = s.tip.painted;
+  s.mutate([{ type: "attributes", target: other }, { type: "childList", target: s.tip }]);
+  assert.equal(s.tip.painted, painted);
+  assert.equal(s.tip.open, true);
+});
+
+test("елемент зник із документа або втратив текст: підказка ховається, спостерігач відключено", () => {
+  for (const how of ["removed", "no-text"]) {
+    const s = setup(), el = s.mk({ "data-tip": "A" });
+    s.hover(el);
+    assert.equal(s.MO.all.at(-1).live, true);
+    if (how === "removed") { el.isConnected = false; s.mutate([{ type: "childList", target: {} }]); }
+    else { delete el.attrs["data-tip"]; s.mutate([{ type: "attributes", target: el }]); }
+    assert.equal(s.tip.open, false, how);
+    assert.equal(s.MO.all.at(-1).live, false, how);
+  }
+});
+
+test("спостерігач один на монтування: повторні показ і ховання його не плодять; стежить за елементом (два атрибути) і за документом (вставки й зняття)", () => {
+  const s = setup(), a = s.mk({ "data-tip": "A" }), b = s.mk({ "data-tip": "B" });
+  s.hover(a); s.api.hide(); s.hover(b);
+  assert.equal(s.MO.all.length, 1);
+  const [[target, opts], [, docOpts]] = s.MO.all[0].watch;
+  assert.equal(target, b);
+  assert.deepEqual(opts, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });
+  assert.deepEqual(docOpts, { childList: true, subtree: true });
+  s.api.hide();
+  assert.equal(s.MO.all[0].live, false, "ховання відключає");
+});
+
+test("видима підказка не питає `tipText` (без міряння розкладки) і не ховається за елементом із `data-tip-overflow`, поки той у документі", () => {
+  const s = setup(), el = s.mk({ "data-tip-overflow": "", "data-tip": "T" });
+  s.hover(el);
+  delete el.attrs["data-tip"];
+  s.mutate([{ type: "childList", target: {} }]);
+  assert.equal(s.tip.open, true, "підказка за обрізанням лишається");
+  const src = readFileSync(new URL("../app/ds-tooltip.js", import.meta.url), "utf8");
+  const f = src.slice(src.indexOf("const onMut = "), src.indexOf("const follow = "));
+  assert.doesNotMatch(f, /text = /, "жодного `tipText` у спостерігача до зміни атрибута");
+});
+
+test("`destroy` знімає видиму підказку й відключає спостерігача; після нього зміни нічого не малюють", () => {
+  const s = setup(), el = s.mk({ "data-tip": "A" });
+  s.hover(el);
+  assert.equal(s.MO.all[0].live, true);
+  s.api.destroy();
+  assert.equal(s.tip.open, false);
+  assert.equal(s.MO.all[0].live, false);
+  const painted = s.tip.painted;
+  s.mutate([{ type: "attributes", target: el }]);
+  assert.equal(s.tip.painted, painted);
+});
 ```
 
 **Edit 3: `tests/ds-tooltip.test.mjs`**
@@ -229,6 +348,134 @@ test("mountTooltips: плашку ставить `placeEl(tip, el, { align: \"ce
 });
 ```
 
+Create `tests/island-b1-review.test.mjs`:
+
+```javascript
+/* Острівець, етап B1, після ревʼю: `aria-keyshortcuts` поряд із `data-tip-kbd`; заблокований інструмент «Флоу» — `aria-disabled` (а не `disabled`: на вимкненій кнопці
+   браузер може не слати наведення, і підказка мовчить); кнопка «Заморозити» не набуває тла натиснутого (правило на майбутнє: B2-3 замінює її меню режимів). */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { setLang } from "../app/i18n.js";
+import { ariaKeys } from "../app/key-hint.js";
+import { islandToolsHTML } from "../app/island.js";
+
+setLang("uk");
+const read = (p) => readFileSync(new URL(`../app/${p}`, import.meta.url), "utf8");
+const STYLES = read("styles.css").replace(/\/\*[\s\S]*?\*\//g, "");
+const FE = (o) => ({ tool: "select", canUndo: false, canRedo: false, ...o });
+const btn = (h, act, val) => h.match(new RegExp(`<button[^>]*data-act="${act}"[^>]*data-val="${val}"[^>]*>`))[0];
+
+test("ariaKeys: літера чи цифра — як є; модифікатори й Enter — іменами; те, чого ARIA не записати (кирилиця, «⇧⌘\\»), — порожньо", () => {
+  assert.equal(ariaKeys("C"), "C");
+  assert.equal(ariaKeys("7"), "7");
+  assert.equal(ariaKeys("⌘K", true), "Meta+K");
+  assert.equal(ariaKeys("⌘↵", true), "Meta+Enter");
+  assert.equal(ariaKeys("⌘K", false), "Control+K", "не Apple: ⌘ — це Control (як `keyHint`)");
+  assert.equal(ariaKeys("⌘↵", false), "Control+Enter");
+  assert.equal(ariaKeys("⇧⌥A"), "Shift+Alt+A");
+  assert.equal(ariaKeys("⇧⌘Z", false), "Shift+Control+Z");
+  assert.equal(ariaKeys("Esc"), "Escape", "«Esc» — `Escape` в ARIA");
+  assert.equal(ariaKeys("⎋"), "Escape");
+  assert.equal(ariaKeys("Ф"), "", "кириличний двійник не оголошується");
+  assert.equal(ariaKeys("⇧⌘\\"), "");
+  assert.equal(ariaKeys(""), "");
+  assert.equal(ariaKeys(null), "");
+});
+
+test("кнопки острівця з клавішею: `aria-keyshortcuts` одразу після `data-tip-kbd`; без клавіші чи з не-ARIA клавішею — атрибута нема", () => {
+  const h = islandToolsHTML({ screen: "task", mode: "layout", modTools: [{ key: "m/a", label: "A", letter: "J" }, { key: "m/b", label: "B", letter: "Ж" }, { key: "m/c", label: "C" }] });
+  const one = (key) => h.match(new RegExp(`<button[^>]*data-val="m/${key}"[^>]*>`))[0];
+  assert.match(one("a"), / data-tip-kbd="J" aria-keyshortcuts="J">/);
+  assert.match(one("b"), / data-tip-kbd="Ж">/);
+  assert.doesNotMatch(one("b"), /aria-keyshortcuts/);
+  assert.doesNotMatch(one("c"), /data-tip-kbd|aria-keyshortcuts/);
+  assert.match(h, /data-act="inspector"[^>]* data-tip-kbd="I" aria-keyshortcuts="I" aria-description=/);
+  const fx = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({}) });
+  assert.match(btn(fx, "fxtool", "decision"), / data-tip-kbd="D" aria-keyshortcuts="D">/);
+});
+
+test("заблокований інструмент «Флоу»: `aria-disabled=\"true\"`, не `disabled` (наведення доходить, підказка видно); вільний — без жодного з двох", () => {
+  const locked = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ locked: true }) });
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) {
+    assert.match(btn(locked, "fxtool", id), / aria-disabled="true"/, id);
+    assert.doesNotMatch(btn(locked, "fxtool", id), / disabled[ >]/, id);
+    assert.match(btn(locked, "fxtool", id), / data-tip="/, id);
+  }
+  assert.doesNotMatch(islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({}) }), /aria-disabled|disabled/);
+});
+
+test("вигляд «вимкнено» лишається: правило для `[aria-disabled=\"true\"]` поруч із `:disabled`, без наведення", () => {
+  assert.match(STYLES, /\.isl-btn\[data-act="fxtool"\]:is\(:disabled,\[aria-disabled="true"\]\)\{cursor:default;opacity:\.4\}/);
+  assert.match(STYLES, /\.isl-btn\[data-act="fxtool"\]:is\(:disabled,\[aria-disabled="true"\]\):hover\{background:none\}/);
+});
+
+test("клік і клавіша на заблокованому інструменті відмовлені й без `disabled`: `setTool` кладе «select», поки полотно під замком (`toolActive` знає про замок)", () => {
+  const f = read("flow-edit.js");
+  assert.match(f, /const canEdit = \(\) => enabled && kit\.editable\(\) && !kit\.locked\(\);/);
+  assert.match(f, /const toolActive = \(\) => !dead && canEdit\(\);/);
+  assert.match(f, /function setTool\(next\) \{\n.*\n    const to = toolActive\(\) \? next : "select";\n    const ok = to === next;/);
+  assert.match(read("app.js"), /fxtool: \(val\) => \{ if \(mode3\(\) === 'flow'\) flowEdit\?\.setTool\(val\); \},/);
+});
+
+test("«Заморозити» лишається як була: правила натиснутості виключають `.isl-freeze` (її натиснутість — колір `isl-freeze--on`, не тло); B2-3 замінює кнопку меню", () => {
+  assert.match(STYLES, /\.isl-btn:where\(\[aria-pressed="true"\]:not\(\.isl-freeze\)\)\{background:rgba\(255,255,255,\.18\)\}/);
+  assert.match(STYLES, /\.ds-island \.isl-btn:where\(\[aria-pressed="true"\]:not\(\.isl-freeze\)\)\{background:var\(--ds-selected\)\}/);
+  assert.match(STYLES, /\.ds-island \.isl-btn:where\(\[aria-pressed="true"\]:not\(\.isl-freeze\)\):hover\{background:var\(--ds-selected\)\}/);
+  assert.doesNotMatch(STYLES, /\.isl-btn:where\(\[aria-pressed="true"\]\)/, "жодного правила натиснутості без виключення");
+  assert.match(STYLES, /\.isl-freeze--on\{color:var\(--open\)\}/);
+});
+
+/* Клік і Enter на заблокованому інструменті (D-5): справжній код `toolActive`/`setTool`/`onToolKey` із `flow-edit.js`, виконаний на заглушках, як у `agent-behaviour-glue.test.mjs`.
+   Кнопка з `aria-disabled` усе ще клікається й фокусується, тож відмова мусить бути в коді, а не в `disabled`. Enter на кнопці дає той самий клік → `fxtool` → `setTool`. */
+const FEJS = read("flow-edit.js");
+const cutFE = (from, to) => {
+  const i = FEJS.indexOf(from);
+  assert.ok(i >= 0, `у flow-edit.js нема маркера «${from}»`);
+  const j = FEJS.indexOf(to, i + from.length);
+  assert.ok(j > i, `у flow-edit.js нема кінця «${to}»`);
+  return FEJS.slice(i, j);
+};
+const TOOL_SRC = cutFE("const toolActive = () =>", "  /** Що під указівником для інструмента") + cutFE("function onToolKey(ev) {", "\n  }\n") + "\n  }\n";
+const makeTool = new Function("d", `const { dead, canEdit, TOOLS, kit, pointerOf, toolKey, typing, closePick, refresh, toolSubs, dep } = d;
+let tool = "select", tp = null, pick = null, gest = null, dragging = false, ied = false;
+const focusOffCanvas = () => false, document = { activeElement: null };
+${TOOL_SRC}
+return { setTool, onToolKey, get tool() { return tool; } };`);
+function toolRig(editable) {
+  const log = [];
+  const kit = { stage: { classList: { toggle() {} } }, nodeDragging: () => false, setPointer: () => {}, pointerMode: () => "none" };
+  const api = makeTool({ dead: false, canEdit: () => editable, TOOLS: ["select", "hand", "screen", "decision", "transition"], kit, pointerOf: () => "x",
+    toolKey: (ev) => ({ d: "decision", v: "select" })[ev.key] ?? null, typing: () => false, closePick() {}, refresh() { log.push("refresh"); }, toolSubs: new Set([(e) => log.push(`emit:${e.tool}`)]), dep: () => () => true });
+  return { api, log };
+}
+test("клік на заблокованому інструменті (aria-disabled, не disabled): `setTool` відмовляє, інструмент і підписники не змінюються; вільний — ставить", () => {
+  const locked = toolRig(false);
+  assert.equal(locked.api.setTool("decision"), false);
+  assert.equal(locked.api.tool, "select");
+  assert.deepEqual(locked.log, []);
+  const free = toolRig(true);
+  assert.equal(free.api.setTool("decision"), true);
+  assert.equal(free.api.tool, "decision");
+  assert.deepEqual(free.log, ["refresh", "emit:decision"]);
+});
+
+test("Enter і клавіша інструмента під замком: нічого не змінюється; без замка клавіша ставить інструмент", () => {
+  let prevented = 0;
+  const press = (rig, key) => rig.api.onToolKey({ key, target: {}, preventDefault() { prevented += 1; }, stopPropagation() {}, repeat: false });
+  const locked = toolRig(false);
+  press(locked, "d"); press(locked, "Enter");
+  assert.equal(locked.api.tool, "select");
+  assert.deepEqual(locked.log, []);
+  assert.equal(prevented, 0, "під замком клавішу не глушимо: вона йде далі, як без інструментів");
+  const free = toolRig(true);
+  press(free, "Enter");
+  assert.equal(free.api.tool, "select", "Enter сам інструмента не ставить");
+  press(free, "d");
+  assert.equal(free.api.tool, "decision");
+});
+```
+
 Create `tests/island-b1-same.test.mjs`:
 
 ```javascript
@@ -254,9 +501,20 @@ const MATRIX = {
   "preview": { tools: ["cmt", "insp", "clean"], commentsOn: true, inspectorOn: true, commentsCount: 2 },
   "preview-clean": { tools: ["clean"] },
   "home": { screen: "home" },
+  "overview-big-counts": { screen: "task", mode: "overview", commentsCount: 250, commentsNew: 120 },
+  "layout-modtools-odd": { screen: "task", mode: "layout", modTools: [{ key: "k", label: "No letter" }, { key: "k2", label: "X", icon: "nope", letter: "LONG" }, { key: "k3", label: "A<b>", letter: "Q", on: true }] },
+  "layout-modtools-null": { screen: "task", mode: "layout", modTools: [null] },
+  "layout-aim-bogus": { screen: "task", mode: "layout", aim: true, commentTool: { mode: "area", freeze: false, modes: ["element", "area", "bogus", "__proto__"], canFreeze: true } },
+  "layout-no-team": { screen: "task", mode: "layout", team: false, inspectorOn: true },
+  "flow-transition": { screen: "task", mode: "flow", flow: true, flowEdit: { tool: "transition", locked: false } },
+  "unknown-mode": { screen: "task", mode: "x" },
+  "preview-cmt": { tools: ["cmt"], commentsNew: 3 },
+  "preview-insp": { tools: ["insp"], inspectorOn: true },
+  "preview-none": { tools: [] },
+  "home-no-team": { screen: "home", team: false },
 };
-/** Розмітка без того, що змінилось свідомо: підказок і класу натиснутості. */
-const strip = (html) => html.replace(/ (?:title|data-tip|data-tip-kbd|aria-description)="[^"]*"/g, "").replace(/ isl-btn--on/g, "");
+/** Розмітка без того, що змінилось свідомо: підказок (з `aria-keyshortcuts`), класу натиснутості і `aria-disabled` замість `disabled` у заблокованого інструмента «Флоу». */
+const strip = (html) => html.replace(/ (?:title|data-tip|data-tip-kbd|aria-keyshortcuts|aria-description)="[^"]*"/g, "").replace(/ isl-btn--on/g, "").replace(/ aria-disabled="true"/g, " disabled");
 const GOLD = {
   "uk:overview": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі: нових від команди — 1\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">1</span></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
   "uk:overview-no-team": "<span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
@@ -268,9 +526,22 @@ const GOLD = {
   "uk:preview": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"true\" aria-label=\"Коментарі, відкритих: 2\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count\" aria-hidden=\"true\">2</span></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"clean\" aria-label=\"Сховати інтерфейс\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-clean\"/></svg></button>",
   "uk:preview-clean": "<button class=\"isl-btn\" data-act=\"clean\" aria-label=\"Сховати інтерфейс\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-clean\"/></svg></button>",
   "uk:home": "<button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:overview-big-counts": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі: нових від команди — 120\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">99+</span></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:layout-modtools-odd": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k\" aria-pressed=\"false\" aria-label=\"No letter\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k2\" aria-pressed=\"false\" aria-label=\"X\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k3\" aria-pressed=\"true\" aria-label=\"A&lt;b&gt;\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:layout-modtools-null": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"\" aria-pressed=\"false\" aria-label=\"\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:layout-aim-bogus": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><div class=\"isl-modes\" role=\"group\" aria-label=\"Режим коментування\"><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"element\" aria-pressed=\"false\" aria-label=\"Елемент — коментар до одного елемента\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-element\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"area\" aria-pressed=\"true\" aria-label=\"Область — обведіть ділянку\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-area\"/></svg></button></div><button class=\"isl-btn isl-freeze\" data-act=\"cmtfreeze\" aria-pressed=\"false\" aria-label=\"Заморозити сторінку — меню й підказки не закриваються, поки коментуєте\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-freeze\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:layout-no-team": "<button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:flow-transition": "<button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"select\" aria-pressed=\"false\" aria-label=\"Вказівник · V\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxselect\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"hand\" aria-pressed=\"false\" aria-label=\"Рука · H\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-hand\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"screen\" aria-pressed=\"false\" aria-label=\"Екран · S\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxscreen\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"decision\" aria-pressed=\"false\" aria-label=\"Рішення · D\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxdecision\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"transition\" aria-pressed=\"true\" aria-label=\"Перехід · A\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxtransition\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:unknown-mode": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "uk:preview-cmt": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі: нових від команди — 3\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">3</span></button>",
+  "uk:preview-insp": "<button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button>",
+  "uk:preview-none": "",
+  "uk:home-no-team": "<button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
   "en:layout-aim": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><div class=\"isl-modes\" role=\"group\" aria-label=\"Comment mode\"><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"element\" aria-pressed=\"false\" aria-label=\"Element — comment on one element\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-element\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"text\" aria-pressed=\"true\" aria-label=\"Text — select text and comment on it\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-text\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"multi\" aria-pressed=\"false\" aria-label=\"Multi — several elements in one comment\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-layers\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"area\" aria-pressed=\"false\" aria-label=\"Area — drag a region\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-area\"/></svg></button></div><button class=\"isl-btn isl-freeze isl-freeze--on\" data-act=\"cmtfreeze\" aria-pressed=\"true\" aria-label=\"Freeze the page — menus and tooltips stay open while you comment\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-freeze\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
   "en:flow-edit": "<button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"select\" aria-pressed=\"false\" aria-label=\"Pointer · V\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxselect\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"hand\" aria-pressed=\"true\" aria-label=\"Hand · H\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-hand\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"screen\" aria-pressed=\"false\" aria-label=\"Screen · S\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxscreen\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"decision\" aria-pressed=\"false\" aria-label=\"Decision · D\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxdecision\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"transition\" aria-pressed=\"false\" aria-label=\"Transition · A\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxtransition\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
   "en:preview": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"true\" aria-label=\"Comments, 2 open\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count\" aria-hidden=\"true\">2</span></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"clean\" aria-label=\"Hide interface\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-clean\"/></svg></button>",
+  "en:overview-big-counts": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments: 120 new from the team\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">99+</span></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
+  "en:layout-modtools-odd": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k\" aria-pressed=\"false\" aria-label=\"No letter\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k2\" aria-pressed=\"false\" aria-label=\"X\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k3\" aria-pressed=\"true\" aria-label=\"A&lt;b&gt;\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
 };
 
 for (const [key, want] of Object.entries(GOLD)) {
@@ -283,7 +554,7 @@ for (const [key, want] of Object.entries(GOLD)) {
 
 test("еталони охоплюють усі екрани: «Огляд», «Макет», «Флоу», превʼю, «Дім»", () => {
   const names = new Set(Object.keys(GOLD).map((k) => k.split(":")[1]));
-  for (const n of ["overview", "layout", "flow-edit", "preview", "home"]) assert.ok(names.has(n), n);
+  for (const n of ["overview", "layout", "flow-edit", "preview", "home", "overview-big-counts", "layout-modtools-odd", "layout-aim-bogus", "preview-cmt", "preview-insp", "preview-none", "unknown-mode"]) assert.ok(names.has(n), n);
 });
 
 test("відмінності саме ті, що названо: у оболонці — жодного title і data-tip на кожній кнопці з підказкою; у превʼю — title без data-tip", () => {
@@ -343,8 +614,8 @@ Replace with:
 
 ```javascript
   assert.match(rule(".ds-island .isl-btn:hover").body, /background:var\(--ds-hover\)/);
-  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"])').body, /background:var\(--ds-selected\)/);
-  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]):hover').body, /background:var\(--ds-selected\)/);
+  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze))').body, /background:var\(--ds-selected\)/);
+  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover').body, /background:var\(--ds-selected\)/);
   assert.match(rule(".ds-island .isl-btn:focus-visible").body, /outline:2px solid var\(--ds-focus\)/);
 ```
 
@@ -365,7 +636,7 @@ Replace with:
 
 test("натиснутість кнопок острівця — лише aria-pressed: класу `isl-btn--on` нема в стилях; `:where` лишає вагу класу, тож наведення (`.isl-btn:hover`) сильніше, як було", () => {
   assert.doesNotMatch(css, /isl-btn--on/);
-  assert.match(rule('.isl-btn:where([aria-pressed="true"])').body, /background:rgba\(255,255,255,\.18\)/, "база смуги превʼю");
+  assert.match(rule('.isl-btn:where([aria-pressed="true"]:not(.isl-freeze))').body, /background:rgba\(255,255,255,\.18\)/, "база смуги превʼю");
 });
 ```
 
@@ -404,7 +675,7 @@ Replace with:
 
 ```javascript
   const on = islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true });
-  assert.match(on, /data-act="inspector" aria-pressed="true" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-description="Alt — відстані · Esc \/ ↵ — батько \/ дочірній · ← → — сусід"/);
+  assert.match(on, /data-act="inspector" aria-pressed="true" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — відстані · Esc \/ ↵ — батько \/ дочірній · ← → — сусід"/);
   assert.match(on, /data-act="feedback" aria-label="Баг \/ ідея" data-tip="Баг \/ ідея"/);
   assert.match(islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: false }), /aria-pressed="false"/);
 ```
@@ -457,7 +728,7 @@ const CLEAN_BTN = '<button class="isl-btn" data-act="clean" aria-label="Схов
 /* Оболонка Deai: підказку веде ДС (`data-tip`, клавіша — `data-tip-kbd`, довідка — `aria-description`); превʼю (`tools`) лишає `title` — у ньому DS-підказок нема. */
 const SVG = (id) => `<svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const DS_CMT = (on, n) => `<button class="isl-btn" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" data-tip="Коментарі">${SVG("comment")}${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
-const DS_INSP = (on) => `<button class="isl-btn" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-description="Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід">${SVG("inspect")}</button>`;
+const DS_INSP = (on) => `<button class="isl-btn" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід">${SVG("inspect")}</button>`;
 const DS_BUG = `<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" data-tip="Баг / ідея">${SVG("bug")}</button>`;
 
 test("Deai без опції `tools` — розмітка байт у байт (0.42: кнопка «Коментарі» з title cmtTitle, без aria-keyshortcuts)", () => {
@@ -486,7 +757,7 @@ Replace with:
 
 ```javascript
   assert.ok(h.indexOf('data-act="inspector"') < h.indexOf('data-act="modtool"'));
-  assert.match(h, /data-act="modtool" data-val="m1\/probe" aria-pressed="true" aria-label="Probe &lt;b&gt;" data-tip="Probe &lt;b&gt;" data-tip-kbd="J"/);
+  assert.match(h, /data-act="modtool" data-val="m1\/probe" aria-pressed="true" aria-label="Probe &lt;b&gt;" data-tip="Probe &lt;b&gt;" data-tip-kbd="J" aria-keyshortcuts="J"/);
   assert.match(h, /data-act="modtool" data-val="m1\/other" aria-pressed="false" aria-label="Other" data-tip="Other"/);
   assert.equal(h.includes("Probe <b>"), false);
   assert.doesNotMatch(h, /isl-btn--on/, "натиснутість — лише aria-pressed");
@@ -510,10 +781,10 @@ Replace with:
 
 ```javascript
   assert.deepEqual(pressed, [["select", "false"], ["hand", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
-  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" data-tip="Рішення" data-tip-kbd="D"/);
+  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" data-tip="Рішення" data-tip-kbd="D" aria-keyshortcuts="D"/);
   assert.match(btn(h, "fxtool", "select"), /<use href="#i-fxselect"\/>/);
   assert.match(btn(h, "fxtool", "hand"), /<use href="#i-hand"\/>/);
-  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" data-tip="Рука" data-tip-kbd="H"/);
+  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" data-tip="Рука" data-tip-kbd="H" aria-keyshortcuts="H"/);
   assert.match(btn(h, "fxtool", "select"), /aria-label="Вказівник · V"/);
 ```
 
@@ -559,28 +830,17 @@ Replace with:
 Find (exactly once):
 
 ```javascript
+  const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
+  const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
+});
 
 test("кнопка «Коментарі» (0.42): без aria-keyshortcuts і в Deai, і в превʼю; title Deai — cmtTitle, превʼю — cmtKey", () => {
   const deai = islandToolsHTML({ screen: "task", mode: "layout", team: true });
   assert.match(deai, /data-act="comments" aria-pressed="false" aria-label="Коментарі" title="Коментарі">/);
   assert.equal(deai.includes("aria-keyshortcuts"), false, "C тепер приціл, а не ця кнопка");
-```
-
-Replace with:
-
-```javascript
-
-test("кнопка «Коментарі» (0.42): без aria-keyshortcuts і в Deai, і в превʼю; підказка Deai — cmtTitle (data-tip), превʼю — cmtKey (title)", () => {
-  const deai = islandToolsHTML({ screen: "task", mode: "layout", team: true });
-  assert.match(deai, /data-act="comments" aria-pressed="false" aria-label="Коментарі" data-tip="Коментарі">/);
-  assert.equal(deai.includes("aria-keyshortcuts"), false, "C тепер приціл, а не ця кнопка");
-```
-
-**Edit 16: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
+  assert.equal(islandToolsHTML({ tools: ["cmt"] }).includes("aria-keyshortcuts"), false);
   assert.match(islandToolsHTML({ tools: ["cmt"] }), /title="Коментарі · C"/, "превʼю лишає cmtKey");
 });
 ```
@@ -588,6 +848,17 @@ Find (exactly once):
 Replace with:
 
 ```javascript
+  const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / aria-disabled="true"/, `${id} мусить бути вимкнений під проходом`);
+  const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
+  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / (?:aria-)?disabled/);
+});
+
+test("кнопка «Коментарі» (0.42): без aria-keyshortcuts і в Deai, і в превʼю; підказка Deai — cmtTitle (data-tip), превʼю — cmtKey (title)", () => {
+  const deai = islandToolsHTML({ screen: "task", mode: "layout", team: true });
+  assert.match(deai, /data-act="comments" aria-pressed="false" aria-label="Коментарі" data-tip="Коментарі">/);
+  assert.doesNotMatch(deai.match(/<button[^>]*data-act="comments"[^>]*>/)[0], /aria-keyshortcuts/, "C тепер приціл, а не ця кнопка");
+  assert.equal(islandToolsHTML({ tools: ["cmt"] }).includes("aria-keyshortcuts"), false);
   assert.match(islandToolsHTML({ tools: ["cmt"] }), /title="Коментарі · C"/, "превʼю лишає cmtKey");
 });
 
@@ -601,6 +872,8 @@ test("splitTip: «Назва · K» → назва й клавіша; третя
   assert.deepEqual(splitTip("Заморозити сторінку — меню й підказки не закриваються, поки коментуєте"),
     { name: "Заморозити сторінку — меню й підказки не закриваються, поки коментуєте", kbd: "", help: "" }, "тире — не роздільник клавіші");
   assert.deepEqual(splitTip("Назва · довге слово"), { name: "Назва · довге слово", kbd: "", help: "" }, "клавіша — не більше трьох знаків");
+  assert.deepEqual(splitTip("Назва · Escape"), { name: "Назва · Escape", kbd: "", help: "" }, "одне довге слово після «·» — не клавіша");
+  assert.deepEqual(splitTip("Назва · Esc"), { name: "Назва", kbd: "Esc", help: "" }, "три знаки — ще клавіша");
 });
 
 test("підказки інструментів у двох мовах: назва, клавіша й довідка разом дають увесь рядок — нічого не губиться мовчки", () => {
@@ -638,12 +911,104 @@ test("англійська: ті самі підказки — назва в dat
   try {
     const h = islandToolsHTML({ screen: "task", mode: "layout", team: true });
     assert.match(h, /data-act="comments" aria-pressed="false" aria-label="Comments" data-tip="Comments">/);
-    assert.match(h, /data-act="inspector" aria-pressed="false" aria-label="Inspector" data-tip="Inspector" data-tip-kbd="I" aria-description="Alt — distances/);
+    assert.match(h, /data-act="inspector" aria-pressed="false" aria-label="Inspector" data-tip="Inspector" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — distances/);
   } finally { setLang("uk"); }
 });
 ```
 
-**Edit 17: `tests/tooltip.test.mjs`**
+**Edit 16: `tests/live/flow-2g3.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+  await settleFlow(en);
+  const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.title}`))).join(" ");
+  assert.ok(!CYR.test(tips), tips);
+```
+
+Replace with:
+
+```javascript
+  await settleFlow(en);
+  const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.getAttribute("data-tip")} ${e.getAttribute("data-tip-kbd")}`))).join(" ");
+  assert.ok(!CYR.test(tips), tips);
+```
+
+**Edit 17: `tests/live/module-example.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+  // кнопка в острівці з підказкою `O`; клавіша відкриває панель із назвою поточної сторінки
+  assert.match(await page.locator(BTN).getAttribute("title"), /^Нотатки \(O\)$/);
+  await page.keyboard.press("o");
+```
+
+Replace with:
+
+```javascript
+  // кнопка в острівці з підказкою `O`; клавіша відкриває панель із назвою поточної сторінки
+  assert.deepEqual(await page.locator(BTN).evaluate((b) => [b.getAttribute("data-tip"), b.getAttribute("data-tip-kbd"), b.getAttribute("aria-keyshortcuts"), b.getAttribute("title")]), ["Нотатки", "O", "O", null]);
+  await page.keyboard.press("o");
+```
+
+**Edit 18: `tests/live/module-page.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+const waitPicking = (on) => waitFrame((v) => !!document.querySelector("[data-deai-marks]")?.shadowRoot.querySelector(".cv") === v, on);
+const openByKey = async (k) => { await page.click(`${BTN}[title$="(${k})"]`); await panelOpen(); };
+/** Опитування умови (панель — ізольована рамка без `contentDocument`, її читаємо лише локаторами). */
+```
+
+Replace with:
+
+```javascript
+const waitPicking = (on) => waitFrame((v) => !!document.querySelector("[data-deai-marks]")?.shadowRoot.querySelector(".cv") === v, on);
+const openByKey = async (k) => { await page.click(`${BTN}[data-tip-kbd="${k}"]`); await panelOpen(); };
+/** Опитування умови (панель — ізольована рамка без `contentDocument`, її читаємо лише локаторами). */
+```
+
+**Edit 19: `tests/live/module-page.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+  await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("[data-comment-layer]"), null, { timeout: 15000 });
+  await page.waitForSelector(`${BTN}[title$="(K)"]`, { timeout: 15000 });
+  await page.waitForSelector(`${BTN}[title$="(R)"]`, { timeout: 15000 });
+  await waitFrame(() => window.__clicks === 0);
+```
+
+Replace with:
+
+```javascript
+  await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("[data-comment-layer]"), null, { timeout: 15000 });
+  await page.waitForSelector(`${BTN}[data-tip-kbd="K"]`, { timeout: 15000 });
+  await page.waitForSelector(`${BTN}[data-tip-kbd="R"]`, { timeout: 15000 });
+  await waitFrame(() => window.__clicks === 0);
+```
+
+**Edit 20: `tests/live/module-tools.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+  assert.equal(stripMod(withMod), baseline, "острівець без кнопки модуля відрізняється від базової розмітки");
+  assert.match(withMod, /data-val="probe-mod\/probe"[^>]*aria-pressed="false"[^>]*aria-label="Probe" title="Probe \(J\)"/);
+  assert.ok(withMod.indexOf('data-act="inspector"') < withMod.indexOf('data-act="modtool"'));
+```
+
+Replace with:
+
+```javascript
+  assert.equal(stripMod(withMod), baseline, "острівець без кнопки модуля відрізняється від базової розмітки");
+  assert.match(withMod, /data-val="probe-mod\/probe"[^>]*aria-pressed="false"[^>]*aria-label="Probe" data-tip="Probe" data-tip-kbd="J" aria-keyshortcuts="J"/);
+  assert.ok(withMod.indexOf('data-act="inspector"') < withMod.indexOf('data-act="modtool"'));
+```
+
+**Edit 21: `tests/tooltip.test.mjs`**
 
 Find (exactly once):
 
@@ -661,7 +1026,7 @@ import { isTruncated, legacyTarget, mountTooltip, placeTip, tipText } from "../a
 
 ```
 
-**Edit 18: `tests/tooltip.test.mjs`**
+**Edit 22: `tests/tooltip.test.mjs`**
 
 Find (exactly once):
 
@@ -679,7 +1044,7 @@ test("mountTooltip: підказку елемента всередині .island
   const handlers = {}, tip = { classList: { add() {}, remove() {} }, style: {}, offsetWidth: 60, offsetHeight: 24, setAttribute() {}, textContent: "" };
 ```
 
-**Edit 19: `tests/tooltip.test.mjs`**
+**Edit 23: `tests/tooltip.test.mjs`**
 
 Find (exactly once):
 
@@ -713,14 +1078,14 @@ test("legacyTarget: елемент усередині .island — не ціль 
 - [ ] **Step 2: Run them to see them fail**
 
 ```bash
-node --test tests/ds-island.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/tooltip.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island.test.mjs tests/ds-tooltip-follow.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-review.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/tooltip.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# fail` is not 0 (measured here: `# tests 121`, `# pass 110`, `# fail 11`). `tests/island-b1-same.test.mjs` is a characterisation test: all its goldens pass on the old code, only its last test (no `title` in the shell) fails.
+Expected: `# fail` is not 0 (measured here: `# tests 141`, `# pass 123`, `# fail 18`). `tests/island-b1-same.test.mjs` is a characterisation test: all its goldens pass on the old code, only its last test (no `title` in the shell) fails; the other new test files fail on a missing export or on the old markup.
 
 - [ ] **Step 3: Write the code**
 
-**Edit 20: `app/app.js`**
+**Edit 24: `app/app.js`**
 
 Find (exactly once):
 
@@ -737,7 +1102,7 @@ import { mountTooltips } from './ds-tooltip.js';
 import { mountPanelResize } from './panel-resize.js';
 ```
 
-**Edit 21: `app/app.js`**
+**Edit 25: `app/app.js`**
 
 Find (exactly once):
 
@@ -754,7 +1119,7 @@ mountTooltips(islandEl);   // підказки острівця — DS (назв
 
 ```
 
-**Edit 22: `app/ds-island.js`**
+**Edit 26: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -772,7 +1137,7 @@ Replace with:
     + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
 ```
 
-**Edit 23: `app/ds-tooltip.js`**
+**Edit 27: `app/ds-tooltip.js`**
 
 Find (exactly once):
 
@@ -795,11 +1160,19 @@ export function tipSide(el) {
 /** Затримка показу в мс: 0, коли тултіп уже видно або група ще «тепла» (`now < warmUntil`), інакше — `delay`. */
 ```
 
-**Edit 24: `app/ds-tooltip.js`**
+**Edit 28: `app/ds-tooltip.js`**
 
 Find (exactly once):
 
 ```javascript
+  doc.body.append(tip);
+  let cur = null, timer = 0, warmUntil = -Infinity;
+  const visible = () => tip.matches(":popover-open");
+  const show = (el) => {
+    const text = tipText(el);
+    if (!text || !el.isConnected) return;
+    box.innerHTML = tipHTML({ text, kbd: el.getAttribute("data-tip-kbd") });
+    tip.replaceChildren(...box.firstElementChild.childNodes);
     if (!visible()) tip.showPopover();
     placeEl(tip, el, { align: "center" });
   };
@@ -808,12 +1181,73 @@ Find (exactly once):
 Replace with:
 
 ```javascript
+  doc.body.append(tip);
+  let cur = null, timer = 0, warmUntil = -Infinity, mo = null;
+  const visible = () => tip.matches(":popover-open");
+  const paint = (el, text) => {
+    box.innerHTML = tipHTML({ text, kbd: el.getAttribute("data-tip-kbd") });
+    tip.replaceChildren(...box.firstElementChild.childNodes);
     if (!visible()) tip.showPopover();
     placeEl(tip, el, { align: "center", side: tipSide(el) });
   };
+  /* Видима підказка іде за своїм елементом: змінився `data-tip` чи `data-tip-kbd` — текст переписується й плашка ставиться знову (без нової затримки й
+     блимання); елемент зник із документа чи втратив текст — підказка ховається. Спостерігач один на монтування, живе лише поки плашку видно. */
+  const onMut = (records) => {
+    if (!cur || !visible()) return;
+    /* Без `tipText`: він міг би міряти розкладку на кожну пачку змін. Зник із документа чи втратив `data-tip` (а підказки-за-обрізанням тут нема) — ховаємо. */
+    if (!cur.isConnected || (!cur.getAttribute("data-tip") && !cur.hasAttribute("data-tip-overflow"))) { hide(); return; }
+    if (records.some((r) => r.type === "attributes" && r.target === cur)) paint(cur, tipText(cur));
+  };
+  const follow = (el) => {
+    if (!win.MutationObserver) return;
+    mo ??= new win.MutationObserver(onMut);
+    mo.disconnect();
+    mo.observe(el, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });
+    mo.observe(doc.body, { childList: true, subtree: true });
+  };
+  const show = (el) => {
+    const text = tipText(el);
+    if (!text || !el.isConnected) return;
+    paint(el, text);
+    follow(el);
+  };
 ```
 
-**Edit 25: `app/island.js`**
+**Edit 29: `app/ds-tooltip.js`**
+
+Find (exactly once):
+
+```javascript
+    cur = null;
+    if (!visible()) return;
+```
+
+Replace with:
+
+```javascript
+    cur = null;
+    mo?.disconnect();
+    if (!visible()) return;
+```
+
+**Edit 30: `app/island.js`**
+
+Find (exactly once):
+
+```javascript
+import { t } from "./i18n.js";
+
+```
+
+Replace with:
+
+```javascript
+import { t } from "./i18n.js";
+import { ariaKeys } from "./key-hint.js";
+
+```
+
+**Edit 31: `app/island.js`**
 
 Find (exactly once):
 
@@ -841,7 +1275,8 @@ export function splitTip(text) {
   if (p) return { name: p[1], kbd: p[2], help: "" };
   return { name: s, kbd: "", help: "" };
 }
-const tipAttrs = ({ name, kbd, help }) => `data-tip="${esc(name)}"${kbd ? ` data-tip-kbd="${esc(kbd)}"` : ""}${help ? ` aria-description="${esc(help)}"` : ""}`;
+const tipAttrs = ({ name, kbd, help }) => `data-tip="${esc(name)}"${kbd ? ` data-tip-kbd="${esc(kbd)}"` : ""}${ariaKeys(kbd) ? ` aria-keyshortcuts="${ariaKeys(kbd)}"` : ""}`
+  + `${help ? ` aria-description="${esc(help)}"` : ""}`;
 /** Оболонка Deai (`ds`) — підказка ДС (`mountTooltips` на острівці); превʼю — рідний `title`: DS-підказок там нема. */
 const tipFor = (ds, text) => (ds ? tipAttrs(splitTip(text)) : `title="${esc(text)}"`);
 
@@ -850,7 +1285,7 @@ function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKe
   const n = commentsNew > 0
 ```
 
-**Edit 26: `app/island.js`**
+**Edit 32: `app/island.js`**
 
 Find (exactly once):
 
@@ -880,7 +1315,7 @@ function inspectorBtn(inspectorOn, ds = false) {
 }
 ```
 
-**Edit 27: `app/island.js`**
+**Edit 33: `app/island.js`**
 
 Find (exactly once):
 
@@ -904,7 +1339,7 @@ Replace with:
 }
 ```
 
-**Edit 28: `app/island.js`**
+**Edit 34: `app/island.js`**
 
 Find (exactly once):
 
@@ -918,11 +1353,11 @@ Replace with:
 
 ```javascript
     const [id, key, icon] = x, on = tool === id, tip = esc(t(key));
-    return `<button class="isl-btn" data-act="fxtool" data-val="${id}" aria-pressed="${on}"${locked ? " disabled" : ""} aria-label="${tip}" ${tipFor(true, t(key))}>`
+    return `<button class="isl-btn" data-act="fxtool" data-val="${id}" aria-pressed="${on}"${locked ? ' aria-disabled="true"' : ""} aria-label="${tip}" ${tipFor(true, t(key))}>`
       + `${icon}</button>`;
 ```
 
-**Edit 29: `app/island.js`**
+**Edit 35: `app/island.js`**
 
 Find (exactly once):
 
@@ -940,7 +1375,7 @@ Replace with:
     /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
 ```
 
-**Edit 30: `app/island.js`**
+**Edit 36: `app/island.js`**
 
 Find (exactly once):
 
@@ -960,7 +1395,7 @@ Replace with:
         }).join("") + "</div>");
 ```
 
-**Edit 31: `app/island.js`**
+**Edit 37: `app/island.js`**
 
 Find (exactly once):
 
@@ -978,7 +1413,7 @@ Replace with:
       }
 ```
 
-**Edit 32: `app/island.js`**
+**Edit 38: `app/island.js`**
 
 Find (exactly once):
 
@@ -996,7 +1431,7 @@ Replace with:
       if (Array.isArray(modTools)) for (const x of modTools) parts.push(modToolBtn(x, !!x?.on));
 ```
 
-**Edit 33: `app/island.js`**
+**Edit 39: `app/island.js`**
 
 Find (exactly once):
 
@@ -1014,7 +1449,39 @@ Replace with:
   return parts.join("");
 ```
 
-**Edit 34: `app/styles.css`**
+**Edit 40: `app/key-hint.js`**
+
+Find (exactly once):
+
+```javascript
+  return m || typeof text !== "string" ? text : text.replaceAll("⇧⌘", "Ctrl+Shift+").replaceAll("⌘", "Ctrl+");
+}
+```
+
+Replace with:
+
+```javascript
+  return m || typeof text !== "string" ? text : text.replaceAll("⇧⌘", "Ctrl+Shift+").replaceAll("⌘", "Ctrl+");
+}
+
+const ARIA_MODS = { "⌃": "Control", "⌥": "Alt", "⇧": "Shift" };
+const ARIA_NAMED = { Esc: "Escape", "↵": "Enter", "⎋": "Escape", "⌫": "Backspace", "⇥": "Tab", "␣": "Space" };
+/**
+ * Значення `aria-keyshortcuts` для клавіші з підказки (`data-tip-kbd`, чисто): одна латинська літера чи цифра — як є («C»), символи модифікаторів і
+ * стрілка Enter — іменами («⌘↵» → «Meta+Enter»; ⌘ — `Meta` на Apple, `Control` деінде, тим самим розпізнаванням, що й `keyHint`; `mac` — для тесту). Те, що в синтаксисі ARIA не записати (кирилиця, «⇧⌘\\»), дає порожній рядок: атрибут тоді не ставимо,
+ * а читач екрана не оголошує двійника клавіші іншою розкладкою.
+ */
+export function ariaKeys(kbd, mac) {
+  const cmd = (mac === undefined ? isMacPlatform() : mac === true) ? "Meta" : "Control";
+  let rest = String(kbd ?? "").trim();
+  const parts = [];
+  while (rest && (rest[0] === "⌘" || ARIA_MODS[rest[0]])) { parts.push(rest[0] === "⌘" ? cmd : ARIA_MODS[rest[0]]); rest = rest.slice(1); }
+  const key = ARIA_NAMED[rest] ?? rest;
+  return /^(?:[A-Za-z0-9]|Enter|Escape|Backspace|Tab|Space)$/.test(key) ? [...parts, key].join("+") : "";
+}
+```
+
+**Edit 41: `app/styles.css`**
 
 Find (exactly once):
 
@@ -1028,11 +1495,29 @@ Replace with:
 
 ```css
 .isl-btn:hover{background:rgba(255,255,255,.1)}
-.isl-btn:where([aria-pressed="true"]){background:rgba(255,255,255,.18)}   /* натиснутість — лише aria-pressed (клас `isl-btn--on` прибрано); `:where` лишає вагу класу, тож наведення, як і раніше, сильніше */
+.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}   /* натиснутість — лише aria-pressed (клас `isl-btn--on` прибрано); `:where` лишає вагу класу, тож наведення, як і раніше, сильніше */
 .isl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 ```
 
-**Edit 35: `app/styles.css`**
+**Edit 42: `app/styles.css`**
+
+Find (exactly once):
+
+```css
+.isl-modes{display:inline-flex;align-items:center;gap:2px}
+.isl-freeze--on{color:var(--open)}
+/* Острівець хвилі 4 (спека компонентів 8.1): вигляд дає `.ds-island` (ds.css), тут — інструменти всередині нього на токенах.
+```
+
+Replace with:
+
+```css
+.isl-modes{display:inline-flex;align-items:center;gap:2px}
+.isl-freeze--on{color:var(--open)}   /* «Заморозити» лишається як була: її натиснутість показує колір (`isl-freeze--on`), не тло; B2-3 замінює цю кнопку меню режимів */
+/* Острівець хвилі 4 (спека компонентів 8.1): вигляд дає `.ds-island` (ds.css), тут — інструменти всередині нього на токенах.
+```
+
+**Edit 43: `app/styles.css`**
 
 Find (exactly once):
 
@@ -1047,12 +1532,32 @@ Replace with:
 
 ```css
 .ds-island .isl-btn:hover{background:var(--ds-hover)}
-.ds-island .isl-btn:where([aria-pressed="true"]){background:var(--ds-selected)}
-.ds-island .isl-btn:where([aria-pressed="true"]):hover{background:var(--ds-selected)}
+.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}
+.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}
 .ds-island .isl-btn:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 ```
 
-**Edit 36: `app/tooltip.js`**
+**Edit 44: `app/styles.css`**
+
+Find (exactly once):
+
+```css
+.fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
+.isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}
+.isl-btn[data-act="fxtool"]:disabled:hover{background:none}
+
+```
+
+Replace with:
+
+```css
+.fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
+.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cursor:default;opacity:.4}
+.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):hover{background:none}
+
+```
+
+**Edit 45: `app/tooltip.js`**
 
 Find (exactly once):
 
@@ -1074,7 +1579,7 @@ export function legacyTarget(el) {
 }
 ```
 
-**Edit 37: `app/tooltip.js`**
+**Edit 46: `app/tooltip.js`**
 
 Find (exactly once):
 
@@ -1092,7 +1597,7 @@ Replace with:
     });
 ```
 
-**Edit 38: `app/tooltip.js`**
+**Edit 47: `app/tooltip.js`**
 
 Find (exactly once):
 
@@ -1113,32 +1618,32 @@ Replace with:
 - [ ] **Step 4: Run the tests**
 
 ```bash
-node --test tests/ds-island.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/tooltip.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island.test.mjs tests/ds-tooltip-follow.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-review.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/tooltip.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# tests 164`, `# pass 164`, `# fail 0`, and no `not ok`.
+Expected: `# tests 191`, `# pass 191`, `# fail 0`, and no `not ok`.
 
 - [ ] **Step 5: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped
-python3 -B "$MUT/mutate.py" tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped
+python3 -B "$MUT/mutate.py" --anchors tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-text-gone tipfollow-overflow-tip-hidden tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-esc-lost aria-keys-cmd-always-meta aria-keys-cmd-always-control aria-keys-any-key keyshortcuts-island-tip tipfollow-destroy-keeps-tip locked-tool-set-allowed locked-tool-key-allowed
+python3 -B "$MUT/mutate.py" tipside-attr-ignored tipside-own-element-only tipside-unknown-passes tipside-not-passed-to-place legacy-takes-island legacy-target-unused app-ds-tips-not-mounted app-ds-tips-on-document app-ds-tips-not-imported island-root-no-side split-kbd-unbounded split-help-dropped split-parens-lost tipattrs-no-help tipattrs-no-kbd tipfor-shell-title tipfor-preview-ds modtool-kbd-in-name modtool-pressed-class fxtool-pressed-class fxtool-title cmtmode-title freeze-title feedback-title inspector-title inspector-flag-dropped comments-flag-dropped css-pressed-base-wrong-state css-pressed-ds-dropped css-pressed-ds-hover-dropped freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-text-gone tipfollow-overflow-tip-hidden tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-esc-lost aria-keys-cmd-always-meta aria-keys-cmd-always-control aria-keys-any-key keyshortcuts-island-tip tipfollow-destroy-keeps-tip locked-tool-set-allowed locked-tool-key-allowed
 ```
 
-Expected: `rows: 30, bad anchors: 0`, then every line `killed` and `rows: 30, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
+Expected: `rows: 56, bad anchors: 0`, then every line `killed` and `rows: 56, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -- tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): design-system tooltips above the island, pressed state by aria-pressed" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/app.js app/ds-island.js app/ds-tooltip.js app/island.js app/styles.css app/tooltip.js tests/ds-island.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/tooltip.test.mjs
+git add -- tests/ds-tooltip-follow.test.mjs tests/island-b1-review.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): design-system tooltips above the island, pressed state by aria-pressed" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/app.js app/ds-island.js app/ds-tooltip.js app/island.js app/key-hint.js app/styles.css app/tooltip.js tests/ds-island.test.mjs tests/ds-tooltip-follow.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-review.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/live/flow-2g3.test.mjs tests/live/module-example.test.mjs tests/live/module-page.test.mjs tests/live/module-tools.test.mjs tests/tooltip.test.mjs
 ```
 
 
 ## Task 2: The send end-cap of the capsule (`agent.send`)
 
-**Files:** Create `tests/ds-island-send.test.mjs`; modify `app/ds-island.js`, `app/ds.css`, `app/ds-gallery.js`. **Size:** L. **Dedicated reviewer:** no.
+**Files:** Create `tests/ds-island-review.test.mjs`, `tests/ds-island-send.test.mjs`; modify `app/ds-gallery.js`, `app/ds-island.js`, `app/ds.css`. **Size:** L. **Dedicated reviewer:** no.
 
 `agent.send = { text, kind, pressed, icon, label, tip, kbd, attrs }` renders the right edge of the capsule as one button «↑ N». `label` is the full accessible name and `tip` the short tooltip phrase (default: the label); `kind` is `primary` (light fill, «goes now») or `default`; `pressed` is `null` (a plain action, no `aria-pressed`), `false` (it can be queued) or `true` (it is queued: hollow, a 1.5 px `--ds-accent` contour, `--ds-hover` on hover). `send` carries the count itself, so it excludes `add`, `counter` and `count`.
 
@@ -1147,7 +1652,174 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - `syncSend` updates in place: the end-cap is inserted when it appears, removed when it leaves (focus moves to the pill if it was inside), otherwise the same node changes its kind, `aria-pressed`, `aria-label`, `data-tip`, `data-tip-kbd`, the number and the icon. The island node, the mark and the live region are not touched.
 - Gallery cases: free (rest, hover, focus), default, busy, queued (rest, hover, focus).
 
+Also in this task: the icon of the end-cap is validated against `ICONS` in `sendOf`, so `setIslandAgent` throws before it has touched a node (spy test, zero writes); `aria-keyshortcuts` is written beside `data-tip-kbd` in the markup and in `syncSend`; `agent.tip` (the tooltip of the pill, default `agent.name`) and `agent.description` (its `aria-description`) are rendered and updated in place by `setIslandAgent`, absent when not given (today's markup byte for byte); and `syncSend` has behaviour tests on a small fake capsule (`tests/ds-island-review.test.mjs`, which has a tiny parser of the send markup because no DOM library is installed): kind, pressed, label, tip, key and `aria-keyshortcuts`, number, icon, leaving with the focus, the same node throughout.
+
 - [ ] **Step 1: Write the failing tests**
+
+Create `tests/ds-island-review.test.mjs`:
+
+```javascript
+/* Острівець ДС, етап B1, після ревʼю: перевірка значка торця до будь-якої зміни вузла (S5); `agent.tip` і `agent.description` пігулки, на місці (S7); контраст
+   перелива на справжніх тлах пігулки (S3); `forced-colors` (S9); поведінка `syncSend` і `syncCount` на підробному DOM (S8): той самий вузол, кожен атрибут, число, значок,
+   зникнення й фокус. Справжній браузер — живий `island-b1`. */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { islandHTML, setIslandAgent, syncSend } from "../app/ds-island.js";
+import { isMacPlatform } from "../app/key-hint.js";
+
+const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
+  editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
+const agent = (state, more = {}) => ({ state, words: WORDS, name: "Agent", live: `Agent: ${state}`, ...more });
+const SRC = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
+
+/* ---- S5: значок валідується до будь-якої зміни ---- */
+test("значок торця: невідомий — помилка в розмітці й у `setIslandAgent` ДО першої зміни вузла острівця", () => {
+  assert.throws(() => islandHTML({ agent: agent("idle", { send: { label: "Send", icon: "no-such-icon" } }) }), /icon/);
+  const writes = [];
+  const island = new Proxy({}, { get: (_, k) => (...a) => { writes.push([k, ...a]); } });
+  assert.throws(() => setIslandAgent(island, agent("working", { send: { label: "Send", icon: "no-such-icon" } }), {}), /icon/);
+  assert.deepEqual(writes, [], "острівець не чіпано");
+  assert.doesNotThrow(() => islandHTML({ agent: agent("idle", { send: { label: "Send", icon: "clock" } }) }));
+});
+
+/* ---- S7: підказка й опис пігулки ---- */
+test("пігулка: `agent.tip` — підказка (типово назва), `agent.description` — `aria-description`; без них розмітка як була", () => {
+  const pill = (a) => islandHTML({ agent: a }).match(/<button type="button" class="ds-island__pill"[^>]*>/)[0];
+  assert.match(pill(agent("idle")), / aria-label="Agent" data-tip="Agent">$/);
+  assert.match(pill(agent("idle", { tip: "Open the agent above the island", description: "Opens the composer" })), / data-tip="Open the agent above the island" aria-description="Opens the composer">$/);
+  assert.match(pill(agent("idle", { tip: "<b>", description: "<i>" })), /data-tip="&lt;b&gt;" aria-description="&lt;i&gt;"/);
+});
+
+test("`setIslandAgent` міняє підказку й опис пігулки на місці: ставить, міняє, повертає назву й знімає опис", () => {
+  const set = SRC.slice(SRC.indexOf("export function setIslandAgent("));
+  assert.match(set, /pill\.setAttribute\("data-tip", agent\.tip \?\? agent\.name\);/);
+  assert.match(set, /if \(agent\.description\) pill\.setAttribute\("aria-description", agent\.description\); else pill\.removeAttribute\("aria-description"\);/);
+});
+
+/* ---- S8: syncSend і syncCount на підробному DOM ---- */
+class Fake {
+  constructor(tag, doc, attrs = {}) { this.tag = tag; this.doc = doc; this.ownerDocument = doc; this.attrs = new Map(Object.entries(attrs)); this.kids = []; this.classes = new Set((attrs.class ?? "").split(" ").filter(Boolean)); this.text = ""; this.removed = false; }
+  getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
+  setAttribute(n, v) { this.attrs.set(n, String(v)); }
+  removeAttribute(n) { this.attrs.delete(n); }
+  get classList() { const s = this.classes; return { toggle: (c, on) => { if (on) s.add(c); else s.delete(c); return on; }, contains: (c) => s.has(c) }; }
+  contains(el) { return el === this || this.kids.some((k) => k.contains(el)); }
+  focus() { this.doc.activeElement = this; }
+  remove() { this.removed = true; }
+  get textContent() { return this.text; }
+  set textContent(v) { this.text = String(v); }
+}
+/** Розбір розмітки торця (`sendHTML`) у підробні вузли: кнопка з атрибутами, `svg > use`, `span.ds-island__send-n`. */
+function parseSend(html, doc) {
+  const open = /^<button([^>]*)>/.exec(html);
+  const attrs = Object.fromEntries([...open[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  const btn = new Fake("button", doc, attrs);
+  btn.kids = [...html.slice(open[0].length).matchAll(/<svg[^>]*><use href="([^"]*)"\/><\/svg>|<span class="ds-island__send-n">([^<]*)<\/span>/g)]
+    .map((m) => (m[1] ? Object.assign(new Fake("svg", doc), { use: new Fake("use", doc, { href: m[1] }) }) : Object.assign(new Fake("span", doc, { class: "ds-island__send-n" }), { text: m[2] })));
+  return btn;
+}
+function fakeCapsule({ withSend = null, focusSend = false } = {}) {
+  const doc = { activeElement: null };
+  const pill = new Fake("pill", doc, { class: "ds-island__pill" });
+  const group = new Fake("group", doc, {});
+  group.kids = [pill];
+  group.writes = 0;
+  group.querySelector = (sel) => {
+    if (sel === '.ds-island__pill') return pill;
+    if (sel === ':scope > [data-island="send"]') return group.kids.find((k) => k.tag === "button" && !k.removed) ?? null;
+    throw new Error(`fake: ${sel}`);
+  };
+  group.insertAdjacentHTML = (pos, html) => { group.writes += 1; group.kids.push(parseSend(html, doc)); };
+  const island = { querySelector: (sel) => { if (sel === ".ds-island__agent") return group; throw new Error(`fake: ${sel}`); } };
+  const patch = (btn) => {
+    btn.querySelector = (sel) => {
+      if (sel === ":scope > .ds-island__send-n") return btn.kids.find((k) => k.tag === "span" && !k.removed) ?? null;
+      if (sel === ":scope > svg use") return btn.kids.find((k) => k.tag === "svg" && !k.removed)?.use ?? null;
+      if (sel === ":scope > svg") return btn.kids.find((k) => k.tag === "svg" && !k.removed) ?? null;
+      throw new Error(`fake: ${sel}`);
+    };
+    btn.insertAdjacentHTML = (pos, html) => {
+      const frag = parseSend(`<button>${html}</button>`, doc).kids;
+      btn.kids = pos === "afterbegin" ? [...frag, ...btn.kids] : [...btn.kids, ...frag];
+    };
+    btn.kids.forEach((k) => { if (k.tag === "svg") k.remove = () => { k.removed = true; }; });
+    return btn;
+  };
+  const origInsert = group.insertAdjacentHTML;
+  group.insertAdjacentHTML = (pos, html) => { origInsert(pos, html); patch(group.kids.at(-1)); };
+  if (withSend) { const b = patch(parseSend(withSend, doc)); b.setAttribute("data-island", "send"); group.kids.push(b); group.setAttribute("data-cap", "send"); if (focusSend) b.focus(); }
+  return { island, group, pill, doc, send: () => group.kids.find((k) => k.tag === "button" && !k.removed) ?? null };
+}
+const SEND_HTML = '<button type="button" class="ds-btn ds-island__send ds-btn--primary" data-island="send" aria-label="Send 3" data-tip="Send · 3" data-tip-kbd="K" aria-keyshortcuts="K"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-up"/></svg><span class="ds-island__send-n">3</span></button>';
+
+test("syncSend: торець зʼявляється вставкою (одна), група стає `data-cap=\"send\"`; повторний виклик із тим самим торцем нічого не вставляє", () => {
+  const f = fakeCapsule();
+  syncSend(f.island, agent("working", { send: { text: "3", label: "Send 3", tip: "Send · 3", kbd: "K" } }));
+  assert.equal(f.group.writes, 1);
+  assert.equal(f.group.getAttribute("data-cap"), "send");
+  const cur = f.send();
+  assert.equal(cur.getAttribute("aria-label"), "Send 3");
+  syncSend(f.island, agent("working", { send: { text: "3", label: "Send 3", tip: "Send · 3", kbd: "K" } }));
+  assert.equal(f.group.writes, 1, "не вставлено вдруге");
+  assert.equal(f.send(), cur, "той самий вузол");
+});
+
+test("syncSend: той самий вузол міняє вид, чергу, назву, підказку, клавішу (і `aria-keyshortcuts`), число й значок; кожне — окремо", () => {
+  const f = fakeCapsule({ withSend: SEND_HTML });
+  const cur = f.send();
+  const call = (send) => syncSend(f.island, agent("working", { send }));
+  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K", kind: "default" });
+  assert.equal(cur.classList.contains("ds-btn--primary"), false, "вид");
+  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K", pressed: true });
+  assert.equal(cur.getAttribute("aria-pressed"), "true", "у черзі");
+  assert.equal(cur.classList.contains("ds-btn--primary"), true);
+  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K", pressed: false });
+  assert.equal(cur.getAttribute("aria-pressed"), "false");
+  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K" });
+  assert.equal(cur.getAttribute("aria-pressed"), null, "не черга — атрибута нема");
+  call({ text: "3", label: "Queue 3", tip: "Next · 3", kbd: "K" });
+  assert.deepEqual([cur.getAttribute("aria-label"), cur.getAttribute("data-tip")], ["Queue 3", "Next · 3"], "назва й підказка");
+  call({ text: "3", label: "Queue 3", tip: "Next · 3", kbd: "⌘↵" });
+  assert.deepEqual([cur.getAttribute("data-tip-kbd"), cur.getAttribute("aria-keyshortcuts")], ["⌘↵", `${isMacPlatform() ? "Meta" : "Control"}+Enter`], "клавіша");
+  call({ text: "3", label: "Queue 3", tip: "Next · 3", kbd: "Ф" });
+  assert.deepEqual([cur.getAttribute("data-tip-kbd"), cur.getAttribute("aria-keyshortcuts")], ["Ф", null], "кириличної клавіші в ARIA нема");
+  call({ text: "3", label: "Queue 3", tip: "Next · 3" });
+  assert.deepEqual([cur.getAttribute("data-tip-kbd"), cur.getAttribute("aria-keyshortcuts")], [null, null], "клавішу знято");
+  call({ text: "4", label: "Queue 4", tip: "Next · 4" });
+  assert.equal(cur.querySelector(":scope > .ds-island__send-n").textContent, "4", "число");
+  const n = cur.querySelector(":scope > .ds-island__send-n");
+  call({ text: "5", label: "Queue 5", tip: "Next · 5" });
+  assert.equal(cur.querySelector(":scope > .ds-island__send-n"), n, "число — той самий вузол");
+  call({ text: "", label: "Queue", tip: "Next" });
+  assert.equal(n.removed, true, "числа нема — вузол знято");
+  call({ text: "2", label: "Queue 2", tip: "Next · 2" });
+  assert.equal(cur.querySelector(":scope > .ds-island__send-n").textContent, "2", "число повернулось");
+  call({ text: "2", label: "Queue 2", tip: "Next · 2", icon: "clock" });
+  assert.equal(cur.querySelector(":scope > svg use").getAttribute("href"), "#i-clock", "значок");
+  const use = cur.querySelector(":scope > svg use");
+  call({ text: "2", label: "Queue 2", tip: "Next · 2", icon: "clock" });
+  assert.equal(cur.querySelector(":scope > svg use"), use, "той самий значок не міняється");
+  assert.equal(f.send(), cur, "увесь цей час — один вузол");
+  assert.equal(f.group.writes, 0, "нічого не вставлено в групу");
+});
+
+test("syncSend: торець зникає — вузол знято і `data-cap` знято; фокус із торця йде на пігулку, фокус деінде лишається", () => {
+  const a = fakeCapsule({ withSend: SEND_HTML, focusSend: true });
+  syncSend(a.island, agent("idle"));
+  assert.equal(a.send(), null);
+  assert.equal(a.group.getAttribute("data-cap"), null);
+  assert.equal(a.doc.activeElement, a.pill, "фокус на пігулці");
+  const b = fakeCapsule({ withSend: SEND_HTML });
+  const other = new Fake("input", b.doc); other.focus();
+  syncSend(b.island, agent("idle"));
+  assert.equal(b.doc.activeElement, other, "чужий фокус не чіпаємо");
+  const c = fakeCapsule();
+  syncSend(c.island, agent("idle"));
+  assert.equal(c.group.writes, 0);
+  assert.equal(c.group.getAttribute("data-cap"), null);
+});
+```
 
 Create `tests/ds-island-send.test.mjs`:
 
@@ -1185,7 +1857,7 @@ test("`pressed`: нема — звичайна дія; false — можна по
   assert.match(at({ ...SEND, pressed: false }), / aria-pressed="false" aria-label=/);
   assert.match(at({ ...SEND, pressed: true, icon: "clock" }), / aria-pressed="true" aria-label=/);
   assert.match(islandHTML({ agent: agent("working", { send: { ...SEND, pressed: true, icon: "clock" } }) }), /<use href="#i-clock"\/>/);
-  assert.match(at({ ...SEND, kbd: "⌘↵" }), / data-tip="Send · 3" data-tip-kbd="⌘↵">/);
+  assert.match(at({ ...SEND, kbd: "⌘↵" }), / data-tip="Send · 3" data-tip-kbd="⌘↵" aria-keyshortcuts="(?:Meta|Control)\+Enter">/);
   assert.equal(at({ label: "Send" }).includes('data-tip="Send"'), true, "підказка за замовчуванням — назва");
 });
 
@@ -1280,14 +1952,14 @@ test("зона натискання торця: висота — --ds-h-3 (32), 
 - [ ] **Step 2: Run them to see them fail**
 
 ```bash
-node --test tests/ds-island-send.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-review.test.mjs tests/ds-island-send.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# fail` is not 0 (measured here: `# tests 128`, `# pass 127`, `# fail 1`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
+Expected: `# fail` is not 0 (measured here: `# tests 129`, `# pass 127`, `# fail 2`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
 
 - [ ] **Step 3: Write the code**
 
-**Edit 39: `app/ds-gallery.js`**
+**Edit 48: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -1308,7 +1980,7 @@ const SEND_QUEUED = { text: "2", label: "Queued: 2 edits. Press to cancel", tip:
 const ISLAND_CHIPS = { chips: [{ label: "Home" }, { label: "Budgets" }], chipsLabel: "Changed 2 pages" };
 ```
 
-**Edit 40: `app/ds-gallery.js`**
+**Edit 49: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -1330,7 +2002,7 @@ Replace with:
     /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */
 ```
 
-**Edit 41: `app/ds-island.js`**
+**Edit 50: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1343,11 +2015,12 @@ Replace with:
 
 ```javascript
 import { buttonHTML } from "./ds-button.js";
-import { ico } from "./icons.js";
+import { ICONS, ico } from "./icons.js";
+import { ariaKeys } from "./key-hint.js";
 import { badgeHTML, chipHTML } from "./ds-tag.js";
 ```
 
-**Edit 42: `app/ds-island.js`**
+**Edit 51: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1365,7 +2038,7 @@ export const SEND_KINDS = Object.freeze(["primary", "default"]);
 /** Крок черги чипів, мс (× `--ds-motion`). */
 ```
 
-**Edit 43: `app/ds-island.js`**
+**Edit 52: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1383,6 +2056,7 @@ function sendOf(send) {
   const kind = send.kind ?? "primary";
   if (!SEND_KINDS.includes(kind)) throw new RangeError(`island send kind: ${kind}`);
   if (!send.label) throw new Error("island send needs a label");
+  if (!Object.hasOwn(ICONS, send.icon ?? "up")) throw new RangeError(`island send icon: ${send.icon}`);
   return { kind, label: send.label, tip: send.tip ?? send.label, kbd: send.kbd ?? "", text: send.text == null ? "" : String(send.text),
     icon: send.icon ?? "up", pressed: send.pressed == null ? null : !!send.pressed };
 }
@@ -1390,7 +2064,7 @@ function sendOf(send) {
 function checkAgent(agent) {
 ```
 
-**Edit 44: `app/ds-island.js`**
+**Edit 53: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1410,7 +2084,7 @@ Replace with:
 }
 ```
 
-**Edit 45: `app/ds-island.js`**
+**Edit 54: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1428,14 +2102,14 @@ Replace with:
 function sendHTML(send) {
   const s = sendOf(send);
   return `<button type="button" class="ds-btn ds-island__send${s.kind === "primary" ? " ds-btn--primary" : ""}" data-island="send"${extra(send.attrs)}`
-    + `${s.pressed == null ? "" : ` aria-pressed="${s.pressed}"`} aria-label="${esc(s.label)}" data-tip="${esc(s.tip)}"${s.kbd ? ` data-tip-kbd="${esc(s.kbd)}"` : ""}>`
+    + `${s.pressed == null ? "" : ` aria-pressed="${s.pressed}"`} aria-label="${esc(s.label)}" data-tip="${esc(s.tip)}"${s.kbd ? ` data-tip-kbd="${esc(s.kbd)}"` : ""}${ariaKeys(s.kbd) ? ` aria-keyshortcuts="${ariaKeys(s.kbd)}"` : ""}>`
     + `${ico(s.icon, 16)}${s.text ? `<span class="ds-island__send-n">${esc(s.text)}</span>` : ""}</button>`;
 }
 
 function agentHTML(agent) {
 ```
 
-**Edit 46: `app/ds-island.js`**
+**Edit 55: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1443,21 +2117,8 @@ Find (exactly once):
     kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: `data-island="add"${extra(agent.add.attrs)}` }) : "";
   return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}">`
     + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
-```
-
-Replace with:
-
-```javascript
-    kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: `data-island="add"${extra(agent.add.attrs)}` }) : "";
-  return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}"${agent.send ? ' data-cap="send"' : ""}>`
-    + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
-```
-
-**Edit 47: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
+    + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
+    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
     + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
     + `${agent.counter ? counterHTML(agent) : ""}${add}</div>`;
 }
@@ -1466,12 +2127,17 @@ Find (exactly once):
 Replace with:
 
 ```javascript
+    kbd: agent.add.kbd ?? null, pressed: !!agent.add.pressed, attrs: `data-island="add"${extra(agent.add.attrs)}` }) : "";
+  return `<div class="ds-island__agent" role="group" aria-label="${esc(agent.name)}"${agent.send ? ' data-cap="send"' : ""}>`
+    + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
+    + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
+    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
     + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
     + `${agent.counter ? counterHTML(agent) : ""}${add}${agent.send ? sendHTML(agent.send) : ""}</div>`;
 }
 ```
 
-**Edit 48: `app/ds-island.js`**
+**Edit 56: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1490,7 +2156,7 @@ Replace with:
  * із пігулкою, а не в ній (Deai 0.42; тоді «+» викликач не дає); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`),
 ```
 
-**Edit 49: `app/ds-island.js`**
+**Edit 57: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1507,7 +2173,7 @@ Replace with:
 
 /** Торець на місці (`agent.send`): зʼявився — вставляється, зник — знімається (фокус із нього йде на пігулку), лишився — той самий вузол міняє
  *  вигляд, назву, число й іконку. Нічого не перебудовується: острівець, марка, жива область і фокус ті самі. */
-function syncSend(island, agent) {
+export function syncSend(island, agent) {
   const group = island.querySelector(".ds-island__agent");
   const cur = group.querySelector(':scope > [data-island="send"]');
   if (!agent.send) {
@@ -1525,6 +2191,7 @@ function syncSend(island, agent) {
   cur.setAttribute("aria-label", s.label);
   cur.setAttribute("data-tip", s.tip);
   if (s.kbd) cur.setAttribute("data-tip-kbd", s.kbd); else cur.removeAttribute("data-tip-kbd");
+  if (ariaKeys(s.kbd)) cur.setAttribute("aria-keyshortcuts", ariaKeys(s.kbd)); else cur.removeAttribute("aria-keyshortcuts");
   const n = cur.querySelector(":scope > .ds-island__send-n");
   if (!s.text) n?.remove();
   else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }
@@ -1536,7 +2203,25 @@ function syncSend(island, agent) {
 }
 ```
 
-**Edit 50: `app/ds-island.js`**
+**Edit 58: `app/ds-island.js`**
+
+Find (exactly once):
+
+```javascript
+  pill.setAttribute("aria-pressed", String(!!agent.pressed));
+  const counter = island.querySelector('[data-island="count"]');
+```
+
+Replace with:
+
+```javascript
+  pill.setAttribute("aria-pressed", String(!!agent.pressed));
+  pill.setAttribute("data-tip", agent.tip ?? agent.name);
+  if (agent.description) pill.setAttribute("aria-description", agent.description); else pill.removeAttribute("aria-description");
+  const counter = island.querySelector('[data-island="count"]');
+```
+
+**Edit 59: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1553,7 +2238,7 @@ Replace with:
   const live = island.querySelector(".ds-island__live[role=status]");
 ```
 
-**Edit 51: `app/ds.css`**
+**Edit 60: `app/ds.css`**
 
 Find (exactly once):
 
@@ -1584,38 +2269,91 @@ Replace with:
 - [ ] **Step 4: Run the tests**
 
 ```bash
-node --test tests/ds-island-send.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-review.test.mjs tests/ds-island-send.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# tests 138`, `# pass 138`, `# fail 0`, and no `not ok`.
+Expected: `# tests 144`, `# pass 144`, `# fail 0`, and no `not ok`.
 
 - [ ] **Step 5: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors send-kind-unchecked send-label-optional send-tip-default-lost send-icon-default-wrong send-pressed-always send-allows-add-or-count send-cap-attr-lost send-sync-not-called send-focus-lost-on-removal send-inserted-by-rebuild css-send-not-clipped css-send-pill-radius css-send-radius css-send-too-narrow css-send-too-short css-send-ring-outside css-send-ring-colour css-send-primary-seam css-send-queued-no-contour css-send-queued-hover-flat css-send-queued-ring-dark gallery-send-force-lost
-python3 -B "$MUT/mutate.py" send-kind-unchecked send-label-optional send-tip-default-lost send-icon-default-wrong send-pressed-always send-allows-add-or-count send-cap-attr-lost send-sync-not-called send-focus-lost-on-removal send-inserted-by-rebuild css-send-not-clipped css-send-pill-radius css-send-radius css-send-too-narrow css-send-too-short css-send-ring-outside css-send-ring-colour css-send-primary-seam css-send-queued-no-contour css-send-queued-hover-flat css-send-queued-ring-dark gallery-send-force-lost
+python3 -B "$MUT/mutate.py" --anchors send-kind-unchecked send-label-optional send-tip-default-lost send-icon-default-wrong send-pressed-always send-allows-add-or-count send-cap-attr-lost send-sync-not-called send-focus-lost-on-removal send-inserted-by-rebuild css-send-not-clipped css-send-pill-radius css-send-radius css-send-too-narrow css-send-too-short css-send-ring-outside css-send-ring-colour css-send-primary-seam css-send-queued-no-contour css-send-queued-hover-flat css-send-queued-ring-dark gallery-send-force-lost aria-keys-enter-lost aria-keys-cmd-platform-ignored keyshortcuts-send-markup keyshortcuts-send-sync keyshortcuts-send-sync-never-removed send-icon-unchecked pill-tip-ignored pill-description-not-rendered pill-tip-not-synced pill-description-not-removed sync-send-inserts-twice sync-send-kind-ignored sync-send-pressed-ignored sync-send-label-ignored sync-send-tip-ignored sync-send-kbd-not-removed sync-send-number-kept sync-send-number-recreated sync-send-icon-ignored sync-send-leaving-keeps-cap sync-send-leaving-loses-focus
+python3 -B "$MUT/mutate.py" send-kind-unchecked send-label-optional send-tip-default-lost send-icon-default-wrong send-pressed-always send-allows-add-or-count send-cap-attr-lost send-sync-not-called send-focus-lost-on-removal send-inserted-by-rebuild css-send-not-clipped css-send-pill-radius css-send-radius css-send-too-narrow css-send-too-short css-send-ring-outside css-send-ring-colour css-send-primary-seam css-send-queued-no-contour css-send-queued-hover-flat css-send-queued-ring-dark gallery-send-force-lost aria-keys-enter-lost aria-keys-cmd-platform-ignored keyshortcuts-send-markup keyshortcuts-send-sync keyshortcuts-send-sync-never-removed send-icon-unchecked pill-tip-ignored pill-description-not-rendered pill-tip-not-synced pill-description-not-removed sync-send-inserts-twice sync-send-kind-ignored sync-send-pressed-ignored sync-send-label-ignored sync-send-tip-ignored sync-send-kbd-not-removed sync-send-number-kept sync-send-number-recreated sync-send-icon-ignored sync-send-leaving-keeps-cap sync-send-leaving-loses-focus
 ```
 
-Expected: `rows: 22, bad anchors: 0`, then every line `killed` and `rows: 22, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. The 8 row(s) of this task that name a live test (`send-cap-attr-stays`, `send-kind-not-synced`, `send-pressed-not-synced`, `send-label-not-synced`, `send-tip-not-synced`, `send-kbd-not-cleared`, `send-number-not-synced`, `send-icon-not-synced`) run in Task 8.
+Expected: `rows: 43, bad anchors: 0`, then every line `killed` and `rows: 43, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -- tests/ds-island-send.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): island end-cap send button" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css tests/ds-island-send.test.mjs
+git add -- tests/ds-island-review.test.mjs tests/ds-island-send.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): island end-cap send button" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css tests/ds-island-review.test.mjs tests/ds-island-send.test.mjs
 ```
 
 
 ## Task 3: The neutral count end-cap of the pill (`count.cap`)
 
-**Files:** Create `tests/ds-island-tally.test.mjs`; modify `app/ds-island.js`, `app/ds.css`, `app/ds-gallery.js`, `tests/ds-island.test.mjs`. **Size:** S. **Dedicated reviewer:** no.
+**Files:** Create `tests/ds-island-tally.test.mjs`; modify `app/ds-gallery.js`, `app/ds-island.js`, `app/ds.css`, `tests/ds-island-review.test.mjs`, `tests/ds-island.test.mjs`. **Size:** S. **Dedicated reviewer:** no.
 
 For «Зовні» the count is a neutral end of the PILL, not a button: `agent.count = { text, cap: true, label }` renders `<span class="ds-island__tally">N</span>` inside the pill (the whole capsule stays one button; the count has no tooltip and no focus of its own). `label` joins the accessible name of the pill («Агент: Працює, 2 коментарі чекають»). `cap` needs a label and excludes the separate `counter`. The old badge and `agent.counter` stay as they are (B2 removes the counter).
 
 `syncCount` keeps the tally node and changes its text; appearing and leaving are an insert and a removal.
 
+Also in this task: `syncCount` is exported and has a behaviour test on a fake box (the same tally node, only its text changes, equal digits write nothing, appearing and leaving are `innerHTML`).
+
 - [ ] **Step 1: Write the failing tests**
+
+**Edit 61: `tests/ds-island-review.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+import { readFileSync } from "node:fs";
+import { islandHTML, setIslandAgent, syncSend } from "../app/ds-island.js";
+import { isMacPlatform } from "../app/key-hint.js";
+```
+
+Replace with:
+
+```javascript
+import { readFileSync } from "node:fs";
+import { islandHTML, setIslandAgent, syncSend, syncCount } from "../app/ds-island.js";
+import { isMacPlatform } from "../app/key-hint.js";
+```
+
+**Edit 62: `tests/ds-island-review.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+  assert.equal(c.group.getAttribute("data-cap"), null);
+});
+```
+
+Replace with:
+
+```javascript
+  assert.equal(c.group.getAttribute("data-cap"), null);
+});
+
+test("syncCount: торець-число — той самий вузол, міняється лише текст; ті самі цифри нічого не пишуть; поява й зникнення — через `innerHTML`", () => {
+  let textWrites = 0, t = "2";
+  const node = { get textContent() { return t; }, set textContent(v) { textWrites += 1; t = v; } };
+  const b2 = { writes: 0, html: "", querySelector: () => node, set innerHTML(v) { this.writes += 1; this.html = v; } };
+  syncCount(b2, { text: 2, cap: true, label: "2 waiting" });
+  assert.deepEqual([textWrites, b2.writes], [0, 0], "те саме число — жодного запису");
+  syncCount(b2, { text: 3, cap: true, label: "3 waiting" });
+  assert.deepEqual([t, textWrites, b2.writes], ["3", 1, 0], "інше число — лише текст того самого вузла");
+  const empty = { writes: 0, html: "", querySelector: () => null, set innerHTML(v) { this.writes += 1; this.html = v; } };
+  syncCount(empty, { text: 1, cap: true, label: "1 waiting" });
+  assert.match(empty.html, /<span class="ds-island__tally">1<\/span>/, "поява — розмітка");
+  syncCount(b2, null);
+  assert.equal(b2.html, "", "зникнення — порожньо");
+  syncCount(b2, { text: 4, tone: "warn" });
+  assert.match(b2.html, /ds-badge/, "бейдж без cap — як було");
+});
+```
 
 Create `tests/ds-island-tally.test.mjs`:
 
@@ -1689,7 +2427,7 @@ test("вітрина: число «Зовні» у станах пігулки �
 });
 ```
 
-**Edit 52: `tests/ds-island.test.mjs`**
+**Edit 63: `tests/ds-island.test.mjs`**
 
 Find (exactly once):
 
@@ -1710,14 +2448,14 @@ Replace with:
 - [ ] **Step 2: Run them to see them fail**
 
 ```bash
-node --test tests/ds-island-tally.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-review.test.mjs tests/ds-island-tally.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# fail` is not 0 (measured here: `# tests 134`, `# pass 127`, `# fail 7`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
+Expected: `# fail` is not 0 (measured here: `# tests 135`, `# pass 127`, `# fail 8`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
 
 - [ ] **Step 3: Write the code**
 
-**Edit 53: `app/ds-gallery.js`**
+**Edit 64: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -1736,7 +2474,7 @@ const TALLY = { text: 2, cap: true, label: "2 comments waiting" };
 const SEND = { text: "3", label: "Send the batch: 3 edits", tip: "Send · 3" };
 ```
 
-**Edit 54: `app/ds-gallery.js`**
+**Edit 65: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -1754,7 +2492,7 @@ Replace with:
     /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */
 ```
 
-**Edit 55: `app/ds-island.js`**
+**Edit 66: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1778,7 +2516,7 @@ Replace with:
 
 ```
 
-**Edit 56: `app/ds-island.js`**
+**Edit 67: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1800,7 +2538,7 @@ const countHTML = (count) => (!count ? "" : count.cap ? `<span class="ds-island_
 const alertHTML = (alert) => (alert ? '<span class="ds-island__alert" aria-hidden="true"></span>' : "");
 ```
 
-**Edit 57: `app/ds-island.js`**
+**Edit 68: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1819,7 +2557,7 @@ Replace with:
  * край: «↑ N»; без `add`, `counter` і `count` — число несе сам торець); `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
 ```
 
-**Edit 58: `app/ds-island.js`**
+**Edit 69: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1835,14 +2573,14 @@ Replace with:
 }
 
 /** Число пігулки на місці: торець (`count.cap`) лишається тим самим вузлом, міняється лише текст; поява й зникнення — вставка й зняття. */
-function syncCount(box, count) {
+export function syncCount(box, count) {
   const tally = box.querySelector(":scope > .ds-island__tally");
   if (count?.cap && tally) { if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }
   box.innerHTML = countHTML(count);
 }
 ```
 
-**Edit 59: `app/ds-island.js`**
+**Edit 70: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -1860,7 +2598,7 @@ Replace with:
   pill.querySelector(".ds-island__alert")?.remove();
 ```
 
-**Edit 60: `app/ds.css`**
+**Edit 71: `app/ds.css`**
 
 Find (exactly once):
 
@@ -1883,38 +2621,137 @@ Replace with:
 - [ ] **Step 4: Run the tests**
 
 ```bash
-node --test tests/ds-island-tally.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-review.test.mjs tests/ds-island-tally.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# tests 134`, `# pass 134`, `# fail 0`, and no `not ok`.
+Expected: `# tests 141`, `# pass 141`, `# fail 0`, and no `not ok`.
 
 - [ ] **Step 5: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors tally-not-rendered tally-label-not-in-name tally-label-optional tally-with-counter-allowed tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding
-python3 -B "$MUT/mutate.py" tally-not-rendered tally-label-not-in-name tally-label-optional tally-with-counter-allowed tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding
+python3 -B "$MUT/mutate.py" --anchors tally-not-rendered tally-label-not-in-name tally-label-optional tally-with-counter-allowed tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding sync-count-always-rewrites sync-count-text-not-updated
+python3 -B "$MUT/mutate.py" tally-not-rendered tally-label-not-in-name tally-label-optional tally-with-counter-allowed tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding sync-count-always-rewrites sync-count-text-not-updated
 ```
 
-Expected: `rows: 9, bad anchors: 0`, then every line `killed` and `rows: 9, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. The 1 row(s) of this task that name a live test (`tally-node-replaced-live`) run in Task 8.
+Expected: `rows: 11, bad anchors: 0`, then every line `killed` and `rows: 11, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add -- tests/ds-island-tally.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): island count as a neutral end-cap of the pill" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css tests/ds-island-tally.test.mjs tests/ds-island.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): island count as a neutral end-cap of the pill" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css tests/ds-island-review.test.mjs tests/ds-island-tally.test.mjs tests/ds-island.test.mjs
 ```
 
 
 ## Task 4: The shimmer on the working word (`agent.shimmer`)
 
-**Files:** Create `tests/ds-island-shimmer.test.mjs`; modify `app/ds-island.js`, `app/island-host.js`, `app/ds.css`, `app/ds-gallery.js`. **Size:** M. **Dedicated reviewer:** no.
+**Files:** Create `tests/ds-island-shimmer.test.mjs`; modify `app/ds-gallery.js`, `app/ds-island.js`, `app/ds.css`, `app/island-host.js`, `tests/ds-island-review.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
 
 With `agent.shimmer: true` the visible word of a working state (`BUSY_STATES`: reading, thinking, working, checking, finishing, editing) is the word and its ellipsis as ONE text with the class `ds-island__w--busy`, and the width reserve contains the same words with their ellipsis (M7: the pill never changes its width; the reserve is built from the words of every state, de-duplicated). The accessible name and the live text never carry the ellipsis. The shimmer is a gradient moving in the text (`background-position`, the named exception) with a duration multiplied by `--ds-move`; the reduced-motion path is its own rule: no animation, a flat `--ds-fg-2`. The darkest point of the gradient is `--ds-fg-3`; a test checks 4.5:1 on `raised` for both colours.
 
 `swapText` gives the new word the class of the current one, so `setIslandAgent` toggles the busy class explicitly on the new visible word. `staticKey` of `island-host.js` knows `shimmer` (a flip rebuilds the island once, like a language change) and is exported for its test.
 
+Also in this task: the dark stop of the island shimmer is `--ds-fg-2`, not `--ds-fg-3`. A contrast test composites the REAL backgrounds of the pill (capsule, hover, pressed; both themes, spaces 1 to 6, contrast 0, .5, 1) and `fg-3` gave 3.2:1 on the pressed pill (`fg-2`: 5.25:1 at worst); the panel shimmer is not touched. A test pins that the reserve has no duplicate words. In `@media (forced-colors: active)` there is no gradient text, and the seams of the end-caps and the outline of the hollow end-cap are real borders (the block is the last in `ds.css`).
+
 - [ ] **Step 1: Write the failing tests**
+
+**Edit 72: `tests/ds-island-review.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+import { islandHTML, setIslandAgent, syncSend, syncCount } from "../app/ds-island.js";
+import { isMacPlatform } from "../app/key-hint.js";
+```
+
+Replace with:
+
+```javascript
+import { islandHTML, setIslandAgent, syncSend, syncCount } from "../app/ds-island.js";
+import { dsTheme, contrast } from "./_ds-eval.mjs";
+import { isMacPlatform } from "../app/key-hint.js";
+```
+
+**Edit 73: `tests/ds-island-review.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+const SRC = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
+
+```
+
+Replace with:
+
+```javascript
+const SRC = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
+const CSS = readFileSync(new URL("../app/ds.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const TOKENS = readFileSync(new URL("../app/tokens.css", import.meta.url), "utf8");
+
+```
+
+**Edit 74: `tests/ds-island-review.test.mjs`**
+
+Find (exactly once):
+
+```javascript
+  assert.match(set, /if \(agent\.description\) pill\.setAttribute\("aria-description", agent\.description\); else pill\.removeAttribute\("aria-description"\);/);
+});
+```
+
+Replace with:
+
+```javascript
+  assert.match(set, /if \(agent\.description\) pill\.setAttribute\("aria-description", agent\.description\); else pill\.removeAttribute\("aria-description"\);/);
+});
+
+/* ---- S3: контраст перелива на справжніх тлах ---- */
+const over = (bg, fg, a) => bg.map((b, i) => Math.round(b + (fg[i] - b) * a));
+test("контраст перелива: обидва кольори градієнта й рівний колір «менше руху» ≥ 4,5:1 на справжніх тлах пігулки — капсула, наведення, натиснута (обидві теми, усі простори й контрасти)", () => {
+  assert.match(CSS, /linear-gradient\(to right,var\(--ds-fg-2\) var\(--_a\),var\(--ds-fg-1\) 50%,var\(--ds-fg-2\) var\(--_b\)\)/);
+  let min = Infinity;
+  for (const space of [1, 2, 3, 4, 5, 6]) for (const c of [0, 0.5, 1]) for (const scene of ["light", "dark"]) {
+    const t = dsTheme(TOKENS, { space, contrast: c, scene });
+    const raised = t.rgb("--ds-bg-raised"), fg1 = t.rgb("--ds-fg-1");
+    const capsule = over(raised, fg1, 0.06);                                   // `--ds-hover` = fg-1 на 6 %
+    const bgs = { capsule, hover: over(capsule, fg1, 0.06), pressed: over(capsule, fg1, 0.11) };
+    for (const [bn, bg] of Object.entries(bgs)) for (const name of ["--ds-fg-2", "--ds-fg-1"]) {
+      const r = contrast(t.rgb(name), bg);
+      min = Math.min(min, r);
+      assert.ok(r >= 4.5, `space ${space} contrast ${c} ${scene} ${bn} ${name}: ${r.toFixed(2)}`);
+    }
+  }
+  assert.ok(Number.isFinite(min));
+});
+
+test("токен тла пігулки справді такий: `--ds-hover` — fg-1 на 6 %, `--ds-selected` — на 11 %, капсула — `--ds-hover` (інакше контрастний тест рахує не те)", () => {
+  assert.match(TOKENS, /--ds-hover:color-mix\(in oklch,var\(--ds-fg-1\) 6%,transparent\)/);
+  assert.match(TOKENS, /--ds-selected:color-mix\(in oklch,var\(--ds-fg-1\) 11%,transparent\)/);
+  assert.match(CSS, /\.ds-island__agent\{[^}]*background:var\(--ds-hover\)\}/);
+  assert.match(CSS, /\.ds-island__pill:is\(:hover,\[data-ds-force~="hover"\]\)\{background:var\(--ds-hover\)\}/);
+  assert.match(CSS, /\.ds-island__pill\[aria-pressed="true"\]\{background:var\(--ds-selected\)\}/);
+});
+
+/* ---- резерв: слово, яке ділять кілька станів «у роботі» ---- */
+test("резерв ширини: два стани «у роботі» з одним словом дають в резерві одне слово з трикрапкою, не два", () => {
+  const html = islandHTML({ agent: agent("idle", { shimmer: true, words: { ...WORDS, thinking: "Working" } }) });
+  const reserve = [...html.matchAll(/<span class="ds-island__w" data-reserve>([^<]*)<\/span>/g)].map((m) => m[1]);
+  assert.equal(reserve.filter((w) => w === "Working…").length, 1);
+  assert.equal(new Set(reserve).size, reserve.length, "жодного повтору в резерві");
+});
+
+/* ---- S9: forced-colors ---- */
+test("`forced-colors: active`: градієнта в тексті нема, шов торців і контур порожнього торця — справжні рамки (токен товщини, системні кольори)", () => {
+  const m = CSS.match(/@media \(forced-colors:active\)\{([\s\S]*?)\n\}/);
+  assert.ok(m, "блок forced-colors є");
+  const b = m[1];
+  assert.match(b, /\.ds-island__w--busy\{animation:none;color:CanvasText;background-image:none\}/);
+  assert.match(b, /\.ds-island__send\.ds-btn\{border-left:1px solid ButtonText\}/);
+  assert.match(b, /\.ds-island__send\.ds-btn\[aria-pressed="true"\]\{border:var\(--_edge\) solid Highlight\}/);
+  assert.match(b, /\.ds-island__tally\{border-left:1px solid ButtonText\}/);
+});
+```
 
 Create `tests/ds-island-shimmer.test.mjs`:
 
@@ -1989,7 +2826,7 @@ test("CSS: градієнт у тексті, анімація `ds-island-shimmer
   const r = CSS.match(/\.ds-island__w--busy\{([^}]*)\}/)[1];
   assert.match(r, /-webkit-background-clip:text;background-clip:text/);
   assert.match(r, /animation:ds-island-shimmer calc\(var\(--ds-d-4\) \* var\(--_beats\) \* var\(--ds-move\)\) var\(--ds-ease-in-out\) infinite/);
-  assert.match(r, /linear-gradient\(to right,var\(--ds-fg-3\) var\(--_a\),var\(--ds-fg-1\) 50%,var\(--ds-fg-3\) var\(--_b\)\)/);
+  assert.match(r, /linear-gradient\(to right,var\(--ds-fg-2\) var\(--_a\),var\(--ds-fg-1\) 50%,var\(--ds-fg-2\) var\(--_b\)\)/);
   assert.match(CSS, /@keyframes ds-island-shimmer\{to\{background-position:var\(--_to\) 0\}\}/);
 });
 
@@ -2033,14 +2870,14 @@ test("перелив — статична частина капсули: йог�
 - [ ] **Step 2: Run them to see them fail**
 
 ```bash
-node --test tests/ds-island-shimmer.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-review.test.mjs tests/ds-island-shimmer.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# fail` is not 0 (measured here: `# tests 128`, `# pass 127`, `# fail 1`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
+Expected: `# fail` is not 0 (measured here: `# tests 139`, `# pass 135`, `# fail 4`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
 
 - [ ] **Step 3: Write the code**
 
-**Edit 61: `app/ds-gallery.js`**
+**Edit 75: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -2057,7 +2894,7 @@ const SHIMMER = { shimmer: true };
 /** Примус стану на пігулці (у ній торець-число «Зовні»). */
 ```
 
-**Edit 62: `app/ds-gallery.js`**
+**Edit 76: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -2076,7 +2913,7 @@ Replace with:
     /* «Зовні»: число — нейтральний торець самої пігулки, не кнопка; вся капсула — одна кнопка */
 ```
 
-**Edit 63: `app/ds-island.js`**
+**Edit 77: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -2099,7 +2936,7 @@ const wordOf = (agent, state = agent.state) => `${agent.words[state]}${busyOf(ag
 /** Види торця капсули (`agent.send`): `primary` — світла заливка («піде зараз»), `default` — звичайна кнопка. «У черзі» — не вид, а `pressed`. */
 ```
 
-**Edit 64: `app/ds-island.js`**
+**Edit 78: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -2118,12 +2955,12 @@ function agentHTML(agent) {
     .map((w) => `<span class="ds-island__w" data-reserve>${esc(w)}</span>`).join("");
 ```
 
-**Edit 65: `app/ds-island.js`**
+**Edit 79: `app/ds-island.js`**
 
 Find (exactly once):
 
 ```javascript
-    + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
+    + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
     + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w">${esc(word)}</span></span>`
     + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
 ```
@@ -2131,12 +2968,12 @@ Find (exactly once):
 Replace with:
 
 ```javascript
-    + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
+    + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
     + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w${busyOf(agent) ? " ds-island__w--busy" : ""}">${esc(wordOf(agent))}</span></span>`
     + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
 ```
 
-**Edit 66: `app/ds-island.js`**
+**Edit 80: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -2144,6 +2981,9 @@ Find (exactly once):
  * Острівець. `agent` — `{ state, words, name, live, key, intro, pressed, count, alert, add, attrs }` або `null` (лише
  * інструменти): `words` — слово для кожного стану мови (усі тримають ширину), `name` — назва панелі («Агент»), `live` —
  * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
+ * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
+ * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
+ * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
 ```
 
 Replace with:
@@ -2153,9 +2993,13 @@ Replace with:
  * інструменти): `words` — слово для кожного стану мови (усі тримають ширину; з `shimmer: true` слова станів `BUSY_STATES` ідуть із трикрапкою
  * під одним переливом, і в резерві теж зі нею — ширина пігулки не залежить від стану, М7), `name` — назва панелі («Агент»), `live` —
  * повний текст стану для читача екрана, `key` — ключ годинника марки (за замовчуванням `island`), `count` —
+ * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
+ * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `tip` і `description` — підказка пігулки (`data-tip`, типово `name`) і її довгий опис
+ * (`aria-description`; без нього атрибута нема): обидва `setIslandAgent` міняє на місці; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
+ * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
 ```
 
-**Edit 67: `app/ds-island.js`**
+**Edit 81: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -2176,7 +3020,7 @@ Replace with:
   const pill = island.querySelector(".ds-island__pill");
 ```
 
-**Edit 68: `app/ds.css`**
+**Edit 82: `app/ds.css`**
 
 Find (exactly once):
 
@@ -2191,16 +3035,39 @@ Replace with:
 .ds-island__w[data-reserve]{visibility:hidden}
 /* перелив слова «у роботі» (`agent.shimmer`): один на слово разом із трикрапкою, без окремої анімації крапок. Рухається лише градієнт у тексті
    (`background-position`, як перелив чату в `agent-mode.css`): розкладки він не чіпає. Тривалість × `--ds-move`: без руху — не йде; «менше руху» —
-   рівний колір `fg-2`, без градієнта. Найтемніша точка перелива (`fg-3` на `raised`) тримає 4,5:1 — тест із токенів. */
+   рівний колір `fg-2`, без градієнта. Найтемніша точка перелива — `fg-2` (`fg-3` на справжньому тлі пігулки — капсула, наведення, натиснута — давав 3,2:1): 4,5:1 на всіх трьох тлах, тест із токенів. */
 .ds-island__w--busy{--_a:30%;--_b:70%;--_span:250%;--_from:100%;--_to:-50%;--_beats:7;color:transparent;-webkit-background-clip:text;background-clip:text;
-  background-image:linear-gradient(to right,var(--ds-fg-3) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-3) var(--_b));background-size:var(--_span) 100%;
+  background-image:linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-2) var(--_b));background-size:var(--_span) 100%;
   background-position:var(--_from) 0;animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats) * var(--ds-move)) var(--ds-ease-in-out) infinite}
 @keyframes ds-island-shimmer{to{background-position:var(--_to) 0}}
 @media (prefers-reduced-motion:reduce){.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-image:none}}
 .ds-island__count{display:contents}
 ```
 
-**Edit 69: `app/island-host.js`**
+**Edit 83: `app/ds.css`**
+
+Find (exactly once):
+
+```css
+.ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
+```
+
+Replace with:
+
+```css
+.ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
+
+/* Посилені кольори системи (`forced-colors`): градієнта в тексті нема (колір дає система), а що трималось на тіні й заливці — справжні рамки: шов торців
+   (число «Зовні» і кнопка надсилання) і контур порожнього торця «у черзі» */
+@media (forced-colors:active){
+  .ds-island__w--busy{animation:none;color:CanvasText;background-image:none}
+  .ds-island__send.ds-btn{border-left:1px solid ButtonText}
+  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) solid Highlight}
+  .ds-island__tally{border-left:1px solid ButtonText}
+}
+```
+
+**Edit 84: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -2221,32 +3088,32 @@ export const staticKey = (agent) => JSON.stringify([agent.name, agent.add?.label
 - [ ] **Step 4: Run the tests**
 
 ```bash
-node --test tests/ds-island-shimmer.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-review.test.mjs tests/ds-island-shimmer.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# tests 140`, `# pass 140`, `# fail 0`, and no `not ok`.
+Expected: `# tests 151`, `# pass 151`, `# fail 0`, and no `not ok`.
 
 - [ ] **Step 5: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors shimmer-busy-list-short shimmer-ellipsis-lost shimmer-ignores-flag shimmer-in-every-state shimmer-reserve-not-deduped shimmer-reserve-no-ellipsis shimmer-visible-class-lost shimmer-in-accessible-name shimmer-class-not-toggled shimmer-word-without-ellipsis shimmer-host-key-blind css-shimmer-ignores-motion css-shimmer-reduced-colour css-shimmer-reduced-still-animated
-python3 -B "$MUT/mutate.py" shimmer-busy-list-short shimmer-ellipsis-lost shimmer-ignores-flag shimmer-in-every-state shimmer-reserve-not-deduped shimmer-reserve-no-ellipsis shimmer-visible-class-lost shimmer-in-accessible-name shimmer-class-not-toggled shimmer-word-without-ellipsis shimmer-host-key-blind css-shimmer-ignores-motion css-shimmer-reduced-colour css-shimmer-reduced-still-animated
+python3 -B "$MUT/mutate.py" --anchors shimmer-busy-list-short shimmer-ellipsis-lost shimmer-ignores-flag shimmer-in-every-state shimmer-reserve-not-deduped shimmer-reserve-no-ellipsis shimmer-visible-class-lost shimmer-in-accessible-name shimmer-class-not-toggled shimmer-word-without-ellipsis shimmer-host-key-blind css-shimmer-ignores-motion css-shimmer-reduced-colour css-shimmer-reduced-still-animated shimmer-dark-stop-fg3 forced-colors-shimmer-gradient forced-colors-send-seam forced-colors-hollow-outline forced-colors-tally-seam
+python3 -B "$MUT/mutate.py" shimmer-busy-list-short shimmer-ellipsis-lost shimmer-ignores-flag shimmer-in-every-state shimmer-reserve-not-deduped shimmer-reserve-no-ellipsis shimmer-visible-class-lost shimmer-in-accessible-name shimmer-class-not-toggled shimmer-word-without-ellipsis shimmer-host-key-blind css-shimmer-ignores-motion css-shimmer-reduced-colour css-shimmer-reduced-still-animated shimmer-dark-stop-fg3 forced-colors-shimmer-gradient forced-colors-send-seam forced-colors-hollow-outline forced-colors-tally-seam
 ```
 
-Expected: `rows: 14, bad anchors: 0`, then every line `killed` and `rows: 14, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. The 1 row(s) of this task that name a live test (`shimmer-class-not-toggled-live`) run in Task 8.
+Expected: `rows: 19, bad anchors: 0`, then every line `killed` and `rows: 19, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add -- tests/ds-island-shimmer.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): shimmer on the working word of the island" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css app/island-host.js tests/ds-island-shimmer.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): shimmer on the working word of the island" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css app/island-host.js tests/ds-island-review.test.mjs tests/ds-island-shimmer.test.mjs
 ```
 
 
 ## Task 5: The top section of the island and its reveal (`topHTML`, `setIslandTop`)
 
-**Files:** Create `tests/_fake-island.mjs`, `tests/ds-island-top.test.mjs`; modify `app/ds-island.js`, `app/ds.css`, `app/ds-gallery.js`. **Size:** L. **Dedicated reviewer:** no.
+**Files:** Create `tests/_fake-island.mjs`, `tests/ds-island-top-review.test.mjs`, `tests/ds-island-top.test.mjs`; modify `app/ds-gallery.js`, `app/ds-island.js`, `app/ds.css`. **Size:** L. **Dedicated reviewer:** no.
 
 `islandHTML({ topHTML })` puts a `.ds-island__top` section first and `data-top="open"` on the root; the island is then full size (`--_top-w`, a fixed private width: a `%` would be cyclic) and its row is centred under the section. `setIslandTop(island, content, env)` opens (`content`: a markup string or a node, which is re-hung, not recreated) and closes (`content === null`) the section on the same node and returns `{ animations, done }` (`env` is required, `{}` is fine: `scale`, `setTimeout`, `clearTimeout` and the media query of `canMove` come from it).
 
@@ -2255,6 +3122,8 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - **Reduced motion** (`canMove` false): only the fade. **Hidden tab or no `animate`:** the final state at once.
 - **Interrupted:** a newer call supersedes the older one without touching the DOM; the new animation starts from the computed `clip-path` and opacity when the old one still runs. The end state is set by `settle` (it cancels every animation, and on close removes the section and `data-top`), called from `Promise.allSettled(finished)` AND from a fallback timer; a stale `settle` never runs (a generation counter). Nothing is held by `fill` on open.
 - The fake DOM of `tests/_fake-island.mjs` (animations, boxes, timers) lets node tests prove all of this without a browser; the real thing is checked live in Task 8.
+
+Also in this task (review): **equal content is never re-inserted** (the same node already the only child, or the same string as last time, is a no-op; a re-render would reset a field and its focus; the memory is `run.html`, forgotten by a node and by a new section; a caller with a stateful form passes a NODE, because an equal string keeps whatever the user typed); **a failing `animate` does not break the island**: only the `animate` calls are guarded (a wrapper throws `AnimateFailed`, any other error goes on), whatever was created is cancelled, the cause is reported to `env.reportError` (in the browser `window.reportError`; a failing report does not matter) and `settle` puts the final state at once; and the **order in a frame** is stated in the doc comment: first `setIslandAgent`, then `setIslandTop`. `tests/ds-island-top-review.test.mjs` proves all three (the fake island counts every `innerHTML` and `replaceChildren`, and can make the Nth `animate` throw).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2280,7 +3149,7 @@ class Anim {
 class El {
   constructor(doc, cls = "", layout = null) {
     this.ownerDocument = doc; this.className = cls; this.layout = layout; this.attrs = new Map(); this.children = []; this.parent = null;
-    this.style = { display: "" }; this.anims = []; this.html = ""; this.computed = {};
+    this.style = { display: "" }; this.anims = []; this.html = ""; this.computed = {}; this.puts = 0;
   }
   get isTop() { return this.className === "ds-island__top"; }
   getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
@@ -2294,19 +3163,24 @@ class El {
   prepend(el) { el.parent = this; this.children.unshift(el); }
   append(el) { el.parent = this; this.children.push(el); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
-  replaceChildren(...nodes) { this.html = ""; this.nodes = nodes; }
-  set innerHTML(v) { this.html = String(v); this.nodes = []; }
+  replaceChildren(...nodes) { this.html = ""; this.nodes = nodes; this.puts += 1; }
+  get childNodes() { return this.nodes ?? []; }
+  get firstChild() { return this.nodes?.[0] ?? null; }
+  set innerHTML(v) { this.html = String(v); this.nodes = []; this.puts += 1; }
   get innerHTML() { return this.html; }
   contains(el) { return el === this || this.children.some((c) => c.contains(el)) || (this.nodes ?? []).some((n) => n === el); }
   focus() { this.ownerDocument.activeElement = this; }
-  animate(frames, opts) { const a = new Anim(this, frames, opts); this.anims.push(a); this.ownerDocument.all.push(a); return a; }
+  animate(frames, opts) {
+    const d = this.ownerDocument;
+    if (d.throwAt !== undefined && d.calls++ === d.throwAt) throw new TypeError("bad keyframes");   // `throwAt` — номер виклику `animate`, що кидає (за всіма вузлами разом)
+    const a = new Anim(this, frames, opts); this.anims.push(a); this.ownerDocument.all.push(a); return a; }
   getBoundingClientRect() { return this.layout ? this.layout(this) : rect(0, 0, 0, 0); }
 }
 
 /** @returns {{ island, row, agent, tools, doc, env, anims, tick, big }} */
 export function fakeIsland({ hidden = false, move = 1, scale = 1 } = {}) {
   const timers = [];
-  const doc = { hidden, activeElement: null, all: [], defaultView: null, createElement: () => new El(doc, "") };   // секцію не міряють — розкладки їй не треба
+  const doc = { hidden, activeElement: null, all: [], calls: 0, throwAt: undefined, defaultView: null, createElement: () => new El(doc, "") };   // секцію не міряють — розкладки їй не треба
   let island;
   const big = () => island.attrs.has("data-top") && !(island.children.find((c) => c.isTop)?.style.display === "none");
   const pick = (name) => () => (big() ? BIG[name] : SMALL[name]);
@@ -2323,6 +3197,168 @@ export function fakeIsland({ hidden = false, move = 1, scale = 1 } = {}) {
   const tick = () => { for (const t of timers) if (!t.dead && !t.ran) { t.ran = true; t.fn(); } };
   return { island, row, agent, tools, doc, env, anims: () => doc.all, tick, timers };
 }
+```
+
+Create `tests/ds-island-top-review.test.mjs`:
+
+```javascript
+/* Верхня секція острівця, етап B1, після ревʼю: однаковий вміст не вставляється вдруге (I3), створення анімацій, що кидає, не лишає острівець на півдорозі (S1),
+   порядок у кадрі «спершу `setIslandAgent`, потім `setIslandTop`» (S2). Підробний острівець — `_fake-island.mjs` (лічильник `puts` рахує `innerHTML` і `replaceChildren`). */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { setIslandTop } from "../app/ds-island.js";
+import { fakeIsland } from "./_fake-island.mjs";
+
+const topOf = (f) => f.island.children.find((c) => c.className === "ds-island__top");
+const settled = async (f, ...runs) => { for (const r of runs) r.animations.forEach((x) => x.finish()); await Promise.all(runs.map((r) => r.done)); };
+
+/* ---- I3 ---- */
+test("той самий рядок, що й востаннє: нічого не вставляється (жодного `innerHTML`), вузол секції той самий", async () => {
+  const f = fakeIsland();
+  await settled(f, setIslandTop(f.island, "<input>", f.env));
+  const t = topOf(f), puts = t.puts;
+  assert.equal(puts, 1);
+  const again = setIslandTop(f.island, "<input>", f.env);
+  assert.equal(t.puts, puts, "рядок той самий — без вставки");
+  assert.equal(topOf(f), t);
+  await again.done;
+  const next = setIslandTop(f.island, "<b>other</b>", f.env);
+  assert.equal(t.puts, puts + 1, "інший рядок — вставлено");
+  assert.equal(t.html, "<b>other</b>");
+  await next.done;
+});
+
+test("той самий вузол уже стоїть у секції: нічого (жодного `replaceChildren`), фокус усередині вузла лишається", async () => {
+  const f = fakeIsland();
+  const node = { name: "composer" };
+  await settled(f, setIslandTop(f.island, node, f.env));
+  const t = topOf(f), puts = t.puts;
+  f.doc.activeElement = node;                       // фокус у полі, що живе всередині вузла
+  const again = setIslandTop(f.island, node, f.env);
+  assert.equal(t.puts, puts, "вузол той самий — без `replaceChildren`");
+  assert.equal(f.doc.activeElement, node, "фокус не втрачено");
+  await again.done;
+  const other = { name: "other" };
+  await setIslandTop(f.island, other, f.env).done;
+  assert.deepEqual(t.nodes, [other]);
+  assert.equal(t.puts, puts + 1);
+});
+
+test("рядок, потім вузол, потім той самий рядок знову: кожна зміна вставляється, повтор — ні (памʼять «останнього рядка» скидається вузлом)", async () => {
+  const f = fakeIsland();
+  await settled(f, setIslandTop(f.island, "s", f.env));
+  const t = topOf(f);
+  const node = { name: "n" };
+  await setIslandTop(f.island, node, f.env).done;
+  assert.deepEqual(t.nodes, [node]);
+  const p = t.puts;
+  await setIslandTop(f.island, "s", f.env).done;
+  assert.equal(t.puts, p + 1, "після вузла той самий рядок — це вже зміна");
+  assert.equal(t.html, "s");
+});
+
+test("закрили й відкрили знову тим самим рядком: нова секція отримує вміст (памʼять не переживає знятої секції)", async () => {
+  const f = fakeIsland();
+  await settled(f, setIslandTop(f.island, "same", f.env));
+  await settled(f, setIslandTop(f.island, null, f.env));
+  assert.equal(topOf(f), undefined);
+  await settled(f, setIslandTop(f.island, "same", f.env));
+  assert.equal(topOf(f).html, "same");
+});
+
+test("відкрито й спокійно, той самий рядок: жодних анімацій, `done` виконано", async () => {
+  const f = fakeIsland();
+  await settled(f, setIslandTop(f.island, "x", f.env));
+  const r = setIslandTop(f.island, "x", f.env);
+  assert.deepEqual(r.animations, []);
+  await r.done;
+});
+
+test("повернення фокуса в острівець після закриття — справа B2 (`B2 must do` у плані): сам `setIslandTop` фокус не повертає, а лише не відбирає його в активного елемента поза секцією", async () => {
+  const f = fakeIsland();
+  await settled(f, setIslandTop(f.island, "x", f.env));
+  const outside = { name: "outside" }; f.doc.activeElement = outside;
+  await settled(f, setIslandTop(f.island, null, f.env));
+  assert.equal(f.doc.activeElement, outside);
+});
+
+/* ---- S1 ---- */
+test("`animate` кидає при кожному з викликів (острівець, секція, діти): без винятку назовні, створене скасовано, кінцевий стан поставлено одразу", async () => {
+  for (const mode of ["open", "close"]) {
+    for (let at = 0; at < 4; at += 1) {
+      const f = fakeIsland();
+      let r0;
+      if (mode === "close") { r0 = setIslandTop(f.island, "x", f.env); await settled(f, r0); }
+      f.doc.calls = 0; f.doc.throwAt = at;
+      let r;
+      assert.doesNotThrow(() => { r = setIslandTop(f.island, mode === "open" ? "x" : null, f.env); }, `${mode} #${at}`);
+      await r.done;
+      assert.ok(f.anims().every((x) => x.playState === "idle"), `${mode} #${at}: жодної живої анімації`);
+      assert.equal(r.animations.length, 0, `${mode} #${at}: список порожній`);
+      if (mode === "open") { assert.equal(f.island.getAttribute("data-top"), "open"); assert.equal(topOf(f).html, "x"); }
+      else { assert.equal(f.island.getAttribute("data-top"), null); assert.equal(topOf(f), undefined); }
+      f.doc.throwAt = undefined;
+      await settled(f, setIslandTop(f.island, mode === "open" ? null : "again", f.env));   // і далі працює
+    }
+  }
+});
+
+/* ---- S2 ---- */
+test("порядок у кадрі описано в коді: «спершу `setIslandAgent`, потім `setIslandTop`»; `setIslandAgent` секції не торкається", () => {
+  const src = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
+  assert.match(src, /СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop`/);
+  const from = src.indexOf("export function setIslandAgent(");
+  const body = src.slice(from, src.indexOf("\n}\n", from));
+  assert.ok(body.length > 200);
+  assert.doesNotMatch(body, /data-top|ds-island__top|setIslandTop/);
+});
+
+/* ---- відкриття, що перенацілюється посеред руху (ревʼю: мутація лишалась живою) ---- */
+test("повторне відкриття посеред руху веде від поточної вирізки (computed), а не від малої рамки; без поточної — від малої", async () => {
+  const f = fakeIsland();
+  const a = setIslandTop(f.island, "one", f.env);
+  f.island.computed.clipPath = "inset(40px 30px 0px 30px round 18px)";
+  const b = setIslandTop(f.island, "two", f.env);
+  assert.equal(b.animations[0].frames[0].clipPath, "inset(40px 30px 0px 30px round 18px)", "від того, що видно зараз");
+  await settled(f, a, b);
+  const g = fakeIsland();
+  const c = setIslandTop(g.island, "one", g.env);
+  assert.match(c.animations[0].frames[0].clipPath, /^inset\(100px 90px 0px 90px round 18px\)$/, "без поточної — від малої рамки");
+  await settled(g, c);
+});
+
+test("помилка, що не з `animate`, не ховається: її бачить викликач (не втрачається під виглядом «анімація не вдалась»)", () => {
+  const f = fakeIsland();
+  const measure = f.island.getBoundingClientRect.bind(f.island);
+  let calls = 0;
+  f.island.getBoundingClientRect = () => { if (++calls > 1) throw new RangeError("не з animate"); return measure(); };   // перший вимір — до анімацій, другий — усередині створення
+  assert.throws(() => setIslandTop(f.island, "x", f.env), /не з animate/);
+});
+
+test("збій `animate` не мовчить: причина йде в `env.reportError`, стан усе одно доведено до кінця; збій самого звіту стан не ламає", async () => {
+  const f = fakeIsland();
+  const reported = [];
+  f.doc.throwAt = 0; f.doc.calls = 0;
+  const r = setIslandTop(f.island, "x", { ...f.env, reportError: (e) => reported.push(e) });
+  await r.done;
+  assert.equal(reported.length, 1);
+  assert.ok(reported[0] instanceof TypeError && /bad keyframes/.test(reported[0].message), "причина — справжня помилка animate");
+  assert.equal(f.island.getAttribute("data-top"), "open");
+  const g = fakeIsland();
+  g.doc.throwAt = 0; g.doc.calls = 0;
+  const q = setIslandTop(g.island, "y", { ...g.env, reportError: () => { throw new Error("звіт зламався"); } });
+  await q.done;
+  assert.equal(g.island.getAttribute("data-top"), "open");
+});
+
+test("рівний рядок лишає ручні зміни поля, тож стан, що живе в полях, передають вузлом, а не рядком (правило викликача; тест показує, що рядок справді не вставляється вдруге)", async () => {
+  const f = fakeIsland();
+  await settled(f, setIslandTop(f.island, "<input>", f.env));
+  const t = topOf(f), p = t.puts;
+  await setIslandTop(f.island, "<input>", f.env).done;
+  assert.equal(t.puts, p);
+});
 ```
 
 Create `tests/ds-island-top.test.mjs`:
@@ -2586,7 +3622,7 @@ test("вихідний код: рух лише через `canMove`, `duration`,
   assert.doesNotMatch(f, /(^|[^.\w])setTimeout\(|clearTimeout\(/, "таймери — лише з середовища");
   assert.match(f, /Promise\.allSettled\(anims\.map\(\(a\) => a\.finished\)\)\.then\(\(\) => settle\(\)\);/);
   assert.match(f, /if \(!superseded && run\.gen !== gen\) return;/);
-  const opening = f.slice(f.indexOf("if (open) {\n    let top = top0;"), f.indexOf("} else {\n    const top = top0;"));
+  const opening = f.slice(f.indexOf("if (open) {\n      let top = top0;"), f.indexOf("} else {\n      const top = top0;"));
   assert.ok(opening.length > 200);
   assert.doesNotMatch(opening, /fill: "forwards"/, "відкриття нічого не тримає");
 });
@@ -2606,14 +3642,14 @@ test("вітрина: острівець із верхньою секцією �
 - [ ] **Step 2: Run them to see them fail**
 
 ```bash
-node --test tests/ds-island-top.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# fail` is not 0 (measured here: `# tests 128`, `# pass 127`, `# fail 1`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
+Expected: `# fail` is not 0 (measured here: `# tests 129`, `# pass 127`, `# fail 2`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
 
 - [ ] **Step 3: Write the code**
 
-**Edit 70: `app/ds-gallery.js`**
+**Edit 85: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -2631,7 +3667,7 @@ Replace with:
     /* слова «у роботі» — з трикрапкою під одним переливом (`shimmer`); резерв ширини несе їх теж */
 ```
 
-**Edit 71: `app/ds-island.js`**
+**Edit 86: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -2649,7 +3685,7 @@ import { swapText, rise, duration, cssCurve, canMove } from "./motion.js";
 import { agentMarkSlot, mountMarks } from "./agent-mark.js";
 ```
 
-**Edit 72: `app/ds-island.js`**
+**Edit 87: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -2679,7 +3715,7 @@ export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabe
     + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
 ```
 
-**Edit 73: `app/ds-island.js`**
+**Edit 88: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -2704,6 +3740,10 @@ export function topClip(inner, outer, radius) {
 
 const TOP_RUNS = new WeakMap();
 
+/** Помилка створення анімації (`animate` кинув): `setIslandTop` її ловить, усе інше пропускає. */
+class AnimateFailed extends Error {}
+const play = (el, frames, opts) => { try { return el.animate(frames, opts); } catch (e) { throw new AnimateFailed(e?.message, { cause: e }); } };
+
 /**
  * Верхня секція острівця на місці (`content`: рядок розмітки, вузол — його перепідвішують, а не перестворюють, — або `null` — закрити).
  * Нічого не перебудовується: острівець, марка й жива область ті самі, секція зʼявляється й зникає вставкою й зняттям.
@@ -2716,11 +3756,13 @@ const TOP_RUNS = new WeakMap();
  * Перерване (відкрив → закрив → відкрив) веде з видимого місця: початок маски — поточний `clip-path`, прозорість — поточна. Кінцевий вигляд ставимо
  * САМІ, не покладаємось на `fill` чи `finished`: `settle` знімає всі анімації й у закритті прибирає секцію й `data-top`; він іде від `finished`
  * усіх анімацій (`allSettled`: скасована теж кінець) і від запасного таймера. Новіший виклик знімає попередній, не чіпаючи DOM.
+ * Порядок у кадрі: СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop` — друга міряє місця дітей ряду, а перша їх міняє (торець зʼявляється, слово змінюється);
+ * навпаки ковзання дітей поїхало б до застарілого місця. `setIslandAgent` секції не торкається (тест).
  * Повертає `{ animations, done }`: `done` виконується, коли кінцевий вигляд поставлено (чи виклик витіснено новішим).
  */
 export function setIslandTop(island, content, env) {
   const doc = island.ownerDocument, win = doc.defaultView;
-  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null };
+  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null, html: null };
   TOP_RUNS.set(island, run);
   const row = island.querySelector(":scope > .ds-island__row");
   const kids = [...row.children];
@@ -2739,7 +3781,19 @@ export function setIslandTop(island, content, env) {
   run.finish = null;
   prev?.(true);                                           // попередній виклик: анімації знято, «готово» виконано, DOM не чіпаємо
 
-  const put = (top) => { if (typeof content === "string") top.innerHTML = content; else top.replaceChildren(content); };
+  /* Однакового вмісту не вставляємо вдруге: той самий вузол уже стоїть — нічого; той самий рядок, що й востаннє, — нічого (інакше `innerHTML` скинув би введене
+     в полі секції й зіпсував фокус). Новий рядок чи інший вузол — міняємо; `run.html` — що вставлено рядком востаннє (нова чи знята секція — нічого). */
+  const put = (top) => {
+    if (typeof content === "string") {
+      if (run.html === content) return;
+      top.innerHTML = content;
+      run.html = content;
+    } else {
+      if (top.childNodes.length === 1 && top.firstChild === content) return;
+      top.replaceChildren(content);
+      run.html = null;
+    }
+  };
   let resolve;
   const done = new Promise((r) => { resolve = r; });
   if (open && settled && top0) { put(top0); resolve(); return { animations: [], done }; }   // уже відкрито: лише вміст, без руху
@@ -2752,43 +3806,53 @@ export function setIslandTop(island, content, env) {
   const ms3 = duration(3, scale), ms2 = duration(2, scale);
   const later = env.setTimeout ?? win.setTimeout.bind(win), cancelLater = env.clearTimeout ?? win.clearTimeout.bind(win);
   const anims = [];
+  const report = env.reportError ?? win.reportError?.bind(win);
   /* Діти ряду доїжджають на поміряну різницю `dx` (не на число): відкриття — із попереднього місця до природного, закриття — до нового й там лишаються. */
   const glide = (dxOf, forward) => kids.forEach((k, i) => {
     const dx = dxOf(k, i);
     if (Math.abs(dx) < 0.5) return;
-    anims.push(k.animate(forward ? [{ transform: "none" }, { transform: `translateX(${dx}px)` }] : [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
+    anims.push(play(k, forward ? [{ transform: "none" }, { transform: `translateX(${dx}px)` }] : [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
       { duration: ms3, easing: cssCurve("out"), ...(forward ? { fill: "forwards" } : {}) }));
   });
 
-  if (open) {
-    let top = top0;
-    if (!top) { top = doc.createElement("div"); top.className = "ds-island__top"; island.prepend(top); }
-    put(top);
-    island.setAttribute("data-top", "open");
-    if (animated) {
-      if (move) {
-        anims.push(island.animate([{ clipPath: clip0 !== "none" ? clip0 : topClip(frame0, island.getBoundingClientRect(), radius) }, { clipPath: `inset(0px round ${radius})` }],
-          { duration: ms3, easing: cssCurve("out") }));
-        glide((k, i) => kids0[i].left - k.getBoundingClientRect().left, false);
+  /* Анімацію можна не створити (кидає `animate`: некоректні кадри, зламаний вузол): тоді що встигло створитись — скасовуємо, а кінцевий вигляд ставить `settle`
+     нижче, так само як без руху. Через `animate` виклик не кидає назовні й не лишає острівець на півдорозі; будь-яка інша помилка йде далі. */
+  try {
+    if (open) {
+      let top = top0;
+      if (!top) { top = doc.createElement("div"); top.className = "ds-island__top"; island.prepend(top); run.html = null; }
+      put(top);
+      island.setAttribute("data-top", "open");
+      if (animated) {
+        if (move) {
+          anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : topClip(frame0, island.getBoundingClientRect(), radius) }, { clipPath: `inset(0px round ${radius})` }],
+            { duration: ms3, easing: cssCurve("out") }));
+          glide((k, i) => kids0[i].left - k.getBoundingClientRect().left, false);
+        }
+        anims.push(play(top, [{ opacity: fade0 ?? 0 }, { opacity: 1 }], { duration: ms3, easing: cssCurve("out") }));
       }
-      anims.push(top.animate([{ opacity: fade0 ?? 0 }, { opacity: 1 }], { duration: ms3, easing: cssCurve("out") }));
+    } else {
+      const top = top0;
+      const active = top.contains(doc.activeElement) ? doc.activeElement : null;
+      let small = frame0, kids1 = kids0;
+      if (animated) {
+        top.style.display = "none"; island.removeAttribute("data-top");
+        small = island.getBoundingClientRect(); kids1 = kids.map((k) => k.getBoundingClientRect());
+        top.style.display = ""; island.setAttribute("data-top", "closing");
+        if (active && doc.activeElement !== active) active.focus({ preventScroll: true });
+        if (move) {
+          anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : `inset(0px round ${radius})` }, { clipPath: topClip(small, frame0, radius) }],
+            { duration: ms3, easing: cssCurve("inOut"), fill: "forwards" }));
+          glide((k, i) => kids1[i].left - kids0[i].left, true);
+        }
+        anims.push(play(top, [{ opacity: fade0 ?? 1 }, { opacity: 0 }], { duration: ms2, easing: cssCurve("in"), fill: "forwards" }));
+      } else island.setAttribute("data-top", "closing");
     }
-  } else {
-    const top = top0;
-    const active = top.contains(doc.activeElement) ? doc.activeElement : null;
-    let small = frame0, kids1 = kids0;
-    if (animated) {
-      top.style.display = "none"; island.removeAttribute("data-top");
-      small = island.getBoundingClientRect(); kids1 = kids.map((k) => k.getBoundingClientRect());
-      top.style.display = ""; island.setAttribute("data-top", "closing");
-      if (active && doc.activeElement !== active) active.focus({ preventScroll: true });
-      if (move) {
-        anims.push(island.animate([{ clipPath: clip0 !== "none" ? clip0 : `inset(0px round ${radius})` }, { clipPath: topClip(small, frame0, radius) }],
-          { duration: ms3, easing: cssCurve("inOut"), fill: "forwards" }));
-        glide((k, i) => kids1[i].left - kids0[i].left, true);
-      }
-      anims.push(top.animate([{ opacity: fade0 ?? 1 }, { opacity: 0 }], { duration: ms2, easing: cssCurve("in"), fill: "forwards" }));
-    } else island.setAttribute("data-top", "closing");
+  } catch (e) {
+    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна
+    try { report?.(e.cause ?? e); } catch { /* звіт не мусить ламати кінцевий стан */ }     // збій анімації не мовчить: причина — у `reportError` середовища (у браузері `window.reportError`)
+    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }
+    anims.length = 0;
   }
 
   run.anims = anims;
@@ -2811,7 +3875,7 @@ export function setIslandTop(island, content, env) {
 }
 ```
 
-**Edit 74: `app/ds.css`**
+**Edit 89: `app/ds.css`**
 
 Find (exactly once):
 
@@ -2834,32 +3898,32 @@ Replace with:
 - [ ] **Step 4: Run the tests**
 
 ```bash
-node --test tests/ds-island-top.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs tests/ds-island.test.mjs tests/island.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: `# tests 148`, `# pass 148`, `# fail 0`, and no `not ok`.
+Expected: `# tests 160`, `# pass 160`, `# fail 0`, and no `not ok`.
 
 - [ ] **Step 5: Mutations** (script and table: Appendix A)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square
-python3 -B "$MUT/mutate.py" topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square
+python3 -B "$MUT/mutate.py" --anchors topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost top-report-dropped top-report-cause-lost top-report-throw-breaks-state top-cause-not-kept
+python3 -B "$MUT/mutate.py" topclip-sides-swapped topclip-negative-kept top-attr-lost top-open-mask-flat top-open-restarts-from-small top-open-no-glide top-close-no-measure top-close-no-fill top-close-fade-curve top-close-focus-lost top-reduced-path-ignored top-hidden-tab-animates top-scale-ignored top-stale-settle-runs top-close-keeps-section top-close-keeps-attr top-animations-not-cancelled top-no-fallback-timer top-waits-for-all-finished top-reopen-rebuilds top-close-nothing-animates top-node-recreated css-top-width-percent css-top-row-not-centred css-top-radius-square top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost top-report-dropped top-report-cause-lost top-report-throw-breaks-state top-cause-not-kept
 ```
 
-Expected: `rows: 25, bad anchors: 0`, then every line `killed` and `rows: 25, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. The 4 row(s) of this task that name a live test (`top-hidden-tab-animates-live`, `top-reduced-path-ignored-live`, `top-animations-not-cancelled-live`, `top-stale-settle-runs-live`) run in Task 8.
+Expected: `rows: 40, bad anchors: 0`, then every line `killed` and `rows: 40, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -- tests/_fake-island.mjs tests/ds-island-top.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): island top section with the reveal motion" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css tests/_fake-island.mjs tests/ds-island-top.test.mjs
+git add -- tests/_fake-island.mjs tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(ds): island top section with the reveal motion" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-gallery.js app/ds-island.js app/ds.css tests/_fake-island.mjs tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs
 ```
 
 
 ## Task 6: Menu items of type `radio` and a menu `side`; the group and the menu trigger of the island
 
-**Files:** Create `tests/ds-menu-radio.test.mjs`, `tests/island-b1-group.test.mjs`; modify `app/ds-menu.js`, `app/island.js`, `app/ds.css`, `app/ds-gallery.js`. **Size:** M. **Dedicated reviewer:** no.
+**Files:** Create `tests/ds-menu-radio.test.mjs`, `tests/island-b1-group.test.mjs`; modify `app/ds-gallery.js`, `app/ds-menu.js`, `app/ds.css`, `app/island.js`. **Size:** M. **Dedicated reviewer:** no.
 
 The mode menu of the island (Element, Text, Several, Area and «Заморозити сторінку») needs two things the design-system menu lacks.
 
@@ -3012,7 +4076,7 @@ Expected: `# fail` is not 0 (measured here: `# tests 118`, `# pass 116`, `# fail
 
 - [ ] **Step 3: Write the code**
 
-**Edit 75: `app/ds-gallery.js`**
+**Edit 90: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -3037,7 +4101,7 @@ const MODE_ITEMS = [
 const PAL_GROUPS = [
 ```
 
-**Edit 76: `app/ds-gallery.js`**
+**Edit 91: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -3055,7 +4119,7 @@ Replace with:
     { component: "tooltip", variant: "plain", state: "rest", html: tipHTML({ text: "Inspect" }) },
 ```
 
-**Edit 77: `app/ds-menu.js`**
+**Edit 92: `app/ds-menu.js`**
 
 Find (exactly once):
 
@@ -3076,7 +4140,7 @@ const ITEMS = '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"
 
 ```
 
-**Edit 78: `app/ds-menu.js`**
+**Edit 93: `app/ds-menu.js`**
 
 Find (exactly once):
 
@@ -3099,7 +4163,7 @@ Replace with:
     + (it.disabled ? ' aria-disabled="true"' : "")
 ```
 
-**Edit 79: `app/ds-menu.js`**
+**Edit 94: `app/ds-menu.js`**
 
 Find (exactly once):
 
@@ -3137,7 +4201,7 @@ export function radioChecks(list, picked) {
 }
 ```
 
-**Edit 80: `app/ds-menu.js`**
+**Edit 95: `app/ds-menu.js`**
 
 Find (exactly once):
 
@@ -3155,7 +4219,7 @@ Replace with:
  */
 ```
 
-**Edit 81: `app/ds-menu.js`**
+**Edit 96: `app/ds-menu.js`**
 
 Find (exactly once):
 
@@ -3176,7 +4240,7 @@ Replace with:
     }
 ```
 
-**Edit 82: `app/ds-menu.js`**
+**Edit 97: `app/ds-menu.js`**
 
 Find (exactly once):
 
@@ -3194,7 +4258,7 @@ Replace with:
     items()[pending]?.focus();
 ```
 
-**Edit 83: `app/ds.css`**
+**Edit 98: `app/ds.css`**
 
 Find (exactly once):
 
@@ -3216,7 +4280,7 @@ Replace with:
 .ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
 ```
 
-**Edit 84: `app/island.js`**
+**Edit 99: `app/island.js`**
 
 Find (exactly once):
 
@@ -3274,7 +4338,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 7: The removable and read-only chip, the bubble extras, the prompt block
 
-**Files:** Create `app/ds-prompt.js`, `tests/ds-chip-item.test.mjs`, `tests/ds-bubble-extras.test.mjs`, `tests/ds-prompt.test.mjs`; modify `app/ds-tag.js`, `app/ds-bubble.js`, `app/ds.css`, `app/ds-gallery.js`, `tests/ds-gallery.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
+**Files:** Create `app/ds-prompt.js`, `tests/ds-bubble-extras.test.mjs`, `tests/ds-chip-item.test.mjs`, `tests/ds-prompt.test.mjs`; modify `app/ds-bubble.js`, `app/ds-gallery.js`, `app/ds-tag.js`, `app/ds.css`, `tests/ds-gallery.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
 
 - `itemChipHTML({ label, icon, pin, removeLabel, attrs, removeAttrs })`: a 24 px chip that is not a button. With `removeLabel` it has the «×» button (24 px, a 28 px hit area through `::before` inset −2 px, the design-system focus ring inside, a tooltip); without it the chip is read-only (`ds-chip--ro`). A pin number is a design-system bubble. Long text is cut with an ellipsis and the full text is the tooltip (`data-tip-overflow`).
 - `bubbleHTML({ live, check })`: a green live dot (`::after`, `--ds-ok` on the pin ring) and a check instead of the number (not for the agent shape). Both are a second language next to the row's word, never the only carrier (M11).
@@ -3396,7 +4460,7 @@ test("вітрина: чип-елемент — rest, «×» у hover і focus (
 });
 ```
 
-**Edit 85: `tests/ds-gallery.test.mjs`**
+**Edit 100: `tests/ds-gallery.test.mjs`**
 
 Find (exactly once):
 
@@ -3525,7 +4589,7 @@ Expected: `# fail` is not 0 (measured here: `# tests 90`, `# pass 84`, `# fail 6
 
 - [ ] **Step 3: Write the code**
 
-**Edit 86: `app/ds-bubble.js`**
+**Edit 101: `app/ds-bubble.js`**
 
 Find (exactly once):
 
@@ -3542,7 +4606,7 @@ import { ico } from "./icons.js";
 
 ```
 
-**Edit 87: `app/ds-bubble.js`**
+**Edit 102: `app/ds-bubble.js`**
 
 Find (exactly once):
 
@@ -3583,7 +4647,7 @@ export function bubbleHTML({ n = null, tone = "paper", agent = false, attrs = ""
     + "</span>";
 ```
 
-**Edit 88: `app/ds-gallery.js`**
+**Edit 103: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -3602,7 +4666,7 @@ import { promptHTML } from "./ds-prompt.js";
 import { fieldHTML } from "./ds-field.js";
 ```
 
-**Edit 89: `app/ds-gallery.js`**
+**Edit 104: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -3625,7 +4689,7 @@ Replace with:
   return out;
 ```
 
-**Edit 90: `app/ds-gallery.js`**
+**Edit 105: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -3652,7 +4716,7 @@ function promptCases() {
 }
 ```
 
-**Edit 91: `app/ds-gallery.js`**
+**Edit 106: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -3734,7 +4798,7 @@ export function attachPrompt(root, env = {}) {
 }
 ```
 
-**Edit 92: `app/ds-tag.js`**
+**Edit 107: `app/ds-tag.js`**
 
 Find (exactly once):
 
@@ -3751,7 +4815,7 @@ import { bubbleHTML } from "./ds-bubble.js";
 
 ```
 
-**Edit 93: `app/ds-tag.js`**
+**Edit 108: `app/ds-tag.js`**
 
 Find (exactly once):
 
@@ -3780,7 +4844,7 @@ export function itemChipHTML({ label = "", icon = null, pin = null, removeLabel 
 }
 ```
 
-**Edit 94: `app/ds.css`**
+**Edit 109: `app/ds.css`**
 
 Find (exactly once):
 
@@ -3809,7 +4873,7 @@ Replace with:
 
 ```
 
-**Edit 95: `app/ds.css`**
+**Edit 110: `app/ds.css`**
 
 Find (exactly once):
 
@@ -3853,7 +4917,7 @@ python3 -B "$MUT/mutate.py" --anchors chip-label-optional chip-read-only-has-x c
 python3 -B "$MUT/mutate.py" chip-label-optional chip-read-only-has-x chip-label-no-overflow-tip chip-x-no-tip chip-label-unescaped chip-pin-lost css-chip-height css-chip-pointer css-chip-hover-changes css-chip-x-zone-lost css-chip-x-ring-outside css-chip-x-small bubble-live-class-lost bubble-check-on-agent bubble-check-keeps-number bubble-check-mark-lost css-bubble-live-colour prompt-text-optional prompt-copied-label-optional prompt-text-unescaped prompt-copy-failure-true prompt-copy-not-awaited prompt-copied-forever prompt-timer-not-reset prompt-no-fallback-selection prompt-listener-kept css-prompt-select-all
 ```
 
-Expected: `rows: 27, bad anchors: 0`, then every line `killed` and `rows: 27, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. The 1 row(s) of this task that name a live test (`chip-x-zone-lost-live`) run in Task 8.
+Expected: `rows: 27, bad anchors: 0`, then every line `killed` and `rows: 27, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
 
 - [ ] **Step 6: Commit**
 
@@ -3873,7 +4937,7 @@ Rules of this task: ONE live file at a time (`--test-concurrency=1`); the page i
 
 - [ ] **Step 1: Write the live tests**
 
-**Edit 96: `tests/live/ds-gallery.test.mjs`**
+**Edit 111: `tests/live/ds-gallery.test.mjs`**
 
 Find (exactly once):
 
@@ -3987,7 +5051,7 @@ test("B1 · чип-елемент для читання без кнопки; д�
 });
 ```
 
-**Edit 97: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 112: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -4005,7 +5069,7 @@ test("8 (UI-21): підказка пігулки «Агент» — ДС, над
   const page = await openFlowWithTeam(FLOW);
 ```
 
-**Edit 98: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 113: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -4037,7 +5101,7 @@ Replace with:
   assert.deepEqual(page.__errors, []);
 ```
 
-**Edit 99: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 114: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -4068,7 +5132,7 @@ test("12 (UI-07c, 0.42): кнопка «Коментарі» острівця �
   assert.deepEqual(page.__errors, []);
 ```
 
-**Edit 100: `tests/live/flow-edits.test.mjs`**
+**Edit 115: `tests/live/flow-edits.test.mjs`**
 
 Find (exactly once):
 
@@ -4170,6 +5234,59 @@ test("підказка з клавіатури: фокус на кнопці о�
   await page.close();
 });
 
+test("підказка іде за елементом: змінили data-tip і data-tip-kbd — текст переписано, плашка не блимнула; елемент прибрали — підказка зникла", async () => {
+  const { page, errors } = await open();
+  await page.locator('#host [data-tip="Comments"]').hover();
+  await page.waitForSelector(".ds-tip:popover-open");
+  const r = await page.evaluate(async () => {
+    const el = document.querySelector('#host [data-tip="Comments"]'), tip = document.querySelector(".ds-tip");
+    let closed = 0; tip.addEventListener("toggle", (e) => { if (e.newState === "closed") closed += 1; });
+    el.setAttribute("data-tip", "Notes"); el.setAttribute("data-tip-kbd", "N");
+    await new Promise((x) => setTimeout(x, 50));
+    const mid = { text: tip.querySelector(".ds-tip__text").textContent, kbd: tip.querySelector(".ds-kbd")?.textContent, open: tip.matches(":popover-open"), closed };
+    el.remove();
+    await new Promise((x) => setTimeout(x, 50));
+    return { mid, open: tip.matches(":popover-open") };
+  });
+  assert.deepEqual(r.mid, { text: "Notes", kbd: "N", open: true, closed: 0 });
+  assert.equal(r.open, false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("перемальовка ряду інструментів під відкритою підказкою: підказка ховається (елемента нема); чи зʼявиться вона знову сама від наведення, тест лише записує", async () => {
+  const { page, errors } = await open();
+  await page.locator('#host [data-tip="Comments"]').hover();
+  await page.waitForSelector(".ds-tip:popover-open");
+  const r = await page.evaluate(async () => {
+    const tools = document.querySelector("#host .ds-island__tools");
+    tools.innerHTML = window.__b1.tools;                              // застосунок перемальовує ряд на кожну зміну стану
+    await new Promise((x) => setTimeout(x, 80));
+    return document.querySelector(".ds-tip").matches(":popover-open");
+  });
+  assert.equal(r, false, "підказка не висить над зниклим елементом");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("заблокований інструмент «Флоу» (aria-disabled): наведення доходить і підказка ДС видно над острівцем", async () => {
+  const { page, errors } = await open();
+  await page.evaluate(async () => {
+    const m = await import("/island.js");
+    document.querySelector("#host .ds-island__tools").innerHTML = m.islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: { tool: "select", locked: true } });
+  });
+  const b = page.locator('#host [data-act="fxtool"][data-val="decision"]');
+  assert.equal(await b.getAttribute("aria-disabled"), "true");
+  assert.equal(await b.getAttribute("disabled"), null);
+  await b.hover();
+  await page.waitForSelector(".ds-tip:popover-open");
+  const r = await page.evaluate(() => { const t = document.querySelector(".ds-tip").getBoundingClientRect(), i = document.querySelector("#host .ds-island").getBoundingClientRect(); return { text: document.querySelector(".ds-tip__text").textContent, above: t.bottom <= i.top }; });
+  assert.equal(r.above, true);
+  assert.ok(r.text.length > 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("довга назва й вузьке вікно (420 px): підказка не виходить за вікно ні зліва, ні справа, ні вгору", async () => {
   const { page } = await open();
   await page.setViewportSize({ width: 420, height: 800 });
@@ -4267,6 +5384,26 @@ test("меню radio: відкривається над кнопкою (side), �
   await page.waitForFunction(() => !document.getElementById("mm").matches(":popover-open"));
   assert.equal((await state()).focus, "mt");
   assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("жива область мовчить, поки торець зʼявляється, стає порожнім і йде: текст стану той самий — жодної зміни вузла області", async () => {
+  const { page } = await open();
+  const n = await page.evaluate(async () => {
+    const { isl, island, agent, env } = window.__b1;
+    const live = island.querySelector(".ds-island__live");
+    let changes = 0;
+    const mo = new MutationObserver((r) => { changes += r.length; });
+    mo.observe(live, { childList: true, characterData: true, subtree: true, attributes: true });
+    const same = (more) => agent("working", more);
+    isl.setIslandAgent(island, same({ send: { text: "2", label: "Send 2", tip: "Send · 2" } }), env);
+    isl.setIslandAgent(island, same({ send: { text: "2", label: "Queued 2", tip: "Queued", pressed: true, icon: "clock" } }), env);
+    isl.setIslandAgent(island, same({}), env);
+    await new Promise((x) => setTimeout(x, 50));
+    mo.disconnect();
+    return changes;
+  });
+  assert.equal(n, 0);
   await page.close();
 });
 
@@ -4419,7 +5556,23 @@ test("вузол прибрано посеред руху: нічого не к�
   await page.close();
 });
 
-test("фокус у верхній секції переживає закриття: поле всередині секції в фокусі → закриття повертає фокус у острівець, а не губить у body", async () => {
+test("той самий вміст секції не вставляється вдруге: поле в фокусі й введений текст переживають повторний виклик із тим самим рядком", async () => {
+  const { page } = await open();
+  const r = await page.evaluate(async () => {
+    const { isl, island, fld, env } = window.__b1;
+    const html = fld.fieldHTML({ label: "Message", placeholder: "Ask" });
+    await isl.setIslandTop(island, html, env).done;
+    const input = island.querySelector(".ds-island__top input, .ds-island__top textarea");
+    input.focus(); input.value = "draft";
+    await isl.setIslandTop(island, html, env).done;
+    const now = island.querySelector(".ds-island__top input, .ds-island__top textarea");
+    return { same: now === input, focused: document.activeElement === input, value: now.value };
+  });
+  assert.deepEqual(r, { same: true, focused: true, value: "draft" });
+  await page.close();
+});
+
+test("закриття секції з фокусом усередині: під час закриття фокус не губиться, а після нього лишається на body — повернення в кнопку-відкривач робить B2 («What B2 must do» у плані)", async () => {
   const { page } = await open();
   const r = await page.evaluate(async () => {
     const { isl, island, fld, env } = window.__b1;
@@ -4482,11 +5635,11 @@ Expected: every file `# fail 0`. (This step needs a browser and is part of the c
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside
-python3 -B "$MUT/mutate.py" send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside
+python3 -B "$MUT/mutate.py" --anchors send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside live-region-rewritten live-locked-tool-no-tip live-tip-follow-no-observer live-top-same-html-reinserted live-tip-stays-after-repaint
+python3 -B "$MUT/mutate.py" send-cap-attr-stays send-kind-not-synced send-pressed-not-synced send-label-not-synced send-tip-not-synced send-kbd-not-cleared send-number-not-synced send-icon-not-synced tally-node-replaced-live shimmer-class-not-toggled-live top-hidden-tab-animates-live top-reduced-path-ignored-live top-animations-not-cancelled-live top-stale-settle-runs-live chip-x-zone-lost-live live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted live-tip-not-above live-menu-side-not-placed live-menu-radio-not-an-item live-gallery-send-ring-inside live-region-rewritten live-locked-tool-no-tip live-tip-follow-no-observer live-top-same-html-reinserted live-tip-stays-after-repaint
 ```
 
-Expected: `rows: 21, bad anchors: 0`, then every line `killed` and `rows: 21, not killed: 0, orphans: 0`. Each row runs ONE named live test, one after another. The live rows added by the review fixes (Tasks 9 and 10) run in the gates of Task 11.
+Expected: `rows: 26, bad anchors: 0`, then every line `killed` and `rows: 26, not killed: 0, orphans: 0`. Each row runs ONE named live test, one after another.
 
 - [ ] **Step 5: Commit**
 
@@ -4496,1906 +5649,16 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 ```
 
 
-## Task 9: Review fixes: tooltips that follow, pressed state, end-cap, pill tooltip, shimmer contrast, forced colours
-
-**Files:** Create `tests/ds-tooltip-follow.test.mjs`, `tests/island-b1-review.test.mjs`, `tests/ds-island-review.test.mjs`; modify `app/ds-tooltip.js`, `app/key-hint.js`, `app/island.js`, `app/ds-island.js`, `app/ds.css`, `app/styles.css`, `tests/island.test.mjs`, `tests/island-b1-same.test.mjs`, `tests/island-wave4-css.test.mjs`, `tests/ds-island-send.test.mjs`, `tests/ds-island-shimmer.test.mjs`, and the live files `tests/live/island-b1.test.mjs`, `tests/live/module-example.test.mjs`, `tests/live/module-tools.test.mjs`, `tests/live/module-page.test.mjs`, `tests/live/flow-2g3.test.mjs`. **Size:** L. **Dedicated reviewer:** no.
-
-The independent review of the plan found five important and nine smaller points. This task and the next hold the fixes, each with its own failing test first. The points, in the order of the review:
-
-- **I1 (readers of `title`).** The live tests that read the island button's `title` move to the new attributes: `module-example` (`data-tip`, `data-tip-kbd`, `aria-keyshortcuts` and no `title`), `module-tools` (the markup regex), `module-page` (the three `[title$="(K)"]` selectors become `[data-tip-kbd="K"]`) and `flow-2g3` (the tooltip text). They only change what they read; the browser part is checked at the live gate.
-- **I2 (freeze button keeps its look).** The three pressed rules of `styles.css` exclude the freeze button: `:where([aria-pressed="true"]:not(.isl-freeze))` (the same specificity, so hover still wins as before). Its pressed state is the colour `isl-freeze--on`, not a background. B2-3 replaces this button by the mode menu, and the exclusion goes with it.
-- **I4 (an open tooltip follows its element).** `mountTooltips` keeps ONE `MutationObserver` per mount, connected only while a tip is visible: when `data-tip` or `data-tip-kbd` of the current element change, the tip is rewritten and placed again (no new delay, no flicker, the popover is not closed); when the element leaves the document or loses its text the tip hides; the tip's own changes are ignored (no loop); `hide` and `destroy` disconnect. A hand-made fake document proves it in node; the real browser in the live test.
-- **I5 (a locked Flow tool still shows its tooltip).** Browsers may not send `pointerover` to a `disabled` button, so a locked tool takes `aria-disabled="true"` and keeps the disabled look (the two `fxtool:disabled` rules also match `[aria-disabled="true"]`). The click and key paths already refuse a locked tool (`toolActive` is `!dead && canEdit()`, and `setTool` maps to `select`): a source test pins both, and the live test hovers a locked tool. The final choice is confirmed at the live check: if Chromium does deliver the pointer event to a disabled button, the plan can go back to `disabled`.
-- **S3 (contrast on the real backgrounds).** The contrast test now composites the real backgrounds of the pill (capsule, hover, pressed; both themes, all spaces and contrasts). `--ds-fg-3` gave 3.2:1 on the pressed pill, so the dark stop of the island shimmer becomes `--ds-fg-2` (5.25:1 at worst). The panel shimmer is not touched.
-- **S4 (`aria-keyshortcuts`).** `ariaKeys(kbd)` of `key-hint.js` turns the shown key into the ARIA syntax («⌘↵» becomes `Meta+Enter`, a single Latin letter or digit stays) or an empty string for what ARIA cannot write (Cyrillic, symbols), and then no attribute is set: the Cyrillic twin of a key is not announced. It sits beside `data-tip-kbd` on the island buttons and the end-cap (markup and in-place update).
-- **S5 (validate before changing).** `sendOf` checks the end-cap icon against `ICONS` so `setIslandAgent` throws before it has touched a node.
-- **S6 (goldens).** `island-b1-same` gets the missing option sets (big counts, mod tools without a letter, with an unknown icon and a long letter, `null` entry, bogus comment modes, no team, the transition tool, an unknown mode, the preview with each single tool, the empty tool list, the home screen without a team), taken from the markup of the OLD code.
-- **S7 (pill tooltip).** `agent.tip` is the tooltip of the pill (default `agent.name`) and `agent.description` its `aria-description`; `setIslandAgent` updates both in place. Without them today's markup byte for byte.
-- **S8 (more tests that act).** The in-place `syncSend` and `syncCount` get behaviour tests on a small fake capsule (kind, pressed, label, tip, key and `aria-keyshortcuts`, number, icon, leaving with the focus, the same node throughout); the tests that kill the three review survivors are added where they belong (a key of four to thirty characters stays in the name; the shimmer reserve has no duplicate words; a retargeted open starts from the computed clip). Rows that only a source regex can kill are marked in the table of Appendix A.
-- **S9 (forced colours).** In `@media (forced-colors: active)` the shimmer has no gradient text and the seams of the end-caps and the outline of the hollow end-cap are real borders.
-- **Minor.** A live test counts the changes of the live region while the end-cap appears, turns hollow and leaves (none).
-
-- [ ] **Step 1: Write the failing tests**
-
-Create `tests/ds-island-review.test.mjs`:
-
-```javascript
-/* Острівець ДС, етап B1, після ревʼю: перевірка значка торця до будь-якої зміни вузла (S5); `agent.tip` і `agent.description` пігулки, на місці (S7); контраст
-   перелива на справжніх тлах пігулки (S3); `forced-colors` (S9); поведінка `syncSend` і `syncCount` на підробному DOM (S8): той самий вузол, кожен атрибут, число, значок,
-   зникнення й фокус. Справжній браузер — живий `island-b1`. */
-import assert from "node:assert/strict";
-import test from "node:test";
-import { readFileSync } from "node:fs";
-import { islandHTML, setIslandAgent, syncSend, syncCount } from "../app/ds-island.js";
-import { dsTheme, contrast } from "./_ds-eval.mjs";
-
-const WORDS = { idle: "Agent", reading: "Reading", thinking: "Thinking", working: "Working", checking: "Checking", finishing: "Finishing",
-  editing: "Editing", waiting: "Waiting", done: "Done", stopped: "Stopped", off: "Off" };
-const agent = (state, more = {}) => ({ state, words: WORDS, name: "Agent", live: `Agent: ${state}`, ...more });
-const SRC = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
-const CSS = readFileSync(new URL("../app/ds.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const TOKENS = readFileSync(new URL("../app/tokens.css", import.meta.url), "utf8");
-
-/* ---- S5: значок валідується до будь-якої зміни ---- */
-test("значок торця: невідомий — помилка в розмітці й у `setIslandAgent` ДО першої зміни вузла острівця", () => {
-  assert.throws(() => islandHTML({ agent: agent("idle", { send: { label: "Send", icon: "no-such-icon" } }) }), /icon/);
-  const writes = [];
-  const island = new Proxy({}, { get: (_, k) => (...a) => { writes.push([k, ...a]); } });
-  assert.throws(() => setIslandAgent(island, agent("working", { send: { label: "Send", icon: "no-such-icon" } }), {}), /icon/);
-  assert.deepEqual(writes, [], "острівець не чіпано");
-  assert.doesNotThrow(() => islandHTML({ agent: agent("idle", { send: { label: "Send", icon: "clock" } }) }));
-});
-
-/* ---- S7: підказка й опис пігулки ---- */
-test("пігулка: `agent.tip` — підказка (типово назва), `agent.description` — `aria-description`; без них розмітка як була", () => {
-  const pill = (a) => islandHTML({ agent: a }).match(/<button type="button" class="ds-island__pill"[^>]*>/)[0];
-  assert.match(pill(agent("idle")), / aria-label="Agent" data-tip="Agent">$/);
-  assert.match(pill(agent("idle", { tip: "Open the agent above the island", description: "Opens the composer" })), / data-tip="Open the agent above the island" aria-description="Opens the composer">$/);
-  assert.match(pill(agent("idle", { tip: "<b>", description: "<i>" })), /data-tip="&lt;b&gt;" aria-description="&lt;i&gt;"/);
-});
-
-test("`setIslandAgent` міняє підказку й опис пігулки на місці: ставить, міняє, повертає назву й знімає опис", () => {
-  const set = SRC.slice(SRC.indexOf("export function setIslandAgent("));
-  assert.match(set, /pill\.setAttribute\("data-tip", agent\.tip \?\? agent\.name\);/);
-  assert.match(set, /if \(agent\.description\) pill\.setAttribute\("aria-description", agent\.description\); else pill\.removeAttribute\("aria-description"\);/);
-});
-
-/* ---- S3: контраст перелива на справжніх тлах ---- */
-const over = (bg, fg, a) => bg.map((b, i) => Math.round(b + (fg[i] - b) * a));
-test("контраст перелива: обидва кольори градієнта й рівний колір «менше руху» ≥ 4,5:1 на справжніх тлах пігулки — капсула, наведення, натиснута (обидві теми, усі простори й контрасти)", () => {
-  assert.match(CSS, /linear-gradient\(to right,var\(--ds-fg-2\) var\(--_a\),var\(--ds-fg-1\) 50%,var\(--ds-fg-2\) var\(--_b\)\)/);
-  let min = Infinity;
-  for (const space of [1, 2, 3, 4, 5, 6]) for (const c of [0, 0.5, 1]) for (const scene of ["light", "dark"]) {
-    const t = dsTheme(TOKENS, { space, contrast: c, scene });
-    const raised = t.rgb("--ds-bg-raised"), fg1 = t.rgb("--ds-fg-1");
-    const capsule = over(raised, fg1, 0.06);                                   // `--ds-hover` = fg-1 на 6 %
-    const bgs = { capsule, hover: over(capsule, fg1, 0.06), pressed: over(capsule, fg1, 0.11) };
-    for (const [bn, bg] of Object.entries(bgs)) for (const name of ["--ds-fg-2", "--ds-fg-1"]) {
-      const r = contrast(t.rgb(name), bg);
-      min = Math.min(min, r);
-      assert.ok(r >= 4.5, `space ${space} contrast ${c} ${scene} ${bn} ${name}: ${r.toFixed(2)}`);
-    }
-  }
-  assert.ok(Number.isFinite(min));
-});
-
-test("токен тла пігулки справді такий: `--ds-hover` — fg-1 на 6 %, `--ds-selected` — на 11 %, капсула — `--ds-hover` (інакше контрастний тест рахує не те)", () => {
-  assert.match(TOKENS, /--ds-hover:color-mix\(in oklch,var\(--ds-fg-1\) 6%,transparent\)/);
-  assert.match(TOKENS, /--ds-selected:color-mix\(in oklch,var\(--ds-fg-1\) 11%,transparent\)/);
-  assert.match(CSS, /\.ds-island__agent\{[^}]*background:var\(--ds-hover\)\}/);
-  assert.match(CSS, /\.ds-island__pill:is\(:hover,\[data-ds-force~="hover"\]\)\{background:var\(--ds-hover\)\}/);
-  assert.match(CSS, /\.ds-island__pill\[aria-pressed="true"\]\{background:var\(--ds-selected\)\}/);
-});
-
-/* ---- резерв: слово, яке ділять кілька станів «у роботі» ---- */
-test("резерв ширини: два стани «у роботі» з одним словом дають в резерві одне слово з трикрапкою, не два", () => {
-  const html = islandHTML({ agent: agent("idle", { shimmer: true, words: { ...WORDS, thinking: "Working" } }) });
-  const reserve = [...html.matchAll(/<span class="ds-island__w" data-reserve>([^<]*)<\/span>/g)].map((m) => m[1]);
-  assert.equal(reserve.filter((w) => w === "Working…").length, 1);
-  assert.equal(new Set(reserve).size, reserve.length, "жодного повтору в резерві");
-});
-
-/* ---- S9: forced-colors ---- */
-test("`forced-colors: active`: градієнта в тексті нема, шов торців і контур порожнього торця — справжні рамки (токен товщини, системні кольори)", () => {
-  const m = CSS.match(/@media \(forced-colors:active\)\{([\s\S]*?)\n\}/);
-  assert.ok(m, "блок forced-colors є");
-  const b = m[1];
-  assert.match(b, /\.ds-island__w--busy\{animation:none;color:CanvasText;background-image:none\}/);
-  assert.match(b, /\.ds-island__send\.ds-btn\{border-left:1px solid ButtonText\}/);
-  assert.match(b, /\.ds-island__send\.ds-btn\[aria-pressed="true"\]\{border:var\(--_edge\) solid Highlight\}/);
-  assert.match(b, /\.ds-island__tally\{border-left:1px solid ButtonText\}/);
-});
-
-/* ---- S8: syncSend і syncCount на підробному DOM ---- */
-class Fake {
-  constructor(tag, doc, attrs = {}) { this.tag = tag; this.doc = doc; this.ownerDocument = doc; this.attrs = new Map(Object.entries(attrs)); this.kids = []; this.classes = new Set((attrs.class ?? "").split(" ").filter(Boolean)); this.text = ""; this.removed = false; }
-  getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
-  setAttribute(n, v) { this.attrs.set(n, String(v)); }
-  removeAttribute(n) { this.attrs.delete(n); }
-  get classList() { const s = this.classes; return { toggle: (c, on) => { if (on) s.add(c); else s.delete(c); return on; }, contains: (c) => s.has(c) }; }
-  contains(el) { return el === this || this.kids.some((k) => k.contains(el)); }
-  focus() { this.doc.activeElement = this; }
-  remove() { this.removed = true; }
-  get textContent() { return this.text; }
-  set textContent(v) { this.text = String(v); }
-}
-/** Розбір розмітки торця (`sendHTML`) у підробні вузли: кнопка з атрибутами, `svg > use`, `span.ds-island__send-n`. */
-function parseSend(html, doc) {
-  const open = /^<button([^>]*)>/.exec(html);
-  const attrs = Object.fromEntries([...open[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-  const btn = new Fake("button", doc, attrs);
-  btn.kids = [...html.slice(open[0].length).matchAll(/<svg[^>]*><use href="([^"]*)"\/><\/svg>|<span class="ds-island__send-n">([^<]*)<\/span>/g)]
-    .map((m) => (m[1] ? Object.assign(new Fake("svg", doc), { use: new Fake("use", doc, { href: m[1] }) }) : Object.assign(new Fake("span", doc, { class: "ds-island__send-n" }), { text: m[2] })));
-  return btn;
-}
-function fakeCapsule({ withSend = null, focusSend = false } = {}) {
-  const doc = { activeElement: null };
-  const pill = new Fake("pill", doc, { class: "ds-island__pill" });
-  const group = new Fake("group", doc, {});
-  group.kids = [pill];
-  group.writes = 0;
-  group.querySelector = (sel) => {
-    if (sel === '.ds-island__pill') return pill;
-    if (sel === ':scope > [data-island="send"]') return group.kids.find((k) => k.tag === "button" && !k.removed) ?? null;
-    throw new Error(`fake: ${sel}`);
-  };
-  group.insertAdjacentHTML = (pos, html) => { group.writes += 1; group.kids.push(parseSend(html, doc)); };
-  const island = { querySelector: (sel) => { if (sel === ".ds-island__agent") return group; throw new Error(`fake: ${sel}`); } };
-  const patch = (btn) => {
-    btn.querySelector = (sel) => {
-      if (sel === ":scope > .ds-island__send-n") return btn.kids.find((k) => k.tag === "span" && !k.removed) ?? null;
-      if (sel === ":scope > svg use") return btn.kids.find((k) => k.tag === "svg" && !k.removed)?.use ?? null;
-      if (sel === ":scope > svg") return btn.kids.find((k) => k.tag === "svg" && !k.removed) ?? null;
-      throw new Error(`fake: ${sel}`);
-    };
-    btn.insertAdjacentHTML = (pos, html) => {
-      const frag = parseSend(`<button>${html}</button>`, doc).kids;
-      btn.kids = pos === "afterbegin" ? [...frag, ...btn.kids] : [...btn.kids, ...frag];
-    };
-    btn.kids.forEach((k) => { if (k.tag === "svg") k.remove = () => { k.removed = true; }; });
-    return btn;
-  };
-  const origInsert = group.insertAdjacentHTML;
-  group.insertAdjacentHTML = (pos, html) => { origInsert(pos, html); patch(group.kids.at(-1)); };
-  if (withSend) { const b = patch(parseSend(withSend, doc)); b.setAttribute("data-island", "send"); group.kids.push(b); group.setAttribute("data-cap", "send"); if (focusSend) b.focus(); }
-  return { island, group, pill, doc, send: () => group.kids.find((k) => k.tag === "button" && !k.removed) ?? null };
-}
-const SEND_HTML = '<button type="button" class="ds-btn ds-island__send ds-btn--primary" data-island="send" aria-label="Send 3" data-tip="Send · 3" data-tip-kbd="K" aria-keyshortcuts="K"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-up"/></svg><span class="ds-island__send-n">3</span></button>';
-
-test("syncSend: торець зʼявляється вставкою (одна), група стає `data-cap=\"send\"`; повторний виклик із тим самим торцем нічого не вставляє", () => {
-  const f = fakeCapsule();
-  syncSend(f.island, agent("working", { send: { text: "3", label: "Send 3", tip: "Send · 3", kbd: "K" } }));
-  assert.equal(f.group.writes, 1);
-  assert.equal(f.group.getAttribute("data-cap"), "send");
-  const cur = f.send();
-  assert.equal(cur.getAttribute("aria-label"), "Send 3");
-  syncSend(f.island, agent("working", { send: { text: "3", label: "Send 3", tip: "Send · 3", kbd: "K" } }));
-  assert.equal(f.group.writes, 1, "не вставлено вдруге");
-  assert.equal(f.send(), cur, "той самий вузол");
-});
-
-test("syncSend: той самий вузол міняє вид, чергу, назву, підказку, клавішу (і `aria-keyshortcuts`), число й значок; кожне — окремо", () => {
-  const f = fakeCapsule({ withSend: SEND_HTML });
-  const cur = f.send();
-  const call = (send) => syncSend(f.island, agent("working", { send }));
-  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K", kind: "default" });
-  assert.equal(cur.classList.contains("ds-btn--primary"), false, "вид");
-  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K", pressed: true });
-  assert.equal(cur.getAttribute("aria-pressed"), "true", "у черзі");
-  assert.equal(cur.classList.contains("ds-btn--primary"), true);
-  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K", pressed: false });
-  assert.equal(cur.getAttribute("aria-pressed"), "false");
-  call({ text: "3", label: "Send 3", tip: "Send · 3", kbd: "K" });
-  assert.equal(cur.getAttribute("aria-pressed"), null, "не черга — атрибута нема");
-  call({ text: "3", label: "Queue 3", tip: "Next · 3", kbd: "K" });
-  assert.deepEqual([cur.getAttribute("aria-label"), cur.getAttribute("data-tip")], ["Queue 3", "Next · 3"], "назва й підказка");
-  call({ text: "3", label: "Queue 3", tip: "Next · 3", kbd: "⌘↵" });
-  assert.deepEqual([cur.getAttribute("data-tip-kbd"), cur.getAttribute("aria-keyshortcuts")], ["⌘↵", "Meta+Enter"], "клавіша");
-  call({ text: "3", label: "Queue 3", tip: "Next · 3", kbd: "Ф" });
-  assert.deepEqual([cur.getAttribute("data-tip-kbd"), cur.getAttribute("aria-keyshortcuts")], ["Ф", null], "кириличної клавіші в ARIA нема");
-  call({ text: "3", label: "Queue 3", tip: "Next · 3" });
-  assert.deepEqual([cur.getAttribute("data-tip-kbd"), cur.getAttribute("aria-keyshortcuts")], [null, null], "клавішу знято");
-  call({ text: "4", label: "Queue 4", tip: "Next · 4" });
-  assert.equal(cur.querySelector(":scope > .ds-island__send-n").textContent, "4", "число");
-  const n = cur.querySelector(":scope > .ds-island__send-n");
-  call({ text: "5", label: "Queue 5", tip: "Next · 5" });
-  assert.equal(cur.querySelector(":scope > .ds-island__send-n"), n, "число — той самий вузол");
-  call({ text: "", label: "Queue", tip: "Next" });
-  assert.equal(n.removed, true, "числа нема — вузол знято");
-  call({ text: "2", label: "Queue 2", tip: "Next · 2" });
-  assert.equal(cur.querySelector(":scope > .ds-island__send-n").textContent, "2", "число повернулось");
-  call({ text: "2", label: "Queue 2", tip: "Next · 2", icon: "clock" });
-  assert.equal(cur.querySelector(":scope > svg use").getAttribute("href"), "#i-clock", "значок");
-  const use = cur.querySelector(":scope > svg use");
-  call({ text: "2", label: "Queue 2", tip: "Next · 2", icon: "clock" });
-  assert.equal(cur.querySelector(":scope > svg use"), use, "той самий значок не міняється");
-  assert.equal(f.send(), cur, "увесь цей час — один вузол");
-  assert.equal(f.group.writes, 0, "нічого не вставлено в групу");
-});
-
-test("syncSend: торець зникає — вузол знято і `data-cap` знято; фокус із торця йде на пігулку, фокус деінде лишається", () => {
-  const a = fakeCapsule({ withSend: SEND_HTML, focusSend: true });
-  syncSend(a.island, agent("idle"));
-  assert.equal(a.send(), null);
-  assert.equal(a.group.getAttribute("data-cap"), null);
-  assert.equal(a.doc.activeElement, a.pill, "фокус на пігулці");
-  const b = fakeCapsule({ withSend: SEND_HTML });
-  const other = new Fake("input", b.doc); other.focus();
-  syncSend(b.island, agent("idle"));
-  assert.equal(b.doc.activeElement, other, "чужий фокус не чіпаємо");
-  const c = fakeCapsule();
-  syncSend(c.island, agent("idle"));
-  assert.equal(c.group.writes, 0);
-  assert.equal(c.group.getAttribute("data-cap"), null);
-});
-
-test("syncCount: торець-число — той самий вузол, міняється лише текст; ті самі цифри нічого не пишуть; поява й зникнення — через `innerHTML`", () => {
-  let textWrites = 0, t = "2";
-  const node = { get textContent() { return t; }, set textContent(v) { textWrites += 1; t = v; } };
-  const b2 = { writes: 0, html: "", querySelector: () => node, set innerHTML(v) { this.writes += 1; this.html = v; } };
-  syncCount(b2, { text: 2, cap: true, label: "2 waiting" });
-  assert.deepEqual([textWrites, b2.writes], [0, 0], "те саме число — жодного запису");
-  syncCount(b2, { text: 3, cap: true, label: "3 waiting" });
-  assert.deepEqual([t, textWrites, b2.writes], ["3", 1, 0], "інше число — лише текст того самого вузла");
-  const empty = { writes: 0, html: "", querySelector: () => null, set innerHTML(v) { this.writes += 1; this.html = v; } };
-  syncCount(empty, { text: 1, cap: true, label: "1 waiting" });
-  assert.match(empty.html, /<span class="ds-island__tally">1<\/span>/, "поява — розмітка");
-  syncCount(b2, null);
-  assert.equal(b2.html, "", "зникнення — порожньо");
-  syncCount(b2, { text: 4, tone: "warn" });
-  assert.match(b2.html, /ds-badge/, "бейдж без cap — як було");
-});
-```
-
-**Edit 101: `tests/ds-island-send.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.match(islandHTML({ agent: agent("working", { send: { ...SEND, pressed: true, icon: "clock" } }) }), /<use href="#i-clock"\/>/);
-  assert.match(at({ ...SEND, kbd: "⌘↵" }), / data-tip="Send · 3" data-tip-kbd="⌘↵">/);
-  assert.equal(at({ label: "Send" }).includes('data-tip="Send"'), true, "підказка за замовчуванням — назва");
-```
-
-Replace with:
-
-```javascript
-  assert.match(islandHTML({ agent: agent("working", { send: { ...SEND, pressed: true, icon: "clock" } }) }), /<use href="#i-clock"\/>/);
-  assert.match(at({ ...SEND, kbd: "⌘↵" }), / data-tip="Send · 3" data-tip-kbd="⌘↵" aria-keyshortcuts="Meta\+Enter">/);
-  assert.equal(at({ label: "Send" }).includes('data-tip="Send"'), true, "підказка за замовчуванням — назва");
-```
-
-**Edit 102: `tests/ds-island-shimmer.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.match(r, /animation:ds-island-shimmer calc\(var\(--ds-d-4\) \* var\(--_beats\) \* var\(--ds-move\)\) var\(--ds-ease-in-out\) infinite/);
-  assert.match(r, /linear-gradient\(to right,var\(--ds-fg-3\) var\(--_a\),var\(--ds-fg-1\) 50%,var\(--ds-fg-3\) var\(--_b\)\)/);
-  assert.match(CSS, /@keyframes ds-island-shimmer\{to\{background-position:var\(--_to\) 0\}\}/);
-```
-
-Replace with:
-
-```javascript
-  assert.match(r, /animation:ds-island-shimmer calc\(var\(--ds-d-4\) \* var\(--_beats\) \* var\(--ds-move\)\) var\(--ds-ease-in-out\) infinite/);
-  assert.match(r, /linear-gradient\(to right,var\(--ds-fg-2\) var\(--_a\),var\(--ds-fg-1\) 50%,var\(--ds-fg-2\) var\(--_b\)\)/);
-  assert.match(CSS, /@keyframes ds-island-shimmer\{to\{background-position:var\(--_to\) 0\}\}/);
-```
-
-Create `tests/ds-tooltip-follow.test.mjs`:
-
-```javascript
-/* Тултіп ДС іде за своїм елементом (B1, ревʼю): видима підказка переписується й ставиться знову, коли змінився `data-tip` чи `data-tip-kbd`; ховається, коли
-   елемент зник із документа чи втратив текст; спостерігач один на монтування і живе лише поки плашку видно. Підробка документа — лише те, чого торкається
-   `mountTooltips` (плашка, поповер, спостерігач, слухачі). Справжній браузер — живий `island-b1`. */
-import assert from "node:assert/strict";
-import test from "node:test";
-import { mountTooltips, TIP_SELECTOR } from "../app/ds-tooltip.js";
-
-function setup() {
-  const handlers = {}, timers = [];
-  class MO {
-    static all = [];
-    constructor(cb) { this.cb = cb; this.watch = []; this.live = false; MO.all.push(this); }
-    observe(target, opts) { this.watch.push([target, opts]); this.live = true; }
-    disconnect() { this.live = false; this.watch = []; }
-  }
-  const tip = { open: false, nodes: [], style: {}, offsetWidth: 80, offsetHeight: 20, painted: 0, setAttribute() {}, remove() {},
-    matches(s) { return s === ":popover-open" && this.open; }, showPopover() { this.open = true; }, hidePopover() { this.open = false; },
-    replaceChildren(...n) { this.nodes = n; this.painted += 1; } };
-  const box = { n: 0, html: "", set innerHTML(v) { this.n += 1; this.html = v; }, get firstElementChild() { return this.n === 1 ? tip : { childNodes: [this.html] }; } };
-  const doc = { nodeType: 9, body: { append() {} }, createElement: () => box,
-    addEventListener: (t, f) => { handlers[t] = f; },  removeEventListener() {},
-    defaultView: { MutationObserver: MO, innerWidth: 1000, innerHeight: 800, performance: { now: () => 0 } } };
-  tip.ownerDocument = doc;
-  const root = { ...doc, nodeType: 9, addEventListener: (t, f) => { handlers[t] = f; }, removeEventListener() {} };
-  root.ownerDocument = doc;
-  const env = { now: () => 0, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].dead = true; } };
-  const api = mountTooltips(doc, env);
-  const mk = (attrs) => {
-    const el = { attrs: { ...attrs }, isConnected: true, getAttribute(n) { return this.attrs[n] ?? null; }, hasAttribute(n) { return n in this.attrs; }, closest: () => el,
-      getBoundingClientRect: () => ({ left: 400, right: 440, top: 700, bottom: 730, width: 40, height: 30 }), contains: () => false };
-    return el;
-  };
-  const hover = (el) => { handlers.pointerover({ target: { closest: (sel) => (sel === TIP_SELECTOR ? el : null) } }); timers.filter((t) => !t.dead && !t.ran).forEach((t) => { t.ran = true; t.fn(); }); };
-  return { tip, MO, mk, hover, api, handlers, mutate: (records) => MO.all.at(-1).cb(records) };
-}
-
-test("зміна data-tip і data-tip-kbd видимого елемента: текст і клавіша переписуються, плашка ставиться знову (без нової затримки)", () => {
-  const s = setup(), el = s.mk({ "data-tip": "Comments", "data-tip-kbd": "C" });
-  s.hover(el);
-  assert.equal(s.tip.open, true);
-  assert.match(s.tip.nodes.join(""), /Comments.*C/);
-  const painted = s.tip.painted;
-  el.attrs["data-tip"] = "Notes"; el.attrs["data-tip-kbd"] = "N";
-  s.mutate([{ type: "attributes", target: el }]);
-  assert.equal(s.tip.open, true, "не блимнула");
-  assert.equal(s.tip.painted, painted + 1);
-  assert.match(s.tip.nodes.join(""), /Notes.*N/);
-  assert.equal(s.tip.nodes.join("").includes("Comments"), false);
-});
-
-test("атрибути, що не належать поточному елементу, і власні зміни плашки підказку не переписують і не зациклюють", () => {
-  const s = setup(), el = s.mk({ "data-tip": "A" }), other = s.mk({ "data-tip": "B" });
-  s.hover(el);
-  const painted = s.tip.painted;
-  s.mutate([{ type: "attributes", target: other }, { type: "childList", target: s.tip }]);
-  assert.equal(s.tip.painted, painted);
-  assert.equal(s.tip.open, true);
-});
-
-test("елемент зник із документа або втратив текст: підказка ховається, спостерігач відключено", () => {
-  for (const how of ["removed", "no-text"]) {
-    const s = setup(), el = s.mk({ "data-tip": "A" });
-    s.hover(el);
-    assert.equal(s.MO.all.at(-1).live, true);
-    if (how === "removed") { el.isConnected = false; s.mutate([{ type: "childList", target: {} }]); }
-    else { delete el.attrs["data-tip"]; s.mutate([{ type: "attributes", target: el }]); }
-    assert.equal(s.tip.open, false, how);
-    assert.equal(s.MO.all.at(-1).live, false, how);
-  }
-});
-
-test("спостерігач один на монтування: повторні показ і ховання його не плодять; стежить за елементом (два атрибути) і за документом (вставки й зняття)", () => {
-  const s = setup(), a = s.mk({ "data-tip": "A" }), b = s.mk({ "data-tip": "B" });
-  s.hover(a); s.api.hide(); s.hover(b);
-  assert.equal(s.MO.all.length, 1);
-  const [[target, opts], [, docOpts]] = s.MO.all[0].watch;
-  assert.equal(target, b);
-  assert.deepEqual(opts, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });
-  assert.deepEqual(docOpts, { childList: true, subtree: true });
-  s.api.hide();
-  assert.equal(s.MO.all[0].live, false, "ховання відключає");
-});
-
-test("`destroy` знімає видиму підказку й відключає спостерігача; після нього зміни нічого не малюють", () => {
-  const s = setup(), el = s.mk({ "data-tip": "A" });
-  s.hover(el);
-  assert.equal(s.MO.all[0].live, true);
-  s.api.destroy();
-  assert.equal(s.tip.open, false);
-  assert.equal(s.MO.all[0].live, false);
-  const painted = s.tip.painted;
-  s.mutate([{ type: "attributes", target: el }]);
-  assert.equal(s.tip.painted, painted);
-});
-```
-
-Create `tests/island-b1-review.test.mjs`:
-
-```javascript
-/* Острівець, етап B1, після ревʼю: `aria-keyshortcuts` поряд із `data-tip-kbd`; заблокований інструмент «Флоу» — `aria-disabled` (а не `disabled`: на вимкненій кнопці
-   браузер може не слати наведення, і підказка мовчить); кнопка «Заморозити» не набуває тла натиснутого (правило на майбутнє: B2-3 замінює її меню режимів). */
-import assert from "node:assert/strict";
-import test from "node:test";
-import { readFileSync } from "node:fs";
-import { setLang } from "../app/i18n.js";
-import { ariaKeys } from "../app/key-hint.js";
-import { islandToolsHTML } from "../app/island.js";
-
-setLang("uk");
-const read = (p) => readFileSync(new URL(`../app/${p}`, import.meta.url), "utf8");
-const STYLES = read("styles.css").replace(/\/\*[\s\S]*?\*\//g, "");
-const FE = (o) => ({ tool: "select", canUndo: false, canRedo: false, ...o });
-const btn = (h, act, val) => h.match(new RegExp(`<button[^>]*data-act="${act}"[^>]*data-val="${val}"[^>]*>`))[0];
-
-test("ariaKeys: літера чи цифра — як є; модифікатори й Enter — іменами; те, чого ARIA не записати (кирилиця, «⇧⌘\\»), — порожньо", () => {
-  assert.equal(ariaKeys("C"), "C");
-  assert.equal(ariaKeys("7"), "7");
-  assert.equal(ariaKeys("⌘K"), "Meta+K");
-  assert.equal(ariaKeys("⌘↵"), "Meta+Enter");
-  assert.equal(ariaKeys("⇧⌥A"), "Shift+Alt+A");
-  assert.equal(ariaKeys("Esc"), "", "«Esc» не ім'я клавіші ARIA («Escape»): не вгадуємо");
-  assert.equal(ariaKeys("⎋"), "Escape");
-  assert.equal(ariaKeys("Ф"), "", "кириличний двійник не оголошується");
-  assert.equal(ariaKeys("⇧⌘\\"), "");
-  assert.equal(ariaKeys(""), "");
-  assert.equal(ariaKeys(null), "");
-});
-
-test("кнопки острівця з клавішею: `aria-keyshortcuts` одразу після `data-tip-kbd`; без клавіші чи з не-ARIA клавішею — атрибута нема", () => {
-  const h = islandToolsHTML({ screen: "task", mode: "layout", modTools: [{ key: "m/a", label: "A", letter: "J" }, { key: "m/b", label: "B", letter: "Ж" }, { key: "m/c", label: "C" }] });
-  const one = (key) => h.match(new RegExp(`<button[^>]*data-val="m/${key}"[^>]*>`))[0];
-  assert.match(one("a"), / data-tip-kbd="J" aria-keyshortcuts="J">/);
-  assert.match(one("b"), / data-tip-kbd="Ж">/);
-  assert.doesNotMatch(one("b"), /aria-keyshortcuts/);
-  assert.doesNotMatch(one("c"), /data-tip-kbd|aria-keyshortcuts/);
-  assert.match(h, /data-act="inspector"[^>]* data-tip-kbd="I" aria-keyshortcuts="I" aria-description=/);
-  const fx = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({}) });
-  assert.match(btn(fx, "fxtool", "decision"), / data-tip-kbd="D" aria-keyshortcuts="D">/);
-});
-
-test("заблокований інструмент «Флоу»: `aria-disabled=\"true\"`, не `disabled` (наведення доходить, підказка видно); вільний — без жодного з двох", () => {
-  const locked = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ locked: true }) });
-  for (const id of ["select", "hand", "screen", "decision", "transition"]) {
-    assert.match(btn(locked, "fxtool", id), / aria-disabled="true"/, id);
-    assert.doesNotMatch(btn(locked, "fxtool", id), / disabled[ >]/, id);
-    assert.match(btn(locked, "fxtool", id), / data-tip="/, id);
-  }
-  assert.doesNotMatch(islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({}) }), /aria-disabled|disabled/);
-});
-
-test("вигляд «вимкнено» лишається: правило для `[aria-disabled=\"true\"]` поруч із `:disabled`, без наведення", () => {
-  assert.match(STYLES, /\.isl-btn\[data-act="fxtool"\]:is\(:disabled,\[aria-disabled="true"\]\)\{cursor:default;opacity:\.4\}/);
-  assert.match(STYLES, /\.isl-btn\[data-act="fxtool"\]:is\(:disabled,\[aria-disabled="true"\]\):hover\{background:none\}/);
-});
-
-test("клік і клавіша на заблокованому інструменті відмовлені й без `disabled`: `setTool` кладе «select», поки полотно під замком (`toolActive` знає про замок)", () => {
-  const f = read("flow-edit.js");
-  assert.match(f, /const canEdit = \(\) => enabled && kit\.editable\(\) && !kit\.locked\(\);/);
-  assert.match(f, /const toolActive = \(\) => !dead && canEdit\(\);/);
-  assert.match(f, /function setTool\(next\) \{\n.*\n    const to = toolActive\(\) \? next : "select";\n    const ok = to === next;/);
-  assert.match(read("app.js"), /fxtool: \(val\) => \{ if \(mode3\(\) === 'flow'\) flowEdit\?\.setTool\(val\); \},/);
-});
-
-test("«Заморозити» лишається як була: правила натиснутості виключають `.isl-freeze` (її натиснутість — колір `isl-freeze--on`, не тло); B2-3 замінює кнопку меню", () => {
-  assert.match(STYLES, /\.isl-btn:where\(\[aria-pressed="true"\]:not\(\.isl-freeze\)\)\{background:rgba\(255,255,255,\.18\)\}/);
-  assert.match(STYLES, /\.ds-island \.isl-btn:where\(\[aria-pressed="true"\]:not\(\.isl-freeze\)\)\{background:var\(--ds-selected\)\}/);
-  assert.match(STYLES, /\.ds-island \.isl-btn:where\(\[aria-pressed="true"\]:not\(\.isl-freeze\)\):hover\{background:var\(--ds-selected\)\}/);
-  assert.doesNotMatch(STYLES, /\.isl-btn:where\(\[aria-pressed="true"\]\)/, "жодного правила натиснутості без виключення");
-  assert.match(STYLES, /\.isl-freeze--on\{color:var\(--open\)\}/);
-});
-```
-
-**Edit 103: `tests/island-b1-same.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  "home": { screen: "home" },
-};
-/** Розмітка без того, що змінилось свідомо: підказок і класу натиснутості. */
-const strip = (html) => html.replace(/ (?:title|data-tip|data-tip-kbd|aria-description)="[^"]*"/g, "").replace(/ isl-btn--on/g, "");
-const GOLD = {
-```
-
-Replace with:
-
-```javascript
-  "home": { screen: "home" },
-  "overview-big-counts": { screen: "task", mode: "overview", commentsCount: 250, commentsNew: 120 },
-  "layout-modtools-odd": { screen: "task", mode: "layout", modTools: [{ key: "k", label: "No letter" }, { key: "k2", label: "X", icon: "nope", letter: "LONG" }, { key: "k3", label: "A<b>", letter: "Q", on: true }] },
-  "layout-modtools-null": { screen: "task", mode: "layout", modTools: [null] },
-  "layout-aim-bogus": { screen: "task", mode: "layout", aim: true, commentTool: { mode: "area", freeze: false, modes: ["element", "area", "bogus", "__proto__"], canFreeze: true } },
-  "layout-no-team": { screen: "task", mode: "layout", team: false, inspectorOn: true },
-  "flow-transition": { screen: "task", mode: "flow", flow: true, flowEdit: { tool: "transition", locked: false } },
-  "unknown-mode": { screen: "task", mode: "x" },
-  "preview-cmt": { tools: ["cmt"], commentsNew: 3 },
-  "preview-insp": { tools: ["insp"], inspectorOn: true },
-  "preview-none": { tools: [] },
-  "home-no-team": { screen: "home", team: false },
-};
-/** Розмітка без того, що змінилось свідомо: підказок (з `aria-keyshortcuts`), класу натиснутості і `aria-disabled` замість `disabled` у заблокованого інструмента «Флоу». */
-const strip = (html) => html.replace(/ (?:title|data-tip|data-tip-kbd|aria-keyshortcuts|aria-description)="[^"]*"/g, "").replace(/ isl-btn--on/g, "").replace(/ aria-disabled="true"/g, " disabled");
-const GOLD = {
-```
-
-**Edit 104: `tests/island-b1-same.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  "uk:home": "<button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "en:layout-aim": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><div class=\"isl-modes\" role=\"group\" aria-label=\"Comment mode\"><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"element\" aria-pressed=\"false\" aria-label=\"Element — comment on one element\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-element\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"text\" aria-pressed=\"true\" aria-label=\"Text — select text and comment on it\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-text\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"multi\" aria-pressed=\"false\" aria-label=\"Multi — several elements in one comment\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-layers\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"area\" aria-pressed=\"false\" aria-label=\"Area — drag a region\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-area\"/></svg></button></div><button class=\"isl-btn isl-freeze isl-freeze--on\" data-act=\"cmtfreeze\" aria-pressed=\"true\" aria-label=\"Freeze the page — menus and tooltips stay open while you comment\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-freeze\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "en:flow-edit": "<button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"select\" aria-pressed=\"false\" aria-label=\"Pointer · V\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxselect\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"hand\" aria-pressed=\"true\" aria-label=\"Hand · H\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-hand\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"screen\" aria-pressed=\"false\" aria-label=\"Screen · S\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxscreen\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"decision\" aria-pressed=\"false\" aria-label=\"Decision · D\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxdecision\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"transition\" aria-pressed=\"false\" aria-label=\"Transition · A\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxtransition\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "en:preview": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"true\" aria-label=\"Comments, 2 open\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count\" aria-hidden=\"true\">2</span></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"clean\" aria-label=\"Hide interface\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-clean\"/></svg></button>",
-};
-```
-
-Replace with:
-
-```javascript
-  "uk:home": "<button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:overview-big-counts": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі: нових від команди — 120\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">99+</span></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:layout-modtools-odd": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k\" aria-pressed=\"false\" aria-label=\"No letter\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k2\" aria-pressed=\"false\" aria-label=\"X\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k3\" aria-pressed=\"true\" aria-label=\"A&lt;b&gt;\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:layout-modtools-null": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"\" aria-pressed=\"false\" aria-label=\"\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:layout-aim-bogus": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><div class=\"isl-modes\" role=\"group\" aria-label=\"Режим коментування\"><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"element\" aria-pressed=\"false\" aria-label=\"Елемент — коментар до одного елемента\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-element\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"area\" aria-pressed=\"true\" aria-label=\"Область — обведіть ділянку\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-area\"/></svg></button></div><button class=\"isl-btn isl-freeze\" data-act=\"cmtfreeze\" aria-pressed=\"false\" aria-label=\"Заморозити сторінку — меню й підказки не закриваються, поки коментуєте\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-freeze\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:layout-no-team": "<button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:flow-transition": "<button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"select\" aria-pressed=\"false\" aria-label=\"Вказівник · V\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxselect\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"hand\" aria-pressed=\"false\" aria-label=\"Рука · H\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-hand\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"screen\" aria-pressed=\"false\" aria-label=\"Екран · S\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxscreen\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"decision\" aria-pressed=\"false\" aria-label=\"Рішення · D\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxdecision\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"transition\" aria-pressed=\"true\" aria-label=\"Перехід · A\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxtransition\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:unknown-mode": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "uk:preview-cmt": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Коментарі: нових від команди — 3\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">3</span></button>",
-  "uk:preview-insp": "<button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Інспектор\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button>",
-  "uk:preview-none": "",
-  "uk:home-no-team": "<button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Баг / ідея\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "en:layout-aim": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><div class=\"isl-modes\" role=\"group\" aria-label=\"Comment mode\"><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"element\" aria-pressed=\"false\" aria-label=\"Element — comment on one element\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-element\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"text\" aria-pressed=\"true\" aria-label=\"Text — select text and comment on it\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-text\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"multi\" aria-pressed=\"false\" aria-label=\"Multi — several elements in one comment\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-layers\"/></svg></button><button class=\"isl-btn\" data-act=\"cmtmode\" data-val=\"area\" aria-pressed=\"false\" aria-label=\"Area — drag a region\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-area\"/></svg></button></div><button class=\"isl-btn isl-freeze isl-freeze--on\" data-act=\"cmtfreeze\" aria-pressed=\"true\" aria-label=\"Freeze the page — menus and tooltips stay open while you comment\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-freeze\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "en:flow-edit": "<button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"select\" aria-pressed=\"false\" aria-label=\"Pointer · V\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxselect\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"hand\" aria-pressed=\"true\" aria-label=\"Hand · H\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-hand\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"screen\" aria-pressed=\"false\" aria-label=\"Screen · S\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxscreen\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"decision\" aria-pressed=\"false\" aria-label=\"Decision · D\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxdecision\"/></svg></button><button class=\"isl-btn\" data-act=\"fxtool\" data-val=\"transition\" aria-pressed=\"false\" aria-label=\"Transition · A\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-fxtransition\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "en:preview": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"true\" aria-label=\"Comments, 2 open\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count\" aria-hidden=\"true\">2</span></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"true\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"clean\" aria-label=\"Hide interface\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-clean\"/></svg></button>",
-  "en:overview-big-counts": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments: 120 new from the team\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg><span class=\"isl-count isl-count--new\" aria-hidden=\"true\">99+</span></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-  "en:layout-modtools-odd": "<button class=\"isl-btn\" data-act=\"comments\" aria-pressed=\"false\" aria-label=\"Comments\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-comment\"/></svg></button><button class=\"isl-btn\" data-act=\"inspector\" aria-pressed=\"false\" aria-label=\"Inspector\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-inspect\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k\" aria-pressed=\"false\" aria-label=\"No letter\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k2\" aria-pressed=\"false\" aria-label=\"X\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><button class=\"isl-btn\" data-act=\"modtool\" data-val=\"k3\" aria-pressed=\"true\" aria-label=\"A&lt;b&gt;\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-puzzle\"/></svg></button><span class=\"isl-sep\" aria-hidden=\"true\"></span><button class=\"isl-btn\" data-act=\"feedback\" aria-label=\"Bug / idea\"><svg class=\"ico\" width=\"16\" height=\"16\" fill=\"none\" aria-hidden=\"true\"><use href=\"#i-bug\"/></svg></button>",
-};
-```
-
-**Edit 105: `tests/island-b1-same.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  const names = new Set(Object.keys(GOLD).map((k) => k.split(":")[1]));
-  for (const n of ["overview", "layout", "flow-edit", "preview", "home"]) assert.ok(names.has(n), n);
-});
-```
-
-Replace with:
-
-```javascript
-  const names = new Set(Object.keys(GOLD).map((k) => k.split(":")[1]));
-  for (const n of ["overview", "layout", "flow-edit", "preview", "home", "overview-big-counts", "layout-modtools-odd", "layout-aim-bogus", "preview-cmt", "preview-insp", "preview-none", "unknown-mode"]) assert.ok(names.has(n), n);
-});
-```
-
-**Edit 106: `tests/island-wave4-css.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.match(rule(".ds-island .isl-btn:hover").body, /background:var\(--ds-hover\)/);
-  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"])').body, /background:var\(--ds-selected\)/);
-  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]):hover').body, /background:var\(--ds-selected\)/);
-  assert.match(rule(".ds-island .isl-btn:focus-visible").body, /outline:2px solid var\(--ds-focus\)/);
-```
-
-Replace with:
-
-```javascript
-  assert.match(rule(".ds-island .isl-btn:hover").body, /background:var\(--ds-hover\)/);
-  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze))').body, /background:var\(--ds-selected\)/);
-  assert.match(rule('.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover').body, /background:var\(--ds-selected\)/);
-  assert.match(rule(".ds-island .isl-btn:focus-visible").body, /outline:2px solid var\(--ds-focus\)/);
-```
-
-**Edit 107: `tests/island-wave4-css.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.doesNotMatch(css, /isl-btn--on/);
-  assert.match(rule('.isl-btn:where([aria-pressed="true"])').body, /background:rgba\(255,255,255,\.18\)/, "база смуги превʼю");
-});
-```
-
-Replace with:
-
-```javascript
-  assert.doesNotMatch(css, /isl-btn--on/);
-  assert.match(rule('.isl-btn:where([aria-pressed="true"]:not(.isl-freeze))').body, /background:rgba\(255,255,255,\.18\)/, "база смуги превʼю");
-});
-```
-
-**Edit 108: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  const on = islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true });
-  assert.match(on, /data-act="inspector" aria-pressed="true" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-description="Alt — відстані · Esc \/ ↵ — батько \/ дочірній · ← → — сусід"/);
-  assert.match(on, /data-act="feedback" aria-label="Баг \/ ідея" data-tip="Баг \/ ідея"/);
-```
-
-Replace with:
-
-```javascript
-  const on = islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true });
-  assert.match(on, /data-act="inspector" aria-pressed="true" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — відстані · Esc \/ ↵ — батько \/ дочірній · ← → — сусід"/);
-  assert.match(on, /data-act="feedback" aria-label="Баг \/ ідея" data-tip="Баг \/ ідея"/);
-```
-
-**Edit 109: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-const DS_CMT = (on, n) => `<button class="isl-btn" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" data-tip="Коментарі">${SVG("comment")}${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
-const DS_INSP = (on) => `<button class="isl-btn" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-description="Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід">${SVG("inspect")}</button>`;
-const DS_BUG = `<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" data-tip="Баг / ідея">${SVG("bug")}</button>`;
-```
-
-Replace with:
-
-```javascript
-const DS_CMT = (on, n) => `<button class="isl-btn" data-act="comments" aria-pressed="${on}" aria-label="${n ? `Коментарі, відкритих: ${n}` : "Коментарі"}" data-tip="Коментарі">${SVG("comment")}${n ? `<span class="isl-count" aria-hidden="true">${n}</span>` : ""}</button>`;
-const DS_INSP = (on) => `<button class="isl-btn" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід">${SVG("inspect")}</button>`;
-const DS_BUG = `<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" data-tip="Баг / ідея">${SVG("bug")}</button>`;
-```
-
-**Edit 110: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.ok(h.indexOf('data-act="inspector"') < h.indexOf('data-act="modtool"'));
-  assert.match(h, /data-act="modtool" data-val="m1\/probe" aria-pressed="true" aria-label="Probe &lt;b&gt;" data-tip="Probe &lt;b&gt;" data-tip-kbd="J"/);
-  assert.match(h, /data-act="modtool" data-val="m1\/other" aria-pressed="false" aria-label="Other" data-tip="Other"/);
-```
-
-Replace with:
-
-```javascript
-  assert.ok(h.indexOf('data-act="inspector"') < h.indexOf('data-act="modtool"'));
-  assert.match(h, /data-act="modtool" data-val="m1\/probe" aria-pressed="true" aria-label="Probe &lt;b&gt;" data-tip="Probe &lt;b&gt;" data-tip-kbd="J" aria-keyshortcuts="J"/);
-  assert.match(h, /data-act="modtool" data-val="m1\/other" aria-pressed="false" aria-label="Other" data-tip="Other"/);
-```
-
-**Edit 111: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.deepEqual(pressed, [["select", "false"], ["hand", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
-  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" data-tip="Рішення" data-tip-kbd="D"/);
-  assert.match(btn(h, "fxtool", "select"), /<use href="#i-fxselect"\/>/);
-  assert.match(btn(h, "fxtool", "hand"), /<use href="#i-hand"\/>/);
-  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" data-tip="Рука" data-tip-kbd="H"/);
-  assert.match(btn(h, "fxtool", "select"), /aria-label="Вказівник · V"/);
-```
-
-Replace with:
-
-```javascript
-  assert.deepEqual(pressed, [["select", "false"], ["hand", "false"], ["screen", "false"], ["decision", "true"], ["transition", "false"]]);
-  assert.match(btn(h, "fxtool", "decision"), /aria-label="Рішення · D" data-tip="Рішення" data-tip-kbd="D" aria-keyshortcuts="D"/);
-  assert.match(btn(h, "fxtool", "select"), /<use href="#i-fxselect"\/>/);
-  assert.match(btn(h, "fxtool", "hand"), /<use href="#i-hand"\/>/);
-  assert.match(btn(h, "fxtool", "hand"), /aria-label="Рука · H" data-tip="Рука" data-tip-kbd="H" aria-keyshortcuts="H"/);
-  assert.match(btn(h, "fxtool", "select"), /aria-label="Вказівник · V"/);
-```
-
-**Edit 112: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
-  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / disabled/, `${id} мусить бути вимкнений під проходом`);
-  const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
-  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / disabled/);
-});
-```
-
-Replace with:
-
-```javascript
-  const on = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true, locked: true }) });
-  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.match(btn(on, "fxtool", id), / aria-disabled="true"/, `${id} мусить бути вимкнений під проходом`);
-  const off = islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: FE({ canUndo: true, canRedo: true }) });
-  for (const id of ["select", "hand", "screen", "decision", "transition"]) assert.doesNotMatch(btn(off, "fxtool", id), / (?:aria-)?disabled/);
-});
-```
-
-**Edit 113: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.match(deai, /data-act="comments" aria-pressed="false" aria-label="Коментарі" data-tip="Коментарі">/);
-  assert.equal(deai.includes("aria-keyshortcuts"), false, "C тепер приціл, а не ця кнопка");
-  assert.equal(islandToolsHTML({ tools: ["cmt"] }).includes("aria-keyshortcuts"), false);
-```
-
-Replace with:
-
-```javascript
-  assert.match(deai, /data-act="comments" aria-pressed="false" aria-label="Коментарі" data-tip="Коментарі">/);
-  assert.doesNotMatch(deai.match(/<button[^>]*data-act="comments"[^>]*>/)[0], /aria-keyshortcuts/, "C тепер приціл, а не ця кнопка");
-  assert.equal(islandToolsHTML({ tools: ["cmt"] }).includes("aria-keyshortcuts"), false);
-```
-
-**Edit 114: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.deepEqual(splitTip("Назва · довге слово"), { name: "Назва · довге слово", kbd: "", help: "" }, "клавіша — не більше трьох знаків");
-});
-```
-
-Replace with:
-
-```javascript
-  assert.deepEqual(splitTip("Назва · довге слово"), { name: "Назва · довге слово", kbd: "", help: "" }, "клавіша — не більше трьох знаків");
-  assert.deepEqual(splitTip("Назва · Escape"), { name: "Назва · Escape", kbd: "", help: "" }, "одне довге слово після «·» — не клавіша");
-  assert.deepEqual(splitTip("Назва · Esc"), { name: "Назва", kbd: "Esc", help: "" }, "три знаки — ще клавіша");
-});
-```
-
-**Edit 115: `tests/island.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-    assert.match(h, /data-act="comments" aria-pressed="false" aria-label="Comments" data-tip="Comments">/);
-    assert.match(h, /data-act="inspector" aria-pressed="false" aria-label="Inspector" data-tip="Inspector" data-tip-kbd="I" aria-description="Alt — distances/);
-  } finally { setLang("uk"); }
-```
-
-Replace with:
-
-```javascript
-    assert.match(h, /data-act="comments" aria-pressed="false" aria-label="Comments" data-tip="Comments">/);
-    assert.match(h, /data-act="inspector" aria-pressed="false" aria-label="Inspector" data-tip="Inspector" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — distances/);
-  } finally { setLang("uk"); }
-```
-
-**Edit 116: `tests/live/flow-2g3.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  await settleFlow(en);
-  const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.title}`))).join(" ");
-  assert.ok(!CYR.test(tips), tips);
-```
-
-Replace with:
-
-```javascript
-  await settleFlow(en);
-  const tips = (await en.locator('#isl-tools [data-act="fxtool"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label")} ${e.getAttribute("data-tip")} ${e.getAttribute("data-tip-kbd")}`))).join(" ");
-  assert.ok(!CYR.test(tips), tips);
-```
-
-**Edit 117: `tests/live/island-b1.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.equal(await page.locator(".ds-tip:popover-open").count(), 0);
-  await page.close();
-```
-
-Replace with:
-
-```javascript
-  assert.equal(await page.locator(".ds-tip:popover-open").count(), 0);
-  await page.close();
-});
-
-test("підказка іде за елементом: змінили data-tip і data-tip-kbd — текст переписано, плашка не блимнула; елемент прибрали — підказка зникла", async () => {
-  const { page, errors } = await open();
-  await page.locator('#host [data-tip="Comments"]').hover();
-  await page.waitForSelector(".ds-tip:popover-open");
-  const r = await page.evaluate(async () => {
-    const el = document.querySelector('#host [data-tip="Comments"]'), tip = document.querySelector(".ds-tip");
-    let closed = 0; tip.addEventListener("toggle", (e) => { if (e.newState === "closed") closed += 1; });
-    el.setAttribute("data-tip", "Notes"); el.setAttribute("data-tip-kbd", "N");
-    await new Promise((x) => setTimeout(x, 50));
-    const mid = { text: tip.querySelector(".ds-tip__text").textContent, kbd: tip.querySelector(".ds-kbd")?.textContent, open: tip.matches(":popover-open"), closed };
-    el.remove();
-    await new Promise((x) => setTimeout(x, 50));
-    return { mid, open: tip.matches(":popover-open") };
-  });
-  assert.deepEqual(r.mid, { text: "Notes", kbd: "N", open: true, closed: 0 });
-  assert.equal(r.open, false);
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
-test("заблокований інструмент «Флоу» (aria-disabled): наведення доходить і підказка ДС видно над острівцем", async () => {
-  const { page, errors } = await open();
-  await page.evaluate(async () => {
-    const m = await import("/island.js");
-    document.querySelector("#host .ds-island__tools").innerHTML = m.islandToolsHTML({ screen: "task", mode: "overview", flow: true, flowEdit: { tool: "select", locked: true } });
-  });
-  const b = page.locator('#host [data-act="fxtool"][data-val="decision"]');
-  assert.equal(await b.getAttribute("aria-disabled"), "true");
-  assert.equal(await b.getAttribute("disabled"), null);
-  await b.hover();
-  await page.waitForSelector(".ds-tip:popover-open");
-  const r = await page.evaluate(() => { const t = document.querySelector(".ds-tip").getBoundingClientRect(), i = document.querySelector("#host .ds-island").getBoundingClientRect(); return { text: document.querySelector(".ds-tip__text").textContent, above: t.bottom <= i.top }; });
-  assert.equal(r.above, true);
-  assert.ok(r.text.length > 0);
-  assert.deepEqual(errors, []);
-  await page.close();
-```
-
-**Edit 118: `tests/live/island-b1.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.equal((await state()).focus, "mt");
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-```
-
-Replace with:
-
-```javascript
-  assert.equal((await state()).focus, "mt");
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
-test("жива область мовчить, поки торець зʼявляється, стає порожнім і йде: текст стану той самий — жодної зміни вузла області", async () => {
-  const { page } = await open();
-  const n = await page.evaluate(async () => {
-    const { isl, island, agent, env } = window.__b1;
-    const live = island.querySelector(".ds-island__live");
-    let changes = 0;
-    const mo = new MutationObserver((r) => { changes += r.length; });
-    mo.observe(live, { childList: true, characterData: true, subtree: true, attributes: true });
-    const same = (more) => agent("working", more);
-    isl.setIslandAgent(island, same({ send: { text: "2", label: "Send 2", tip: "Send · 2" } }), env);
-    isl.setIslandAgent(island, same({ send: { text: "2", label: "Queued 2", tip: "Queued", pressed: true, icon: "clock" } }), env);
-    isl.setIslandAgent(island, same({}), env);
-    await new Promise((x) => setTimeout(x, 50));
-    mo.disconnect();
-    return changes;
-  });
-  assert.equal(n, 0);
-  await page.close();
-});
-```
-
-**Edit 119: `tests/live/module-example.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  // кнопка в острівці з підказкою `O`; клавіша відкриває панель із назвою поточної сторінки
-  assert.match(await page.locator(BTN).getAttribute("title"), /^Нотатки \(O\)$/);
-  await page.keyboard.press("o");
-```
-
-Replace with:
-
-```javascript
-  // кнопка в острівці з підказкою `O`; клавіша відкриває панель із назвою поточної сторінки
-  assert.deepEqual(await page.locator(BTN).evaluate((b) => [b.getAttribute("data-tip"), b.getAttribute("data-tip-kbd"), b.getAttribute("aria-keyshortcuts"), b.getAttribute("title")]), ["Нотатки", "O", "O", null]);
-  await page.keyboard.press("o");
-```
-
-**Edit 120: `tests/live/module-page.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-const waitPicking = (on) => waitFrame((v) => !!document.querySelector("[data-deai-marks]")?.shadowRoot.querySelector(".cv") === v, on);
-const openByKey = async (k) => { await page.click(`${BTN}[title$="(${k})"]`); await panelOpen(); };
-/** Опитування умови (панель — ізольована рамка без `contentDocument`, її читаємо лише локаторами). */
-```
-
-Replace with:
-
-```javascript
-const waitPicking = (on) => waitFrame((v) => !!document.querySelector("[data-deai-marks]")?.shadowRoot.querySelector(".cv") === v, on);
-const openByKey = async (k) => { await page.click(`${BTN}[data-tip-kbd="${k}"]`); await panelOpen(); };
-/** Опитування умови (панель — ізольована рамка без `contentDocument`, її читаємо лише локаторами). */
-```
-
-**Edit 121: `tests/live/module-page.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("[data-comment-layer]"), null, { timeout: 15000 });
-  await page.waitForSelector(`${BTN}[title$="(K)"]`, { timeout: 15000 });
-  await page.waitForSelector(`${BTN}[title$="(R)"]`, { timeout: 15000 });
-  await waitFrame(() => window.__clicks === 0);
-```
-
-Replace with:
-
-```javascript
-  await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("[data-comment-layer]"), null, { timeout: 15000 });
-  await page.waitForSelector(`${BTN}[data-tip-kbd="K"]`, { timeout: 15000 });
-  await page.waitForSelector(`${BTN}[data-tip-kbd="R"]`, { timeout: 15000 });
-  await waitFrame(() => window.__clicks === 0);
-```
-
-**Edit 122: `tests/live/module-tools.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.equal(stripMod(withMod), baseline, "острівець без кнопки модуля відрізняється від базової розмітки");
-  assert.match(withMod, /data-val="probe-mod\/probe"[^>]*aria-pressed="false"[^>]*aria-label="Probe" title="Probe \(J\)"/);
-  assert.ok(withMod.indexOf('data-act="inspector"') < withMod.indexOf('data-act="modtool"'));
-```
-
-Replace with:
-
-```javascript
-  assert.equal(stripMod(withMod), baseline, "острівець без кнопки модуля відрізняється від базової розмітки");
-  assert.match(withMod, /data-val="probe-mod\/probe"[^>]*aria-pressed="false"[^>]*aria-label="Probe" data-tip="Probe" data-tip-kbd="J" aria-keyshortcuts="J"/);
-  assert.ok(withMod.indexOf('data-act="inspector"') < withMod.indexOf('data-act="modtool"'));
-```
-
-- [ ] **Step 2: Run them to see them fail**
-
-```bash
-node --test tests/ds-island-review.test.mjs tests/ds-island-send.test.mjs tests/ds-island-shimmer.test.mjs tests/ds-tooltip-follow.test.mjs tests/island-b1-review.test.mjs tests/island-b1-same.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/ds-island.test.mjs tests/ds-tooltip.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-```
-
-Expected: `# fail` is not 0 (measured here: `# tests 198`, `# pass 181`, `# fail 17`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
-
-- [ ] **Step 3: Write the code**
-
-**Edit 123: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-import { buttonHTML } from "./ds-button.js";
-import { ico } from "./icons.js";
-import { badgeHTML, chipHTML } from "./ds-tag.js";
-```
-
-Replace with:
-
-```javascript
-import { buttonHTML } from "./ds-button.js";
-import { ICONS, ico } from "./icons.js";
-import { ariaKeys } from "./key-hint.js";
-import { badgeHTML, chipHTML } from "./ds-tag.js";
-```
-
-**Edit 124: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-  if (!send.label) throw new Error("island send needs a label");
-  return { kind, label: send.label, tip: send.tip ?? send.label, kbd: send.kbd ?? "", text: send.text == null ? "" : String(send.text),
-```
-
-Replace with:
-
-```javascript
-  if (!send.label) throw new Error("island send needs a label");
-  if (!Object.hasOwn(ICONS, send.icon ?? "up")) throw new RangeError(`island send icon: ${send.icon}`);
-  return { kind, label: send.label, tip: send.tip ?? send.label, kbd: send.kbd ?? "", text: send.text == null ? "" : String(send.text),
-```
-
-**Edit 125: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-  return `<button type="button" class="ds-btn ds-island__send${s.kind === "primary" ? " ds-btn--primary" : ""}" data-island="send"${extra(send.attrs)}`
-    + `${s.pressed == null ? "" : ` aria-pressed="${s.pressed}"`} aria-label="${esc(s.label)}" data-tip="${esc(s.tip)}"${s.kbd ? ` data-tip-kbd="${esc(s.kbd)}"` : ""}>`
-    + `${ico(s.icon, 16)}${s.text ? `<span class="ds-island__send-n">${esc(s.text)}</span>` : ""}</button>`;
-```
-
-Replace with:
-
-```javascript
-  return `<button type="button" class="ds-btn ds-island__send${s.kind === "primary" ? " ds-btn--primary" : ""}" data-island="send"${extra(send.attrs)}`
-    + `${s.pressed == null ? "" : ` aria-pressed="${s.pressed}"`} aria-label="${esc(s.label)}" data-tip="${esc(s.tip)}"${s.kbd ? ` data-tip-kbd="${esc(s.kbd)}"` : ""}${ariaKeys(s.kbd) ? ` aria-keyshortcuts="${ariaKeys(s.kbd)}"` : ""}>`
-    + `${ico(s.icon, 16)}${s.text ? `<span class="ds-island__send-n">${esc(s.text)}</span>` : ""}</button>`;
-```
-
-**Edit 126: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-    + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
-    + ` data-tip="${esc(agent.name)}"><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
-    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w${busyOf(agent) ? " ds-island__w--busy" : ""}">${esc(wordOf(agent))}</span></span>`
-```
-
-Replace with:
-
-```javascript
-    + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
-    + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
-    + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w${busyOf(agent) ? " ds-island__w--busy" : ""}">${esc(wordOf(agent))}</span></span>`
-```
-
-**Edit 127: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
- * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
- * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
- * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
-```
-
-Replace with:
-
-```javascript
- * `{ text, tone }` бейджа, `alert` — текст червоної крапки (іде в назву пігулки: колір не єдиний носій, М11), `add` —
- * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `tip` і `description` — підказка пігулки (`data-tip`, типово `name`) і її довгий опис
- * (`aria-description`; без нього атрибута нема): обидва `setIslandAgent` міняє на місці; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
- * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
-```
-
-**Edit 128: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-/** Число пігулки на місці: торець (`count.cap`) лишається тим самим вузлом, міняється лише текст; поява й зникнення — вставка й зняття. */
-function syncCount(box, count) {
-  const tally = box.querySelector(":scope > .ds-island__tally");
-```
-
-Replace with:
-
-```javascript
-/** Число пігулки на місці: торець (`count.cap`) лишається тим самим вузлом, міняється лише текст; поява й зникнення — вставка й зняття. */
-export function syncCount(box, count) {
-  const tally = box.querySelector(":scope > .ds-island__tally");
-```
-
-**Edit 129: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
- *  вигляд, назву, число й іконку. Нічого не перебудовується: острівець, марка, жива область і фокус ті самі. */
-function syncSend(island, agent) {
-  const group = island.querySelector(".ds-island__agent");
-```
-
-Replace with:
-
-```javascript
- *  вигляд, назву, число й іконку. Нічого не перебудовується: острівець, марка, жива область і фокус ті самі. */
-export function syncSend(island, agent) {
-  const group = island.querySelector(".ds-island__agent");
-```
-
-**Edit 130: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-  if (s.kbd) cur.setAttribute("data-tip-kbd", s.kbd); else cur.removeAttribute("data-tip-kbd");
-  const n = cur.querySelector(":scope > .ds-island__send-n");
-```
-
-Replace with:
-
-```javascript
-  if (s.kbd) cur.setAttribute("data-tip-kbd", s.kbd); else cur.removeAttribute("data-tip-kbd");
-  if (ariaKeys(s.kbd)) cur.setAttribute("aria-keyshortcuts", ariaKeys(s.kbd)); else cur.removeAttribute("aria-keyshortcuts");
-  const n = cur.querySelector(":scope > .ds-island__send-n");
-```
-
-**Edit 131: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-  pill.setAttribute("aria-pressed", String(!!agent.pressed));
-  const counter = island.querySelector('[data-island="count"]');
-```
-
-Replace with:
-
-```javascript
-  pill.setAttribute("aria-pressed", String(!!agent.pressed));
-  pill.setAttribute("data-tip", agent.tip ?? agent.name);
-  if (agent.description) pill.setAttribute("aria-description", agent.description); else pill.removeAttribute("aria-description");
-  const counter = island.querySelector('[data-island="count"]');
-```
-
-**Edit 132: `app/ds-tooltip.js`**
-
-Find (exactly once):
-
-```javascript
-  doc.body.append(tip);
-  let cur = null, timer = 0, warmUntil = -Infinity;
-  const visible = () => tip.matches(":popover-open");
-  const show = (el) => {
-    const text = tipText(el);
-    if (!text || !el.isConnected) return;
-    box.innerHTML = tipHTML({ text, kbd: el.getAttribute("data-tip-kbd") });
-```
-
-Replace with:
-
-```javascript
-  doc.body.append(tip);
-  let cur = null, timer = 0, warmUntil = -Infinity, mo = null;
-  const visible = () => tip.matches(":popover-open");
-  const paint = (el, text) => {
-    box.innerHTML = tipHTML({ text, kbd: el.getAttribute("data-tip-kbd") });
-```
-
-**Edit 133: `app/ds-tooltip.js`**
-
-Find (exactly once):
-
-```javascript
-  };
-  const hide = () => {
-    cancel(timer);
-    cur = null;
-    if (!visible()) return;
-```
-
-Replace with:
-
-```javascript
-  };
-  /* Видима підказка іде за своїм елементом: змінився `data-tip` чи `data-tip-kbd` — текст переписується й плашка ставиться знову (без нової затримки й
-     блимання); елемент зник із документа чи втратив текст — підказка ховається. Спостерігач один на монтування, живе лише поки плашку видно. */
-  const onMut = (records) => {
-    if (!cur || !visible()) return;
-    const text = cur.isConnected ? tipText(cur) : "";
-    if (!text) { hide(); return; }
-    if (records.some((r) => r.type === "attributes" && r.target === cur)) paint(cur, text);
-  };
-  const follow = (el) => {
-    if (!win.MutationObserver) return;
-    mo ??= new win.MutationObserver(onMut);
-    mo.disconnect();
-    mo.observe(el, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });
-    mo.observe(doc.body, { childList: true, subtree: true });
-  };
-  const show = (el) => {
-    const text = tipText(el);
-    if (!text || !el.isConnected) return;
-    paint(el, text);
-    follow(el);
-  };
-  const hide = () => {
-    cancel(timer);
-    cur = null;
-    mo?.disconnect();
-    if (!visible()) return;
-```
-
-**Edit 134: `app/ds.css`**
-
-Find (exactly once):
-
-```css
-   (`background-position`, як перелив чату в `agent-mode.css`): розкладки він не чіпає. Тривалість × `--ds-move`: без руху — не йде; «менше руху» —
-   рівний колір `fg-2`, без градієнта. Найтемніша точка перелива (`fg-3` на `raised`) тримає 4,5:1 — тест із токенів. */
-.ds-island__w--busy{--_a:30%;--_b:70%;--_span:250%;--_from:100%;--_to:-50%;--_beats:7;color:transparent;-webkit-background-clip:text;background-clip:text;
-  background-image:linear-gradient(to right,var(--ds-fg-3) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-3) var(--_b));background-size:var(--_span) 100%;
-  background-position:var(--_from) 0;animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats) * var(--ds-move)) var(--ds-ease-in-out) infinite}
-@keyframes ds-island-shimmer{to{background-position:var(--_to) 0}}
-@media (prefers-reduced-motion:reduce){.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-image:none}}
-.ds-island__count{display:contents}
-```
-
-Replace with:
-
-```css
-   (`background-position`, як перелив чату в `agent-mode.css`): розкладки він не чіпає. Тривалість × `--ds-move`: без руху — не йде; «менше руху» —
-   рівний колір `fg-2`, без градієнта. Найтемніша точка перелива — `fg-2` (`fg-3` на справжньому тлі пігулки — капсула, наведення, натиснута — давав 3,2:1): 4,5:1 на всіх трьох тлах, тест із токенів. */
-.ds-island__w--busy{--_a:30%;--_b:70%;--_span:250%;--_from:100%;--_to:-50%;--_beats:7;color:transparent;-webkit-background-clip:text;background-clip:text;
-  background-image:linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-2) var(--_b));background-size:var(--_span) 100%;
-  background-position:var(--_from) 0;animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats) * var(--ds-move)) var(--ds-ease-in-out) infinite}
-@keyframes ds-island-shimmer{to{background-position:var(--_to) 0}}
-@media (prefers-reduced-motion:reduce){.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-image:none}}
-}
-.ds-island__count{display:contents}
-```
-
-**Edit 135: `app/ds.css`**
-
-Find (exactly once):
-
-```css
-.ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
-```
-
-Replace with:
-
-```css
-.ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
-
-/* Посилені кольори системи (`forced-colors`): градієнта в тексті нема (колір дає система), а що трималось на тіні й заливці — справжні рамки: шов торців
-   (число «Зовні» і кнопка надсилання) і контур порожнього торця «у черзі» */
-@media (forced-colors:active){
-  .ds-island__w--busy{animation:none;color:CanvasText;background-image:none}
-  .ds-island__send.ds-btn{border-left:1px solid ButtonText}
-  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) solid Highlight}
-  .ds-island__tally{border-left:1px solid ButtonText}
-}
-```
-
-**Edit 136: `app/island.js`**
-
-Find (exactly once):
-
-```javascript
-import { t } from "./i18n.js";
-
-```
-
-Replace with:
-
-```javascript
-import { t } from "./i18n.js";
-import { ariaKeys } from "./key-hint.js";
-
-```
-
-**Edit 137: `app/island.js`**
-
-Find (exactly once):
-
-```javascript
-}
-const tipAttrs = ({ name, kbd, help }) => `data-tip="${esc(name)}"${kbd ? ` data-tip-kbd="${esc(kbd)}"` : ""}${help ? ` aria-description="${esc(help)}"` : ""}`;
-/** Оболонка Deai (`ds`) — підказка ДС (`mountTooltips` на острівці); превʼю — рідний `title`: DS-підказок там нема. */
-```
-
-Replace with:
-
-```javascript
-}
-const tipAttrs = ({ name, kbd, help }) => `data-tip="${esc(name)}"${kbd ? ` data-tip-kbd="${esc(kbd)}"` : ""}${ariaKeys(kbd) ? ` aria-keyshortcuts="${ariaKeys(kbd)}"` : ""}`
-  + `${help ? ` aria-description="${esc(help)}"` : ""}`;
-/** Оболонка Deai (`ds`) — підказка ДС (`mountTooltips` на острівці); превʼю — рідний `title`: DS-підказок там нема. */
-```
-
-**Edit 138: `app/island.js`**
-
-Find (exactly once):
-
-```javascript
-    const [id, key, icon] = x, on = tool === id, tip = esc(t(key));
-    return `<button class="isl-btn" data-act="fxtool" data-val="${id}" aria-pressed="${on}"${locked ? " disabled" : ""} aria-label="${tip}" ${tipFor(true, t(key))}>`
-      + `${icon}</button>`;
-```
-
-Replace with:
-
-```javascript
-    const [id, key, icon] = x, on = tool === id, tip = esc(t(key));
-    return `<button class="isl-btn" data-act="fxtool" data-val="${id}" aria-pressed="${on}"${locked ? ' aria-disabled="true"' : ""} aria-label="${tip}" ${tipFor(true, t(key))}>`
-      + `${icon}</button>`;
-```
-
-**Edit 139: `app/key-hint.js`**
-
-Find (exactly once):
-
-```javascript
-  return m || typeof text !== "string" ? text : text.replaceAll("⇧⌘", "Ctrl+Shift+").replaceAll("⌘", "Ctrl+");
-}
-```
-
-Replace with:
-
-```javascript
-  return m || typeof text !== "string" ? text : text.replaceAll("⇧⌘", "Ctrl+Shift+").replaceAll("⌘", "Ctrl+");
-}
-
-const ARIA_MODS = { "⌘": "Meta", "⌃": "Control", "⌥": "Alt", "⇧": "Shift" };
-const ARIA_NAMED = { "↵": "Enter", "⎋": "Escape", "⌫": "Backspace", "⇥": "Tab", "␣": "Space" };
-/**
- * Значення `aria-keyshortcuts` для клавіші з підказки (`data-tip-kbd`, чисто): одна латинська літера чи цифра — як є («C»), символи модифікаторів і
- * стрілка Enter — іменами («⌘↵» → «Meta+Enter»). Те, що в синтаксисі ARIA не записати (кирилиця, «⇧⌘\\»), дає порожній рядок: атрибут тоді не ставимо,
- * а читач екрана не оголошує двійника клавіші іншою розкладкою.
- */
-export function ariaKeys(kbd) {
-  let rest = String(kbd ?? "").trim();
-  const parts = [];
-  while (rest && ARIA_MODS[rest[0]]) { parts.push(ARIA_MODS[rest[0]]); rest = rest.slice(1); }
-  const key = ARIA_NAMED[rest] ?? rest;
-  return /^(?:[A-Za-z0-9]|Enter|Escape|Backspace|Tab|Space)$/.test(key) ? [...parts, key].join("+") : "";
-}
-```
-
-**Edit 140: `app/styles.css`**
-
-Find (exactly once):
-
-```css
-.isl-btn:hover{background:rgba(255,255,255,.1)}
-.isl-btn:where([aria-pressed="true"]){background:rgba(255,255,255,.18)}   /* натиснутість — лише aria-pressed (клас `isl-btn--on` прибрано); `:where` лишає вагу класу, тож наведення, як і раніше, сильніше */
-.isl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
-```
-
-Replace with:
-
-```css
-.isl-btn:hover{background:rgba(255,255,255,.1)}
-.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}   /* натиснутість — лише aria-pressed (клас `isl-btn--on` прибрано); `:where` лишає вагу класу, тож наведення, як і раніше, сильніше */
-.isl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
-```
-
-**Edit 141: `app/styles.css`**
-
-Find (exactly once):
-
-```css
-.isl-modes{display:inline-flex;align-items:center;gap:2px}
-.isl-freeze--on{color:var(--open)}
-/* Острівець хвилі 4 (спека компонентів 8.1): вигляд дає `.ds-island` (ds.css), тут — інструменти всередині нього на токенах.
-```
-
-Replace with:
-
-```css
-.isl-modes{display:inline-flex;align-items:center;gap:2px}
-.isl-freeze--on{color:var(--open)}   /* «Заморозити» лишається як була: її натиснутість показує колір (`isl-freeze--on`), не тло; B2-3 замінює цю кнопку меню режимів */
-/* Острівець хвилі 4 (спека компонентів 8.1): вигляд дає `.ds-island` (ds.css), тут — інструменти всередині нього на токенах.
-```
-
-**Edit 142: `app/styles.css`**
-
-Find (exactly once):
-
-```css
-.ds-island .isl-btn:hover{background:var(--ds-hover)}
-.ds-island .isl-btn:where([aria-pressed="true"]){background:var(--ds-selected)}
-.ds-island .isl-btn:where([aria-pressed="true"]):hover{background:var(--ds-selected)}
-.ds-island .isl-btn:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
-```
-
-Replace with:
-
-```css
-.ds-island .isl-btn:hover{background:var(--ds-hover)}
-.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}
-.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}
-.ds-island .isl-btn:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
-```
-
-**Edit 143: `app/styles.css`**
-
-Find (exactly once):
-
-```css
-.fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
-.isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}
-.isl-btn[data-act="fxtool"]:disabled:hover{background:none}
-
-```
-
-Replace with:
-
-```css
-.fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
-.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cursor:default;opacity:.4}
-.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):hover{background:none}
-
-```
-
-- [ ] **Step 4: Run the tests**
-
-```bash
-node --test tests/ds-island-review.test.mjs tests/ds-island-send.test.mjs tests/ds-island-shimmer.test.mjs tests/ds-tooltip-follow.test.mjs tests/island-b1-review.test.mjs tests/island-b1-same.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/ds-island.test.mjs tests/ds-tooltip.test.mjs tests/ds-css.test.mjs tests/ds-vocab.test.mjs tests/ds-gallery.test.mjs tests/ds-ratchet.test.mjs tests/css-guards.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-```
-
-Expected: `# tests 213`, `# pass 213`, `# fail 0`, and no `not ok`.
-
-- [ ] **Step 5: Mutations** (script and table: Appendix A)
-
-```bash
-MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-gone tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-enter-lost aria-keys-any-key keyshortcuts-island-tip keyshortcuts-send-markup keyshortcuts-send-sync keyshortcuts-send-sync-never-removed send-icon-unchecked pill-tip-ignored pill-description-not-rendered pill-tip-not-synced pill-description-not-removed shimmer-dark-stop-fg3 forced-colors-shimmer-gradient forced-colors-send-seam forced-colors-hollow-outline forced-colors-tally-seam sync-send-inserts-twice sync-send-kind-ignored sync-send-pressed-ignored sync-send-label-ignored sync-send-tip-ignored sync-send-kbd-not-removed sync-send-number-kept sync-send-number-recreated sync-send-icon-ignored sync-send-leaving-keeps-cap sync-send-leaving-loses-focus sync-count-always-rewrites sync-count-text-not-updated
-python3 -B "$MUT/mutate.py" freeze-pressed-base-rule freeze-pressed-ds-rule freeze-pressed-ds-hover-rule tipfollow-no-observer tipfollow-one-attribute tipfollow-no-document-watch tipfollow-no-repaint tipfollow-repaints-any-record tipfollow-stays-when-gone tipfollow-connected-not-checked tipfollow-observer-kept-on-hide tipfollow-observer-per-show locked-tool-disabled-attr locked-look-lost locked-hover-look-lost locked-tool-click-allowed aria-keys-modifier-lost aria-keys-enter-lost aria-keys-any-key keyshortcuts-island-tip keyshortcuts-send-markup keyshortcuts-send-sync keyshortcuts-send-sync-never-removed send-icon-unchecked pill-tip-ignored pill-description-not-rendered pill-tip-not-synced pill-description-not-removed shimmer-dark-stop-fg3 forced-colors-shimmer-gradient forced-colors-send-seam forced-colors-hollow-outline forced-colors-tally-seam sync-send-inserts-twice sync-send-kind-ignored sync-send-pressed-ignored sync-send-label-ignored sync-send-tip-ignored sync-send-kbd-not-removed sync-send-number-kept sync-send-number-recreated sync-send-icon-ignored sync-send-leaving-keeps-cap sync-send-leaving-loses-focus sync-count-always-rewrites sync-count-text-not-updated
-```
-
-Expected: `rows: 46, bad anchors: 0`, then every line `killed` and `rows: 46, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. The 3 row(s) of this task that name a live test (`live-region-rewritten`, `live-locked-tool-no-tip`, `live-tip-follow-no-observer`) run with the live gate of Task 11; they need a browser.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add -- tests/ds-island-review.test.mjs tests/ds-tooltip-follow.test.mjs tests/island-b1-review.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "fix(island): review fixes of the design-system island parts" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-island.js app/ds-tooltip.js app/ds.css app/island.js app/key-hint.js app/styles.css tests/ds-island-review.test.mjs tests/ds-island-send.test.mjs tests/ds-island-shimmer.test.mjs tests/ds-tooltip-follow.test.mjs tests/island-b1-review.test.mjs tests/island-b1-same.test.mjs tests/island-wave4-css.test.mjs tests/island.test.mjs tests/live/flow-2g3.test.mjs tests/live/island-b1.test.mjs tests/live/module-example.test.mjs tests/live/module-page.test.mjs tests/live/module-tools.test.mjs
-```
-
-
-## Task 10: Review fixes: the top section (same content, a throwing animation, the order in a frame)
-
-**Files:** Modify `app/ds-island.js`, `tests/_fake-island.mjs`, `tests/ds-island-top.test.mjs`, `tests/live/island-b1.test.mjs`; create `tests/ds-island-top-review.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
-
-- **I3 (equal content is never re-inserted).** `setIslandTop` keeps the last string put in the section (`run.html`): the same node already the only child, or the same string as last time, is a no-op (a re-render would reset a field and its focus). A new section, a node, or a closed section forgets the string. The fake island counts every `innerHTML` and `replaceChildren` (`puts`); the tests check identity, focus and the count. The live test of the focus on close is retitled to what it proves: during the close the focus is not lost, and after it the focus is on `body`; returning it to the opener is B2's job (see «What B2 must do» at the end of the plan). A second live test proves in the browser that a typed value and the focus survive a repeated call.
-- **S1 (an animation that throws).** The creation of the animations is inside a `try`: whatever was created is cancelled and `settle` puts the final state at once, so `setIslandTop` never throws and never leaves the island half-way. The fake island can make the Nth `animate` call throw; the test goes through every call, for opening and closing.
-- **S2 (order in a frame).** The doc comment of `setIslandTop` states it: first `setIslandAgent`, then `setIslandTop` (the second measures the row the first changes); a test pins the sentence and that `setIslandAgent` does not touch the section.
-
-- [ ] **Step 1: Write the failing tests**
-
-**Edit 144: `tests/_fake-island.mjs`**
-
-Find (exactly once):
-
-```javascript
-    this.ownerDocument = doc; this.className = cls; this.layout = layout; this.attrs = new Map(); this.children = []; this.parent = null;
-    this.style = { display: "" }; this.anims = []; this.html = ""; this.computed = {};
-  }
-```
-
-Replace with:
-
-```javascript
-    this.ownerDocument = doc; this.className = cls; this.layout = layout; this.attrs = new Map(); this.children = []; this.parent = null;
-    this.style = { display: "" }; this.anims = []; this.html = ""; this.computed = {}; this.puts = 0;
-  }
-```
-
-**Edit 145: `tests/_fake-island.mjs`**
-
-Find (exactly once):
-
-```javascript
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
-  replaceChildren(...nodes) { this.html = ""; this.nodes = nodes; }
-  set innerHTML(v) { this.html = String(v); this.nodes = []; }
-  get innerHTML() { return this.html; }
-  contains(el) { return el === this || this.children.some((c) => c.contains(el)) || (this.nodes ?? []).some((n) => n === el); }
-  focus() { this.ownerDocument.activeElement = this; }
-  animate(frames, opts) { const a = new Anim(this, frames, opts); this.anims.push(a); this.ownerDocument.all.push(a); return a; }
-  getBoundingClientRect() { return this.layout ? this.layout(this) : rect(0, 0, 0, 0); }
-```
-
-Replace with:
-
-```javascript
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
-  replaceChildren(...nodes) { this.html = ""; this.nodes = nodes; this.puts += 1; }
-  get childNodes() { return this.nodes ?? []; }
-  get firstChild() { return this.nodes?.[0] ?? null; }
-  set innerHTML(v) { this.html = String(v); this.nodes = []; this.puts += 1; }
-  get innerHTML() { return this.html; }
-  contains(el) { return el === this || this.children.some((c) => c.contains(el)) || (this.nodes ?? []).some((n) => n === el); }
-  focus() { this.ownerDocument.activeElement = this; }
-  animate(frames, opts) {
-    const d = this.ownerDocument;
-    if (d.throwAt !== undefined && d.calls++ === d.throwAt) throw new TypeError("bad keyframes");   // `throwAt` — номер виклику `animate`, що кидає (за всіма вузлами разом)
-    const a = new Anim(this, frames, opts); this.anims.push(a); this.ownerDocument.all.push(a); return a; }
-  getBoundingClientRect() { return this.layout ? this.layout(this) : rect(0, 0, 0, 0); }
-```
-
-**Edit 146: `tests/_fake-island.mjs`**
-
-Find (exactly once):
-
-```javascript
-  const timers = [];
-  const doc = { hidden, activeElement: null, all: [], defaultView: null, createElement: () => new El(doc, "") };   // секцію не міряють — розкладки їй не треба
-  let island;
-```
-
-Replace with:
-
-```javascript
-  const timers = [];
-  const doc = { hidden, activeElement: null, all: [], calls: 0, throwAt: undefined, defaultView: null, createElement: () => new El(doc, "") };   // секцію не міряють — розкладки їй не треба
-  let island;
-```
-
-Create `tests/ds-island-top-review.test.mjs`:
-
-```javascript
-/* Верхня секція острівця, етап B1, після ревʼю: однаковий вміст не вставляється вдруге (I3), створення анімацій, що кидає, не лишає острівець на півдорозі (S1),
-   порядок у кадрі «спершу `setIslandAgent`, потім `setIslandTop`» (S2). Підробний острівець — `_fake-island.mjs` (лічильник `puts` рахує `innerHTML` і `replaceChildren`). */
-import assert from "node:assert/strict";
-import test from "node:test";
-import { readFileSync } from "node:fs";
-import { setIslandTop } from "../app/ds-island.js";
-import { fakeIsland } from "./_fake-island.mjs";
-
-const topOf = (f) => f.island.children.find((c) => c.className === "ds-island__top");
-const settled = async (f, ...runs) => { for (const r of runs) r.animations.forEach((x) => x.finish()); await Promise.all(runs.map((r) => r.done)); };
-
-/* ---- I3 ---- */
-test("той самий рядок, що й востаннє: нічого не вставляється (жодного `innerHTML`), вузол секції той самий", async () => {
-  const f = fakeIsland();
-  await settled(f, setIslandTop(f.island, "<input>", f.env));
-  const t = topOf(f), puts = t.puts;
-  assert.equal(puts, 1);
-  const again = setIslandTop(f.island, "<input>", f.env);
-  assert.equal(t.puts, puts, "рядок той самий — без вставки");
-  assert.equal(topOf(f), t);
-  await again.done;
-  const next = setIslandTop(f.island, "<b>other</b>", f.env);
-  assert.equal(t.puts, puts + 1, "інший рядок — вставлено");
-  assert.equal(t.html, "<b>other</b>");
-  await next.done;
-});
-
-test("той самий вузол уже стоїть у секції: нічого (жодного `replaceChildren`), фокус усередині вузла лишається", async () => {
-  const f = fakeIsland();
-  const node = { name: "composer" };
-  await settled(f, setIslandTop(f.island, node, f.env));
-  const t = topOf(f), puts = t.puts;
-  f.doc.activeElement = node;                       // фокус у полі, що живе всередині вузла
-  const again = setIslandTop(f.island, node, f.env);
-  assert.equal(t.puts, puts, "вузол той самий — без `replaceChildren`");
-  assert.equal(f.doc.activeElement, node, "фокус не втрачено");
-  await again.done;
-  const other = { name: "other" };
-  await setIslandTop(f.island, other, f.env).done;
-  assert.deepEqual(t.nodes, [other]);
-  assert.equal(t.puts, puts + 1);
-});
-
-test("рядок, потім вузол, потім той самий рядок знову: кожна зміна вставляється, повтор — ні (памʼять «останнього рядка» скидається вузлом)", async () => {
-  const f = fakeIsland();
-  await settled(f, setIslandTop(f.island, "s", f.env));
-  const t = topOf(f);
-  const node = { name: "n" };
-  await setIslandTop(f.island, node, f.env).done;
-  assert.deepEqual(t.nodes, [node]);
-  const p = t.puts;
-  await setIslandTop(f.island, "s", f.env).done;
-  assert.equal(t.puts, p + 1, "після вузла той самий рядок — це вже зміна");
-  assert.equal(t.html, "s");
-});
-
-test("закрили й відкрили знову тим самим рядком: нова секція отримує вміст (памʼять не переживає знятої секції)", async () => {
-  const f = fakeIsland();
-  await settled(f, setIslandTop(f.island, "same", f.env));
-  await settled(f, setIslandTop(f.island, null, f.env));
-  assert.equal(topOf(f), undefined);
-  await settled(f, setIslandTop(f.island, "same", f.env));
-  assert.equal(topOf(f).html, "same");
-});
-
-test("відкрито й спокійно, той самий рядок: жодних анімацій, `done` виконано", async () => {
-  const f = fakeIsland();
-  await settled(f, setIslandTop(f.island, "x", f.env));
-  const r = setIslandTop(f.island, "x", f.env);
-  assert.deepEqual(r.animations, []);
-  await r.done;
-});
-
-test("повернення фокуса в острівець після закриття — справа B2 (`B2 must do` у плані): сам `setIslandTop` фокус не повертає, а лише не відбирає його в активного елемента поза секцією", async () => {
-  const f = fakeIsland();
-  await settled(f, setIslandTop(f.island, "x", f.env));
-  const outside = { name: "outside" }; f.doc.activeElement = outside;
-  await settled(f, setIslandTop(f.island, null, f.env));
-  assert.equal(f.doc.activeElement, outside);
-});
-
-/* ---- S1 ---- */
-test("`animate` кидає при кожному з викликів (острівець, секція, діти): без винятку назовні, створене скасовано, кінцевий стан поставлено одразу", async () => {
-  for (const mode of ["open", "close"]) {
-    for (let at = 0; at < 4; at += 1) {
-      const f = fakeIsland();
-      let r0;
-      if (mode === "close") { r0 = setIslandTop(f.island, "x", f.env); await settled(f, r0); }
-      f.doc.calls = 0; f.doc.throwAt = at;
-      let r;
-      assert.doesNotThrow(() => { r = setIslandTop(f.island, mode === "open" ? "x" : null, f.env); }, `${mode} #${at}`);
-      await r.done;
-      assert.ok(f.anims().every((x) => x.playState === "idle"), `${mode} #${at}: жодної живої анімації`);
-      assert.equal(r.animations.length, 0, `${mode} #${at}: список порожній`);
-      if (mode === "open") { assert.equal(f.island.getAttribute("data-top"), "open"); assert.equal(topOf(f).html, "x"); }
-      else { assert.equal(f.island.getAttribute("data-top"), null); assert.equal(topOf(f), undefined); }
-      f.doc.throwAt = undefined;
-      await settled(f, setIslandTop(f.island, mode === "open" ? null : "again", f.env));   // і далі працює
-    }
-  }
-});
-
-/* ---- S2 ---- */
-test("порядок у кадрі описано в коді: «спершу `setIslandAgent`, потім `setIslandTop`»; `setIslandAgent` секції не торкається", () => {
-  const src = readFileSync(new URL("../app/ds-island.js", import.meta.url), "utf8");
-  assert.match(src, /СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop`/);
-  const from = src.indexOf("export function setIslandAgent(");
-  const body = src.slice(from, src.indexOf("\n}\n", from));
-  assert.ok(body.length > 200);
-  assert.doesNotMatch(body, /data-top|ds-island__top|setIslandTop/);
-});
-
-/* ---- відкриття, що перенацілюється посеред руху (ревʼю: мутація лишалась живою) ---- */
-test("повторне відкриття посеред руху веде від поточної вирізки (computed), а не від малої рамки; без поточної — від малої", async () => {
-  const f = fakeIsland();
-  const a = setIslandTop(f.island, "one", f.env);
-  f.island.computed.clipPath = "inset(40px 30px 0px 30px round 18px)";
-  const b = setIslandTop(f.island, "two", f.env);
-  assert.equal(b.animations[0].frames[0].clipPath, "inset(40px 30px 0px 30px round 18px)", "від того, що видно зараз");
-  await settled(f, a, b);
-  const g = fakeIsland();
-  const c = setIslandTop(g.island, "one", g.env);
-  assert.match(c.animations[0].frames[0].clipPath, /^inset\(100px 90px 0px 90px round 18px\)$/, "без поточної — від малої рамки");
-  await settled(g, c);
-});
-
-test("помилка, що не з `animate`, не ховається: її бачить викликач (не втрачається під виглядом «анімація не вдалась»)", () => {
-  const f = fakeIsland();
-  const measure = f.island.getBoundingClientRect.bind(f.island);
-  let calls = 0;
-  f.island.getBoundingClientRect = () => { if (++calls > 1) throw new RangeError("не з animate"); return measure(); };   // перший вимір — до анімацій, другий — усередині створення
-  assert.throws(() => setIslandTop(f.island, "x", f.env), /не з animate/);
-});
-```
-
-**Edit 147: `tests/ds-island-top.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-  assert.match(f, /if \(!superseded && run\.gen !== gen\) return;/);
-  const opening = f.slice(f.indexOf("if (open) {\n    let top = top0;"), f.indexOf("} else {\n    const top = top0;"));
-  assert.ok(opening.length > 200);
-```
-
-Replace with:
-
-```javascript
-  assert.match(f, /if \(!superseded && run\.gen !== gen\) return;/);
-  const opening = f.slice(f.indexOf("if (open) {\n      let top = top0;"), f.indexOf("} else {\n      const top = top0;"));
-  assert.ok(opening.length > 200);
-```
-
-**Edit 148: `tests/live/island-b1.test.mjs`**
-
-Find (exactly once):
-
-```javascript
-
-test("фокус у верхній секції переживає закриття: поле всередині секції в фокусі → закриття повертає фокус у острівець, а не губить у body", async () => {
-  const { page } = await open();
-```
-
-Replace with:
-
-```javascript
-
-test("той самий вміст секції не вставляється вдруге: поле в фокусі й введений текст переживають повторний виклик із тим самим рядком", async () => {
-  const { page } = await open();
-  const r = await page.evaluate(async () => {
-    const { isl, island, fld, env } = window.__b1;
-    const html = fld.fieldHTML({ label: "Message", placeholder: "Ask" });
-    await isl.setIslandTop(island, html, env).done;
-    const input = island.querySelector(".ds-island__top input, .ds-island__top textarea");
-    input.focus(); input.value = "draft";
-    await isl.setIslandTop(island, html, env).done;
-    const now = island.querySelector(".ds-island__top input, .ds-island__top textarea");
-    return { same: now === input, focused: document.activeElement === input, value: now.value };
-  });
-  assert.deepEqual(r, { same: true, focused: true, value: "draft" });
-  await page.close();
-});
-
-test("закриття секції з фокусом усередині: під час закриття фокус не губиться, а після нього лишається на body — повернення в кнопку-відкривач робить B2 («What B2 must do» у плані)", async () => {
-  const { page } = await open();
-```
-
-- [ ] **Step 2: Run them to see them fail**
-
-```bash
-node --test tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs tests/ds-island.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-```
-
-Expected: `# fail` is not 0 (measured here: `# tests 46`, `# pass 41`, `# fail 5`): the new test files fail on a missing export or on the old markup, and the edited tests fail on the old code. The guards (`ds-css`, `ds-vocab`, `ds-gallery`, `ds-ratchet`, `css-guards`, where listed) stay green.
-
-- [ ] **Step 3: Write the code**
-
-**Edit 149: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-const TOP_RUNS = new WeakMap();
-
-/**
- * Верхня секція острівця на місці (`content`: рядок розмітки, вузол — його перепідвішують, а не перестворюють, — або `null` — закрити).
-```
-
-Replace with:
-
-```javascript
-const TOP_RUNS = new WeakMap();
-
-/** Помилка створення анімації (`animate` кинув): `setIslandTop` її ловить, усе інше пропускає. */
-class AnimateFailed extends Error {}
-const play = (el, frames, opts) => { try { return el.animate(frames, opts); } catch (e) { throw new AnimateFailed(e?.message); } };
-
-/**
- * Верхня секція острівця на місці (`content`: рядок розмітки, вузол — його перепідвішують, а не перестворюють, — або `null` — закрити).
-```
-
-**Edit 150: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
- * усіх анімацій (`allSettled`: скасована теж кінець) і від запасного таймера. Новіший виклик знімає попередній, не чіпаючи DOM.
- * Повертає `{ animations, done }`: `done` виконується, коли кінцевий вигляд поставлено (чи виклик витіснено новішим).
-```
-
-Replace with:
-
-```javascript
- * усіх анімацій (`allSettled`: скасована теж кінець) і від запасного таймера. Новіший виклик знімає попередній, не чіпаючи DOM.
- * Порядок у кадрі: СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop` — друга міряє місця дітей ряду, а перша їх міняє (торець зʼявляється, слово змінюється);
- * навпаки ковзання дітей поїхало б до застарілого місця. `setIslandAgent` секції не торкається (тест).
- * Повертає `{ animations, done }`: `done` виконується, коли кінцевий вигляд поставлено (чи виклик витіснено новішим).
-```
-
-**Edit 151: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-  const doc = island.ownerDocument, win = doc.defaultView;
-  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null };
-  TOP_RUNS.set(island, run);
-```
-
-Replace with:
-
-```javascript
-  const doc = island.ownerDocument, win = doc.defaultView;
-  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null, html: null };
-  TOP_RUNS.set(island, run);
-```
-
-**Edit 152: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-
-  const put = (top) => { if (typeof content === "string") top.innerHTML = content; else top.replaceChildren(content); };
-  let resolve;
-```
-
-Replace with:
-
-```javascript
-
-  /* Однакового вмісту не вставляємо вдруге: той самий вузол уже стоїть — нічого; той самий рядок, що й востаннє, — нічого (інакше `innerHTML` скинув би введене
-     в полі секції й зіпсував фокус). Новий рядок чи інший вузол — міняємо; `run.html` — що вставлено рядком востаннє (нова чи знята секція — нічого). */
-  const put = (top) => {
-    if (typeof content === "string") {
-      if (run.html === content) return;
-      top.innerHTML = content;
-      run.html = content;
-    } else {
-      if (top.childNodes.length === 1 && top.firstChild === content) return;
-      top.replaceChildren(content);
-      run.html = null;
-    }
-  };
-  let resolve;
-```
-
-**Edit 153: `app/ds-island.js`**
-
-Find (exactly once):
-
-```javascript
-    if (Math.abs(dx) < 0.5) return;
-    anims.push(k.animate(forward ? [{ transform: "none" }, { transform: `translateX(${dx}px)` }] : [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
-      { duration: ms3, easing: cssCurve("out"), ...(forward ? { fill: "forwards" } : {}) }));
-  });
-
-  if (open) {
-    let top = top0;
-    if (!top) { top = doc.createElement("div"); top.className = "ds-island__top"; island.prepend(top); }
-    put(top);
-    island.setAttribute("data-top", "open");
-    if (animated) {
-      if (move) {
-        anims.push(island.animate([{ clipPath: clip0 !== "none" ? clip0 : topClip(frame0, island.getBoundingClientRect(), radius) }, { clipPath: `inset(0px round ${radius})` }],
-          { duration: ms3, easing: cssCurve("out") }));
-        glide((k, i) => kids0[i].left - k.getBoundingClientRect().left, false);
-      }
-      anims.push(top.animate([{ opacity: fade0 ?? 0 }, { opacity: 1 }], { duration: ms3, easing: cssCurve("out") }));
-    }
-  } else {
-    const top = top0;
-    const active = top.contains(doc.activeElement) ? doc.activeElement : null;
-    let small = frame0, kids1 = kids0;
-    if (animated) {
-      top.style.display = "none"; island.removeAttribute("data-top");
-      small = island.getBoundingClientRect(); kids1 = kids.map((k) => k.getBoundingClientRect());
-      top.style.display = ""; island.setAttribute("data-top", "closing");
-      if (active && doc.activeElement !== active) active.focus({ preventScroll: true });
-      if (move) {
-        anims.push(island.animate([{ clipPath: clip0 !== "none" ? clip0 : `inset(0px round ${radius})` }, { clipPath: topClip(small, frame0, radius) }],
-          { duration: ms3, easing: cssCurve("inOut"), fill: "forwards" }));
-        glide((k, i) => kids1[i].left - kids0[i].left, true);
-      }
-      anims.push(top.animate([{ opacity: fade0 ?? 1 }, { opacity: 0 }], { duration: ms2, easing: cssCurve("in"), fill: "forwards" }));
-    } else island.setAttribute("data-top", "closing");
-  }
-```
-
-Replace with:
-
-```javascript
-    if (Math.abs(dx) < 0.5) return;
-    anims.push(play(k, forward ? [{ transform: "none" }, { transform: `translateX(${dx}px)` }] : [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
-      { duration: ms3, easing: cssCurve("out"), ...(forward ? { fill: "forwards" } : {}) }));
-  });
-
-  /* Анімацію можна не створити (кидає `animate`: некоректні кадри, зламаний вузол): тоді що встигло створитись — скасовуємо, а кінцевий вигляд ставить `settle`
-     нижче, так само як без руху. Через `animate` виклик не кидає назовні й не лишає острівець на півдорозі; будь-яка інша помилка йде далі. */
-  try {
-    if (open) {
-      let top = top0;
-      if (!top) { top = doc.createElement("div"); top.className = "ds-island__top"; island.prepend(top); run.html = null; }
-      put(top);
-      island.setAttribute("data-top", "open");
-      if (animated) {
-        if (move) {
-          anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : topClip(frame0, island.getBoundingClientRect(), radius) }, { clipPath: `inset(0px round ${radius})` }],
-            { duration: ms3, easing: cssCurve("out") }));
-          glide((k, i) => kids0[i].left - k.getBoundingClientRect().left, false);
-        }
-        anims.push(play(top, [{ opacity: fade0 ?? 0 }, { opacity: 1 }], { duration: ms3, easing: cssCurve("out") }));
-      }
-    } else {
-      const top = top0;
-      const active = top.contains(doc.activeElement) ? doc.activeElement : null;
-      let small = frame0, kids1 = kids0;
-      if (animated) {
-        top.style.display = "none"; island.removeAttribute("data-top");
-        small = island.getBoundingClientRect(); kids1 = kids.map((k) => k.getBoundingClientRect());
-        top.style.display = ""; island.setAttribute("data-top", "closing");
-        if (active && doc.activeElement !== active) active.focus({ preventScroll: true });
-        if (move) {
-          anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : `inset(0px round ${radius})` }, { clipPath: topClip(small, frame0, radius) }],
-            { duration: ms3, easing: cssCurve("inOut"), fill: "forwards" }));
-          glide((k, i) => kids1[i].left - kids0[i].left, true);
-        }
-        anims.push(play(top, [{ opacity: fade0 ?? 1 }, { opacity: 0 }], { duration: ms2, easing: cssCurve("in"), fill: "forwards" }));
-      } else island.setAttribute("data-top", "closing");
-    }
-  } catch (e) {
-    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна
-    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }
-    anims.length = 0;
-  }
-```
-
-- [ ] **Step 4: Run the tests**
-
-```bash
-node --test tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs tests/ds-island.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-```
-
-Expected: `# tests 46`, `# pass 46`, `# fail 0`, and no `not ok`.
-
-- [ ] **Step 5: Mutations** (script and table: Appendix A)
-
-```bash
-MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost tipfollow-destroy-keeps-tip
-python3 -B "$MUT/mutate.py" top-put-same-string top-put-same-node top-html-memory-kept-on-node top-html-memory-not-saved top-html-memory-kept-on-new-section top-throwing-animate-escapes top-throw-keeps-created-animations top-throw-keeps-list top-frame-order-doc top-foreign-error-swallowed top-play-wrapper-lost tipfollow-destroy-keeps-tip
-```
-
-Expected: `rows: 12, bad anchors: 0`, then every line `killed` and `rows: 12, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill. The 1 row(s) of this task that name a live test (`live-top-same-html-reinserted`) run with the live gate of Task 11; they need a browser.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add -- tests/ds-island-top-review.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "fix(island): top section review fixes" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/ds-island.js tests/_fake-island.mjs tests/ds-island-top-review.test.mjs tests/ds-island-top.test.mjs tests/live/island-b1.test.mjs
-```
-
-
-## Task 11: Release notes and the gates
+## Task 9: Release notes and the gates
 
 **Files:** Modify `CHANGELOG.md`. **Size:** S. **Dedicated reviewer:** no.
 
-One entry under `### Змінено` of `## [Unreleased]`: the island tooltips are the design-system ones (the review fixes of Tasks 9 and 10 are not announced separately). The other parts of this plan are not visible until B2 and B3 wire them, so they are not announced.
+One entry under `### Змінено` of `## [Unreleased]`: the island tooltips are the design-system ones. The other parts of this plan are not visible until B2 and B3 wire them, so they are not announced.
 
 - [ ] **Step 1: The release note**
 
 
-**Edit 154: `CHANGELOG.md`**
+**Edit 116: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -6429,7 +5692,7 @@ for f in island-b1 module-example module-tools module-page flow-2g3; do node --c
 for f in island-b1 ds-gallery flow-2g1-ui flow-edits names-tooltip ds-motion island-wave4 flow-2g3 module-example module-tools module-page flow-mode; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"; done
 ```
 
-Expected: `# fail 0` for every node run; `OK` for the Python run; `bad anchors: 0`; `rows: 207, not killed: 0, orphans: 0` for `unit` and `rows: 25, not killed: 0, orphans: 0` for `live`. The live files run one at a time (the last loop; the same list as Task 8, Step 3 plus the four that the review fixes moved to the new attributes, and `flow-mode`, which reads the same buttons). At the live check also confirm the two things the plan chose without a browser: that a hovered locked Flow tool shows its tip (Task 9, I5: if not, see there) and that the freeze button looks as before. When all of this is green, delete the «Status of the checks» line at the top of this plan.
+Expected: `# fail 0` for every node run; `OK` for the Python run; `bad anchors: 0`; `rows: 218, not killed: 0, orphans: 0` for `unit` and `rows: 26, not killed: 0, orphans: 0` for `live`. The live files run one at a time (the last loop; the same list as Task 8, Step 3 plus the four that Task 1 moved to the new attributes, and `flow-mode`, which reads the same buttons). At the live check also confirm the two things the plan chose without a browser: that a hovered locked Flow tool shows its tip (Task 1: if not, the plan goes back to `disabled`) and that the freeze button looks as before. When all of this is green, delete the «Status of the checks» line at the top of this plan.
 
 - [ ] **Step 3: Commit**
 
@@ -6444,16 +5707,16 @@ What B2 can use, and where each part is proved:
 
 | Part | Option or call | Task |
 |---|---|---|
-| DS tooltip above the island, key as `kbd` | `data-tip`, `data-tip-kbd` (and `aria-keyshortcuts`, via `ariaKeys`) on any element inside `.island`; an open tip follows changes of both attributes and hides when its element goes | 1, 9 |
-| End-cap send | `agent.send = { text, kind, pressed, icon, label, tip, kbd, attrs }` (no `add`, `counter`, `count`); an unknown `icon` throws before any node is touched | 2, 9 |
+| DS tooltip above the island, key as `kbd` | `data-tip`, `data-tip-kbd` (and `aria-keyshortcuts`, via `ariaKeys`) on any element inside `.island`; an open tip follows changes of both attributes and hides when its element goes | 1 |
+| End-cap send | `agent.send = { text, kind, pressed, icon, label, tip, kbd, attrs }` (no `add`, `counter`, `count`); an unknown `icon` throws before any node is touched | 2 |
 | Neutral count of the pill | `agent.count = { text, cap: true, label }` | 3 |
-| Pill tooltip and description | `agent.tip` (default `agent.name`), `agent.description` (`aria-description`, absent when not given); both changed in place by `setIslandAgent` | 9 |
-| Shimmer | `agent.shimmer: true` (dark stop `--ds-fg-2`; no gradient in forced colours) | 4, 9 |
-| Top section | `islandHTML({ topHTML })`, `setIslandTop(island, content \| node \| null, env)` → `{ animations, done }`; the same content is never re-inserted; never throws | 5, 10 |
+| Pill tooltip and description | `agent.tip` (default `agent.name`), `agent.description` (`aria-description`, absent when not given); both changed in place by `setIslandAgent` | 2 |
+| Shimmer | `agent.shimmer: true` (dark stop `--ds-fg-2`; no gradient in forced colours) | 4 |
+| Top section | `islandHTML({ topHTML })`, `setIslandTop(island, content \| node \| null, env)` → `{ animations, done }`; an equal string is not inserted again and so keeps hand edits (pass stateful content as a node); a failing `animate` is reported to `env.reportError` and never breaks the island | 5 |
 | Menu | `menuHTML({ side })`, items `{ type: "radio", group, checked }` | 6 |
 | Group and menu trigger | `islGroupHTML`, `islMenuTriggerHTML` (not called by `islandToolsHTML` yet) | 6 |
 | Chips, pins, prompt | `itemChipHTML`, `bubbleHTML({ live, check })`, `promptHTML` + `attachPrompt` | 7 |
-| Locked Flow tools | `aria-disabled="true"` (not `disabled`) with the disabled look, so the tip shows | 9 |
+| Locked Flow tools | `aria-disabled="true"` (not `disabled`) with the disabled look, so the tip shows; they stay focusable, and click and Enter change nothing | 1 |
 
 ### What B2 must do (rules this plan leaves to the caller)
 
@@ -6462,6 +5725,7 @@ What B2 can use, and where each part is proved:
 | In every frame call `setIslandAgent` FIRST and `setIslandTop` SECOND | the second measures the row the first changes; reversed, the children glide to a stale place |
 | After closing the top section, return the focus to the control that opened it (the comment key, the pill or the menu item) | `setIslandTop` only keeps the focus alive during the close; afterwards it is on `body`. The node test and the live test pin exactly that |
 | Replace the freeze button by the mode menu (B2-3) and drop the `:not(.isl-freeze)` exclusion of the three pressed rules in `styles.css` with it | the exclusion exists only to keep today's freeze look until then |
+| After a repaint of the tools row an open tooltip hides (its element is gone); a live check records whether the browser shows it again by itself, and if not B2 may re-arm it | the row is repainted by the caller |
 | Give the pill a visible home for the long inspector hint, or leave it in `aria-description` | owner decision, not made here |
 
 ### What B3 must do
@@ -6531,6 +5795,32 @@ _ROWS = [
     ('css-pressed-base-wrong-state', 'app/styles.css', '.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}', '.isl-btn:where([aria-pressed="false"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}', U('island-wave4-css')),
     ('css-pressed-ds-dropped', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:none}', U('island-wave4-css')),
     ('css-pressed-ds-hover-dropped', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:none}', U('island-wave4-css')),
+    ('freeze-pressed-base-rule', 'app/styles.css', '.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}', '.isl-btn:where([aria-pressed="true"]){background:rgba(255,255,255,.18)}', U('island-b1-review', 'island-wave4-css')),
+    ('freeze-pressed-ds-rule', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]){background:var(--ds-selected)}', U('island-b1-review', 'island-wave4-css')),
+    ('freeze-pressed-ds-hover-rule', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]):hover{background:var(--ds-selected)}', U('island-b1-review', 'island-wave4-css')),
+    ('tipfollow-no-observer', 'app/ds-tooltip.js', '    mo.observe(el, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });\n', '', U('ds-tooltip-follow')),
+    ('tipfollow-one-attribute', 'app/ds-tooltip.js', 'attributeFilter: ["data-tip", "data-tip-kbd"]', 'attributeFilter: ["data-tip"]', U('ds-tooltip-follow')),
+    ('tipfollow-no-document-watch', 'app/ds-tooltip.js', '    mo.observe(doc.body, { childList: true, subtree: true });\n', '', U('ds-tooltip-follow')),
+    ('tipfollow-no-repaint', 'app/ds-tooltip.js', '    if (records.some((r) => r.type === "attributes" && r.target === cur)) paint(cur, tipText(cur));\n', '', U('ds-tooltip-follow')),
+    ('tipfollow-repaints-any-record', 'app/ds-tooltip.js', 'if (records.some((r) => r.type === "attributes" && r.target === cur)) paint(cur, tipText(cur));', 'if (records.length) paint(cur, tipText(cur));', U('ds-tooltip-follow')),
+    ('tipfollow-stays-when-text-gone', 'app/ds-tooltip.js', ' || (!cur.getAttribute("data-tip") && !cur.hasAttribute("data-tip-overflow"))', '', U('ds-tooltip-follow')),
+    ('tipfollow-overflow-tip-hidden', 'app/ds-tooltip.js', ' && !cur.hasAttribute("data-tip-overflow")', '', U('ds-tooltip-follow')),
+    ('tipfollow-connected-not-checked', 'app/ds-tooltip.js', 'if (!cur.isConnected || (', 'if ((', U('ds-tooltip-follow')),
+    ('tipfollow-observer-kept-on-hide', 'app/ds-tooltip.js', '    mo?.disconnect();\n    if (!visible()) return;', '    if (!visible()) return;', U('ds-tooltip-follow')),
+    ('tipfollow-observer-per-show', 'app/ds-tooltip.js', 'mo ??= new win.MutationObserver(onMut);', 'mo = new win.MutationObserver(onMut);', U('ds-tooltip-follow')),
+    ('locked-tool-disabled-attr', 'app/island.js', 'locked ? \' aria-disabled="true"\' : ""', 'locked ? " disabled" : ""', U('island-b1-review', 'island')),
+    ('locked-look-lost', 'app/styles.css', '.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cursor:default;opacity:.4}', '.isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}', U('island-b1-review')),
+    ('locked-hover-look-lost', 'app/styles.css', '.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):hover{background:none}', '.isl-btn[data-act="fxtool"]:disabled:hover{background:none}', U('island-b1-review')),
+    ('locked-tool-click-allowed', 'app/flow-edit.js', 'const toolActive = () => !dead && canEdit();', 'const toolActive = () => !dead;', U('island-b1-review')),
+    ('aria-keys-modifier-lost', 'app/key-hint.js', '"⌥": "Alt", "⇧": "Shift" };', '"⌥": "Alt" };', U('island-b1-review')),
+    ('aria-keys-esc-lost', 'app/key-hint.js', 'Esc: "Escape", ', '', U('island-b1-review')),
+    ('aria-keys-cmd-always-meta', 'app/key-hint.js', '(mac === undefined ? isMacPlatform() : mac === true) ? "Meta" : "Control"', '"Meta"', U('island-b1-review')),
+    ('aria-keys-cmd-always-control', 'app/key-hint.js', '(mac === undefined ? isMacPlatform() : mac === true) ? "Meta" : "Control"', '"Control"', U('island-b1-review')),
+    ('aria-keys-any-key', 'app/key-hint.js', '/^(?:[A-Za-z0-9]|Enter|Escape|Backspace|Tab|Space)$/.test(key)', '/^.+$/.test(key)', U('island-b1-review')),
+    ('keyshortcuts-island-tip', 'app/island.js', '${ariaKeys(kbd) ? ` aria-keyshortcuts="${ariaKeys(kbd)}"` : ""}`', '`', U('island-b1-review', 'island')),
+    ('tipfollow-destroy-keeps-tip', 'app/ds-tooltip.js', '    destroy() {\n      hide();\n', '    destroy() {\n', U('ds-tooltip-follow')),
+    ('locked-tool-set-allowed', 'app/flow-edit.js', 'const to = toolActive() ? next : "select";', 'const to = next;', U('island-b1-review')),
+    ('locked-tool-key-allowed', 'app/flow-edit.js', '    if (!toolActive() || gest || dragging || kit.nodeDragging()) return;\n    const esc =', '    if (gest || dragging || kit.nodeDragging()) return;\n    const esc =', U('island-b1-review')),
     # ---- Task 2
     ('send-kind-unchecked', 'app/ds-island.js', 'if (!SEND_KINDS.includes(kind)) throw new RangeError(`island send kind: ${kind}`);', '', U('ds-island-send')),
     ('send-label-optional', 'app/ds-island.js', 'if (!send.label) throw new Error("island send needs a label");', '', U('ds-island-send')),
@@ -6542,14 +5832,6 @@ _ROWS = [
     ('send-sync-not-called', 'app/ds-island.js', '  syncSend(island, agent);\n', '', U('ds-island-send')),
     ('send-focus-lost-on-removal', 'app/ds-island.js', 'if (cur.contains(cur.ownerDocument.activeElement)) group.querySelector(".ds-island__pill").focus({ preventScroll: true });', '', U('ds-island-send')),
     ('send-inserted-by-rebuild', 'app/ds-island.js', 'group.insertAdjacentHTML("beforeend", sendHTML(agent.send));', 'group.innerHTML += sendHTML(agent.send);', U('ds-island-send')),
-    ('send-cap-attr-stays', 'app/ds-island.js', '    group.removeAttribute("data-cap");\n', '', L('island-b1', 'оновлення на місці: торець')),
-    ('send-kind-not-synced', 'app/ds-island.js', 'cur.classList.toggle("ds-btn--primary", s.kind === "primary");', '', L('island-b1', 'торець на місці')),
-    ('send-pressed-not-synced', 'app/ds-island.js', 'else cur.setAttribute("aria-pressed", String(s.pressed));', 'else cur.setAttribute("aria-pressed", "false");', L('island-b1', 'торець на місці')),
-    ('send-label-not-synced', 'app/ds-island.js', 'cur.setAttribute("aria-label", s.label);', '', L('island-b1', 'торець на місці')),
-    ('send-tip-not-synced', 'app/ds-island.js', 'cur.setAttribute("data-tip", s.tip);', '', L('island-b1', 'торець на місці')),
-    ('send-kbd-not-cleared', 'app/ds-island.js', 'else cur.removeAttribute("data-tip-kbd");', '', L('island-b1', 'торець на місці')),
-    ('send-number-not-synced', 'app/ds-island.js', 'else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }', 'else if (n) { /* число лишилось старим */ }', L('island-b1', 'торець на місці')),
-    ('send-icon-not-synced', 'app/ds-island.js', '    cur.querySelector(":scope > svg")?.remove();\n    cur.insertAdjacentHTML("afterbegin", ico(s.icon, 16));', '', L('island-b1', 'торець на місці')),
     ('css-send-not-clipped', 'app/ds.css', '.ds-island__agent[data-cap="send"]{overflow:hidden}', '.ds-island__agent[data-cap="send"]{overflow:visible}', U('ds-island-send')),
     ('css-send-pill-radius', 'app/ds.css', '.ds-island__agent[data-cap="send"]>.ds-island__pill{border-radius:var(--ds-r-full) 0 0 var(--ds-r-full)}', '.ds-island__agent[data-cap="send"]>.ds-island__pill{border-radius:var(--ds-r-full)}', U('ds-island-send')),
     ('css-send-radius', 'app/ds.css', 'flex:none;gap:var(--ds-g-2);padding:0 var(--ds-g-5) 0 var(--ds-g-4);\n  border-radius:0 var(--ds-r-full) var(--ds-r-full) 0;', 'flex:none;gap:var(--ds-g-2);padding:0 var(--ds-g-5) 0 var(--ds-g-4);\n  border-radius:var(--ds-r-full);', U('ds-island-send')),
@@ -6562,6 +5844,27 @@ _ROWS = [
     ('css-send-queued-hover-flat', 'app/ds.css', '.ds-island__send.ds-btn[aria-pressed="true"]:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-hover)}', '.ds-island__send.ds-btn[aria-pressed="true"]:is(:hover,[data-ds-force~="hover"]){background-color:transparent}', U('ds-island-send')),
     ('css-send-queued-ring-dark', 'app/ds.css', '{outline-color:var(--ds-focus)}', '{outline-color:var(--ds-on-accent)}', U('ds-island-send')),
     ('gallery-send-force-lost', 'app/ds-gallery.js', 'html.replace(\'data-island="send"\', `data-island="send" data-ds-force="${state}"`)', 'html', U('ds-island-send')),
+    ('aria-keys-enter-lost', 'app/key-hint.js', 'const ARIA_NAMED = { Esc: "Escape", "↵": "Enter",', 'const ARIA_NAMED = { Esc: "Escape",', U('island-b1-review', 'ds-island-send')),
+    ('aria-keys-cmd-platform-ignored', 'app/key-hint.js', 'const cmd = (mac === undefined ? isMacPlatform() : mac === true)', 'const cmd = (mac === true)', U('island-b1-review', 'ds-island-send', 'ds-island-review')),
+    ('keyshortcuts-send-markup', 'app/ds-island.js', '${ariaKeys(s.kbd) ? ` aria-keyshortcuts="${ariaKeys(s.kbd)}"` : ""}>`', '>`', U('ds-island-send')),
+    ('keyshortcuts-send-sync', 'app/ds-island.js', '  if (ariaKeys(s.kbd)) cur.setAttribute("aria-keyshortcuts", ariaKeys(s.kbd)); else cur.removeAttribute("aria-keyshortcuts");\n', '', U('ds-island-review')),
+    ('keyshortcuts-send-sync-never-removed', 'app/ds-island.js', ' else cur.removeAttribute("aria-keyshortcuts");', '', U('ds-island-review')),
+    ('send-icon-unchecked', 'app/ds-island.js', '  if (!Object.hasOwn(ICONS, send.icon ?? "up")) throw new RangeError(`island send icon: ${send.icon}`);\n', '', U('ds-island-review')),
+    ('pill-tip-ignored', 'app/ds-island.js', ' data-tip="${esc(agent.tip ?? agent.name)}"', ' data-tip="${esc(agent.name)}"', U('ds-island-review')),
+    ('pill-description-not-rendered', 'app/ds-island.js', '${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}', '', U('ds-island-review')),
+    ('pill-tip-not-synced', 'app/ds-island.js', '  pill.setAttribute("data-tip", agent.tip ?? agent.name);\n', '', U('ds-island-review')),
+    ('pill-description-not-removed', 'app/ds-island.js', ' else pill.removeAttribute("aria-description");', '', U('ds-island-review')),
+    ('sync-send-inserts-twice', 'app/ds-island.js', 'group.setAttribute("data-cap", "send"); return; }', 'group.setAttribute("data-cap", "send"); }', U('ds-island-review')),
+    ('sync-send-kind-ignored', 'app/ds-island.js', '  cur.classList.toggle("ds-btn--primary", s.kind === "primary");\n', '', U('ds-island-review')),
+    ('sync-send-pressed-ignored', 'app/ds-island.js', ' else cur.setAttribute("aria-pressed", String(s.pressed));', '', U('ds-island-review')),
+    ('sync-send-label-ignored', 'app/ds-island.js', '  cur.setAttribute("aria-label", s.label);\n', '', U('ds-island-review')),
+    ('sync-send-tip-ignored', 'app/ds-island.js', '  cur.setAttribute("data-tip", s.tip);\n', '', U('ds-island-review')),
+    ('sync-send-kbd-not-removed', 'app/ds-island.js', ' else cur.removeAttribute("data-tip-kbd");', '', U('ds-island-review')),
+    ('sync-send-number-kept', 'app/ds-island.js', '  if (!s.text) n?.remove();\n', '  if (!s.text) { /* число лишається */ }\n', U('ds-island-review')),
+    ('sync-send-number-recreated', 'app/ds-island.js', 'else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }', 'else if (n) { n.remove(); cur.insertAdjacentHTML("beforeend", `<span class="ds-island__send-n">${esc(s.text)}</span>`); }', U('ds-island-review')),
+    ('sync-send-icon-ignored', 'app/ds-island.js', '    cur.querySelector(":scope > svg")?.remove();\n    cur.insertAdjacentHTML("afterbegin", ico(s.icon, 16));\n', '', U('ds-island-review')),
+    ('sync-send-leaving-keeps-cap', 'app/ds-island.js', '    group.removeAttribute("data-cap");\n    return;', '    return;', U('ds-island-review')),
+    ('sync-send-leaving-loses-focus', 'app/ds-island.js', '      if (cur.contains(cur.ownerDocument.activeElement)) group.querySelector(".ds-island__pill").focus({ preventScroll: true });\n', '', U('ds-island-review')),
     # ---- Task 3
     ('tally-not-rendered', 'app/ds-island.js', 'count.cap ? `<span class="ds-island__tally">', 'false ? `<span class="ds-island__tally">', U('ds-island-tally')),
     ('tally-label-not-in-name', 'app/ds-island.js', '(agent.count?.cap ? `, ${agent.count.label}` : "")', '""', U('ds-island-tally')),
@@ -6572,7 +5875,8 @@ _ROWS = [
     ('css-tally-colour', 'app/ds.css', 'background:var(--ds-press);box-shadow:inset 1px 0 0 var(--ds-line-2);font-variant-numeric:tabular-nums}', 'background:var(--ds-accent);box-shadow:inset 1px 0 0 var(--ds-line-2);font-variant-numeric:tabular-nums}', U('ds-island-tally')),
     ('css-tally-no-stretch', 'app/ds.css', 'align-self:stretch;margin-left', 'margin-left', U('ds-island-tally')),
     ('css-tally-pill-padding', 'app/ds.css', '.ds-island__pill:has(>.ds-island__count>.ds-island__tally){padding-right:0}', '.ds-island__pill:has(>.ds-island__count>.ds-island__tally){padding-right:var(--ds-g-3)}', U('ds-island-tally')),
-    ('tally-node-replaced-live', 'app/ds-island.js', 'if (count?.cap && tally) { if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }', '', L('island-b1', 'оновлення на місці: число')),
+    ('sync-count-always-rewrites', 'app/ds-island.js', 'if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }', 'tally.textContent = String(count.text); box.innerHTML = countHTML(count); return; }', U('ds-island-review')),
+    ('sync-count-text-not-updated', 'app/ds-island.js', 'if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }', 'return; }', U('ds-island-review')),
     # ---- Task 4
     ('shimmer-busy-list-short', 'app/ds-island.js', '["reading", "thinking", "working", "checking", "finishing", "editing"]', '["reading", "thinking", "working", "checking", "finishing"]', U('ds-island-shimmer')),
     ('shimmer-ellipsis-lost', 'app/ds-island.js', '`${agent.words[state]}${busyOf(agent, state) ? ELLIPSIS : ""}`', '`${agent.words[state]}`', U('ds-island-shimmer')),
@@ -6588,7 +5892,11 @@ _ROWS = [
     ('css-shimmer-ignores-motion', 'app/ds.css', 'animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats) * var(--ds-move))', 'animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats))', U('ds-island-shimmer')),
     ('css-shimmer-reduced-colour', 'app/ds.css', '.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-image:none}', '.ds-island__w--busy{animation:none;color:var(--ds-fg-3);background-image:none}', U('ds-island-shimmer')),
     ('css-shimmer-reduced-still-animated', 'app/ds.css', '.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-image:none}', '.ds-island__w--busy{color:var(--ds-fg-2);background-image:none}', U('ds-island-shimmer')),
-    ('shimmer-class-not-toggled-live', 'app/ds-island.js', '?.classList.toggle("ds-island__w--busy", busyOf(agent));', '', L('island-b1', 'оновлення на місці: число')),
+    ('shimmer-dark-stop-fg3', 'app/ds.css', 'linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-2) var(--_b))', 'linear-gradient(to right,var(--ds-fg-3) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-3) var(--_b))', U('ds-island-review', 'ds-island-shimmer')),
+    ('forced-colors-shimmer-gradient', 'app/ds.css', '  .ds-island__w--busy{animation:none;color:CanvasText;background-image:none}\n  .ds-island__send.ds-btn{', '  .ds-island__send.ds-btn{', U('ds-island-review')),
+    ('forced-colors-send-seam', 'app/ds.css', '  .ds-island__send.ds-btn{border-left:1px solid ButtonText}\n', '', U('ds-island-review')),
+    ('forced-colors-hollow-outline', 'app/ds.css', '  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) solid Highlight}\n', '', U('ds-island-review')),
+    ('forced-colors-tally-seam', 'app/ds.css', '  .ds-island__tally{border-left:1px solid ButtonText}\n', '', U('ds-island-review')),
     # ---- Task 5
     ('topclip-sides-swapped', 'app/ds-island.js', 'inset(${px(inner.top - outer.top)} ${px(outer.right - inner.right)} ${px(outer.bottom - inner.bottom)} ${px(inner.left - outer.left)} round ${radius})', 'inset(${px(inner.top - outer.top)} ${px(inner.left - outer.left)} ${px(outer.bottom - inner.bottom)} ${px(outer.right - inner.right)} round ${radius})', U('ds-island-top')),
     ('topclip-negative-kept', 'app/ds-island.js', 'Math.max(0, Math.round(n * 100) / 100)', 'Math.round(n * 100) / 100', U('ds-island-top')),
@@ -6615,10 +5923,21 @@ _ROWS = [
     ('css-top-width-percent', 'app/ds.css', '.ds-island[data-top]{--_top-w:560px;width:var(--_top-w)}', '.ds-island[data-top]{--_top-w:560px;width:100%}', U('ds-island-top')),
     ('css-top-row-not-centred', 'app/ds.css', '.ds-island[data-top]>.ds-island__row{justify-content:center}', '.ds-island[data-top]>.ds-island__row{justify-content:flex-start}', U('ds-island-top')),
     ('css-top-radius-square', 'app/ds.css', 'border-radius:var(--_r) var(--_r) 0 0;box-shadow:inset 0 -1px 0 var(--ds-line-1)}', 'border-radius:0;box-shadow:inset 0 -1px 0 var(--ds-line-1)}', U('ds-island-top')),
-    ('top-hidden-tab-animates-live', 'app/ds-island.js', 'const animated = typeof island.animate === "function" && !doc.hidden;', 'const animated = typeof island.animate === "function";', L('island-b1', 'вкладка схована')),
-    ('top-reduced-path-ignored-live', 'app/ds-island.js', 'const move = animated && canMove(env);', 'const move = animated;', L('island-b1', '«менше руху»: перелив')),
-    ('top-animations-not-cancelled-live', 'app/ds-island.js', '    cancelLater(timer);\n    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n', '    cancelLater(timer);\n', L('island-b1', 'верхня секція, звичайний рух')),
-    ('top-stale-settle-runs-live', 'app/ds-island.js', 'if (!superseded && run.gen !== gen) return;', '', L('island-b1', 'перервано: відкрити')),
+    ('top-put-same-string', 'app/ds-island.js', '      if (run.html === content) return;\n', '', U('ds-island-top-review')),
+    ('top-put-same-node', 'app/ds-island.js', '      if (top.childNodes.length === 1 && top.firstChild === content) return;\n', '', U('ds-island-top-review')),
+    ('top-html-memory-kept-on-node', 'app/ds-island.js', '      top.replaceChildren(content);\n      run.html = null;\n', '      top.replaceChildren(content);\n', U('ds-island-top-review')),
+    ('top-html-memory-not-saved', 'app/ds-island.js', '      top.innerHTML = content;\n      run.html = content;\n', '      top.innerHTML = content;\n', U('ds-island-top-review')),
+    ('top-html-memory-kept-on-new-section', 'app/ds-island.js', 'island.prepend(top); run.html = null; }', 'island.prepend(top); }', U('ds-island-top-review')),
+    ('top-throwing-animate-escapes', 'app/ds-island.js', ['  try {\n    if (open) {', '  } catch (e) {\n    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна\n    try { report?.(e.cause ?? e); } catch { /* звіт не мусить ламати кінцевий стан */ }     // збій анімації не мовчить: причина — у `reportError` середовища (у браузері `window.reportError`)\n    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n    anims.length = 0;\n  }\n'], ['  {\n    if (open) {', '  }\n'], U('ds-island-top-review')),
+    ('top-throw-keeps-created-animations', 'app/ds-island.js', '    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n    anims.length = 0;\n  }\n\n  run.anims', '    anims.length = 0;\n  }\n\n  run.anims', U('ds-island-top-review')),
+    ('top-throw-keeps-list', 'app/ds-island.js', '    anims.length = 0;\n  }\n\n  run.anims = anims;', '  }\n\n  run.anims = anims;', U('ds-island-top-review')),
+    ('top-frame-order-doc', 'app/ds-island.js', 'СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop`', 'СПОЧАТКУ `setIslandTop`, ПОТІМ `setIslandAgent`', U('ds-island-top-review')),
+    ('top-foreign-error-swallowed', 'app/ds-island.js', '    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна\n', '', U('ds-island-top-review')),
+    ('top-play-wrapper-lost', 'app/ds-island.js', 'const play = (el, frames, opts) => { try { return el.animate(frames, opts); } catch (e) { throw new AnimateFailed(e?.message, { cause: e }); } };', 'const play = (el, frames, opts) => el.animate(frames, opts);', U('ds-island-top-review')),
+    ('top-report-dropped', 'app/ds-island.js', '    try { report?.(e.cause ?? e); } catch { /* звіт не мусить ламати кінцевий стан */ }', '', U('ds-island-top-review')),
+    ('top-report-cause-lost', 'app/ds-island.js', 'report?.(e.cause ?? e)', 'report?.(e)', U('ds-island-top-review')),
+    ('top-report-throw-breaks-state', 'app/ds-island.js', 'try { report?.(e.cause ?? e); } catch { /* звіт не мусить ламати кінцевий стан */ }', 'report?.(e.cause ?? e);', U('ds-island-top-review')),
+    ('top-cause-not-kept', 'app/ds-island.js', 'throw new AnimateFailed(e?.message, { cause: e });', 'throw new AnimateFailed(e?.message);', U('ds-island-top-review')),
     # ---- Task 6
     ('menu-radio-type-missing', 'app/ds-menu.js', '["item", "check", "radio", "header", "sep"]', '["item", "check", "header", "sep"]', U('ds-menu-radio')),
     ('menu-sides-wrong', 'app/ds-menu.js', 'Object.freeze(["above", "below"])', 'Object.freeze(["above", "below", "left"])', U('ds-menu-radio')),
@@ -6655,7 +5974,6 @@ _ROWS = [
     ('css-chip-x-zone-lost', 'app/ds.css', '.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}', '.ds-chip__x::before{content:"";position:absolute;inset:0}', U('ds-chip-item')),
     ('css-chip-x-ring-outside', 'app/ds.css', '--_in:-2px;position:relative;display:inline-grid', '--_in:2px;position:relative;display:inline-grid', U('ds-chip-item')),
     ('css-chip-x-small', 'app/ds.css', 'flex:none;width:var(--ds-h-1);height:var(--ds-h-1);padding:0;', 'flex:none;width:var(--ds-g-6);height:var(--ds-g-6);padding:0;', U('ds-chip-item')),
-    ('chip-x-zone-lost-live', 'app/ds.css', '.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}', '.ds-chip__x::before{content:"";position:absolute;inset:0}', L('ds-gallery', 'B1 · чип-елемент: «×»')),
     ('bubble-live-class-lost', 'app/ds-bubble.js', '${live ? " ds-bubble--live" : ""}', '', U('ds-bubble-extras')),
     ('bubble-check-on-agent', 'app/ds-bubble.js', 'if (check && agent) throw new Error("bubble check is for the round bubble, not the agent shape");', '', U('ds-bubble-extras')),
     ('bubble-check-keeps-number', 'app/ds-bubble.js', 'const label = n == null || check ? "" : String(n);', 'const label = n == null ? "" : String(n);', U('ds-bubble-extras')),
@@ -6672,76 +5990,32 @@ _ROWS = [
     ('prompt-listener-kept', 'app/ds-prompt.js', 'btn.removeEventListener("click", onClick);', '', U('ds-prompt')),
     ('css-prompt-select-all', 'app/ds.css', 'overflow-wrap:anywhere;user-select:all}', 'overflow-wrap:anywhere;user-select:auto}', U('ds-prompt')),
     # ---- Task 8
+    ('send-cap-attr-stays', 'app/ds-island.js', '    group.removeAttribute("data-cap");\n', '', L('island-b1', 'оновлення на місці: торець')),
+    ('send-kind-not-synced', 'app/ds-island.js', 'cur.classList.toggle("ds-btn--primary", s.kind === "primary");', '', L('island-b1', 'торець на місці')),
+    ('send-pressed-not-synced', 'app/ds-island.js', 'else cur.setAttribute("aria-pressed", String(s.pressed));', 'else cur.setAttribute("aria-pressed", "false");', L('island-b1', 'торець на місці')),
+    ('send-label-not-synced', 'app/ds-island.js', 'cur.setAttribute("aria-label", s.label);', '', L('island-b1', 'торець на місці')),
+    ('send-tip-not-synced', 'app/ds-island.js', 'cur.setAttribute("data-tip", s.tip);', '', L('island-b1', 'торець на місці')),
+    ('send-kbd-not-cleared', 'app/ds-island.js', 'else cur.removeAttribute("data-tip-kbd");', '', L('island-b1', 'торець на місці')),
+    ('send-number-not-synced', 'app/ds-island.js', 'else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }', 'else if (n) { /* число лишилось старим */ }', L('island-b1', 'торець на місці')),
+    ('send-icon-not-synced', 'app/ds-island.js', '    cur.querySelector(":scope > svg")?.remove();\n    cur.insertAdjacentHTML("afterbegin", ico(s.icon, 16));', '', L('island-b1', 'торець на місці')),
+    ('tally-node-replaced-live', 'app/ds-island.js', 'if (count?.cap && tally) { if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }', '', L('island-b1', 'оновлення на місці: число')),
+    ('shimmer-class-not-toggled-live', 'app/ds-island.js', '?.classList.toggle("ds-island__w--busy", busyOf(agent));', '', L('island-b1', 'оновлення на місці: число')),
+    ('top-hidden-tab-animates-live', 'app/ds-island.js', 'const animated = typeof island.animate === "function" && !doc.hidden;', 'const animated = typeof island.animate === "function";', L('island-b1', 'вкладка схована')),
+    ('top-reduced-path-ignored-live', 'app/ds-island.js', 'const move = animated && canMove(env);', 'const move = animated;', L('island-b1', '«менше руху»: перелив')),
+    ('top-animations-not-cancelled-live', 'app/ds-island.js', '    cancelLater(timer);\n    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n', '    cancelLater(timer);\n', L('island-b1', 'верхня секція, звичайний рух')),
+    ('top-stale-settle-runs-live', 'app/ds-island.js', 'if (!superseded && run.gen !== gen) return;', '', L('island-b1', 'перервано: відкрити')),
+    ('chip-x-zone-lost-live', 'app/ds.css', '.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}', '.ds-chip__x::before{content:"";position:absolute;inset:0}', L('ds-gallery', 'B1 · чип-елемент: «×»')),
     ('live-shell-legacy-tip-leaks', 'app/tooltip.js', 'return el && !el.closest?.(".island") ? el : null;', 'return el ?? null;', L('island-b1', 'оболонка: кнопка інструмента')),
     ('live-shell-ds-tips-not-mounted', 'app/app.js', 'mountTooltips(islandEl);', '', L('island-b1', 'оболонка: кнопка інструмента')),
     ('live-tip-not-above', 'app/ds-tooltip.js', '{ align: "center", side: tipSide(el) }', '{ align: "center" }', L('island-b1', 'підказка кнопки острівця')),
     ('live-menu-side-not-placed', 'app/ds-menu.js', 'placeEl(menu, trigger, { side: menu.getAttribute("data-side") ?? undefined });', 'placeEl(menu, trigger);', L('island-b1', 'меню radio')),
     ('live-menu-radio-not-an-item', 'app/ds-menu.js', ',[role="menuitemradio"]\';', "';", L('island-b1', 'меню radio')),
     ('live-gallery-send-ring-inside', 'app/ds.css', '--_h:var(--ds-h-3);--_in:-4px;--_edge:1.5px;', '--_h:var(--ds-h-3);--_in:0px;--_edge:1.5px;', L('ds-gallery', 'B1 · торець: кільце')),
-    # ---- Task 9
-    ('freeze-pressed-base-rule', 'app/styles.css', '.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}', '.isl-btn:where([aria-pressed="true"]){background:rgba(255,255,255,.18)}', U('island-b1-review', 'island-wave4-css')),
-    ('freeze-pressed-ds-rule', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]){background:var(--ds-selected)}', U('island-b1-review', 'island-wave4-css')),
-    ('freeze-pressed-ds-hover-rule', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]):hover{background:var(--ds-selected)}', U('island-b1-review', 'island-wave4-css')),
-    ('tipfollow-no-observer', 'app/ds-tooltip.js', '    mo.observe(el, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });\n', '', U('ds-tooltip-follow')),
-    ('tipfollow-one-attribute', 'app/ds-tooltip.js', 'attributeFilter: ["data-tip", "data-tip-kbd"]', 'attributeFilter: ["data-tip"]', U('ds-tooltip-follow')),
-    ('tipfollow-no-document-watch', 'app/ds-tooltip.js', '    mo.observe(doc.body, { childList: true, subtree: true });\n', '', U('ds-tooltip-follow')),
-    ('tipfollow-no-repaint', 'app/ds-tooltip.js', '    if (records.some((r) => r.type === "attributes" && r.target === cur)) paint(cur, text);\n', '', U('ds-tooltip-follow')),
-    ('tipfollow-repaints-any-record', 'app/ds-tooltip.js', 'if (records.some((r) => r.type === "attributes" && r.target === cur)) paint(cur, text);', 'if (records.length) paint(cur, text);', U('ds-tooltip-follow')),
-    ('tipfollow-stays-when-gone', 'app/ds-tooltip.js', '    if (!text) { hide(); return; }\n', '', U('ds-tooltip-follow')),
-    ('tipfollow-connected-not-checked', 'app/ds-tooltip.js', 'const text = cur.isConnected ? tipText(cur) : "";', 'const text = tipText(cur);', U('ds-tooltip-follow')),
-    ('tipfollow-observer-kept-on-hide', 'app/ds-tooltip.js', '    mo?.disconnect();\n    if (!visible()) return;', '    if (!visible()) return;', U('ds-tooltip-follow')),
-    ('tipfollow-observer-per-show', 'app/ds-tooltip.js', 'mo ??= new win.MutationObserver(onMut);', 'mo = new win.MutationObserver(onMut);', U('ds-tooltip-follow')),
-    ('locked-tool-disabled-attr', 'app/island.js', 'locked ? \' aria-disabled="true"\' : ""', 'locked ? " disabled" : ""', U('island-b1-review', 'island')),
-    ('locked-look-lost', 'app/styles.css', '.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cursor:default;opacity:.4}', '.isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}', U('island-b1-review')),
-    ('locked-hover-look-lost', 'app/styles.css', '.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):hover{background:none}', '.isl-btn[data-act="fxtool"]:disabled:hover{background:none}', U('island-b1-review')),
-    ('locked-tool-click-allowed', 'app/flow-edit.js', 'const toolActive = () => !dead && canEdit();', 'const toolActive = () => !dead;', U('island-b1-review')),
-    ('aria-keys-modifier-lost', 'app/key-hint.js', '"⌥": "Alt", "⇧": "Shift" };', '"⌥": "Alt" };', U('island-b1-review')),
-    ('aria-keys-enter-lost', 'app/key-hint.js', 'const ARIA_NAMED = { "↵": "Enter",', 'const ARIA_NAMED = {', U('island-b1-review', 'ds-island-send')),
-    ('aria-keys-any-key', 'app/key-hint.js', '/^(?:[A-Za-z0-9]|Enter|Escape|Backspace|Tab|Space)$/.test(key)', '/^.+$/.test(key)', U('island-b1-review')),
-    ('keyshortcuts-island-tip', 'app/island.js', '${ariaKeys(kbd) ? ` aria-keyshortcuts="${ariaKeys(kbd)}"` : ""}`', '`', U('island-b1-review', 'island')),
-    ('keyshortcuts-send-markup', 'app/ds-island.js', '${ariaKeys(s.kbd) ? ` aria-keyshortcuts="${ariaKeys(s.kbd)}"` : ""}>`', '>`', U('ds-island-send')),
-    ('keyshortcuts-send-sync', 'app/ds-island.js', '  if (ariaKeys(s.kbd)) cur.setAttribute("aria-keyshortcuts", ariaKeys(s.kbd)); else cur.removeAttribute("aria-keyshortcuts");\n', '', U('ds-island-review')),
-    ('keyshortcuts-send-sync-never-removed', 'app/ds-island.js', ' else cur.removeAttribute("aria-keyshortcuts");', '', U('ds-island-review')),
-    ('send-icon-unchecked', 'app/ds-island.js', '  if (!Object.hasOwn(ICONS, send.icon ?? "up")) throw new RangeError(`island send icon: ${send.icon}`);\n', '', U('ds-island-review')),
-    ('pill-tip-ignored', 'app/ds-island.js', ' data-tip="${esc(agent.tip ?? agent.name)}"', ' data-tip="${esc(agent.name)}"', U('ds-island-review')),
-    ('pill-description-not-rendered', 'app/ds-island.js', '${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}', '', U('ds-island-review')),
-    ('pill-tip-not-synced', 'app/ds-island.js', '  pill.setAttribute("data-tip", agent.tip ?? agent.name);\n', '', U('ds-island-review')),
-    ('pill-description-not-removed', 'app/ds-island.js', ' else pill.removeAttribute("aria-description");', '', U('ds-island-review')),
-    ('shimmer-dark-stop-fg3', 'app/ds.css', 'linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-2) var(--_b))', 'linear-gradient(to right,var(--ds-fg-3) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-3) var(--_b))', U('ds-island-review', 'ds-island-shimmer')),
-    ('forced-colors-shimmer-gradient', 'app/ds.css', '  .ds-island__w--busy{animation:none;color:CanvasText;background-image:none}\n  .ds-island__send.ds-btn{', '  .ds-island__send.ds-btn{', U('ds-island-review')),
-    ('forced-colors-send-seam', 'app/ds.css', '  .ds-island__send.ds-btn{border-left:1px solid ButtonText}\n', '', U('ds-island-review')),
-    ('forced-colors-hollow-outline', 'app/ds.css', '  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) solid Highlight}\n', '', U('ds-island-review')),
-    ('forced-colors-tally-seam', 'app/ds.css', '  .ds-island__tally{border-left:1px solid ButtonText}\n', '', U('ds-island-review')),
-    ('sync-send-inserts-twice', 'app/ds-island.js', 'group.setAttribute("data-cap", "send"); return; }', 'group.setAttribute("data-cap", "send"); }', U('ds-island-review')),
-    ('sync-send-kind-ignored', 'app/ds-island.js', '  cur.classList.toggle("ds-btn--primary", s.kind === "primary");\n', '', U('ds-island-review')),
-    ('sync-send-pressed-ignored', 'app/ds-island.js', ' else cur.setAttribute("aria-pressed", String(s.pressed));', '', U('ds-island-review')),
-    ('sync-send-label-ignored', 'app/ds-island.js', '  cur.setAttribute("aria-label", s.label);\n', '', U('ds-island-review')),
-    ('sync-send-tip-ignored', 'app/ds-island.js', '  cur.setAttribute("data-tip", s.tip);\n', '', U('ds-island-review')),
-    ('sync-send-kbd-not-removed', 'app/ds-island.js', ' else cur.removeAttribute("data-tip-kbd");', '', U('ds-island-review')),
-    ('sync-send-number-kept', 'app/ds-island.js', '  if (!s.text) n?.remove();\n', '  if (!s.text) { /* число лишається */ }\n', U('ds-island-review')),
-    ('sync-send-number-recreated', 'app/ds-island.js', 'else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }', 'else if (n) { n.remove(); cur.insertAdjacentHTML("beforeend", `<span class="ds-island__send-n">${esc(s.text)}</span>`); }', U('ds-island-review')),
-    ('sync-send-icon-ignored', 'app/ds-island.js', '    cur.querySelector(":scope > svg")?.remove();\n    cur.insertAdjacentHTML("afterbegin", ico(s.icon, 16));\n', '', U('ds-island-review')),
-    ('sync-send-leaving-keeps-cap', 'app/ds-island.js', '    group.removeAttribute("data-cap");\n    return;', '    return;', U('ds-island-review')),
-    ('sync-send-leaving-loses-focus', 'app/ds-island.js', '      if (cur.contains(cur.ownerDocument.activeElement)) group.querySelector(".ds-island__pill").focus({ preventScroll: true });\n', '', U('ds-island-review')),
-    ('sync-count-always-rewrites', 'app/ds-island.js', 'if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }', 'tally.textContent = String(count.text); box.innerHTML = countHTML(count); return; }', U('ds-island-review')),
-    ('sync-count-text-not-updated', 'app/ds-island.js', 'if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }', 'return; }', U('ds-island-review')),
     ('live-region-rewritten', 'app/ds-island.js', 'if (live.textContent !== agent.live) live.textContent = agent.live;', 'live.textContent = agent.live;', L('island-b1', 'жива область мовчить')),
     ('live-locked-tool-no-tip', 'app/island.js', 'locked ? \' aria-disabled="true"\' : ""', 'locked ? " disabled" : ""', L('island-b1', 'заблокований інструмент')),
     ('live-tip-follow-no-observer', 'app/ds-tooltip.js', '    mo.observe(el, { attributes: true, attributeFilter: ["data-tip", "data-tip-kbd"] });\n', '', L('island-b1', 'підказка іде за елементом')),
-    # ---- Task 10
-    ('top-put-same-string', 'app/ds-island.js', '      if (run.html === content) return;\n', '', U('ds-island-top-review')),
-    ('top-put-same-node', 'app/ds-island.js', '      if (top.childNodes.length === 1 && top.firstChild === content) return;\n', '', U('ds-island-top-review')),
-    ('top-html-memory-kept-on-node', 'app/ds-island.js', '      top.replaceChildren(content);\n      run.html = null;\n', '      top.replaceChildren(content);\n', U('ds-island-top-review')),
-    ('top-html-memory-not-saved', 'app/ds-island.js', '      top.innerHTML = content;\n      run.html = content;\n', '      top.innerHTML = content;\n', U('ds-island-top-review')),
-    ('top-html-memory-kept-on-new-section', 'app/ds-island.js', 'island.prepend(top); run.html = null; }', 'island.prepend(top); }', U('ds-island-top-review')),
-    ('top-throwing-animate-escapes', 'app/ds-island.js', ['  try {\n    if (open) {', '  } catch (e) {\n    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна\n    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n    anims.length = 0;\n  }\n'], ['  {\n    if (open) {', '  }\n'], U('ds-island-top-review')),
-    ('top-throw-keeps-created-animations', 'app/ds-island.js', '  } catch (e) {\n    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна\n    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n    anims.length = 0;', '  } catch (e) {\n    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна\n    anims.length = 0;', U('ds-island-top-review')),
-    ('top-throw-keeps-list', 'app/ds-island.js', '    anims.length = 0;\n  }\n\n  run.anims = anims;', '  }\n\n  run.anims = anims;', U('ds-island-top-review')),
-    ('top-frame-order-doc', 'app/ds-island.js', 'СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop`', 'СПОЧАТКУ `setIslandTop`, ПОТІМ `setIslandAgent`', U('ds-island-top-review')),
     ('live-top-same-html-reinserted', 'app/ds-island.js', '      if (run.html === content) return;\n', '', L('island-b1', 'той самий вміст секції')),
-    ('top-foreign-error-swallowed', 'app/ds-island.js', '    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна\n', '', U('ds-island-top-review')),
-    ('top-play-wrapper-lost', 'app/ds-island.js', 'const play = (el, frames, opts) => { try { return el.animate(frames, opts); } catch (e) { throw new AnimateFailed(e?.message); } };', 'const play = (el, frames, opts) => el.animate(frames, opts);', U('ds-island-top-review')),
-    ('tipfollow-destroy-keeps-tip', 'app/ds-tooltip.js', '    destroy() {\n      hide();\n', '    destroy() {\n', U('ds-tooltip-follow')),
+    ('live-tip-stays-after-repaint', 'app/ds-tooltip.js', 'if (!cur.isConnected || (', 'if ((', L('island-b1', 'перемальовка ряду інструментів')),
 ]
 
 MUTATIONS = {n: (f, o, nw, c) for n, f, o, nw, c in _ROWS}
@@ -6854,7 +6128,7 @@ if __name__ == '__main__':
     sys.exit(1 if bad or left else 0)
 ````
 
-Rows (232 in all: 207 unit rows, 25 rows with a live test):
+Rows (244 in all: 218 unit rows, 26 rows with a live test):
 
 **Rows pinned by source text only.** Three kinds of row cannot be killed by a behaviour test in node, and the table says so instead of hiding it: the 46 rows on `ds.css` and `styles.css` (the rules are read as text; the contrast and the pressed-state tests compute from the tokens and the rule text, the real look is seen in the browser), and these rows, whose behaviour needs a real DOM and is covered by the live tests of Tasks 8 and 9 and by the source regex today: `top-frame-order-doc`, `locked-tool-click-allowed`, `pill-tip-not-synced`, `pill-description-not-removed`. Every other unit row is killed by a test that runs the code (the builders, `syncSend`, `syncCount`, `setIslandTop` and `mountTooltips` on the fakes).
 
@@ -6890,6 +6164,32 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `css-pressed-base-wrong-state` | `app/styles.css` | `.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:r...` | `island-wave4-css.test.mjs` |
 | `css-pressed-ds-dropped` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){b...` | `island-wave4-css.test.mjs` |
 | `css-pressed-ds-hover-dropped` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):h...` | `island-wave4-css.test.mjs` |
+| `freeze-pressed-base-rule` | `app/styles.css` | `.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:r...` | `island-b1-review.test.mjs`, `island-wave4-css.test.mjs` |
+| `freeze-pressed-ds-rule` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){b...` | `island-b1-review.test.mjs`, `island-wave4-css.test.mjs` |
+| `freeze-pressed-ds-hover-rule` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):h...` | `island-b1-review.test.mjs`, `island-wave4-css.test.mjs` |
+| `tipfollow-no-observer` | `app/ds-tooltip.js` | `    mo.observe(el, { attributes: true, attributeFilter: ["data-tip"...` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-one-attribute` | `app/ds-tooltip.js` | `attributeFilter: ["data-tip", "data-tip-kbd"]` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-no-document-watch` | `app/ds-tooltip.js` | `    mo.observe(doc.body, { childList: true, subtree: true });⏎` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-no-repaint` | `app/ds-tooltip.js` | `    if (records.some((r) => r.type === "attributes" && r.target ===...` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-repaints-any-record` | `app/ds-tooltip.js` | `if (records.some((r) => r.type === "attributes" && r.target === cur...` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-stays-when-text-gone` | `app/ds-tooltip.js` | ` ¦¦ (!cur.getAttribute("data-tip") && !cur.hasAttribute("data-tip-o...` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-overflow-tip-hidden` | `app/ds-tooltip.js` | ` && !cur.hasAttribute("data-tip-overflow")` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-connected-not-checked` | `app/ds-tooltip.js` | `if (!cur.isConnected ¦¦ (` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-observer-kept-on-hide` | `app/ds-tooltip.js` | `    mo?.disconnect();⏎    if (!visible()) return;` | `ds-tooltip-follow.test.mjs` |
+| `tipfollow-observer-per-show` | `app/ds-tooltip.js` | `mo ??= new win.MutationObserver(onMut);` | `ds-tooltip-follow.test.mjs` |
+| `locked-tool-disabled-attr` | `app/island.js` | `locked ? ' aria-disabled="true"' : ""` | `island-b1-review.test.mjs`, `island.test.mjs` |
+| `locked-look-lost` | `app/styles.css` | `.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cu...` | `island-b1-review.test.mjs` |
+| `locked-hover-look-lost` | `app/styles.css` | `.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):ho...` | `island-b1-review.test.mjs` |
+| `locked-tool-click-allowed` | `app/flow-edit.js` | `const toolActive = () => !dead && canEdit();` | `island-b1-review.test.mjs` |
+| `aria-keys-modifier-lost` | `app/key-hint.js` | `"⌥": "Alt", "⇧": "Shift" };` | `island-b1-review.test.mjs` |
+| `aria-keys-esc-lost` | `app/key-hint.js` | `Esc: "Escape", ` | `island-b1-review.test.mjs` |
+| `aria-keys-cmd-always-meta` | `app/key-hint.js` | `(mac === undefined ? isMacPlatform() : mac === true) ? "Meta" : "Co...` | `island-b1-review.test.mjs` |
+| `aria-keys-cmd-always-control` | `app/key-hint.js` | `(mac === undefined ? isMacPlatform() : mac === true) ? "Meta" : "Co...` | `island-b1-review.test.mjs` |
+| `aria-keys-any-key` | `app/key-hint.js` | `/^(?:[A-Za-z0-9]¦Enter¦Escape¦Backspace¦Tab¦Space)$/.test(key)` | `island-b1-review.test.mjs` |
+| `keyshortcuts-island-tip` | `app/island.js` | `${ariaKeys(kbd) ? ' aria-keyshortcuts="${ariaKeys(kbd)}"' : ""}'` | `island-b1-review.test.mjs`, `island.test.mjs` |
+| `tipfollow-destroy-keeps-tip` | `app/ds-tooltip.js` | `    destroy() {⏎      hide();⏎` | `ds-tooltip-follow.test.mjs` |
+| `locked-tool-set-allowed` | `app/flow-edit.js` | `const to = toolActive() ? next : "select";` | `island-b1-review.test.mjs` |
+| `locked-tool-key-allowed` | `app/flow-edit.js` | `    if (!toolActive() ¦¦ gest ¦¦ dragging ¦¦ kit.nodeDragging()) re...` | `island-b1-review.test.mjs` |
 | `send-kind-unchecked` | `app/ds-island.js` | `if (!SEND_KINDS.includes(kind)) throw new RangeError('island send k...` | `ds-island-send.test.mjs` |
 | `send-label-optional` | `app/ds-island.js` | `if (!send.label) throw new Error("island send needs a label");` | `ds-island-send.test.mjs` |
 | `send-tip-default-lost` | `app/ds-island.js` | `tip: send.tip ?? send.label` | `ds-island-send.test.mjs` |
@@ -6900,14 +6200,6 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `send-sync-not-called` | `app/ds-island.js` | `  syncSend(island, agent);⏎` | `ds-island-send.test.mjs` |
 | `send-focus-lost-on-removal` | `app/ds-island.js` | `if (cur.contains(cur.ownerDocument.activeElement)) group.querySelec...` | `ds-island-send.test.mjs` |
 | `send-inserted-by-rebuild` | `app/ds-island.js` | `group.insertAdjacentHTML("beforeend", sendHTML(agent.send));` | `ds-island-send.test.mjs` |
-| `send-cap-attr-stays` | `app/ds-island.js` | `    group.removeAttribute("data-cap");⏎` | live `island-b1`: «оновлення на місці: торець» |
-| `send-kind-not-synced` | `app/ds-island.js` | `cur.classList.toggle("ds-btn--primary", s.kind === "primary");` | live `island-b1`: «торець на місці» |
-| `send-pressed-not-synced` | `app/ds-island.js` | `else cur.setAttribute("aria-pressed", String(s.pressed));` | live `island-b1`: «торець на місці» |
-| `send-label-not-synced` | `app/ds-island.js` | `cur.setAttribute("aria-label", s.label);` | live `island-b1`: «торець на місці» |
-| `send-tip-not-synced` | `app/ds-island.js` | `cur.setAttribute("data-tip", s.tip);` | live `island-b1`: «торець на місці» |
-| `send-kbd-not-cleared` | `app/ds-island.js` | `else cur.removeAttribute("data-tip-kbd");` | live `island-b1`: «торець на місці» |
-| `send-number-not-synced` | `app/ds-island.js` | `else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }` | live `island-b1`: «торець на місці» |
-| `send-icon-not-synced` | `app/ds-island.js` | `    cur.querySelector(":scope > svg")?.remove();⏎    cur.insertAdja...` | live `island-b1`: «торець на місці» |
 | `css-send-not-clipped` | `app/ds.css` | `.ds-island__agent[data-cap="send"]{overflow:hidden}` | `ds-island-send.test.mjs` |
 | `css-send-pill-radius` | `app/ds.css` | `.ds-island__agent[data-cap="send"]>.ds-island__pill{border-radius:v...` | `ds-island-send.test.mjs` |
 | `css-send-radius` | `app/ds.css` | `flex:none;gap:var(--ds-g-2);padding:0 var(--ds-g-5) 0 var(--ds-g-4)...` | `ds-island-send.test.mjs` |
@@ -6920,6 +6212,27 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `css-send-queued-hover-flat` | `app/ds.css` | `.ds-island__send.ds-btn[aria-pressed="true"]:is(:hover,[data-ds-for...` | `ds-island-send.test.mjs` |
 | `css-send-queued-ring-dark` | `app/ds.css` | `{outline-color:var(--ds-focus)}` | `ds-island-send.test.mjs` |
 | `gallery-send-force-lost` | `app/ds-gallery.js` | `html.replace('data-island="send"', 'data-island="send" data-ds-forc...` | `ds-island-send.test.mjs` |
+| `aria-keys-enter-lost` | `app/key-hint.js` | `const ARIA_NAMED = { Esc: "Escape", "↵": "Enter",` | `island-b1-review.test.mjs`, `ds-island-send.test.mjs` |
+| `aria-keys-cmd-platform-ignored` | `app/key-hint.js` | `const cmd = (mac === undefined ? isMacPlatform() : mac === true)` | `island-b1-review.test.mjs`, `ds-island-send.test.mjs`, `ds-island-review.test.mjs` |
+| `keyshortcuts-send-markup` | `app/ds-island.js` | `${ariaKeys(s.kbd) ? ' aria-keyshortcuts="${ariaKeys(s.kbd)}"' : ""}>'` | `ds-island-send.test.mjs` |
+| `keyshortcuts-send-sync` | `app/ds-island.js` | `  if (ariaKeys(s.kbd)) cur.setAttribute("aria-keyshortcuts", ariaKe...` | `ds-island-review.test.mjs` |
+| `keyshortcuts-send-sync-never-removed` | `app/ds-island.js` | ` else cur.removeAttribute("aria-keyshortcuts");` | `ds-island-review.test.mjs` |
+| `send-icon-unchecked` | `app/ds-island.js` | `  if (!Object.hasOwn(ICONS, send.icon ?? "up")) throw new RangeErro...` | `ds-island-review.test.mjs` |
+| `pill-tip-ignored` | `app/ds-island.js` | ` data-tip="${esc(agent.tip ?? agent.name)}"` | `ds-island-review.test.mjs` |
+| `pill-description-not-rendered` | `app/ds-island.js` | `${agent.description ? ' aria-description="${esc(agent.description)}...` | `ds-island-review.test.mjs` |
+| `pill-tip-not-synced` | `app/ds-island.js` | `  pill.setAttribute("data-tip", agent.tip ?? agent.name);⏎` | `ds-island-review.test.mjs` |
+| `pill-description-not-removed` | `app/ds-island.js` | ` else pill.removeAttribute("aria-description");` | `ds-island-review.test.mjs` |
+| `sync-send-inserts-twice` | `app/ds-island.js` | `group.setAttribute("data-cap", "send"); return; }` | `ds-island-review.test.mjs` |
+| `sync-send-kind-ignored` | `app/ds-island.js` | `  cur.classList.toggle("ds-btn--primary", s.kind === "primary");⏎` | `ds-island-review.test.mjs` |
+| `sync-send-pressed-ignored` | `app/ds-island.js` | ` else cur.setAttribute("aria-pressed", String(s.pressed));` | `ds-island-review.test.mjs` |
+| `sync-send-label-ignored` | `app/ds-island.js` | `  cur.setAttribute("aria-label", s.label);⏎` | `ds-island-review.test.mjs` |
+| `sync-send-tip-ignored` | `app/ds-island.js` | `  cur.setAttribute("data-tip", s.tip);⏎` | `ds-island-review.test.mjs` |
+| `sync-send-kbd-not-removed` | `app/ds-island.js` | ` else cur.removeAttribute("data-tip-kbd");` | `ds-island-review.test.mjs` |
+| `sync-send-number-kept` | `app/ds-island.js` | `  if (!s.text) n?.remove();⏎` | `ds-island-review.test.mjs` |
+| `sync-send-number-recreated` | `app/ds-island.js` | `else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }` | `ds-island-review.test.mjs` |
+| `sync-send-icon-ignored` | `app/ds-island.js` | `    cur.querySelector(":scope > svg")?.remove();⏎    cur.insertAdja...` | `ds-island-review.test.mjs` |
+| `sync-send-leaving-keeps-cap` | `app/ds-island.js` | `    group.removeAttribute("data-cap");⏎    return;` | `ds-island-review.test.mjs` |
+| `sync-send-leaving-loses-focus` | `app/ds-island.js` | `      if (cur.contains(cur.ownerDocument.activeElement)) group.quer...` | `ds-island-review.test.mjs` |
 | `tally-not-rendered` | `app/ds-island.js` | `count.cap ? '<span class="ds-island__tally">` | `ds-island-tally.test.mjs` |
 | `tally-label-not-in-name` | `app/ds-island.js` | `(agent.count?.cap ? ', ${agent.count.label}' : "")` | `ds-island-tally.test.mjs` |
 | `tally-label-optional` | `app/ds-island.js` | `if (!agent.count.label) throw new Error("island count cap needs a l...` | `ds-island-tally.test.mjs` |
@@ -6929,7 +6242,8 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `css-tally-colour` | `app/ds.css` | `background:var(--ds-press);box-shadow:inset 1px 0 0 var(--ds-line-2...` | `ds-island-tally.test.mjs` |
 | `css-tally-no-stretch` | `app/ds.css` | `align-self:stretch;margin-left` | `ds-island-tally.test.mjs` |
 | `css-tally-pill-padding` | `app/ds.css` | `.ds-island__pill:has(>.ds-island__count>.ds-island__tally){padding-...` | `ds-island-tally.test.mjs` |
-| `tally-node-replaced-live` | `app/ds-island.js` | `if (count?.cap && tally) { if (tally.textContent !== String(count.t...` | live `island-b1`: «оновлення на місці: число» |
+| `sync-count-always-rewrites` | `app/ds-island.js` | `if (tally.textContent !== String(count.text)) tally.textContent = S...` | `ds-island-review.test.mjs` |
+| `sync-count-text-not-updated` | `app/ds-island.js` | `if (tally.textContent !== String(count.text)) tally.textContent = S...` | `ds-island-review.test.mjs` |
 | `shimmer-busy-list-short` | `app/ds-island.js` | `["reading", "thinking", "working", "checking", "finishing", "editing"]` | `ds-island-shimmer.test.mjs` |
 | `shimmer-ellipsis-lost` | `app/ds-island.js` | `'${agent.words[state]}${busyOf(agent, state) ? ELLIPSIS : ""}'` | `ds-island-shimmer.test.mjs` |
 | `shimmer-ignores-flag` | `app/ds-island.js` | `!!agent.shimmer && BUSY_STATES.includes(state)` | `ds-island-shimmer.test.mjs` |
@@ -6944,7 +6258,11 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `css-shimmer-ignores-motion` | `app/ds.css` | `animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats) * va...` | `ds-island-shimmer.test.mjs` |
 | `css-shimmer-reduced-colour` | `app/ds.css` | `.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-...` | `ds-island-shimmer.test.mjs` |
 | `css-shimmer-reduced-still-animated` | `app/ds.css` | `.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-...` | `ds-island-shimmer.test.mjs` |
-| `shimmer-class-not-toggled-live` | `app/ds-island.js` | `?.classList.toggle("ds-island__w--busy", busyOf(agent));` | live `island-b1`: «оновлення на місці: число» |
+| `shimmer-dark-stop-fg3` | `app/ds.css` | `linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50...` | `ds-island-review.test.mjs`, `ds-island-shimmer.test.mjs` |
+| `forced-colors-shimmer-gradient` | `app/ds.css` | `  .ds-island__w--busy{animation:none;color:CanvasText;background-im...` | `ds-island-review.test.mjs` |
+| `forced-colors-send-seam` | `app/ds.css` | `  .ds-island__send.ds-btn{border-left:1px solid ButtonText}⏎` | `ds-island-review.test.mjs` |
+| `forced-colors-hollow-outline` | `app/ds.css` | `  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) ...` | `ds-island-review.test.mjs` |
+| `forced-colors-tally-seam` | `app/ds.css` | `  .ds-island__tally{border-left:1px solid ButtonText}⏎` | `ds-island-review.test.mjs` |
 | `topclip-sides-swapped` | `app/ds-island.js` | `inset(${px(inner.top - outer.top)} ${px(outer.right - inner.right)}...` | `ds-island-top.test.mjs` |
 | `topclip-negative-kept` | `app/ds-island.js` | `Math.max(0, Math.round(n * 100) / 100)` | `ds-island-top.test.mjs` |
 | `top-attr-lost` | `app/ds-island.js` | `${topHTML ? ' data-top="open"' : ""}` | `ds-island-top.test.mjs` |
@@ -6970,10 +6288,21 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `css-top-width-percent` | `app/ds.css` | `.ds-island[data-top]{--_top-w:560px;width:var(--_top-w)}` | `ds-island-top.test.mjs` |
 | `css-top-row-not-centred` | `app/ds.css` | `.ds-island[data-top]>.ds-island__row{justify-content:center}` | `ds-island-top.test.mjs` |
 | `css-top-radius-square` | `app/ds.css` | `border-radius:var(--_r) var(--_r) 0 0;box-shadow:inset 0 -1px 0 var...` | `ds-island-top.test.mjs` |
-| `top-hidden-tab-animates-live` | `app/ds-island.js` | `const animated = typeof island.animate === "function" && !doc.hidden;` | live `island-b1`: «вкладка схована» |
-| `top-reduced-path-ignored-live` | `app/ds-island.js` | `const move = animated && canMove(env);` | live `island-b1`: ««менше руху»: перелив» |
-| `top-animations-not-cancelled-live` | `app/ds-island.js` | `    cancelLater(timer);⏎    for (const a of anims) { try { a.cancel...` | live `island-b1`: «верхня секція, звичайний рух» |
-| `top-stale-settle-runs-live` | `app/ds-island.js` | `if (!superseded && run.gen !== gen) return;` | live `island-b1`: «перервано: відкрити» |
+| `top-put-same-string` | `app/ds-island.js` | `      if (run.html === content) return;⏎` | `ds-island-top-review.test.mjs` |
+| `top-put-same-node` | `app/ds-island.js` | `      if (top.childNodes.length === 1 && top.firstChild === content...` | `ds-island-top-review.test.mjs` |
+| `top-html-memory-kept-on-node` | `app/ds-island.js` | `      top.replaceChildren(content);⏎      run.html = null;⏎` | `ds-island-top-review.test.mjs` |
+| `top-html-memory-not-saved` | `app/ds-island.js` | `      top.innerHTML = content;⏎      run.html = content;⏎` | `ds-island-top-review.test.mjs` |
+| `top-html-memory-kept-on-new-section` | `app/ds-island.js` | `island.prepend(top); run.html = null; }` | `ds-island-top-review.test.mjs` |
+| `top-throwing-animate-escapes` | `app/ds-island.js` | `  try {⏎    if (open) { ¶   } catch (e) {⏎    if (!(e instanceof An...` | `ds-island-top-review.test.mjs` |
+| `top-throw-keeps-created-animations` | `app/ds-island.js` | `    for (const a of anims) { try { a.cancel(); } catch { /* уже ска...` | `ds-island-top-review.test.mjs` |
+| `top-throw-keeps-list` | `app/ds-island.js` | `    anims.length = 0;⏎  }⏎⏎  run.anims = anims;` | `ds-island-top-review.test.mjs` |
+| `top-frame-order-doc` | `app/ds-island.js` | `СПОЧАТКУ 'setIslandAgent', ПОТІМ 'setIslandTop'` | `ds-island-top-review.test.mjs` |
+| `top-foreign-error-swallowed` | `app/ds-island.js` | `    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку...` | `ds-island-top-review.test.mjs` |
+| `top-play-wrapper-lost` | `app/ds-island.js` | `const play = (el, frames, opts) => { try { return el.animate(frames...` | `ds-island-top-review.test.mjs` |
+| `top-report-dropped` | `app/ds-island.js` | `    try { report?.(e.cause ?? e); } catch { /* звіт не мусить ламат...` | `ds-island-top-review.test.mjs` |
+| `top-report-cause-lost` | `app/ds-island.js` | `report?.(e.cause ?? e)` | `ds-island-top-review.test.mjs` |
+| `top-report-throw-breaks-state` | `app/ds-island.js` | `try { report?.(e.cause ?? e); } catch { /* звіт не мусить ламати кі...` | `ds-island-top-review.test.mjs` |
+| `top-cause-not-kept` | `app/ds-island.js` | `throw new AnimateFailed(e?.message, { cause: e });` | `ds-island-top-review.test.mjs` |
 | `menu-radio-type-missing` | `app/ds-menu.js` | `["item", "check", "radio", "header", "sep"]` | `ds-menu-radio.test.mjs` |
 | `menu-sides-wrong` | `app/ds-menu.js` | `Object.freeze(["above", "below"])` | `ds-menu-radio.test.mjs` |
 | `menu-radio-role` | `app/ds-menu.js` | `${radio ? "menuitemradio" : check ? "menuitemcheckbox" : "menuitem"}` | `ds-menu-radio.test.mjs` |
@@ -7008,7 +6337,6 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `css-chip-x-zone-lost` | `app/ds.css` | `.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}` | `ds-chip-item.test.mjs` |
 | `css-chip-x-ring-outside` | `app/ds.css` | `--_in:-2px;position:relative;display:inline-grid` | `ds-chip-item.test.mjs` |
 | `css-chip-x-small` | `app/ds.css` | `flex:none;width:var(--ds-h-1);height:var(--ds-h-1);padding:0;` | `ds-chip-item.test.mjs` |
-| `chip-x-zone-lost-live` | `app/ds.css` | `.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}` | live `ds-gallery`: «B1 · чип-елемент: «×»» |
 | `bubble-live-class-lost` | `app/ds-bubble.js` | `${live ? " ds-bubble--live" : ""}` | `ds-bubble-extras.test.mjs` |
 | `bubble-check-on-agent` | `app/ds-bubble.js` | `if (check && agent) throw new Error("bubble check is for the round ...` | `ds-bubble-extras.test.mjs` |
 | `bubble-check-keeps-number` | `app/ds-bubble.js` | `const label = n == null ¦¦ check ? "" : String(n);` | `ds-bubble-extras.test.mjs` |
@@ -7024,71 +6352,29 @@ Rows (232 in all: 207 unit rows, 25 rows with a live test):
 | `prompt-no-fallback-selection` | `app/ds-prompt.js` | `      sel.removeAllRanges();⏎` | `ds-prompt.test.mjs` |
 | `prompt-listener-kept` | `app/ds-prompt.js` | `btn.removeEventListener("click", onClick);` | `ds-prompt.test.mjs` |
 | `css-prompt-select-all` | `app/ds.css` | `overflow-wrap:anywhere;user-select:all}` | `ds-prompt.test.mjs` |
+| `send-cap-attr-stays` | `app/ds-island.js` | `    group.removeAttribute("data-cap");⏎` | live `island-b1`: «оновлення на місці: торець» |
+| `send-kind-not-synced` | `app/ds-island.js` | `cur.classList.toggle("ds-btn--primary", s.kind === "primary");` | live `island-b1`: «торець на місці» |
+| `send-pressed-not-synced` | `app/ds-island.js` | `else cur.setAttribute("aria-pressed", String(s.pressed));` | live `island-b1`: «торець на місці» |
+| `send-label-not-synced` | `app/ds-island.js` | `cur.setAttribute("aria-label", s.label);` | live `island-b1`: «торець на місці» |
+| `send-tip-not-synced` | `app/ds-island.js` | `cur.setAttribute("data-tip", s.tip);` | live `island-b1`: «торець на місці» |
+| `send-kbd-not-cleared` | `app/ds-island.js` | `else cur.removeAttribute("data-tip-kbd");` | live `island-b1`: «торець на місці» |
+| `send-number-not-synced` | `app/ds-island.js` | `else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }` | live `island-b1`: «торець на місці» |
+| `send-icon-not-synced` | `app/ds-island.js` | `    cur.querySelector(":scope > svg")?.remove();⏎    cur.insertAdja...` | live `island-b1`: «торець на місці» |
+| `tally-node-replaced-live` | `app/ds-island.js` | `if (count?.cap && tally) { if (tally.textContent !== String(count.t...` | live `island-b1`: «оновлення на місці: число» |
+| `shimmer-class-not-toggled-live` | `app/ds-island.js` | `?.classList.toggle("ds-island__w--busy", busyOf(agent));` | live `island-b1`: «оновлення на місці: число» |
+| `top-hidden-tab-animates-live` | `app/ds-island.js` | `const animated = typeof island.animate === "function" && !doc.hidden;` | live `island-b1`: «вкладка схована» |
+| `top-reduced-path-ignored-live` | `app/ds-island.js` | `const move = animated && canMove(env);` | live `island-b1`: ««менше руху»: перелив» |
+| `top-animations-not-cancelled-live` | `app/ds-island.js` | `    cancelLater(timer);⏎    for (const a of anims) { try { a.cancel...` | live `island-b1`: «верхня секція, звичайний рух» |
+| `top-stale-settle-runs-live` | `app/ds-island.js` | `if (!superseded && run.gen !== gen) return;` | live `island-b1`: «перервано: відкрити» |
+| `chip-x-zone-lost-live` | `app/ds.css` | `.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}` | live `ds-gallery`: «B1 · чип-елемент: «×»» |
 | `live-shell-legacy-tip-leaks` | `app/tooltip.js` | `return el && !el.closest?.(".island") ? el : null;` | live `island-b1`: «оболонка: кнопка інструмента» |
 | `live-shell-ds-tips-not-mounted` | `app/app.js` | `mountTooltips(islandEl);` | live `island-b1`: «оболонка: кнопка інструмента» |
 | `live-tip-not-above` | `app/ds-tooltip.js` | `{ align: "center", side: tipSide(el) }` | live `island-b1`: «підказка кнопки острівця» |
 | `live-menu-side-not-placed` | `app/ds-menu.js` | `placeEl(menu, trigger, { side: menu.getAttribute("data-side") ?? un...` | live `island-b1`: «меню radio» |
 | `live-menu-radio-not-an-item` | `app/ds-menu.js` | `,[role="menuitemradio"]';` | live `island-b1`: «меню radio» |
 | `live-gallery-send-ring-inside` | `app/ds.css` | `--_h:var(--ds-h-3);--_in:-4px;--_edge:1.5px;` | live `ds-gallery`: «B1 · торець: кільце» |
-| `freeze-pressed-base-rule` | `app/styles.css` | `.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:r...` | `island-b1-review.test.mjs`, `island-wave4-css.test.mjs` |
-| `freeze-pressed-ds-rule` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){b...` | `island-b1-review.test.mjs`, `island-wave4-css.test.mjs` |
-| `freeze-pressed-ds-hover-rule` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):h...` | `island-b1-review.test.mjs`, `island-wave4-css.test.mjs` |
-| `tipfollow-no-observer` | `app/ds-tooltip.js` | `    mo.observe(el, { attributes: true, attributeFilter: ["data-tip"...` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-one-attribute` | `app/ds-tooltip.js` | `attributeFilter: ["data-tip", "data-tip-kbd"]` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-no-document-watch` | `app/ds-tooltip.js` | `    mo.observe(doc.body, { childList: true, subtree: true });⏎` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-no-repaint` | `app/ds-tooltip.js` | `    if (records.some((r) => r.type === "attributes" && r.target ===...` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-repaints-any-record` | `app/ds-tooltip.js` | `if (records.some((r) => r.type === "attributes" && r.target === cur...` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-stays-when-gone` | `app/ds-tooltip.js` | `    if (!text) { hide(); return; }⏎` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-connected-not-checked` | `app/ds-tooltip.js` | `const text = cur.isConnected ? tipText(cur) : "";` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-observer-kept-on-hide` | `app/ds-tooltip.js` | `    mo?.disconnect();⏎    if (!visible()) return;` | `ds-tooltip-follow.test.mjs` |
-| `tipfollow-observer-per-show` | `app/ds-tooltip.js` | `mo ??= new win.MutationObserver(onMut);` | `ds-tooltip-follow.test.mjs` |
-| `locked-tool-disabled-attr` | `app/island.js` | `locked ? ' aria-disabled="true"' : ""` | `island-b1-review.test.mjs`, `island.test.mjs` |
-| `locked-look-lost` | `app/styles.css` | `.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cu...` | `island-b1-review.test.mjs` |
-| `locked-hover-look-lost` | `app/styles.css` | `.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):ho...` | `island-b1-review.test.mjs` |
-| `locked-tool-click-allowed` | `app/flow-edit.js` | `const toolActive = () => !dead && canEdit();` | `island-b1-review.test.mjs` |
-| `aria-keys-modifier-lost` | `app/key-hint.js` | `"⌥": "Alt", "⇧": "Shift" };` | `island-b1-review.test.mjs` |
-| `aria-keys-enter-lost` | `app/key-hint.js` | `const ARIA_NAMED = { "↵": "Enter",` | `island-b1-review.test.mjs`, `ds-island-send.test.mjs` |
-| `aria-keys-any-key` | `app/key-hint.js` | `/^(?:[A-Za-z0-9]¦Enter¦Escape¦Backspace¦Tab¦Space)$/.test(key)` | `island-b1-review.test.mjs` |
-| `keyshortcuts-island-tip` | `app/island.js` | `${ariaKeys(kbd) ? ' aria-keyshortcuts="${ariaKeys(kbd)}"' : ""}'` | `island-b1-review.test.mjs`, `island.test.mjs` |
-| `keyshortcuts-send-markup` | `app/ds-island.js` | `${ariaKeys(s.kbd) ? ' aria-keyshortcuts="${ariaKeys(s.kbd)}"' : ""}>'` | `ds-island-send.test.mjs` |
-| `keyshortcuts-send-sync` | `app/ds-island.js` | `  if (ariaKeys(s.kbd)) cur.setAttribute("aria-keyshortcuts", ariaKe...` | `ds-island-review.test.mjs` |
-| `keyshortcuts-send-sync-never-removed` | `app/ds-island.js` | ` else cur.removeAttribute("aria-keyshortcuts");` | `ds-island-review.test.mjs` |
-| `send-icon-unchecked` | `app/ds-island.js` | `  if (!Object.hasOwn(ICONS, send.icon ?? "up")) throw new RangeErro...` | `ds-island-review.test.mjs` |
-| `pill-tip-ignored` | `app/ds-island.js` | ` data-tip="${esc(agent.tip ?? agent.name)}"` | `ds-island-review.test.mjs` |
-| `pill-description-not-rendered` | `app/ds-island.js` | `${agent.description ? ' aria-description="${esc(agent.description)}...` | `ds-island-review.test.mjs` |
-| `pill-tip-not-synced` | `app/ds-island.js` | `  pill.setAttribute("data-tip", agent.tip ?? agent.name);⏎` | `ds-island-review.test.mjs` |
-| `pill-description-not-removed` | `app/ds-island.js` | ` else pill.removeAttribute("aria-description");` | `ds-island-review.test.mjs` |
-| `shimmer-dark-stop-fg3` | `app/ds.css` | `linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50...` | `ds-island-review.test.mjs`, `ds-island-shimmer.test.mjs` |
-| `forced-colors-shimmer-gradient` | `app/ds.css` | `  .ds-island__w--busy{animation:none;color:CanvasText;background-im...` | `ds-island-review.test.mjs` |
-| `forced-colors-send-seam` | `app/ds.css` | `  .ds-island__send.ds-btn{border-left:1px solid ButtonText}⏎` | `ds-island-review.test.mjs` |
-| `forced-colors-hollow-outline` | `app/ds.css` | `  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) ...` | `ds-island-review.test.mjs` |
-| `forced-colors-tally-seam` | `app/ds.css` | `  .ds-island__tally{border-left:1px solid ButtonText}⏎` | `ds-island-review.test.mjs` |
-| `sync-send-inserts-twice` | `app/ds-island.js` | `group.setAttribute("data-cap", "send"); return; }` | `ds-island-review.test.mjs` |
-| `sync-send-kind-ignored` | `app/ds-island.js` | `  cur.classList.toggle("ds-btn--primary", s.kind === "primary");⏎` | `ds-island-review.test.mjs` |
-| `sync-send-pressed-ignored` | `app/ds-island.js` | ` else cur.setAttribute("aria-pressed", String(s.pressed));` | `ds-island-review.test.mjs` |
-| `sync-send-label-ignored` | `app/ds-island.js` | `  cur.setAttribute("aria-label", s.label);⏎` | `ds-island-review.test.mjs` |
-| `sync-send-tip-ignored` | `app/ds-island.js` | `  cur.setAttribute("data-tip", s.tip);⏎` | `ds-island-review.test.mjs` |
-| `sync-send-kbd-not-removed` | `app/ds-island.js` | ` else cur.removeAttribute("data-tip-kbd");` | `ds-island-review.test.mjs` |
-| `sync-send-number-kept` | `app/ds-island.js` | `  if (!s.text) n?.remove();⏎` | `ds-island-review.test.mjs` |
-| `sync-send-number-recreated` | `app/ds-island.js` | `else if (n) { if (n.textContent !== s.text) n.textContent = s.text; }` | `ds-island-review.test.mjs` |
-| `sync-send-icon-ignored` | `app/ds-island.js` | `    cur.querySelector(":scope > svg")?.remove();⏎    cur.insertAdja...` | `ds-island-review.test.mjs` |
-| `sync-send-leaving-keeps-cap` | `app/ds-island.js` | `    group.removeAttribute("data-cap");⏎    return;` | `ds-island-review.test.mjs` |
-| `sync-send-leaving-loses-focus` | `app/ds-island.js` | `      if (cur.contains(cur.ownerDocument.activeElement)) group.quer...` | `ds-island-review.test.mjs` |
-| `sync-count-always-rewrites` | `app/ds-island.js` | `if (tally.textContent !== String(count.text)) tally.textContent = S...` | `ds-island-review.test.mjs` |
-| `sync-count-text-not-updated` | `app/ds-island.js` | `if (tally.textContent !== String(count.text)) tally.textContent = S...` | `ds-island-review.test.mjs` |
 | `live-region-rewritten` | `app/ds-island.js` | `if (live.textContent !== agent.live) live.textContent = agent.live;` | live `island-b1`: «жива область мовчить» |
 | `live-locked-tool-no-tip` | `app/island.js` | `locked ? ' aria-disabled="true"' : ""` | live `island-b1`: «заблокований інструмент» |
 | `live-tip-follow-no-observer` | `app/ds-tooltip.js` | `    mo.observe(el, { attributes: true, attributeFilter: ["data-tip"...` | live `island-b1`: «підказка іде за елементом» |
-| `top-put-same-string` | `app/ds-island.js` | `      if (run.html === content) return;⏎` | `ds-island-top-review.test.mjs` |
-| `top-put-same-node` | `app/ds-island.js` | `      if (top.childNodes.length === 1 && top.firstChild === content...` | `ds-island-top-review.test.mjs` |
-| `top-html-memory-kept-on-node` | `app/ds-island.js` | `      top.replaceChildren(content);⏎      run.html = null;⏎` | `ds-island-top-review.test.mjs` |
-| `top-html-memory-not-saved` | `app/ds-island.js` | `      top.innerHTML = content;⏎      run.html = content;⏎` | `ds-island-top-review.test.mjs` |
-| `top-html-memory-kept-on-new-section` | `app/ds-island.js` | `island.prepend(top); run.html = null; }` | `ds-island-top-review.test.mjs` |
-| `top-throwing-animate-escapes` | `app/ds-island.js` | `  try {⏎    if (open) { ¶   } catch (e) {⏎    if (!(e instanceof An...` | `ds-island-top-review.test.mjs` |
-| `top-throw-keeps-created-animations` | `app/ds-island.js` | `  } catch (e) {⏎    if (!(e instanceof AnimateFailed)) throw e;    ...` | `ds-island-top-review.test.mjs` |
-| `top-throw-keeps-list` | `app/ds-island.js` | `    anims.length = 0;⏎  }⏎⏎  run.anims = anims;` | `ds-island-top-review.test.mjs` |
-| `top-frame-order-doc` | `app/ds-island.js` | `СПОЧАТКУ 'setIslandAgent', ПОТІМ 'setIslandTop'` | `ds-island-top-review.test.mjs` |
 | `live-top-same-html-reinserted` | `app/ds-island.js` | `      if (run.html === content) return;⏎` | live `island-b1`: «той самий вміст секції» |
-| `top-foreign-error-swallowed` | `app/ds-island.js` | `    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку...` | `ds-island-top-review.test.mjs` |
-| `top-play-wrapper-lost` | `app/ds-island.js` | `const play = (el, frames, opts) => { try { return el.animate(frames...` | `ds-island-top-review.test.mjs` |
-| `tipfollow-destroy-keeps-tip` | `app/ds-tooltip.js` | `    destroy() {⏎      hide();⏎` | `ds-tooltip-follow.test.mjs` |
+| `live-tip-stays-after-repaint` | `app/ds-tooltip.js` | `if (!cur.isConnected ¦¦ (` | live `island-b1`: «перемальовка ряду інструментів» |
