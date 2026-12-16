@@ -17,7 +17,7 @@ import { buttonHTML } from "./ds-button.js";
 import { ICONS, ico } from "./icons.js";
 import { ariaKeys } from "./key-hint.js";
 import { badgeHTML, chipHTML } from "./ds-tag.js";
-import { swapText, rise, duration, cssCurve } from "./motion.js";
+import { swapText, rise, duration, cssCurve, canMove } from "./motion.js";
 import { agentMarkSlot, mountMarks } from "./agent-mark.js";
 
 /** Стани агента в острівці → поза марки (`agent-mark.js` v4). Слова й тексти — від викликача (i18n). */
@@ -179,12 +179,14 @@ function agentHTML(agent) {
  * край: «↑ N»; без `add`, `counter` і `count` — число несе сам торець); `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
  * із пігулкою, а не в ній (Deai 0.42; тоді «+» викликач не дає); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`),
  * «+» (`agent.add.attrs`) і лічильнику (`agent.counter.attrs`), сталі: `setIslandAgent` їх не міняє. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
- * підписом `chipsLabel`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
+ * підписом `chipsLabel`. `topHTML` — верхня секція (композер над островком): острівець у повному розмірі, ряд по центру під нею; далі її
+ * відкриває й закриває `setIslandTop`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
  */
-export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabel = "", attrs = "" } = {}) {
+export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabel = "", attrs = "", topHTML = "" } = {}) {
   checkAgent(agent);
   if (chips.length && agent?.state !== "done") throw new Error("island chips belong to the done state");
-  return `<div class="ds-island" data-tip-side="above"${agent ? ` data-state="${agent.state}"` : ""}${extra(attrs)}><div class="ds-island__row">`
+  return `<div class="ds-island" data-tip-side="above"${agent ? ` data-state="${agent.state}"` : ""}${topHTML ? ' data-top="open"' : ""}${extra(attrs)}>`
+    + `${topHTML ? `<div class="ds-island__top">${topHTML}</div>` : ""}<div class="ds-island__row">`
     + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
     + `${chips.length ? chipsHTML(chips, chipsLabel) : ""}${agent ? `<div class="ds-island__live" role="status">${esc(agent.live)}</div>` : ""}</div>`;
 }
@@ -287,4 +289,148 @@ export function setIslandAgent(island, agent, env) {
     [...row.querySelectorAll(".ds-chip")].forEach((chip, i) => { const a = rise(chip, env, { delay: i * CHIP_STAGGER }); if (a) out.push(a); });
   }
   return out;
+}
+
+/* ───── Верхня секція: композер над островком (рішення 07.12, «Рух») ───── */
+
+/** `clip-path` для рамки `inner` усередині рамки `outer` (обидві — `getBoundingClientRect`): `inset(… round R)`, px, не менше нуля. Чиста. */
+export function topClip(inner, outer, radius) {
+  const px = (n) => `${Math.max(0, Math.round(n * 100) / 100)}px`;
+  return `inset(${px(inner.top - outer.top)} ${px(outer.right - inner.right)} ${px(outer.bottom - inner.bottom)} ${px(inner.left - outer.left)} round ${radius})`;
+}
+
+const TOP_RUNS = new WeakMap();
+
+/** Помилка створення анімації (`animate` кинув): `setIslandTop` її ловить, усе інше пропускає. */
+class AnimateFailed extends Error {}
+const play = (el, frames, opts) => { try { return el.animate(frames, opts); } catch (e) { throw new AnimateFailed(e?.message, { cause: e }); } };
+
+/**
+ * Верхня секція острівця на місці (`content`: рядок розмітки, вузол — його перепідвішують, а не перестворюють, — або `null` — закрити).
+ * Нічого не перебудовується: острівець, марка й жива область ті самі, секція зʼявляється й зникає вставкою й зняттям.
+ *
+ * Відкриття: острівець одразу в повному розмірі, а видно його маска `clip-path` від рамки старого острівця до повної (крок 3, `ease-out`,
+ * радіус — справжній `--_r` острівця, не літерал); секція проявляється за той самий час; діти ряду доїжджають із місць, де стояли (поміряна
+ * різниця, не число). Закриття: маска стискається до рамки острівця без секції (її міряємо, ненадовго сховавши секцію й повернувши — фокус
+ * лишається), `ease-in-out`; секція гасне кроком 2, `ease-in`. «Менше руху» (`canMove`) — лише згасання секції. Сховане вікно — без анімацій.
+ *
+ * Перерване (відкрив → закрив → відкрив) веде з видимого місця: початок маски — поточний `clip-path`, прозорість — поточна. Кінцевий вигляд ставимо
+ * САМІ, не покладаємось на `fill` чи `finished`: `settle` знімає всі анімації й у закритті прибирає секцію й `data-top`; він іде від `finished`
+ * усіх анімацій (`allSettled`: скасована теж кінець) і від запасного таймера. Новіший виклик знімає попередній, не чіпаючи DOM.
+ * Порядок у кадрі: СПОЧАТКУ `setIslandAgent`, ПОТІМ `setIslandTop` — друга міряє місця дітей ряду, а перша їх міняє (торець зʼявляється, слово змінюється);
+ * навпаки ковзання дітей поїхало б до застарілого місця. `setIslandAgent` секції не торкається (тест).
+ * Повертає `{ animations, done }`: `done` виконується, коли кінцевий вигляд поставлено (чи виклик витіснено новішим).
+ */
+export function setIslandTop(island, content, env) {
+  const doc = island.ownerDocument, win = doc.defaultView;
+  const run = TOP_RUNS.get(island) ?? { gen: 0, anims: [], finish: null, html: null };
+  TOP_RUNS.set(island, run);
+  const row = island.querySelector(":scope > .ds-island__row");
+  const kids = [...row.children];
+  const topNow = () => island.querySelector(":scope > .ds-island__top");
+  const open = content != null;
+  /* Що видно зараз (разом з анімацією, що ще йде) — міряємо ДО її зняття. */
+  const moving = run.anims.some((a) => a.playState === "running");
+  const frame0 = island.getBoundingClientRect();
+  const kids0 = kids.map((k) => k.getBoundingClientRect());
+  const clip0 = moving ? win.getComputedStyle(island).clipPath : "none";
+  const top0 = topNow();
+  const fade0 = moving && top0 ? win.getComputedStyle(top0).opacity : null;
+  const settled = island.getAttribute("data-top") === "open" && !moving;
+  const gen = ++run.gen;
+  const prev = run.finish;
+  run.finish = null;
+  prev?.(true);                                           // попередній виклик: анімації знято, «готово» виконано, DOM не чіпаємо
+
+  /* Однакового вмісту не вставляємо вдруге: той самий вузол уже стоїть — нічого; той самий рядок, що й востаннє, — нічого (інакше `innerHTML` скинув би введене
+     в полі секції й зіпсував фокус). Новий рядок чи інший вузол — міняємо; `run.html` — що вставлено рядком востаннє (нова чи знята секція — нічого). */
+  const put = (top) => {
+    if (typeof content === "string") {
+      if (run.html === content) return;
+      top.innerHTML = content;
+      run.html = content;
+    } else {
+      if (top.childNodes.length === 1 && top.firstChild === content) return;
+      top.replaceChildren(content);
+      run.html = null;
+    }
+  };
+  let resolve;
+  const done = new Promise((r) => { resolve = r; });
+  if (open && settled && top0) { put(top0); resolve(); return { animations: [], done }; }   // уже відкрито: лише вміст, без руху
+  if (!open && !top0) { resolve(); return { animations: [], done }; }
+
+  const radius = win.getComputedStyle(island).getPropertyValue("--_r").trim() || "0px";
+  const animated = typeof island.animate === "function" && !doc.hidden;
+  const move = animated && canMove(env);
+  const scale = env.scale ?? 1;
+  const ms3 = duration(3, scale), ms2 = duration(2, scale);
+  const later = env.setTimeout ?? win.setTimeout.bind(win), cancelLater = env.clearTimeout ?? win.clearTimeout.bind(win);
+  const anims = [];
+  const report = env.reportError ?? win.reportError?.bind(win);
+  /* Діти ряду доїжджають на поміряну різницю `dx` (не на число): відкриття — із попереднього місця до природного, закриття — до нового й там лишаються. */
+  const glide = (dxOf, forward) => kids.forEach((k, i) => {
+    const dx = dxOf(k, i);
+    if (Math.abs(dx) < 0.5) return;
+    anims.push(play(k, forward ? [{ transform: "none" }, { transform: `translateX(${dx}px)` }] : [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
+      { duration: ms3, easing: cssCurve("out"), ...(forward ? { fill: "forwards" } : {}) }));
+  });
+
+  /* Анімацію можна не створити (кидає `animate`: некоректні кадри, зламаний вузол): тоді що встигло створитись — скасовуємо, а кінцевий вигляд ставить `settle`
+     нижче, так само як без руху. Через `animate` виклик не кидає назовні й не лишає острівець на півдорозі; будь-яка інша помилка йде далі. */
+  try {
+    if (open) {
+      let top = top0;
+      if (!top) { top = doc.createElement("div"); top.className = "ds-island__top"; island.prepend(top); run.html = null; }
+      put(top);
+      island.setAttribute("data-top", "open");
+      if (animated) {
+        if (move) {
+          anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : topClip(frame0, island.getBoundingClientRect(), radius) }, { clipPath: `inset(0px round ${radius})` }],
+            { duration: ms3, easing: cssCurve("out") }));
+          glide((k, i) => kids0[i].left - k.getBoundingClientRect().left, false);
+        }
+        anims.push(play(top, [{ opacity: fade0 ?? 0 }, { opacity: 1 }], { duration: ms3, easing: cssCurve("out") }));
+      }
+    } else {
+      const top = top0;
+      const active = top.contains(doc.activeElement) ? doc.activeElement : null;
+      let small = frame0, kids1 = kids0;
+      if (animated) {
+        top.style.display = "none"; island.removeAttribute("data-top");
+        small = island.getBoundingClientRect(); kids1 = kids.map((k) => k.getBoundingClientRect());
+        top.style.display = ""; island.setAttribute("data-top", "closing");
+        if (active && doc.activeElement !== active) active.focus({ preventScroll: true });
+        if (move) {
+          anims.push(play(island, [{ clipPath: clip0 !== "none" ? clip0 : `inset(0px round ${radius})` }, { clipPath: topClip(small, frame0, radius) }],
+            { duration: ms3, easing: cssCurve("inOut"), fill: "forwards" }));
+          glide((k, i) => kids1[i].left - kids0[i].left, true);
+        }
+        anims.push(play(top, [{ opacity: fade0 ?? 1 }, { opacity: 0 }], { duration: ms2, easing: cssCurve("in"), fill: "forwards" }));
+      } else island.setAttribute("data-top", "closing");
+    }
+  } catch (e) {
+    if (!(e instanceof AnimateFailed)) throw e;     // чужу помилку (помилку в самому коді) ховати не можна
+    try { report?.(e.cause ?? e); } catch { /* звіт не мусить ламати кінцевий стан */ }     // збій анімації не мовчить: причина — у `reportError` середовища (у браузері `window.reportError`)
+    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }
+    anims.length = 0;
+  }
+
+  run.anims = anims;
+  let timer = 0;
+  const settle = (superseded = false) => {
+    if (!superseded && run.gen !== gen) return;
+    cancelLater(timer);
+    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }
+    if (run.gen === gen) { run.anims = []; run.finish = null; }
+    if (!superseded && !open) { topNow()?.remove(); island.removeAttribute("data-top"); }
+    resolve();
+  };
+  run.finish = settle;
+  if (!anims.length) settle();
+  else {
+    Promise.allSettled(anims.map((a) => a.finished)).then(() => settle());
+    timer = later(() => settle(), Math.max(ms3, ms2) + 80);   // запасний кінець: у сховану вкладку `finished` може не прийти
+  }
+  return { animations: anims, done };
 }

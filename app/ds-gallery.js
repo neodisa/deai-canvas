@@ -258,6 +258,8 @@ function islandCases() {
     { component: "island", variant: "send", state: "busy", html: isl("send-busy", "working", { add: undefined, send: SEND_BUSY }) },
     ...["queued", "queued-hover", "queued-focus"].map((state) => ({ component: "island", variant: "send", state,
       html: sendAt(isl(`send-${state}`, "working", { add: undefined, send: SEND_QUEUED }), state.split("-")[1] ?? "rest") })),
+    /* верхня секція: острівець у повному розмірі, ряд по центру (композер — вміст викликача) */
+    { component: "island", variant: "top", state: "rest", html: isl("top", "idle", { add: undefined }, { topHTML: fieldHTML({ label: "Message", placeholder: "Ask the agent…" }) }) },
     /* слова «у роботі» — з трикрапкою під одним переливом (`shimmer`); резерв ширини несе їх теж */
     ...["reading", "working", "editing"].map((state) => ({ component: "island", variant: "shimmer", state, html: isl(`shimmer-${state}`, state, SHIMMER) })),
     { component: "island", variant: "shimmer", state: "waiting", html: isl("shimmer-waiting", "waiting", SHIMMER) },

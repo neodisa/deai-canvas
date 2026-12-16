@@ -317,6 +317,10 @@
 .ds-island__send.ds-btn[aria-pressed="true"]{background-color:transparent;background-image:none;box-shadow:inset 0 0 0 var(--_edge) var(--ds-accent);color:var(--ds-fg-1)}
 .ds-island__send.ds-btn[aria-pressed="true"]:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-hover)}
 .ds-island__send.ds-btn[aria-pressed="true"]:is(:focus-visible,[data-ds-force~="focus"]){outline-color:var(--ds-focus)}
+/* верхня секція (композер над островком): острівець у повному розмірі (`--_top-w`, не ширше вікна), ряд по центру під нею; розкриває її `setIslandTop` */
+.ds-island[data-top]{--_top-w:560px;width:var(--_top-w)}
+.ds-island[data-top]>.ds-island__row{justify-content:center}
+.ds-island__top{box-sizing:border-box;min-width:0;border-radius:var(--_r) var(--_r) 0 0;box-shadow:inset 0 -1px 0 var(--ds-line-1)}
 .ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
   border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
 /* жива область стану: прихована, але читається */
