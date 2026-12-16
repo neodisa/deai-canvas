@@ -30,6 +30,20 @@ const tipAttrs = ({ name, kbd, help }) => `data-tip="${esc(name)}"${kbd ? ` data
 /** Оболонка Deai (`ds`) — підказка ДС (`mountTooltips` на острівці); превʼю — рідний `title`: DS-підказок там нема. */
 const tipFor = (ds, text) => (ds ? tipAttrs(splitTip(text)) : `title="${esc(text)}"`);
 
+/**
+ * Група «Коментарі» + меню режимів (рішення 07.12: одна група без роздільника; меню — одна кнопка-тригер замість чотирьох режимів і заморозки).
+ * B1 дає лише розмітку й стилі (`ds.css`), у `islandToolsHTML` їх вмикає B2. Назва тригера несе точку «сторінку не заморожено» текстом (`dot`):
+ * колір не єдиний носій (М11); підказка ДС — без неї. Сам список — `menuHTML` ДС (`radio` для режимів, `check` для заморозки), відкривається над острівцем.
+ */
+export function islGroupHTML({ label, innerHTML }) {
+  return `<div class="isl-group" role="group" aria-label="${esc(label)}">${innerHTML}</div>`;
+}
+export function islMenuTriggerHTML({ label, icon, controls, expanded = false, dot = "" }) {
+  return `<button class="isl-btn isl-menu" data-act="cmtmenu" aria-haspopup="menu" aria-expanded="${!!expanded}" aria-controls="${esc(controls)}"`
+    + ` aria-label="${esc(dot ? `${label}, ${dot}` : label)}" data-tip="${esc(label)}">${ico(icon)}${ico("chevdown", 12)}`
+    + `${dot ? '<span class="isl-menu__dot" aria-hidden="true"></span>' : ""}</button>`;
+}
+
 /** Кнопка «Коментарі»: нові від команди (амбер, `isl-count--new`) важливіші за «відкритих усього» — число одне, не два. */
 function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKey", ds = false) {
   const n = commentsNew > 0

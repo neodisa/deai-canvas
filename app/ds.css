@@ -321,6 +321,12 @@
 .ds-island[data-top]{--_top-w:560px;width:var(--_top-w)}
 .ds-island[data-top]>.ds-island__row{justify-content:center}
 .ds-island__top{box-sizing:border-box;min-width:0;border-radius:var(--_r) var(--_r) 0 0;box-shadow:inset 0 -1px 0 var(--ds-line-1)}
+/* група «Коментарі» + меню режимів без роздільника; тригер меню — кнопка з шевроном; крапка «не заморожено» — янтарна (`--ds-warn`), у назві кнопки теж */
+.ds-island .isl-group{display:inline-flex;align-items:center;gap:var(--ds-g-1)}
+.ds-island .isl-btn.isl-menu{display:inline-flex;align-items:center;justify-content:center;gap:var(--ds-g-1);width:auto;padding:0 var(--ds-g-3) 0 var(--ds-g-4)}
+.ds-island .isl-menu>.ico:last-of-type{color:var(--ds-fg-3)}
+.ds-island .isl-menu__dot{position:absolute;top:var(--ds-g-3);right:var(--ds-g-2);width:var(--ds-g-3);height:var(--ds-g-3);border-radius:var(--ds-r-full);
+  background:var(--ds-warn);box-shadow:0 0 0 2px var(--ds-bg-raised)}
 .ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
   border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
 /* жива область стану: прихована, але читається */

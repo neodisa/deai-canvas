@@ -109,6 +109,15 @@ const MENU_ITEMS = [
   { label: "Publish", icon: "up", disabled: true, why: "Nothing changed since last publish" },
   { label: "Delete", icon: "trash", danger: true, attrs: 'data-value="delete"' },
 ];
+/** Режими коментування островка: вибір одного (`radio`) і «Заморозити» (`check`); меню відкривається над островком (`side`). */
+const MODE_ITEMS = [
+  { type: "radio", label: "Element", checked: true, attrs: 'data-value="element"', group: "mode" },
+  { type: "radio", label: "Text", attrs: 'data-value="text"', group: "mode" },
+  { type: "radio", label: "Several", attrs: 'data-value="multi"', group: "mode" },
+  { type: "radio", label: "Area", attrs: 'data-value="area"', group: "mode" },
+  { type: "sep" },
+  { type: "check", label: "Freeze the page", attrs: 'data-value="freeze"' },
+];
 const PAL_GROUPS = [
   { label: "Go to", items: [
     { id: "flow", label: "Flow", icon: "flow", kbd: "⌥1" },
@@ -141,6 +150,8 @@ function overlayCases() {
     { component: "menu", variant: "items", state: "rest", html: menu(1) },
     { component: "menu", variant: "items", state: "hover", html: menu(2).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="hover"') },
     { component: "menu", variant: "items", state: "focus", html: menu(3).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
+    { component: "menu", variant: "radio", state: "rest", html: inline(menuHTML({ id: "g-case-menu-radio", label: "Comment mode", items: MODE_ITEMS, side: "above" })) },
+    { component: "menu", variant: "radio", state: "focus", html: inline(menuHTML({ id: "g-case-menu-radio-focus", label: "Comment mode", items: MODE_ITEMS, side: "above" })).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
     { component: "tooltip", variant: "plain", state: "rest", html: tipHTML({ text: "Inspect" }) },
     { component: "tooltip", variant: "kbd", state: "rest", html: tipHTML({ text: "Search", kbd: "⌘K" }) },
     { component: "toast", variant: "plain", state: "rest", html: toastHTML({ text: "Page published", closeLabel: "Dismiss" }) },
