@@ -117,7 +117,7 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"; mkdir -p "$MUT"
 echo "$MUT"
 ```
 
-Save the script of **Appendix A** as `$MUT/mutate.py`. A row whose file does not exist yet is `BAD-ANCHOR` for that row (never a crash), so the script can be run before a task creates its file; `--anchors <row…>` checks the named rows only. Rows that name a live test run in Task 6, after the live file exists.
+Save the script of **Appendix A** as `$MUT/mutate.py` and the checker of **Appendix B** as `$MUT/anch.py` (it checks EVERY row of an older table: its anchor must stand exactly once in the tree; the four calls at the end of the block below are the baseline: A3, A5 and B1 end `bad anchors: 0`, A4 ends `bad anchors: 1` (`wiring-settings-csec-no-load`: its anchor in the A4 plan file is older than A5 Task 9; Task 4 brings it up to date)). A row whose file does not exist yet is `BAD-ANCHOR` for that row (never a crash), so the script can be run before a task creates its file; `--anchors <row…>` checks the named rows only. Rows that name a live test run in Task 6, after the live file exists.
 
 The rows of the two older tables are run from copies of their own Appendix A, taken from the plan files AFTER the task has edited them:
 
@@ -126,6 +126,9 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
 PL=docs/superpowers/plans
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a3-ui.md > "$MUT/a3-mutate.py"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
+awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a4-ops-release.md > "$MUT/a4-mutate.py"
+awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a5-behaviour.md > "$MUT/a5-mutate.py"
+for t in a3 a4 a5 b1; do echo -n "$t: "; python3 -B "$MUT/anch.py" "$MUT/$t-mutate.py"; done
 ```
 
 - [ ] **Step 5: The port band is free**
@@ -4920,7 +4923,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 4: One composer node and ONE FIELD: host, painter, open, close, move, remember, drafts, errors
 
-**Files:** Create `app/agent-drafts.js`, `app/composer-host.js`, `tests/agent-drafts-flow.test.mjs`, `tests/agent-drafts-fuzz.test.mjs`, `tests/agent-drafts.test.mjs`, `tests/agent-island-wiring.test.mjs`, `tests/composer-host.test.mjs`, `tests/composer-one-node.test.mjs`, `tests/ds-island-put.test.mjs`, `tests/island-host-top.test.mjs`; modify `app/agent-mode.css`, `app/agent-mode.js`, `app/agent-views.js`, `app/app.js`, `app/ds-composer.js`, `app/ds-island.js`, `app/ds-tooltip.js`, `app/i18n.js`, `app/island-host.js`, `app/tooltip.js`, `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`, `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`, `tests/agent-mode-drop.test.mjs`, `tests/agent-mode.test.mjs`, `tests/agent-views.test.mjs`, `tests/comment-aim-wiring.test.mjs`, `tests/ds-composer.test.mjs`, `tests/ds-tooltip.test.mjs`, `tests/island-b1-wiring.test.mjs`, `tests/live/_agent-kit.mjs`, `tests/live/_island-pill.mjs`, `tests/live/_spaces-kit.mjs`, `tests/tooltip.test.mjs`. **Size:** L. **Dedicated reviewer:** YES.
+**Files:** Create `app/agent-drafts.js`, `app/composer-host.js`, `tests/agent-drafts-flow.test.mjs`, `tests/agent-drafts-fuzz.test.mjs`, `tests/agent-drafts.test.mjs`, `tests/agent-island-wiring.test.mjs`, `tests/composer-host.test.mjs`, `tests/composer-one-node.test.mjs`, `tests/ds-island-put.test.mjs`, `tests/island-host-top.test.mjs`; modify `app/agent-mode.css`, `app/agent-mode.js`, `app/agent-views.js`, `app/app.js`, `app/ds-composer.js`, `app/ds-island.js`, `app/ds-tooltip.js`, `app/i18n.js`, `app/island-host.js`, `app/tooltip.js`, `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`, `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`, `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`, `tests/agent-mode-drop.test.mjs`, `tests/agent-mode.test.mjs`, `tests/agent-views.test.mjs`, `tests/comment-aim-wiring.test.mjs`, `tests/ds-composer.test.mjs`, `tests/ds-tooltip.test.mjs`, `tests/island-b1-wiring.test.mjs`, `tests/live/_agent-kit.mjs`, `tests/live/_island-pill.mjs`, `tests/live/_spaces-kit.mjs`, `tests/tooltip.test.mjs`. **Size:** L. **Dedicated reviewer:** YES.
 
 `composerEl` is created once and lives for the whole page: it stands under the chat in the agent panel, or in the top section of the island, and it is MOVED between them (`moveInto`, which uses `moveBefore` where the browser has it), never copied. Everything that belonged to the field moves with it: the listeners (click, reply field, Enter in an empty field, IME, menu toggle) are bound on `composerEl`, and the click of the panel host skips what lies inside it, so nothing is dispatched twice.
 
@@ -4938,7 +4941,7 @@ The DS tooltips: the composer, wherever it stands, is served by ONE DS tooltip (
 
 `setIslandTop` of B1 puts a node that is already connected elsewhere with `moveBefore` where the browser has it (own test `ds-island-put`, three rows).
 
-**Rows of the older tables that this task takes the anchor from** (A3: `mode-text-not-cleared`, `mode-clears-text-typed-meanwhile`, `mode-send-keeps-sent-prefix` (the lines that guard against lost and doubled text: the sent beginning leaves the field through `withoutSent` now), `mode-send-skips-chat-create`, `mode-send-failure-loses-text`, `mode-external-flag-ignored`, `mode-composer-when-not-ready`, `views-updating-unmapped`, `app-draft-saved-while-sending`, `app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-draft-not-saved`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`, `app-composer-repaint-closes-menu`; B1: `legacy-takes-island`, `app-ds-tips-not-mounted`, `app-ds-tips-on-document`, and the two live rows `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted`). The four rows of A3 that were live-only (`app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`) get a node killer in `agent-island-wiring.test.mjs`, so they are killed here without a browser.
+**Rows of the older tables that this task takes the anchor from** (A4: `mode-prefill-no-repaint` (the merge line of `prefill` now has `drafts.set` before `changed`) and `wiring-settings-csec-no-load` (its anchor in the A4 plan file is the one valid since A5 Task 9, brought up to date here); A3: `mode-text-not-cleared`, `mode-clears-text-typed-meanwhile`, `mode-send-keeps-sent-prefix` (the lines that guard against lost and doubled text: the sent beginning leaves the field through `withoutSent` now), `mode-send-skips-chat-create`, `mode-send-failure-loses-text`, `mode-external-flag-ignored`, `mode-composer-when-not-ready`, `views-updating-unmapped`, `app-draft-saved-while-sending`, `app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-draft-not-saved`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`, `app-composer-repaint-closes-menu`; B1: `legacy-takes-island`, `app-ds-tips-not-mounted`, `app-ds-tips-on-document`, and the two live rows `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted`). The four rows of A3 that were live-only (`app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`) get a node killer in `agent-island-wiring.test.mjs`, so they are killed here without a browser.
 
 **Also in this task:** a change of the composer's visibility repaints the end-cap in the same frame (`composerVisibleOf`, `sendsOnScreen`, `agmSyncCap`), the language switch relabels the group and the field in place (`relabelComposer`) and repaints the parts, the first build fills the painter's memo (`prime`), and the caret keeps its place counted from the end of the text.
 
@@ -9236,6 +9239,62 @@ Replace with:
 | `mode-late-runtime-no-stream` | `app/agent-mode.js` | `st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); chan…` | `agent-mode.test.mjs` |
 ```
 
+**Edit 222: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+
+Find (exactly once):
+
+```markdown
+    'wiring-settings-csec-no-load': ('app/app.js', "if (connSec === 'agent') agmRtLoad(true); ", '', U('connections-wiring')),
+```
+
+Replace with:
+
+```markdown
+    'wiring-settings-csec-no-load': ('app/app.js', "if (connSec === 'agent') { agmRtLoad(true); agbLoad(); } ", "if (connSec === 'agent') { agbLoad(); } ", U('connections-wiring')),
+```
+
+**Edit 223: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+
+Find (exactly once):
+
+```markdown
+    'mode-prefill-no-repaint': ('app/agent-mode.js', '`${s}\\n${st.text}` : s;\n      changed(["composer"]);', '`${s}\\n${st.text}` : s;', U('agent-mode')),
+```
+
+Replace with:
+
+```markdown
+    'mode-prefill-no-repaint': ('app/agent-mode.js', '      if (key) drafts.set(key, st.text, flying);\n      changed(["composer"]);', '      if (key) drafts.set(key, st.text, flying);', U('agent-mode')),
+```
+
+**Edit 224: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+
+Find (exactly once):
+
+```markdown
+| `wiring-settings-csec-no-load` | `app/app.js` | `if (connSec === 'agent') agmRtLoad(true);` | `connections-wiring.test.mjs` |
+```
+
+Replace with:
+
+```markdown
+| `wiring-settings-csec-no-load` | `app/app.js` | `if (connSec === 'agent') { agmRtLoad(true); agbLoad(); }` | `connections-wiring.test.mjs` |
+```
+
+**Edit 225: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+
+Find (exactly once):
+
+```markdown
+| `mode-prefill-no-repaint` | `app/agent-mode.js` | `'${s}\n${st.text}' : s; changed(["composer"]);` | `agent-mode.test.mjs` |
+```
+
+Replace with:
+
+```markdown
+| `mode-prefill-no-repaint` | `app/agent-mode.js` | `if (key) drafts.set(key, st.text, flying); changed(["composer"]);` | `agent-mode.test.mjs` |
+```
+
 - [ ] **Step 4: Run them and see them pass**
 
 ```bash
@@ -9248,7 +9307,7 @@ Expected (measured on the replay of this plan): `# tests 294`, `# pass 294`, `# 
 
 These are static edits of live files; they run in Task 6. Here they only have to parse:
 
-**Edit 222: `tests/live/_agent-kit.mjs`**
+**Edit 226: `tests/live/_agent-kit.mjs`**
 
 Find (exactly once):
 
@@ -9274,7 +9333,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 /**
 ```
 
-**Edit 223: `tests/live/_agent-kit.mjs`**
+**Edit 227: `tests/live/_agent-kit.mjs`**
 
 Find (exactly once):
 
@@ -9300,7 +9359,7 @@ export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env
     portBase, env: { ...(scenario ? { DEAI_AGENT_CLAUDE_CMD: FAKE(scenario) } : {}), ...env },
 ```
 
-**Edit 224: `tests/live/_agent-kit.mjs`**
+**Edit 228: `tests/live/_agent-kit.mjs`**
 
 Find (exactly once):
 
@@ -9328,7 +9387,7 @@ Replace with:
   page.__warns = [];                               // `console.warn` сторінки: шов `DEAI_AGENT_CLAUDE_CMD` пише одне попередження, а на картці тексту не має
 ```
 
-**Edit 225: `tests/live/_island-pill.mjs`**
+**Edit 229: `tests/live/_island-pill.mjs`**
 
 Find (exactly once):
 
@@ -9353,7 +9412,7 @@ export const seedPanelPlace = (ctx) => seedPlace(ctx, "panel");
 
 ```
 
-**Edit 226: `tests/live/_spaces-kit.mjs`**
+**Edit 230: `tests/live/_spaces-kit.mjs`**
 
 Find (exactly once):
 
@@ -9417,19 +9476,23 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
 PL=docs/superpowers/plans
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a3-ui.md > "$MUT/a3-mutate.py"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
+awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a4-ops-release.md > "$MUT/a4-mutate.py"
+for t in a3 a4 a5 b1; do echo -n "$t: "; python3 -B "$MUT/anch.py" "$MUT/$t-mutate.py"; done
 python3 -B "$MUT/a3-mutate.py" mode-send-failure-loses-text mode-external-flag-ignored mode-composer-when-not-ready views-updating-unmapped app-draft-saved-while-sending app-draft-kept-after-task-delete app-draft-not-restored app-draft-not-saved app-focus-menu-not-restored app-composing-not-reset-on-host-replace app-composer-repaint-closes-menu mode-send-skips-chat-create mode-text-not-cleared mode-clears-text-typed-meanwhile mode-send-keeps-sent-prefix
 python3 -B "$MUT/b1-mutate.py" --anchors legacy-takes-island app-ds-tips-not-mounted app-ds-tips-on-document
 python3 -B "$MUT/b1-mutate.py" legacy-takes-island app-ds-tips-not-mounted app-ds-tips-on-document
 python3 -B "$MUT/b1-mutate.py" --anchors live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted
+python3 -B "$MUT/a4-mutate.py" --anchors mode-prefill-no-repaint wiring-settings-csec-no-load
+python3 -B "$MUT/a4-mutate.py" mode-prefill-no-repaint wiring-settings-csec-no-load
 ```
 
-Expected: no `BAD-ANCHOR` line (the script of B1 also ends its `--anchors` calls with `bad anchors: 0`; the script of A3 has no anchors mode, its run says `BAD-ANCHOR` for a missing anchor); every row `killed` (18 rows here: 15 of A3, 3 of B1). The live row(s) `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted` are only anchor-checked here: their killer needs a browser (Task 6, Step 4). A survivor means a missing test: add it.
+Expected: every `anch.py` call ends `bad anchors: 0` (every row of every older table); no `BAD-ANCHOR` line (the script of B1 also ends its `--anchors` calls with `bad anchors: 0`; the script of A3 has no anchors mode, its run says `BAD-ANCHOR` for a missing anchor); every row `killed` (20 rows here: 15 of A3, 2 of A4, 3 of B1). The live row(s) `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted` are only anchor-checked here: their killer needs a browser (Task 6, Step 4). A survivor means a missing test: add it.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent-mode): one composer node, one field, above the island or in the panel (B2a task 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
+git add -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent-mode): one composer node, one field, above the island or in the panel (B2a task 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
 ```
 
 ## Task 5: The end-cap works: send, queue, hollow, cancel, reasons, one send at a time
@@ -9447,7 +9510,7 @@ The reasons in the tooltip (slot, task, «waiting for chat X») come from `queue
 
 - [ ] **Step 1: Write the failing tests**
 
-**Edit 227: `tests/agent-island-wiring.test.mjs`**
+**Edit 231: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -9472,7 +9535,7 @@ Replace with:
 test("місце: збережене на машині, але панель — де «Тут» не пропонується чи середовище не готове; читання не пише у сховище", () => {
 ```
 
-**Edit 228: `tests/agent-island-wiring.test.mjs`**
+**Edit 232: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -9529,7 +9592,7 @@ test("`writeKeepFocus`: перемальовка ряду інструменті
   const i = src.indexOf("function writeKeepFocus(");
 ```
 
-**Edit 229: `tests/agent-mode.test.mjs`**
+**Edit 233: `tests/agent-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -9622,7 +9685,7 @@ Expected (measured on the replay of this plan): `# fail 5` (`# pass 181`). A new
 
 - [ ] **Step 3: Implement**
 
-**Edit 230: `app/agent-mode.js`**
+**Edit 234: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -9648,7 +9711,7 @@ Replace with:
     /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
 ```
 
-**Edit 231: `app/agent-mode.js`**
+**Edit 235: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -9674,7 +9737,7 @@ Replace with:
         st.sending = true;
 ```
 
-**Edit 232: `app/agent-mode.js`**
+**Edit 236: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -9701,7 +9764,7 @@ Replace with:
 ```
 
 
-**Edit 233: `app/app.js`**
+**Edit 237: `app/app.js`**
 
 Find (exactly once):
 
@@ -9740,7 +9803,7 @@ import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
 ```
 
-**Edit 234: `app/app.js`**
+**Edit 238: `app/app.js`**
 
 Find (exactly once):
 
@@ -9766,7 +9829,7 @@ const agentAt = () => (islandCmpOpen ? 'island' : agentOpen ? 'panel' : null);
 const composerVisible = () => composerVisibleOf({ hidden: composerEl.hidden, islandOpen: islandCmpOpen, panelOpen: agentOpen, inPanel: composerEl.parentNode === agentHost, tab: agm?.tab() });   // у панелі композер під вкладкою «Чат»: на вкладках карток (правки, відкриті, готово) хост сховано
 ```
 
-**Edit 235: `app/app.js`**
+**Edit 239: `app/app.js`**
 
 Find (exactly once):
 
@@ -9797,7 +9860,7 @@ Replace with:
     islandAgentKey = key;
 ```
 
-**Edit 236: `app/app.js`**
+**Edit 240: `app/app.js`**
 
 Find (exactly once):
 
@@ -9828,7 +9891,7 @@ function openIslandComposer() {
   agmEnsure();
 ```
 
-**Edit 237: `app/app.js`**
+**Edit 241: `app/app.js`**
 
 Find (exactly once):
 
@@ -9901,7 +9964,7 @@ Expected (measured on the replay of this plan): `# tests 187`, `# pass 187`, `# 
 
 These are static edits of live files; they run in Task 6. Here they only have to parse:
 
-**Edit 238: `tests/live/agent-mode.test.mjs`**
+**Edit 242: `tests/live/agent-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -10334,7 +10397,7 @@ Expected: `ok`; `# fail 0`.
 
 One entry under `### Змінено` of `## [Unreleased]`. Anchored on the next heading, so it works before or after the entries of plan B1:
 
-**Edit 239: `CHANGELOG.md`**
+**Edit 243: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -10365,6 +10428,9 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
 PL=docs/superpowers/plans
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a3-ui.md > "$MUT/a3-mutate.py"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
+awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a4-ops-release.md > "$MUT/a4-mutate.py"
+awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a5-behaviour.md > "$MUT/a5-mutate.py"
+for t in a3 a4 a5 b1; do echo -n "$t: "; python3 -B "$MUT/anch.py" "$MUT/$t-mutate.py"; done
 python3 -B "$MUT/mutate.py" --anchors
 python3 -B "$MUT/mutate.py" unit
 python3 -B "$MUT/mutate.py" live
@@ -10372,7 +10438,7 @@ python3 -B "$MUT/b1-mutate.py" live-shell-legacy-tip-leaks live-shell-ds-tips-no
 for f in agent-island-composer agent-mode agent-interaction agent-shell agent-sources claude-status comments-team flow-2c-e2e flow-2g1 flow-comments flow-edits flow-walk frame-nav-commenter island-wave4 module-tools pin-tools tabs; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"; done
 ```
 
-Expected: `# fail 0` for every node run except the known reds recorded in the status line of the base; `OK` for the Python run; `bad anchors: 0`; `rows: 194, not killed: 0, orphans: 0` for `unit` and `rows: 13, not killed: 0, orphans: 0` for `live`; the two live rows of B1 killed. The live files run one at a time (the loop), one Chromium at a time, never in the Browser pane of the desktop app. A red live file is read against the table of Task 3 and the risk named there before anything is changed.
+Expected: `# fail 0` for every node run except the known reds recorded in the status line of the base; `OK` for the Python run; `bad anchors: 0` (also for each of the four older tables A3, A4, A5, B1 through `anch.py`); `rows: 194, not killed: 0, orphans: 0` for `unit` and `rows: 13, not killed: 0, orphans: 0` for `live`; the two live rows of B1 killed. The live files run one at a time (the loop), one Chromium at a time, never in the Browser pane of the desktop app. A red live file is read against the table of Task 3 and the risk named there before anything is changed.
 
 - [ ] **Step 5: Commit**
 
@@ -11011,7 +11077,35 @@ if __name__ == '__main__':
 | `app-ds-tips-on-document` | B1 | T4 | `app/app.js` | `island-b1-wiring.test.mjs` |
 | `live-shell-legacy-tip-leaks` | B1 | T4 | `app/tooltip.js` | live `island-b1`: «оболонка: кнопка інструмента» |
 | `live-shell-ds-tips-not-mounted` | B1 | T4 | `app/app.js` | live `island-b1`: «оболонка: кнопка інструмента» |
+| `mode-prefill-no-repaint` | A4 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
+| `wiring-settings-csec-no-load` | A4 | T4 | `app/app.js` | `connections-wiring.test.mjs` |
 | `mode-text-not-cleared` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
 | `mode-clears-text-typed-meanwhile` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
 | `mode-send-keeps-sent-prefix` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
 | `mode-send-skips-chat-create` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
+
+## Appendix B: Anchor check of every older table
+
+Save as `$MUT/anch.py`. Run it from the repository root as `python3 -B "$MUT/anch.py" "$MUT/<table>-mutate.py"`; it loads the `MUTATIONS` of the table (the file is not run) and checks that the anchor of every row stands exactly once in its file. The scripts of A3 and A4 have no anchors mode of their own, so this is their check.
+
+```python
+import runpy
+import sys
+
+g = runpy.run_path(sys.argv[1], run_name="anchors_only")
+rows = g["MUTATIONS"]
+bad = 0
+for name, row in rows.items():
+    path, old = row[0], row[1]
+    olds = old if isinstance(old, list) else [old]
+    try:
+        src = open(path, encoding="utf-8").read()
+    except OSError:
+        print("BAD-ANCHOR (no file)", name, path)
+        bad += 1
+        continue
+    if any(src.count(o) != 1 for o in olds):
+        print("BAD-ANCHOR", name)
+        bad += 1
+print(f"rows: {len(rows)}, bad anchors: {bad}")
+```
