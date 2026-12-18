@@ -98,7 +98,7 @@ import { TABS_KEY, claudeOf, closeTab, pruneTabs, readTabs, tabsModel, upsertTab
 import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { addPressed, startAudience } from './aim-model.js';
-import { AIM_WAIT_MS, alive, pendingView, press, remaining, requestKey, shownAim, take, takeBlocked } from './aim-request.js';
+import { AIM_WAIT_MS, alive, createAimScheduler, pendingView, press, pressKind, requestKey, shownAim, take, takeBlocked } from './aim-request.js';
 import { islandToolsHTML } from './island.js';
 import { browserEnv } from './motion.js';
 import { INTRO_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf } from './island-agent.js';
@@ -253,8 +253,10 @@ let cmtAimAud = null;   // адресат прицілу, який ввімкн�
 let cmtAim = false;
 /* M-1: запит на приціл, що прийшов раніше за шар (`aim-request.js`): `null` | `{ aud, want, key, at, taken }`. Кнопки малюють його натиснутим одразу, шар виду бере його в `ready`;
    належить виду + задачі + простору, живе `AIM_WAIT_MS` (таймер повертає кнопку); усе, що знімає приціл (`aimOff`), знімає й запит. */
-let aimReq = null, aimReqTimer = 0, aimReqWatch = 0;
+let aimReq = null;
 const aimWaitMs = () => (Number.isFinite(window.__dcAimWaitMs) ? window.__dcAimWaitMs : AIM_WAIT_MS);   // гачок живих тестів (короткий строк)
+/* Таймер (кінець строку) й опитування (зміна задачі/виду/простору) очікування — у чистому планувальнику `aim-request.js` (AR-1), тут лише годинники й «що робити, коли запит помер». */
+const aimSched = createAimScheduler({ setTimeout: (f, ms) => window.setTimeout(f, ms), clearTimeout: (i) => window.clearTimeout(i), setInterval: (f, ms) => window.setInterval(f, ms), clearInterval: (i) => window.clearInterval(i), ctx: () => aimReqCtx(), expire: () => aimReqExpire() });
 /* flow-2c: П Т-В11 — прохід «▶ Пройти»: `{ s (стан `flow-walk.js`), bar (`createWalkBar`), flowId, it }` | `null`. Лише в «Флоу»; замок полотна `walk` ⇔ `walk !== null`. Оголошено тут, а не поруч із кодом: `paintIsland` кличеться раніше. */
 let walk = null;
 let cmtOpen = false, cmtSnap = null, cmtSel = null, cmtQuery = '', cmtEditing = null, cmtDraft = null, frameCmtReady = false;
@@ -2951,10 +2953,14 @@ function toggleAim(aud, { fromReady = false } = {}) {
   if (!L || typeof L.setCommentMode !== 'function') {
     /* M-1: шар ще не готовий — натискання не губиться: запит чекає на `ready` цього виду; те саме натискання вдруге скасовує, інший адресат замінює.
        Кнопки малюються одразу (без цього людина тисне вдруге й сама скасовує); курсор на макеті — лише з шаром. */
+    const want = cmtStartAud(aud);
+    const kind = pressKind({ aim: cmtAim, aud: cmtAimAud, residual: aimReq?.taken ? aimReq : null, want, explicit: !!aud });   // AR-3: натискання діє на те, що показує кнопка
+    if (kind === 'off') { cmtAim = false; cmtAimAud = null; cmtTool = null; aimReqSet(null); paintCmtAdd(); paintIsland(); return; }
+    cmtAim = false; cmtAimAud = null; cmtTool = null;   // дзеркало прицілу без шару застаріле: запит його замінює
     walkStop();
     const api0 = inspectorApi();
     if (api0?.on) { api0.set(false); paintBar(); }
-    aimReqSet(press(aimReq, { aud, want: cmtStartAud(aud), key: aimReqCtx().key, now: Date.now() }));
+    aimReqSet(press(aimReq, { aud, want, key: aimReqCtx().key, now: Date.now() }));
     paintCmtAdd();
     paintIsland();
     return;
@@ -2994,13 +3000,10 @@ function aimShown() {
 }
 function aimReqSet(next) {
   aimReq = next;
-  clearTimeout(aimReqTimer);
-  clearInterval(aimReqWatch);
-  aimReqTimer = aimReq && !aimReq.taken ? setTimeout(aimReqExpire, remaining(aimReq, aimReqCtx()) + 1) : 0;   // шар не прийшов: кнопка повертається САМА, а не при наступному ready
-  aimReqWatch = aimReq && !aimReq.taken ? setInterval(aimReqExpire, 200) : 0;   // зміна задачі/виду/простору: кнопка повертається, не чекаючи наступної перемальовки
+  aimSched.sync(aimReq);   // шар не прийшов чи змінилась задача/вид: кнопка повертається САМА, а не при наступній перемальовці
 }
 function aimReqExpire() {
-  if (!aimReq || aimReq.taken || aimReqLive()) return;
+  if (!aimReq) return;
   aimReqSet(null);
   paintCmtAdd();
   paintIsland();
@@ -3986,6 +3989,7 @@ window.__dcLastToast = () => lastToastKey;
 /* flow-2c: П Т-В21 — адресат озброєного інструмента піна (`null` | 'project' | 'local') і знімок коментарів виду на екрані (панель їх малює з нього). */
 window.__dcCmtAim = () => cmtAim;
 window.__dcAimPending = () => aimReqShown();   // живі тести: запит на приціл, що чекає шар
+window.__dcAimTimers = () => aimSched.timers();   // живі тести: таймер і опитування очікування (0 — не стоїть)
 window.__dcCmtSnap = () => cmtSnap;
 window.__dcOpenHistory = (id) => openHistory(id);
 window.__dcFvSelect = (sel) => flowView.select(sel);
@@ -10946,7 +10950,7 @@ function flowGeoLoad(fkey) {
 /** Клавіші полотна «Флоу» вимкнені, коли їх чекає щось інше (спека T13c-2). */
 function flowKeysEnabled(ev) {
   return mode3() === 'flow' && !homeOpen && !paletteOverlay && !shellModalOpen() && !typingIn(ev, document)
-    && !cmtAim && !ev.repeat && !ev.isComposing;
+    && !aimShown().aim && !ev.repeat && !ev.isComposing;
 }
 /* ── flow-2c: П Т-В11 — «▶ Пройти» ──
    Оболонка лише проводить: стан і ходи — чисті `flow-walk.js` (Т-В2), панелька — `flow-walk-view.js` (Т-В8), підсвітка й замок — `flowView.setWalk`/`setLock('walk')` (Т-В7b/Т-В8).

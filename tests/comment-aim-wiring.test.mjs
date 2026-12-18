@@ -90,7 +90,7 @@ test("0.42: острівець: пігулка — приціл (aim), лічи�
 });
 
 test("0.42: Flow-клавіші не блокує відкрита панель «Коментарі» — лише приціл", () => {
-  assert.match(fn("flowKeysEnabled"), /&& !cmtAim && !ev\.repeat/);
+  assert.match(fn("flowKeysEnabled"), /&& !aimShown\(\)\.aim && !ev\.repeat/);
   assert.doesNotMatch(fn("flowKeysEnabled"), /cmtOpen|gArmed/);
 });
 

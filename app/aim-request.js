@@ -55,3 +55,42 @@ export function shownAim(real, pending) {
 export function takeBlocked({ inspector = false, tool = false, clean = false, walk = false, home = false } = {}) {
   return !!(inspector || tool || clean || walk || home);
 }
+
+/**
+ * Натискання діє на те, що показує кнопка (AR-3), коли шару нема: приціл, ввімкнений вручну (дзеркало `cmtAim`, рамка щойно перезавантажилась), чи залишок
+ * після взяття (вікно ще одного `ready`) — це «увімкнено», тож те саме натискання ВИМИКАЄ (`off`) і запиту не створює; інший явний адресат замінює (`request`).
+ */
+export function pressKind({ aim = false, aud = null, residual = null, want, explicit = false } = {}) {
+  if (aim) return explicit && aud && aud !== want ? "request" : "off";
+  if (residual) return residual.want === want ? "off" : "request";
+  return "request";
+}
+
+/**
+ * Таймер і опитування очікування (AR-1) — чиста частина: годинники й «зараз» підставляє хост (у Node — підроблені). `sync(state)` викликають при КОЖНІЙ зміні запиту:
+ * запит, що чекає, ставить таймер (до кінця строку) і опитування (`pollMs`), усе інше — знімає обидва. Колбек будь-якого з них перевіряє живість запиту
+ * (вид+задача+простір, строк) і, коли той мертвий, знімає обидва та кличе `expire` (хост повертає кнопку).
+ */
+export function createAimScheduler({ setTimeout, clearTimeout, setInterval, clearInterval, ctx, expire, pollMs = 200 }) {
+  let state = null, timer = 0, watch = 0;
+  const clear = () => { clearTimeout(timer); clearInterval(watch); timer = 0; watch = 0; };
+  const check = () => {
+    if (!state || state.taken || alive(state, ctx())) return;
+    state = null;
+    clear();
+    expire();
+  };
+  const onTimer = () => check();
+  const onWatch = () => check();
+  return {
+    sync(next) {
+      state = next;
+      clear();
+      if (!state || state.taken) return;
+      timer = setTimeout(onTimer, remaining(state, ctx()) + 1);
+      watch = setInterval(onWatch, pollMs);
+    },
+    /** Тест-гачок: ідентифікатори таймера й опитування (0 — не стоїть). */
+    timers: () => ({ timer, watch }),
+  };
+}

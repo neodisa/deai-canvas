@@ -21,7 +21,7 @@ function fn(name) {
 }
 
 test("M-1: app.js бере чисті правила з aim-request.js", () => {
-  assert.match(src, /^import \{ AIM_WAIT_MS, alive, pendingView, press, remaining, requestKey, shownAim, take, takeBlocked \} from '\.\/aim-request\.js';$/m);
+  assert.match(src, /^import \{ AIM_WAIT_MS, alive, createAimScheduler, pendingView, press, pressKind, requestKey, shownAim, take, takeBlocked \} from '\.\/aim-request\.js';$/m);
 });
 
 test("M-1: ключ запиту — вид + задача + простір; строк — з AIM_WAIT_MS і гачка живих тестів", () => {
@@ -35,9 +35,9 @@ test("M-1: toggleAim без шару запамʼятовує запит (press)
   const t = fn("toggleAim");
   const i = t.indexOf("typeof L.setCommentMode !== 'function'");
   assert.ok(i > 0);
-  const lay = t.slice(i, t.indexOf("const want", i) > 0 ? t.indexOf("const want", i) : undefined);
-  assert.match(lay, /aimReqSet\(press\(aimReq, \{ aud, want: cmtStartAud\(aud\), key: aimReqCtx\(\)\.key, now: Date\.now\(\) \}\)\)/);
-  assert.match(lay, /paintCmtAdd\(\);\s*paintIsland\(\);/, "кнопка відповідає одразу");
+  const lay = t.slice(i, t.indexOf("if (!fromReady)", i));
+  assert.match(lay, /aimReqSet\(press\(aimReq, \{ aud, want, key: aimReqCtx\(\)\.key, now: Date\.now\(\) \}\)\)/);
+  assert.match(lay, /now: Date\.now\(\) \}\)\);\s*paintCmtAdd\(\);\s*paintIsland\(\);\s*return;/, "кнопка відповідає одразу");
   assert.doesNotMatch(lay, /^\s*return;\s*\/\/ шар ще не готовий/m);
 });
 
@@ -79,16 +79,28 @@ test("M-1: aimReqOnReady — взяти запит; інспектор, інст
   assert.match(f, /aimReqSet\(blocked \? null : r\.state\)/);
 });
 
-test("M-1: таймер повертає кнопку, коли шар так і не прийшов (не лише перевірка в ready)", () => {
+test("AR-1: таймер і опитування — лише через планувальник aim-request.js; app.js його проводить", () => {
+  assert.match(src, /^const aimSched = createAimScheduler\(\{ setTimeout: \(f, ms\) => window\.setTimeout\(f, ms\), clearTimeout: \(i\) => window\.clearTimeout\(i\), setInterval: \(f, ms\) => window\.setInterval\(f, ms\), clearInterval: \(i\) => window\.clearInterval\(i\), ctx: \(\) => aimReqCtx\(\), expire: \(\) => aimReqExpire\(\) \}\);/m);
   const s = fn("aimReqSet");
-  assert.match(s, /clearTimeout\(aimReqTimer\)/);
-  assert.match(s, /setTimeout\(aimReqExpire, remaining\(aimReq, aimReqCtx\(\)\) \+ 1\)/);
-  assert.match(s, /!aimReq\.taken/, "таймер лише для запиту, що чекає");
-  assert.match(fn("aimReqExpire"), /paintCmtAdd\(\);\s*paintIsland\(\);/);
-  assert.match(fn("aimReqExpire"), /aimReqSet\(null\)/);
-  assert.match(s, /clearInterval\(aimReqWatch\)/);
-  assert.match(s, /aimReqWatch = aimReq && !aimReq\.taken \? setInterval\(aimReqExpire, 200\) : 0;/, "зміна задачі/виду повертає кнопку без перемальовки з боку");
-  assert.match(fn("aimReqExpire"), /aimReqLive\(\)\) return;/, "живий запит таймер/опитування не чіпає");
+  assert.match(s, /aimReq = next;\s*aimSched\.sync\(aimReq\);/, "кожна зміна запиту синхронізує планувальник");
+  assert.doesNotMatch(src, /aimReqTimer|aimReqWatch|setTimeout\(aimReqExpire/, "власних таймерів у app.js нема");
+  const e = fn("aimReqExpire");
+  assert.match(e, /aimReqSet\(null\);\s*paintCmtAdd\(\);\s*paintIsland\(\);/, "кінець очікування повертає кнопку");
+  assert.match(src, /^window\.__dcAimTimers = \(\) => aimSched\.timers\(\);/m);
+});
+
+test("AR-2: клавіші полотна «Флоу» читають показаний приціл (запит, що чекає, теж приціл)", () => {
+  assert.match(fn("flowKeysEnabled"), /&& !aimShown\(\)\.aim && !ev\.repeat/);
+});
+
+test("AR-3: без шару натискання діє на те, що показує кнопка: приціл «вручну» чи залишок — вимкнути, запиту не створювати", () => {
+  const t = fn("toggleAim");
+  const i = t.indexOf("aimReqSet(press(");
+  assert.ok(i > 0);
+  const before = t.slice(0, i);
+  assert.match(before, /const want = cmtStartAud\(aud\);\s*\n\s*const kind = pressKind\(\{ aim: cmtAim, aud: cmtAimAud, residual: aimReq\?\.taken \? aimReq : null, want, explicit: !!aud \}\);/);
+  assert.match(before, /if \(kind === 'off'\) \{ cmtAim = false; cmtAimAud = null; cmtTool = null; aimReqSet\(null\); paintCmtAdd\(\); paintIsland\(\); return; \}/);
+  assert.match(before, /cmtAim = false; cmtAimAud = null; cmtTool = null;   \/\/ дзеркало прицілу без шару застаріле/, "запит, що замінює застаріле дзеркало, його скидає");
 });
 
 test("M-1: «живий» запит — це запит свого ключа: paint чужий скидає (зміна задачі/виду/простору)", () => {

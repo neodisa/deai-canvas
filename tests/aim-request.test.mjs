@@ -89,3 +89,106 @@ test("takeBlocked: інспектор, інструмент модуля, чис
 test("AIM_WAIT_MS: число в розумних межах (виміряне, не вгадане)", () => {
   assert.ok(Number.isInteger(AIM_WAIT_MS) && AIM_WAIT_MS >= 5000 && AIM_WAIT_MS <= 15000);
 });
+
+/* ── планувальник очікування (AR-1): таймер і опитування — лише через нього; годинники підставлено ── */
+import { createAimScheduler, pressKind } from "../app/aim-request.js";
+
+function fakeClock() {
+  let id = 0;
+  const timeouts = new Map(), intervals = new Map();
+  return {
+    timeouts, intervals,
+    setTimeout: (f, ms) => { id += 1; timeouts.set(id, { f, ms }); return id; },
+    clearTimeout: (i) => { timeouts.delete(i); },
+    setInterval: (f, ms) => { id += 1; intervals.set(id, { f, ms }); return id; },
+    clearInterval: (i) => { intervals.delete(i); },
+  };
+}
+function sched(over = {}) {
+  const clock = fakeClock();
+  const ctx = { key: KEY, now: 0, wait: 1000 };
+  const expired = [];
+  const s = createAimScheduler({ ...clock, ctx: () => ({ ...ctx }), expire: () => expired.push(ctx.now), ...over });
+  return { s, clock, ctx, expired };
+}
+const only = (m) => [...m.values()][0];
+
+test("scheduler: запит, що чекає, ставить і таймер (до кінця строку), і опитування (200 мс)", () => {
+  const { s, clock } = sched();
+  assert.deepEqual(s.timers(), { timer: 0, watch: 0 });
+  s.sync(req({ at: 100 }));
+  assert.equal(clock.timeouts.size, 1);
+  assert.equal(clock.intervals.size, 1);
+  assert.equal(only(clock.timeouts).ms, 1101, "лишок строку (100 + 1000 − 0, +1 мс, щоб строк уже вийшов)");
+  assert.equal(only(clock.intervals).ms, 200);
+  const t = s.timers();
+  assert.ok(t.timer > 0 && t.watch > 0);
+});
+
+test("scheduler: null, взятий запит і нова синхронізація знімають обидва; витоку нема", () => {
+  const { s, clock } = sched();
+  s.sync(req());
+  s.sync(null);
+  assert.deepEqual([clock.timeouts.size, clock.intervals.size, s.timers()], [0, 0, { timer: 0, watch: 0 }], "null");
+  s.sync(req());
+  s.sync(req({ taken: true }));
+  assert.deepEqual([clock.timeouts.size, clock.intervals.size, s.timers()], [0, 0, { timer: 0, watch: 0 }], "взято");
+  s.sync(req()); s.sync(req({ want: "project" }));
+  assert.deepEqual([clock.timeouts.size, clock.intervals.size], [1, 1], "заміна не лишає старих");
+});
+
+test("scheduler: колбек таймера гасить запит, коли строк вийшов; живий запит не чіпає", () => {
+  const { s, clock, ctx, expired } = sched();
+  s.sync(req({ at: 0 }));
+  ctx.now = 500;
+  only(clock.timeouts).f();
+  assert.deepEqual(expired, [], "строк ще не вийшов");
+  assert.equal(clock.timeouts.size, 1);
+  ctx.now = 1000;
+  only(clock.timeouts).f();
+  assert.deepEqual(expired, [1000], "кінець строку: запит скинуто");
+  assert.deepEqual([clock.timeouts.size, clock.intervals.size, s.timers()], [0, 0, { timer: 0, watch: 0 }], "після кінця — обидва знято");
+});
+
+test("scheduler: колбек опитування скидає запит при зміні виду, задачі чи простору", () => {
+  for (const other of [{ surface: "flow", task: "t1", space: "s1" }, { surface: "overview", task: "t2", space: "s1" }, { surface: "overview", task: "t1", space: "s2" }]) {
+    const { s, clock, ctx, expired } = sched();
+    s.sync(req({ at: 0 }));
+    ctx.now = 100;
+    only(clock.intervals).f();
+    assert.deepEqual(expired, [], "той самий ключ: живий");
+    ctx.key = requestKey(other);
+    only(clock.intervals).f();
+    assert.deepEqual(expired, [100], JSON.stringify(other));
+    assert.deepEqual([clock.timeouts.size, clock.intervals.size], [0, 0]);
+  }
+});
+
+test("scheduler: після скидання колбеки нічого не роблять (повторний виклик не гасить двічі)", () => {
+  const { s, clock, ctx, expired } = sched();
+  s.sync(req());
+  const t = only(clock.timeouts).f, w = only(clock.intervals).f;
+  ctx.now = 5000;
+  t();
+  t(); w();
+  assert.equal(expired.length, 1);
+});
+
+test("scheduler: взятий запит (залишок) — не чекає, колбеки його не скидають", () => {
+  const { s, expired, ctx } = sched();
+  s.sync(req({ taken: true }));
+  ctx.now = 9999;
+  assert.equal(s.timers().timer, 0);
+  assert.deepEqual(expired, []);
+});
+
+test("pressKind: натискання діє на те, що показує кнопка (AR-3)", () => {
+  assert.equal(pressKind({ aim: true, aud: null, want: "local" }), "off", "приціл ввімкнено вручну, шару нема — вимкнути, запиту не створювати");
+  assert.equal(pressKind({ aim: true, aud: "local", want: "local", explicit: true }), "off");
+  assert.equal(pressKind({ aim: true, aud: "local", want: "project", explicit: true }), "request", "інший адресат замінює");
+  assert.equal(pressKind({ aim: true, aud: "local", want: "project", explicit: false }), "off", "C без явного адресата — просто знімає");
+  assert.equal(pressKind({ aim: false, residual: req({ taken: true }), want: "local" }), "off", "залишок після взяття, той самий адресат");
+  assert.equal(pressKind({ aim: false, residual: req({ taken: true, want: "project" }), want: "local" }), "request");
+  assert.equal(pressKind({ aim: false, want: "local" }), "request");
+  assert.equal(pressKind({ want: "local" }), "request");
+});

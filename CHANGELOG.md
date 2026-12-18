@@ -61,6 +61,8 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   itself. Now the press is remembered and the button shows the aim as on at once; the aim starts the moment the view is ready, and the crosshair on the mockup
   appears with it. The same key again cancels, Esc cancels, «+» after C asks for the team's aim instead; a change of view, task or space, the inspector, a module tool,
   «Сховати інтерфейс», the walk of «Флоу» and the «Задачі» screen drop the waiting press. If the view is not ready within 12 seconds the button goes back by itself.
+- **A waiting press is read as «on» everywhere.** While a press waits for the view, the letter keys of «Флоу» (V, H, S, D, A) stay silent, as under a real aim. And when the
+  frame is reloading and the button still shows the aim as on, a press of C or G now turns it off instead of arming it again after the reload.
 
 ## [0.43.1] — 07.12.2026
 
