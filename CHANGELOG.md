@@ -54,6 +54,9 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   event stream); the permission bridge of a running turn uses its own secret per chat. The shell hands the token only to a browser opening `/app/` itself, not to a frame,
   a page script or a plain `curl`. This keeps the agents' own tools out of the routes; it is not a wall against a local program that forges browser headers.
   After a restart the page shows a toast «Оновити сторінку» once.
+- **Island tooltips in the design system.** The tool buttons of the island (comments, inspector, modes, flow tools, bug report) show the design-system tooltip: the name with its
+  key in a key cap, always above the island, kept inside the window. The long inspector hint no longer hangs on hover; it stays in the button's description for screen readers.
+  A pressed tool is marked by `aria-pressed` alone.
 
 ### Виправлено
 - **The press that starts a comment is no longer lost.** C, G, the «Агент» pill and «+» in «Коментарі» did nothing when pressed in the first moments after a switch to
