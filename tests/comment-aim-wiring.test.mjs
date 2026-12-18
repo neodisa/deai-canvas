@@ -30,7 +30,7 @@ const act = (key) => {
 };
 
 test("0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()", () => {
-  assert.match(src, /^function toggleAim\(aud\) \{/m);
+  assert.match(src, /^function toggleAim\(aud, \{ fromReady = false \} = \{\}\) \{/m);
   assert.match(src, /^function aimOff\(\) \{/m);
   assert.match(act("askagent"), /askagent: \(v\) => \{ toggleAim\(v === 'local' \? 'local' : undefined\); \},/, "пігулка шле data-val=local, решта — без адресата");
   assert.match(act("cmtadd"), /cmtadd: \(\) => \{ toggleAim\('project'\); \},/, "«+» у панелі — приціл команди");
@@ -62,7 +62,7 @@ test("0.42: подія `mode` — лише cmtAim/cmtTool/paintIsland: пане�
 });
 
 test("0.42: Esc в оболонці — спершу приціл (панель лишається), потім панель «Коментарі»", () => {
-  const aim = src.indexOf("if (cmtFree && cmtAim && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }");
+  const aim = src.indexOf("if (cmtFree && (cmtAim || aimReqShown()) && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }");
   const panel = src.indexOf("if (cmtFree && cmtOpen && ev.key === 'Escape') { setCommentsOpen(false); return; }");
   assert.ok(aim > 0 && panel > 0, "обидва рядки Esc є");
   assert.ok(aim < panel, "приціл — раніше за панель");
@@ -83,9 +83,9 @@ test("0.42: приціл знімається на екрані «Задачі»
 
 test("0.42: острівець: пігулка — приціл (aim), лічильник — панель «Агент» (panel); режими — за cmtAim; «+» нема", () => {
   const pa = fn("paintIslandAgent");
-  assert.match(pa, /aim: cmtAim, panel: agentOpen,/);
+  assert.match(pa, /aim: aimShown\(\)\.aim, panel: agentOpen,/);
   assert.doesNotMatch(pa, /addPressed|gArmed/);
-  assert.match(fn("paintIsland"), /aim: cmtAim,/);
+  assert.match(fn("paintIsland"), /aim: aimShown\(\)\.aim,/);
   assert.match(fn("paintComments"), /cmtTool = cmtAim && !homeOpen \? readTool\(cmtLayer\(\)\) : null;/);
 });
 

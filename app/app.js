@@ -98,6 +98,7 @@ import { TABS_KEY, claudeOf, closeTab, pruneTabs, readTabs, tabsModel, upsertTab
 import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { addPressed, startAudience } from './aim-model.js';
+import { AIM_WAIT_MS, alive, pendingView, press, remaining, requestKey, shownAim, take, takeBlocked } from './aim-request.js';
 import { islandToolsHTML } from './island.js';
 import { browserEnv } from './motion.js';
 import { INTRO_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf } from './island-agent.js';
@@ -250,6 +251,10 @@ let cmtDelAsk = null;   // id картки, де показано питання
    Дзеркало `commentMode` шару на екрані (істина — шар; подія `mode` оновлює). Панелі «Коментарі» й «Агент» від прицілу не залежать. */
 let cmtAimAud = null;   // адресат прицілу, який ввімкнула оболонка (`local`/`project`); `null` — приціл вимкнено чи його ввімкнув не ми
 let cmtAim = false;
+/* M-1: запит на приціл, що прийшов раніше за шар (`aim-request.js`): `null` | `{ aud, want, key, at, taken }`. Кнопки малюють його натиснутим одразу, шар виду бере його в `ready`;
+   належить виду + задачі + простору, живе `AIM_WAIT_MS` (таймер повертає кнопку); усе, що знімає приціл (`aimOff`), знімає й запит. */
+let aimReq = null, aimReqTimer = 0, aimReqWatch = 0;
+const aimWaitMs = () => (Number.isFinite(window.__dcAimWaitMs) ? window.__dcAimWaitMs : AIM_WAIT_MS);   // гачок живих тестів (короткий строк)
 /* flow-2c: П Т-В11 — прохід «▶ Пройти»: `{ s (стан `flow-walk.js`), bar (`createWalkBar`), flowId, it }` | `null`. Лише в «Флоу»; замок полотна `walk` ⇔ `walk !== null`. Оголошено тут, а не поруч із кодом: `paintIsland` кличеться раніше. */
 let walk = null;
 let cmtOpen = false, cmtSnap = null, cmtSel = null, cmtQuery = '', cmtEditing = null, cmtDraft = null, frameCmtReady = false;
@@ -1493,7 +1498,7 @@ function paintIsland() {
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
   const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
-    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), aim: cmtAim,
+    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), aim: aimShown().aim,
     commentTool: cmtTool,
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
   if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
@@ -1545,7 +1550,7 @@ function paintIslandAgent() {
   islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
-  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, aim: cmtAim, panel: agentOpen,
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, aim: aimShown().aim, panel: agentOpen,
     awaiting: sum.awaiting, open: sum.open, alert: sum.redDot, chips });
   const key = JSON.stringify(agent);
   if (key === islandAgentKey) return;
@@ -2531,7 +2536,7 @@ function paintComments() {
     rows: true, searching: cmtSearching || cmtQuery !== '', markHTML: agentMarkSlot, pageTitle: (c) => { const tg = pinTarget(c); return tg ? agentLookup.pageTitle(tg.page) : ''; },
     agentState: (c) => (repliesOf(c).at(-1)?.agent === true ? 'ask' : 'idle'),   // flow-2c: Т-В20b — рядковий вигляд v6 (DВ10)
     fresh: cmtFresh, down: cmtSnap ? null : cmtDown(),
-    adding: noTeamComments() ? undefined : addPressed({ aim: cmtAim, aud: cmtAimAud }),   // 0.42: «+» (без командного каналу кнопки нема)
+    adding: noTeamComments() ? undefined : addPressed(aimShown()),   // 0.42: «+» (без командного каналу кнопки нема)
     pinHTML: cmtRowPin,   // спека пінів 4: номер рядка — бульбашка ДС (модуль виду їде в превʼю й ДС не імпортує)
     replyFieldHTML: cmtReplyField,
     threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
@@ -2940,10 +2945,21 @@ function setCommentsOpen(on) {
 }
 /** C, G, пігулка «Агент», ⌘K (0.42): приціл на ОДИН коментар у шарі поточного виду; повторне натискання знімає. Панелей не відкриває —
  *  адресата обирають у полі (за замовчуванням агент). Прохід «Флоу» зупиняється, інспектор вимикається: обидва беруть клік по макету. */
-function toggleAim(aud) {
+function toggleAim(aud, { fromReady = false } = {}) {
   if (homeOpen || cleanView) return;
   const L = cmtLayer();
-  if (!L || typeof L.setCommentMode !== 'function') return;   // шар ще не готовий — прицілу нема куди
+  if (!L || typeof L.setCommentMode !== 'function') {
+    /* M-1: шар ще не готовий — натискання не губиться: запит чекає на `ready` цього виду; те саме натискання вдруге скасовує, інший адресат замінює.
+       Кнопки малюються одразу (без цього людина тисне вдруге й сама скасовує); курсор на макеті — лише з шаром. */
+    walkStop();
+    const api0 = inspectorApi();
+    if (api0?.on) { api0.set(false); paintBar(); }
+    aimReqSet(press(aimReq, { aud, want: cmtStartAud(aud), key: aimReqCtx().key, now: Date.now() }));
+    paintCmtAdd();
+    paintIsland();
+    return;
+  }
+  if (!fromReady) aimReqSet(null);   // явне натискання при готовому шарі — запит більше не потрібен
   const want = cmtStartAud(aud);
   /* Явний адресат («+», пігулка) при ввімкненому прицілі ІНШОГО адресата — перемикаємо, а не знімаємо. */
   const on = L.commentMode && aud && cmtAimAud && cmtAimAud !== want ? true : !L.commentMode;
@@ -2961,13 +2977,56 @@ function toggleAim(aud) {
 }
 /** «+» у шапці панелі «Коментарі»: лише `aria-pressed` на місці (перемальовка панелі в події `mode` заборонена охоронцем). */
 function paintCmtAdd() {
-  cmtEl.querySelector('[data-act="cmtadd"]')?.setAttribute('aria-pressed', String(addPressed({ aim: cmtAim, aud: cmtAimAud })));
+  cmtEl.querySelector('[data-act="cmtadd"]')?.setAttribute('aria-pressed', String(addPressed(aimShown())));
+}
+/* ── Запит на приціл (M-1): стан — чисті `aim-request.js`, тут лише проводка ── */
+/** Де й коли: ключ = вид + задача + простір, час, строк очікування. */
+function aimReqCtx() {
+  return { key: requestKey({ surface: cmtSurface(), task: currentTaskId, space: spaceNow()?.id ?? null }), now: Date.now(), wait: aimWaitMs() };
+}
+const aimReqLive = () => alive(aimReq, aimReqCtx());
+/** Запит, що ЧЕКАЄ шар (кнопки його показують натиснутим), або `null`. */
+const aimReqShown = () => (aimReq ? pendingView(aimReq, aimReqCtx()) : null);
+/** Приціл для кнопок: справжній (шар) або очікуваний. Запит чужого ключа (інша задача, вид, простір) чи прострочений скидається тут же. */
+function aimShown() {
+  if (aimReq && !aimReqLive()) aimReqSet(null);
+  return shownAim({ aim: cmtAim, aud: cmtAimAud }, aimReqShown());
+}
+function aimReqSet(next) {
+  aimReq = next;
+  clearTimeout(aimReqTimer);
+  clearInterval(aimReqWatch);
+  aimReqTimer = aimReq && !aimReq.taken ? setTimeout(aimReqExpire, remaining(aimReq, aimReqCtx()) + 1) : 0;   // шар не прийшов: кнопка повертається САМА, а не при наступному ready
+  aimReqWatch = aimReq && !aimReq.taken ? setInterval(aimReqExpire, 200) : 0;   // зміна задачі/виду/простору: кнопка повертається, не чекаючи наступної перемальовки
+}
+function aimReqExpire() {
+  if (!aimReq || aimReq.taken || aimReqLive()) return;
+  aimReqSet(null);
+  paintCmtAdd();
+  paintIsland();
+}
+/** Скинути запит (хто б не знімав приціл); `true`, коли було що скидати. */
+function aimReqDrop() {
+  const had = !!aimReq;
+  aimReqSet(null);
+  return had;
+}
+/** `ready` шару поточного виду: запит свого ключа вмикає приціл. Інспектор, інструмент модуля, чистий перегляд, прохід «Флоу» й екран «Задачі» його скасовують. */
+function aimReqOnReady() {
+  if (!aimReq) return;
+  const r = take(aimReq, aimReqCtx());
+  const blocked = takeBlocked({ inspector: !!inspectorApi()?.on, tool: !!modOpen, clean: cleanView, walk: !!walk, home: homeOpen });
+  aimReqSet(blocked ? null : r.state);
+  if (r.arm && !blocked && !cmtAim) { toggleAim(r.aud, { fromReady: true }); return; }
+  paintCmtAdd();
+  paintIsland();
 }
 /** Зняти приціл шару поточного виду: Esc в оболонці, екран «Задачі», чистий перегляд, інструмент модуля, інспектор, старт проходу. */
 function aimOff() {
+  const had = aimReqDrop();   // M-1: запит, що чекає шар, — теж приціл
   const L = cmtLayer();
   if (L && L.commentMode) L.setCommentMode(false);
-  if (!cmtAim) return;
+  if (!cmtAim) { if (had) { paintCmtAdd(); paintIsland(); } return; }
   cmtAim = false; cmtAimAud = null; cmtTool = null;
   paintCmtAdd();
   paintIsland();
@@ -3926,6 +3985,7 @@ window.__dcFePanel = (ev) => onAgentEvent(ev);
 window.__dcLastToast = () => lastToastKey;
 /* flow-2c: П Т-В21 — адресат озброєного інструмента піна (`null` | 'project' | 'local') і знімок коментарів виду на екрані (панель їх малює з нього). */
 window.__dcCmtAim = () => cmtAim;
+window.__dcAimPending = () => aimReqShown();   // живі тести: запит на приціл, що чекає шар
 window.__dcCmtSnap = () => cmtSnap;
 window.__dcOpenHistory = (id) => openHistory(id);
 window.__dcFvSelect = (sel) => flowView.select(sel);
@@ -3976,6 +4036,7 @@ function cmtViewSwitch() {
   if (cmtView === surface) return;
   const was = cmtView;
   cmtView = surface;
+  aimReqDrop();   // M-1: запит належить виду
   cmtAim = false; cmtAimAud = null; cmtTool = null;   // 0.42: приціл не переходить між видами — старий шар нижче його знімає
   cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset();
   cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news');
@@ -4022,6 +4083,7 @@ function onCommentsEvent(src, m) {
     if (src === 'frame') frameCmtReady = true;
     const L = cmtLayer();
     if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
+    aimReqOnReady();   // M-1: запит, що прийшов раніше за шар, виконується тепер (після того, як стан прицілу прочитано з шару)
     cmtNewsUpdate();
     paintComments();
     if (src === 'frame') cmtPendingApply(); else flowCmtApply();   // шар «Флоу» запізнився за `render`: відкладений показ чекав саме його
@@ -4041,7 +4103,7 @@ function onCommentsEvent(src, m) {
     const L0 = cmtLayer();
     cmtAim = L0 && typeof L0.commentMode === 'boolean' ? L0.commentMode : !!m.on;
     cmtTool = cmtAim && !homeOpen ? readTool(L0) : null;
-    if (!cmtAim) cmtAimAud = null;
+    if (!cmtAim) { cmtAimAud = null; if (aimReq?.taken) aimReqSet(null); }   // M-1: коментар поставлено чи Esc — залишок не повертає приціл (запит, що ЧЕКАЄ шар, чужа «mode» не скасовує)
     paintCmtAdd();
     paintIsland();
   }
@@ -12458,7 +12520,7 @@ document.addEventListener('keydown', (ev) => {
   /* Esc при питанні «Видалити назавжди?» (етап В) знімає лише питання — панель лишається. */
   if (cmtFree && cmtOpen && cmtDelAsk && ev.key === 'Escape') { ev.preventDefault(); closeDelAsk(true); return; }
   if (cmtFree && cmtOpen && cmtReplyDelAsk && ev.key === 'Escape') { ev.preventDefault(); closeReplyDelAsk(true); return; }
-  if (cmtFree && cmtAim && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }   // 0.42: Esc спершу знімає приціл, панель лишається (у полі вводу цього не доходить: `typingIn` вище)
+  if (cmtFree && (cmtAim || aimReqShown()) && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }   // 0.42: Esc спершу знімає приціл, панель лишається (у полі вводу цього не доходить: `typingIn` вище)
   if (cmtFree && cmtOpen && ev.key === 'Escape') { setCommentsOpen(false); return; }
   /* Літера інструмента модуля — ПІСЛЯ літер ядра (`modKeyMap` їх не віддає), лише «Макет»: той самий перемикач, що кнопка. */
   if (cmtFree && !meta && !ev.altKey && !ev.shiftKey) {

@@ -17,7 +17,7 @@ import test from "node:test";
 
 import { VIEW } from "./_spaces-kit.mjs";
 import {
-  openFlowSolo, openFlowWithTeam, readTeamComments as readTeam, resetComments, setupFlowFixture, teardownFlowFixture, waitComment,
+  openFlowSolo, openFlowTwoTasksTeam, openFlowWithTeam, readTeamComments as readTeam, resetComments, setupFlowFixture, teardownFlowFixture, waitComment,
 } from "./_flow-fixture.mjs";
 
 const PORT_BASE = 64800;
@@ -234,5 +234,166 @@ test("6: курсор прицілу — пін адресата (різний �
   await page.keyboard.press("Escape");
   await waitAim(page, false);
   assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+/* ── M-1: натискання до готовності шару не губиться ──
+   Шар «Огляду»/«Флоу» піднімається після `comment-config` й сховища: тримаємо цей маршрут (чекаємо без годинників), тож «шару ще нема» — рівно доти, доки тест не відпустить.
+   Кожен тест — нова сторінка: повторний вхід у вид уже має шар і щілини не дає. */
+const CONFIG = "**/api/comment-config*";
+const holdConfig = async (page) => {
+  let release = () => {};
+  const gate = new Promise((r) => { release = r; });
+  await page.route(CONFIG, async (route) => { await gate; await route.continue().catch(() => {}); });
+  return release;
+};
+const pending = (page) => page.evaluate(() => window.__dcAimPending());
+const pillOn = (page) => page.locator(PILL).getAttribute("aria-pressed");
+const toOverviewHeld = async (page) => {
+  const release = await holdConfig(page);
+  await page.click(MODE("overview"));
+  await page.locator(".cv-card img").first().waitFor();
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
+  return release;
+};
+
+test("7: C до готовності шару «Огляду» — кнопка відповідає одразу, приціл вмикається, щойно шар готовий; курсор — лише з шаром", async () => {
+  const { page } = await openTeam();
+  const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("c");
+  assert.deepEqual(await pending(page), { aim: true, aud: "local" }, "запит чекає");
+  assert.equal(await pillOn(page), "true", "пігулка «Агент» натиснута одразу — без неї людина тисне вдруге й скасовує");
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "шар ще не озброєно");
+  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-aim")), false, "курсор прицілу — лише коли шар є");
+  release();
+  await waitAim(page, true);
+  assert.equal(await pending(page), null);
+  assert.equal(await pillOn(page), "true");
+  assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-aim")), true);
+  await page.keyboard.press("Escape");
+  await waitAim(page, false);
+  assert.equal(await pillOn(page), "false");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("8: те саме натискання вдруге скасовує запит; Esc скасовує; пізніший ready прицілу не вмикає", async () => {
+  const { page } = await openTeam();
+  const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("c");
+  assert.equal(await pillOn(page), "true");
+  await page.keyboard.press("c");
+  assert.equal(await pending(page), null, "другий C скасував");
+  assert.equal(await pillOn(page), "false");
+  await page.keyboard.press("g");
+  assert.equal(await pillOn(page), "true");
+  await page.keyboard.press("Escape");
+  assert.equal(await pending(page), null, "Esc скасував запит");
+  assert.equal(await pillOn(page), "false");
+  release();
+  await page.waitForFunction(() => !!document.querySelector("#canvas .cv-card"), null, { timeout: 8000 });
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "скасований запит приціл не вмикає");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("9: інший адресат замінює запит: C, потім «+» — приціл команди, а не нічого", async () => {
+  const { page } = await openTeam();
+  await page.click('[data-act="comments"]');
+  await page.locator("#cmt-panel").waitFor();
+  const release = await toOverviewHeld(page);
+  const add = page.locator('#cmt-panel .cmt-top [data-act="cmtadd"]');
+  await page.click(PILL);
+  assert.equal(await pillOn(page), "true");
+  assert.equal(await add.getAttribute("aria-pressed"), "false");
+  await add.click();
+  assert.deepEqual(await pending(page), { aim: true, aud: "project" });
+  assert.equal(await add.getAttribute("aria-pressed"), "true", "«+» натиснута одразу");
+  assert.equal(await pillOn(page), "true", "пігулка — той самий приціл, адресат — команда");
+  release();
+  await waitAim(page, true);
+  assert.equal(await add.getAttribute("aria-pressed"), "true", "адресат прицілу — команда");
+  await page.keyboard.press("Escape");
+  await waitAim(page, false);
+  assert.equal(await add.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("10: запит належить виду: перехід у «Флоу» його скидає (кнопка повертається, приціл не вмикається)", async () => {
+  const { page } = await openTeam();
+  const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("c");
+  assert.equal(await pillOn(page), "true");
+  await page.click(MODE("flow"));
+  await page.locator(".fv-stage").waitFor({ timeout: 15000 });
+  assert.equal(await pending(page), null, "інший вид — запит скинуто");
+  assert.equal(await pillOn(page), "false");
+  release();
+  await page.waitForFunction(() => !!window.__dcFlcLayer(), null, { timeout: 15000 });
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("11: запит належить задачі: зміна задачі його скидає", async () => {
+  const page = await openFlowTwoTasksTeam(FLOW, FLOW, { mode: "none" });
+  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
+  await page.click(MODE("layout"));
+  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  const tab = (id) => `#tabs [data-act="tab"][data-val="${id}"]`;
+  await page.click('#tabs [data-act="home"]');
+  await page.click('#tasks-home .th-card[data-id="tb"]');
+  await page.waitForSelector(`${tab("tb")}[aria-current="page"]`, { timeout: 15000 });
+  await page.click(tab("fixture"));
+  await page.waitForSelector(`${tab("fixture")}[aria-current="page"]`, { timeout: 15000 });
+  const release = await holdConfig(page);
+  await page.click(MODE("overview"));
+  await page.locator(".cv-card img").first().waitFor();
+  await focusShell(page);
+  await page.keyboard.press("c");
+  assert.equal(await pillOn(page), "true");
+  await page.click(tab("tb"));
+  await page.waitForSelector(`${tab("tb")}[aria-current="page"]`, { timeout: 15000 });
+  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "false", PILL, { timeout: 8000 });   // кнопка повертається сама (опитування запиту), не лише при перемальовці
+  assert.equal(await pending(page), null);
+  assert.equal(await pillOn(page), "false", "приціл не переходить у нову задачу, навіть очікуваний");
+  release();
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
+  await page.close();
+});
+
+test("12: шар так і не прийшов — кнопка повертається сама (таймер), пізній шар прицілу не вмикає", async () => {
+  const { page } = await openTeam();
+  await page.evaluate(() => { window.__dcAimWaitMs = 700; });
+  const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("c");
+  assert.equal(await pillOn(page), "true");
+  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "false", PILL, { timeout: 4000 });
+  assert.equal(await pending(page), null);
+  assert.equal(await pillOn(page), "false", "кнопку повернув таймер, а не ready");
+  release();
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("13: повільний командний канал (шар приходить за 2,5 с) — запит доживає й вмикає приціл", async () => {
+  const { page } = await openTeam();
+  const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("g");
+  await page.waitForTimeout(2500);
+  assert.equal(await pillOn(page), "true", "через 2,5 с кнопка ще натиснута");
+  release();
+  await waitAim(page, true);
   await page.close();
 });

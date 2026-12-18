@@ -55,6 +55,13 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   a page script or a plain `curl`. This keeps the agents' own tools out of the routes; it is not a wall against a local program that forges browser headers.
   After a restart the page shows a toast «Оновити сторінку» once.
 
+### Виправлено
+- **The press that starts a comment is no longer lost.** C, G, the «Агент» pill and «+» in «Коментарі» did nothing when pressed in the first moments after a switch to
+  «Огляд» or «Флоу», after a change of task, or while the mockup reloaded: the layer that takes the click was not up yet, so the aim looked as if it had gone off by
+  itself. Now the press is remembered and the button shows the aim as on at once; the aim starts the moment the view is ready, and the crosshair on the mockup
+  appears with it. The same key again cancels, Esc cancels, «+» after C asks for the team's aim instead; a change of view, task or space, the inspector, a module tool,
+  «Сховати інтерфейс», the walk of «Флоу» and the «Задачі» screen drop the waiting press. If the view is not ready within 12 seconds the button goes back by itself.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover

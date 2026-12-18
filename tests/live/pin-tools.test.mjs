@@ -79,7 +79,7 @@ test("G вмикає приціл: жодна панель не відкрива
   assert.equal(await cmtShown(page), false, "приціл не відкриває «Коментарі»");
   assert.equal(await page.locator(PILL).getAttribute("aria-pressed"), "true", "пігулка «Агент» притиснута (приціл)");
   assert.equal(await page.locator(COUNTER).getAttribute("aria-pressed"), "false", "лічильник — панель «Агент», не приціл");
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').getAttribute("aria-pressed"), "false", "кнопка «Коментарі» — лише панель, приціл її не тисне");
+  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "макет без командного каналу: кнопки «Коментарі» нема (DВ4), приціл її не показує");
   assert.equal(await frameLayer(page), true, "режим коментатора увімкнено");
   await page.keyboard.press("g");
   await waitAim(page, false);
@@ -176,6 +176,7 @@ test("«Флоу»: клавіші полотна вимкнені, поки п�
   assert.equal(await agentShown(page), false, "Esc знімає приціл; панелей не відкривав і не закриває");
   await page.keyboard.press("Shift+Digit1");                         // клавіші полотна знову діють
   await page.waitForFunction((z) => { const m = new DOMMatrix(getComputedStyle(document.querySelector("#flow-root .fv-world")).transform); return Math.abs(m.a - z) > 0.01; }, zoomed, { timeout: 5000 });
+  await page.evaluate(() => document.activeElement?.blur());          // літери інструментів не діють, поки фокус на елементі поза полотном (`focusOffCanvas`): після ⇧1 фокус лишився на кнопці
   await page.keyboard.press("d");
   await page.waitForFunction(() => document.querySelector('#isl-tools [data-act="fxtool"][data-val="decision"]')?.getAttribute("aria-pressed") === "true");
   await page.keyboard.press("v");
