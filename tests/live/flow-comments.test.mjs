@@ -16,8 +16,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { teamCommentsEntryEnabled, teamCommentsEntryState } from "./_comments-entry.mjs";
 import {
-  armTool, clickAt, closeCommentsPanel, createPinInFlow, flowLayerReady, openCommentsPanel, elementPoint, openFlow, openFlowSolo, openFlowTwoTasks, openFlowTwoTasksTeam, openFlowWithTeam, pinPoint, readComments, readLocalComments, readTeamComments, resetComments, resetTeamComments,
+  armTool, clickAt, closeCommentsPanel, createPinInFlow, flowLayerReady, openCommentsPanel, elementPoint, openFlow, openFlowSolo, openFlowTwoTasksTeam, openFlowWithTeam, pinPoint, readComments, readLocalComments, readTeamComments, resetComments, resetTeamComments,
   setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
 
@@ -30,7 +31,6 @@ const LOCK = "#flow-root .fv-lock-comment";
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const panelOpen = (page) => page.waitForSelector("#cmt-panel:not([hidden])");
-const panelShut = (page) => page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
 
 test.before(async () => { await setupFlowFixture({ portBase: 57100 }); });
 test.after(async () => { await teardownFlowFixture(); });
@@ -61,17 +61,16 @@ test("1: C у «Флоу» (приціл) → клік по кнопці на к
 });
 
 test("2: замок полотна = приціл (0.42): C і пігулка «Агент» озброюють/знімають без панелі, Esc знімає; кнопка «Коментарі» відкриває лише панель", async () => {
-  const page = await openFlow(FLOW);
-  const btn = page.locator('#isl-tools [data-act="comments"]');
+  const page = await openFlowWithTeam(FLOW);                           // LT-1: вхід до «Коментарів» є лише в просторі з командним каналом (DВ4) — тест про нього, тож сервер із командою
   const pill = page.locator('#hud [data-act="askagent"]');
   await flowLayerReady(page);
   assert.equal(await page.locator(LOCK).count(), 0, "до C замка нема");
-  assert.equal(await btn.isDisabled(), false, "кнопка острівця в «Флоу» жива");
+  assert.equal(await teamCommentsEntryEnabled(page), true, "кнопка острівця в «Флоу» жива");
   await page.keyboard.press("c");
   await page.waitForSelector(LOCK);
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), true);
   assert.equal(await pill.getAttribute("aria-pressed"), "true", "пігулка «Агент» натиснута, поки приціл");
-  assert.equal(await btn.getAttribute("aria-pressed"), "false", "кнопка «Коментарі» від прицілу не натискається");
+  assert.equal(await teamCommentsEntryState(page), "idle", "кнопка «Коментарі» від прицілу не натискається");
   assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "C панелі не відкриває");
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false, "озброєно шар «Флоу», а не «Огляду»");
   await page.keyboard.press("c");
@@ -83,17 +82,15 @@ test("2: замок полотна = приціл (0.42): C і пігулка «
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
-  await btn.click();                                                  // «Коментарі» — лише панель: замка нема
-  await panelOpen(page);
+  await openCommentsPanel(page);                                      // «Коментарі» — лише панель: замка нема
   assert.equal(await page.locator(LOCK).count(), 0, "кнопка «Коментарі» приціл не вмикає");
-  await btn.click();
-  await panelShut(page);
+  await closeCommentsPanel(page);
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
 
 test("3: «Макет» → «Флоу» → «Огляд» → «Флоу» → «Макет» при відкритій панелі: приціл не переходить між видами (озброєний лише шар, де його ввімкнули); панель не закривається", async () => {
-  const page = await openFlow(FLOW, { mode: "none" });
+  const page = await openFlowWithTeam(FLOW, { mode: "none" });        // LT-1: панель «Коментарі» (тест про неї) — лише в просторі з командним каналом
   const armed = () => page.evaluate(() => ({
     flow: !!document.querySelector("#flow-root .fv-lock-comment"),
     overview: document.getElementById("canvas").classList.contains("cv-commenting"),
@@ -167,8 +164,8 @@ test("5: дії панелі в «Флоу» діють на шар «Флоу»
 });
 
 test("6: панель коментарів стискає полотно — пін під нею ховається (перемірювання), на місці лишається пін на видимій частині", async () => {
-  resetComments();   // тести ділять сервер: пін з попереднього перехопив би клік по тій самій кнопці
-  const page = await openFlow(FLOW, { seed: [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }] });
+  resetTeamComments();   // тести ділять сервер: пін з попереднього перехопив би клік по тій самій кнопці
+  const page = await openFlowWithTeam(FLOW, { seed: [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }] });   // LT-1: панель — лише з командним каналом; пін лишається агентським (локальним)
   await page.locator('[data-layer-ref="a"]').first().click();
   await settleFlow(page);
   await zoomTo(page, 1);
@@ -201,6 +198,7 @@ test("6: панель коментарів стискає полотно — п�
     return b.left < -1000 || b.right < -1000;
   }, null, { timeout: 5000 });
   await page.close();
+  resetTeamComments();   // LT-1: сервер тепер спільний із командними сценаріями (5, 8, 11…) — локальний пін цього не лишається на їхній кнопці
 });
 
 test("7: той самий коментар у «Макеті»: створений у флоу — знайдений за відбитком на живій сторінці", async () => {
@@ -698,9 +696,9 @@ test("F: панель дій вузла: «Коментар» є на екран
  * спостережуваним ефектом не перевіряється (мутація «без leave» еквівалентна на рівні UI; пін старої задачі лишається в DOM і з `leave`). Тест фіксує те, що видно: після порожньої оболонки
  * коментування знято, панель закрита, помилок нема. Він руйнує сервер двох задач — тому ОСТАННІЙ у файлі. */
 test("G: останню задачу видалено із відкритого «Флоу» (`blankStage`): коментування знято, панель коментарів закрита, помилок нема", async () => {
-  resetComments();
+  resetTeamComments();
   const seed = [{ page: "holovna", target: "[data-testid=subscribe]", text: "Підписка" }];
-  const page = await openFlowTwoTasks(FLOW_TWO, FLOW_TWO, { seedA: seed, seedB: seed });
+  const page = await openFlowTwoTasksTeam(FLOW_TWO, FLOW_TWO, { seedA: seed, seedB: seed });   // LT-1: панель коментарів — лише з командним каналом
   await openCommentsPanel(page);
   await flowLayerReady(page);
   await page.keyboard.press("c");                                       // 0.42: панель — кнопкою, приціл — C; екран «Задачі» знімає обоє

@@ -15,8 +15,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { openTeamComments } from "./_comments-entry.mjs";
 import {
-  flowLayerReady, openFlow, openFlowSolo, openFlowTwoTasks, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
+  flowLayerReady, openFlow, openFlowSolo, openFlowTwoTasks, openFlowWithTeam, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
 } from "./_flow-fixture.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
@@ -47,7 +48,6 @@ const WALK = ".fv-walk";
 const LOCK_WALK = "#flow-root .fv-lock-walk";
 const aim = (page) => page.evaluate(() => window.__dcCmtAim());   // 0.42: приціл коментування (раніше `__dcPinAud`)
 const COUNTER = '#hud [data-island="count"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
-const CMT_BTN = '#isl-tools [data-act="comments"]';
 const sel = (page) => page.evaluate(() => window.__dcFvSelection());
 const bar = (page) => page.locator(WALK).textContent();
 const walkGone = (page) => page.waitForFunction(() => !document.querySelector(".fv-walk") && !document.querySelector("#flow-root .fv-lock-walk"));
@@ -176,7 +176,7 @@ test("шлях менше 3 вузлів — кнопки нема; C під ч�
   const short = await openFlow({ version: 3, flows: [{ id: "f", title: "Коротко", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } }], edges: [{ from: "s", to: "a" }], path: ["s", "a"] }] });
   assert.equal(await short.locator(BTN).count(), 0);
   await short.close();
-  const page = await openFlow(FLOW_DECISION);
+  const page = await openFlowWithTeam(FLOW_DECISION);                                               // LT-1: «Коментарі» є лише в просторі з командним каналом (DВ4)
   await flowLayerReady(page);                                                                       // 0.42: C/G цілять у шар «Флоу»
   await start(page);
   await page.keyboard.press("c");
@@ -184,8 +184,7 @@ test("шлях менше 3 вузлів — кнопки нема; C під ч�
   assert.equal(await aim(page), true, "C озброєно приціл після зупинки проходу");
   assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 1, "замок `comment`, не `walk`");
   assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), true, "C панелі не відкриває");
-  await page.locator(CMT_BTN).click();                                                              // 0.42: панель — кнопкою; приціл вона не знімає
-  await page.waitForSelector("#cmt-panel:not([hidden])");
+  await openTeamComments(page);                                                                     // 0.42: панель — кнопкою; приціл вона не знімає
   assert.equal(await aim(page), true, "панель «Коментарі» приціл не знімає");
   await page.locator(BTN).click();                                                                  // старт під прицілом і з відкритою панеллю
   await page.waitForSelector(`${WALK}:not([hidden])`);

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { runShoot } from "../../bin/shoot.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { openTeamComments, startServerWithTeamChannel, teamCommentsEntryEnabled } from "./_comments-entry.mjs";
 
 const PORT_BASE = 19300;                                   // власна смуга файла: node --test крутить файли паралельно
 /** Сторінка фікстури: досить вмісту, щоб справжній знімок (`runShoot`, крок Т-Б18) не вважався порожнім (поріг байтів зйомки). */
@@ -29,7 +30,10 @@ test.before(async () => {
   execFileSync("git", ["init", "-q"], { cwd: taskDir });
   ({ child: server, url: base, tasksFile } = await startServer(fx.dir, { portBase: PORT_BASE }));
 });
-test.after(async () => { await browser.close(); server.kill(); });
+test.after(async () => { await browser.close(); server.kill(); await teamServer?.close(); });
+/** LT-1: вхід до «Коментарів» є лише в просторі з командним каналом (DВ4), а `server` вище — без нього. Три сценарії про цей вхід (`page0({ team: true })`) ідуть на другий сервер над ТІЄЮ САМОЮ текою задачі; піднімається лениво, один раз. */
+let teamServer = null;
+const teamBase = async () => (teamServer ??= await startServerWithTeamChannel(taskDir, { portBase: PORT_BASE + 50 })).url;
 
 const file = (it, name) => path.join(taskDir, "iterations", it, name);
 const put = (it, name, obj) => writeFileSync(file(it, name), typeof obj === "string" ? obj : JSON.stringify(obj));
@@ -43,12 +47,12 @@ const edit = (id, n, patch = {}) => ({ id, n, kind: "relabel", flow: "a", target
   replies: [], by: "owner", at: "2026-11-28T10:00:00Z", prev: { value: "welcome" }, ...patch });
 const putEdits = (it, edits) => put(it, "flow-edits.json", { version: 1, edits });
 /** Кожен тест починає зі СВІЖОГО стану: flow.json v3, без журналу правок і його службових файлів. */
-const page0 = async ({ edits = null, viewport = { width: 1440, height: 900 } } = {}) => {
+const page0 = async ({ edits = null, viewport = { width: 1440, height: 900 }, team = false } = {}) => {
   put("it1", "flow.json", FLOW_V3());
   for (const n of EDITS) rmSync(file("it1", n), { force: true });
   if (edits) putEdits("it1", edits);
   const page = await browser.newPage({ viewport });
-  await page.goto(`${base}/app/`);
+  await page.goto(`${team ? await teamBase() : base}/app/`);
   await page.waitForFunction(() => { const f = document.getElementById("frame"); return !!(f && f.contentWindow && f.contentWindow.CanvasInspector); }, null, { timeout: 15000 });
   return page;
 };
@@ -191,13 +195,13 @@ test("⌘K: «Панель агента» відкриває й закриває
 /* ═══ Виключність п'яти правих панелей ═══ */
 
 test("виключність: «Агент» ↔ «Коментарі», «Інспектор», історія — відкриття будь-якої закриває решту (у «Макеті»)", async () => {
-  const page = await page0();
+  const page = await page0({ team: true });                                                  // LT-1: «Коментарі» — частина сценарію, їхній вхід є лише з командним каналом
   try {
     const state = () => page.evaluate(() => ({ agent: !document.getElementById("agent-panel").hidden, cmt: !document.getElementById("cmt-panel").hidden,
       hist: !document.getElementById("hist-panel").hidden, insp: document.body.classList.contains("with-insp"), withAgent: document.body.classList.contains("with-agent") }));
     await openPanel(page);
     assert.deepEqual(await state(), { agent: true, cmt: false, hist: false, insp: false, withAgent: true });
-    await page.click('#hud [data-act="comments"]');
+    await openTeamComments(page);
     await page.waitForFunction(() => document.getElementById("agent-panel").hidden);
     assert.deepEqual(await state(), { agent: false, cmt: true, hist: false, insp: false, withAgent: false });
     await page.click(counter);                                                               // агент закриває коментарі
@@ -219,10 +223,10 @@ test("виключність: «Агент» ↔ «Коментарі», «Ін�
 });
 
 test("у «Флоу»: історія відкривається (її вхід більше не лише для «Макета») і виключна з «Агентом»; кнопка коментарів жива (Т-В10b)", async () => {
-  const page = await openFlowMode(page0());
+  const page = await openFlowMode(page0({ team: true }));                                    // LT-1: кнопка «Коментарі» є лише з командним каналом
   try {
     await openPanel(page);
-    assert.equal(await page.locator('#isl-tools [data-act="comments"]').isDisabled(), false);
+    assert.equal(await teamCommentsEntryEnabled(page), true);
     await page.evaluate(() => window.__dcOpenHistory("it1"));
     await page.waitForSelector("#hist-panel:not([hidden])");
     assert.equal(await panelOpen(page), false, "історія закрила агента");
@@ -799,14 +803,15 @@ test("Б17a-10d. «Не прибирати» (I-11): прибрали елеме
 const tool = (v) => `#isl-tools [data-act="fxtool"][data-val="${v}"]`;
 
 test("Б17a-11. острівець «Флоу»: порядок [пігулка лічильник] | V S D A | … | C | баг; назви й підказки з i18n", async () => {
-  const page = await openFlowMode(page0());
+  const page = await openFlowMode(page0({ team: true }));                                    // LT-1: у порядку є «C» (кнопка «Коментарі») — лише з командним каналом
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#hud button[data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
     assert.deepEqual(order.filter((x) => x !== "comments" && x !== "askagent:local" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
     assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("agent") === order.indexOf("askagent:local") + 1 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пігулка лічильник] | V H S D A | C | баг: ${order}`);
     for (const [v, key] of [["select", "fxToolSelect"], ["hand", "fgToolHand"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
-      assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want);
+      /* LT-1: з e7919ce0 `aria-label` — назва БЕЗ клавіші (клавішу читає `aria-keyshortcuts`, інакше читач скаже її двічі; `nameFor` в `island.js`); сама клавіша — в підказці ДС нижче. Раніше цей рядок не доходив: сценарій падав на порядку острівця. */
+      assert.equal(await page.locator(tool(v)).getAttribute("aria-label"), want.replace(/ · \S{1,3}$/u, ""));
       const tip = await page.locator(tool(v)).evaluate((b) => [b.getAttribute("data-tip"), b.getAttribute("data-tip-kbd")].filter(Boolean).join(" · "));
       assert.equal(tip, want, "підказка ДС: назва й клавіша (data-tip + data-tip-kbd) дають той самий рядок");
       assert.equal(await page.locator(tool(v)).getAttribute("title"), null, "native title нема: дві підказки разом не бувають");
