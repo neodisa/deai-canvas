@@ -259,6 +259,14 @@ test("7: лупа → #cmt-q; пошук #1 → один командний ря
   assert.equal(await rowsN(page), 0);
   await page.fill("#cmt-q", "");
   await until(async () => (await rowsN(page)) === 2, "7/14");
+  /* LT-1b: число на вході = відкриті КОМАНДНІ коментарі знімка; змінюється, коли один закрито чи додано (піни агента не рахуються — сценарій 3). Знімок підсуваємо знову, як вище. */
+  const withCount = (snap, want, what) => until(async () => { await fromFrame(frame, snap); await pause(150); return (await teamCommentsCount(page)) === want; }, what);
+  await withCount(team, "2", "7/count-2");
+  const closedOne = { ...team, comments: [team.comments[0], { ...team.comments[1], status: "resolved" }] };
+  await withCount(closedOne, "1", "7/count-1-after-resolve");
+  const addedOne = { ...team, comments: [...team.comments, { id: "t3", n: 3, text: "Третій командний", author: "Колега", status: "open", scope: "current", _aud: "project" }] };
+  await withCount(addedOne, "3", "7/count-3-after-add");
+  await withCount(team, "2", "7/count-back");
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator("#cmt-q").count()) === 0, "7/16");
   assert.equal(await panelOpen(page), true, "Esc у полі пошуку закрив панель");
@@ -466,7 +474,7 @@ test("22: M-1 — рамка пішла на чужий origin: картки з�
     window.addEventListener("message", (e) => {
       if (e.data !== "forge") return;
       parent.postMessage({ type: "dc-comments", ev: "ready" }, "*");
-      parent.postMessage({ type: "dc-comments", ev: "change", snapshot: { iteration: "1", comments: [{ id: "f", n: 99, text: "foreign-origin", status: "open", scope: "current" }] } }, "*");
+      parent.postMessage({ type: "dc-comments", ev: "change", snapshot: { iteration: "1", comments: [{ id: "f", n: 99, text: "foreign-origin", status: "open", scope: "current", _aud: "project" }] } }, "*");
     });</script>` }));
   await frame.evaluate(() => { location.href = "http://other.test/x"; });
   await until(async () => (await cardTexts(page)).length === 0);

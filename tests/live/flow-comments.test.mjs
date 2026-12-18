@@ -729,7 +729,7 @@ test("без командного каналу клавіша C у «Флоу» 
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), true);
   assert.equal(await page.locator("#agent-panel").isVisible(), false, "0.42: приціл «Агент» не відкриває");
   assert.equal(await page.locator("#cmt-panel").isVisible(), false);
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "кнопки «Коментарі» без команди нема");
+  assert.equal(await teamCommentsEntryState(page), null, "кнопки «Коментарі» без команди нема");
   await page.locator('[data-layer-ref="a"]').first().click();
   await settleFlow(page);
   await clickAt(page, await elementPoint(page, "a", SUBSCRIBE));

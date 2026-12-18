@@ -1162,6 +1162,44 @@ test("29: рядки, як в оболонці: ↓/↑ ходять між ря
   assert.deepEqual(o.outside, []);
 });
 
+/* LT-1b: межа джерела посилок рамки в ПРЕВʼЮ (`onMessage` в `ext-comments.js`: `ev.source` — наша рамка, `ev.origin` — наш origin). Підроблена картка
+   командна (`_aud: "project"`) і з номером, тож панель її ПОКАЗАЛА б, якби посилку прийнято: інакше відсутність рядка нічого не доводить (контроль — справжній знімок). */
+test("30: посилка не від нашої рамки чи з чужого origin панель превʼю не змінює (source і origin)", async (t) => {
+  const env = await boot(t, { port: 28000 });
+  await seed(env, SEED);
+  const o = await openPreview(env, t);
+  const { page } = o;
+  await openPanel(page);
+  await until(async () => (await rows(page)).length === 2, "рядки першої сторінки");
+  const forged = (text) => ({ iteration: "1", comments: [{ id: "forged-" + text, n: 98, text, author: "Підробка", status: "open", scope: "current", _aud: "project", ts: "19.11.2026 12:00" }] });
+  const has = async (text) => (await rows(page)).some((r) => r.text === text);
+  // контроль: та сама посилка від РАМКИ доходить (інакше відсутність рядка нижче нічого не доводила б)
+  await o.frame.evaluate((sn) => parent.postMessage({ type: "dc-comments", ev: "change", snapshot: sn }, location.origin), forged("from-frame"));
+  await until(() => has("from-frame"), "контрольна посилка від рамки");
+  // 1) від самого вікна оболонки (source — не рамка, origin — наш): ігнорується
+  await page.evaluate((sn) => window.postMessage({ type: "dc-comments", ev: "change", snapshot: sn }, "*"), forged("from-shell"));
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await sleep(300);
+  assert.equal(await has("from-shell"), false, "посилка від вікна оболонки потрапила в панель превʼю");
+  // 2) рамка пішла на чужий origin: її власна посилка (source збігається, origin ні) ігнорується; рядки старої сторінки скинуто
+  await o.ctx.route("http://other.test/**", (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: `<!DOCTYPE html><title>x</title><script>
+    window.addEventListener("message", (e) => {
+      if (e.data !== "forge") return;
+      const snap = ${JSON.stringify(forged("foreign-origin"))};
+      parent.postMessage({ type: "dc-comments", ev: "ready" }, "*");
+      parent.postMessage({ type: "dc-comments", ev: "change", snapshot: snap }, "*");
+    });</script>` }));
+  await page.evaluate(() => { document.getElementById("frame").contentWindow.location.assign("http://other.test/x"); });
+  await until(async () => (await rows(page)).length === 0, "рядки скинуто, коли рамка пішла на чужий origin");
+  await page.evaluate(() => document.getElementById("frame").contentWindow.postMessage("forge", "*"));
+  await sleep(500);
+  assert.equal(await has("foreign-origin"), false, "посилка з чужого origin потрапила в панель превʼю");
+  assert.equal((await rows(page)).length, 0);
+  // сторінку `other.test` віддає розтяжка тесту, а не мережа: з лічильника «запитів за межі машини» її прибираємо
+  for (const list of [o.outside, OUTSIDE]) for (let i = list.length - 1; i >= 0; i--) if (list[i].startsWith("http://other.test/")) list.splice(i, 1);
+  assert.deepEqual(o.errors, []);
+});
+
 test("99: ізоляція — жодного запиту за межі машини, справжній ~/.deai не зачеплено", () => {
   assert.deepEqual(OUTSIDE, [], `запити за межі машини:\n${OUTSIDE.join("\n")}`);
   guardRealDeai();
