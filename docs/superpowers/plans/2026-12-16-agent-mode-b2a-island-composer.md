@@ -39,7 +39,7 @@
 - **An external agent in the same task is a warning, not a block.** The outline says «disabled with a reason»; the code of stage A treats it as a warning (tooltip and accessible name, the button works). This plan keeps the code's behaviour for both buttons. A runtime that is not ready is different: the end-cap stays visible, its click opens the agent where the runtime card shows the reason (`action: "open"`), because `agent.send` has no disabled state and its `attrs` are static.
 - **Icons.** The outline put the icons `dockpanel` and `dockisland` into B3; the head buttons of the composer need them now, so Task 1 adds both through the generator (`bin/icons-set.mjs`, `node bin/icons.mjs`). `pick` stays in B3.
 - **One place at a time.** One answer to «is the agent visible, and where» (`agentAt`: `island`, `panel` or none). Opening one place closes the other (the node goes at once; the closing section fades empty, no sequential 480 ms), and the island composer closes the same neighbours as `openAgent` (modules tool, history, the right panels). The island composer exists only where «Тут» does (`agmAllowed`, not Home, not the clean view); `agentSync` closes it elsewhere. A change of task or space closes it too; the text is kept in the drafts of the controller.
-- **Drafts have ONE owner and ONE rule.** `agent-drafts.js` is a pure module (injected storage, timer; no `window`) that the controller calls and the painter never does: `set`, `sendStart`, `sent`, `sendFailed`, `abort`, `get`, `flush`, `drop`. At the start of a send the text that goes leaves the memory AND the storage at once, before the request, with no paint needed; while it is in flight only what is typed after it is a draft; a failure merges the lost text FIRST and what was typed after it (into the living controller of that task through `prefill`, else into the stored draft), never writes over. Storage writes wait 300 ms and are flushed on `pagehide`, on dispose and before a send; a window shorter than that can lose its last keystrokes on a crash (named, accepted). The draft is per tab (`sessionStorage`, up to 20000 characters, silent on a storage failure, gone after a send); a duplicated tab starts with a copy and the two copies then live apart. A table test drives the module through every moment (send then close before the next frame; change of task during a send; a reset with an empty field; a reload in each of them); in none of them does a sent text come back. No dot on the pill: its dots already mean something.
+- **Drafts have ONE owner and ONE rule.** `agent-drafts.js` is a pure module (injected storage, timer; no `window`) that the controller calls and the painter never does: `set`, `sendStart`, `sent`, `sendFailed`, `abort`, `get`, `flush`, `drop`. At the start of a send the text that goes leaves the memory AND the storage at once, before the request, with no paint needed; while it is in flight only what is typed after it is a draft; a failure merges the lost text FIRST and what was typed after it (into the living controller of that task through `prefill`, else into the stored draft), never writes over. Storage writes wait 300 ms and are flushed on `pagehide`, on dispose and before a send; a window shorter than that can lose its last keystrokes on a crash (named, accepted). The draft is per tab (`sessionStorage`, up to 20000 characters, silent on a storage failure, gone after a send); a duplicated tab starts with a copy and the two copies then live apart. A table test drives the module through every moment (send then close before the next frame; change of task during a send; a reset with an empty field; a reload in each of them); in none of them does a sent text come back. A random test with fixed seeds (`agent-drafts-fuzz`) checks the same rule, plus «no text twice» and «an unsent text is never lost», over random orders of events with and without overlapping sends of one task. No dot on the pill: its dots already mean something.
 - **Language switch.** `remountIfLangChanged` carries the open top section over (the composer is in it) the way it carries the tools node, and `switchLang` relabels the group and the field IN PLACE (`relabelComposer`, same node) and repaints the parts. Node tests are source-level; live test 13 looks at the label, the text, the focus and the identity of the field (not run).
 - **Order of paint.** A change of the composer's visibility (runtime back, place changed, panel tab changed) repaints the capsule's end-cap in the same frame (`agmSyncCap` after every frame and after a move; `paintIslandAgent` memorises the visibility it drew with). `composerVisibleOf` and `sendsOnScreen` (pure, in `composer-host.js`) say what is on the screen; a node test counts the sends over every combination: exactly one.
 - **The caret** keeps its place counted from the END of the text when a program writes the value (a sent beginning disappears, what was typed after it stays where it was typed); the memo of the painter is filled by the first build, so the first repaint writes nothing again.
@@ -62,7 +62,7 @@
 | `app/app.js`, `app/agent-mode.js` | the single `composerEl`; the painter wiring; open, close, move, remember; the end-cap act; the Esc ladder; the tooltips; drafts; `canCompose`, `queuedTurn`, `noText`, `sendError`, `onSendError`, `onLostText` in the controller |
 | `app/ds-island.js`, `app/island-host.js`, `app/ds-tooltip.js`, `app/tooltip.js`, `app/i18n.js` | `agent.counter` and `.ds-island__counter` go; `put` moves a connected node; the top section survives a language switch; `env.skip` of the DS tooltip; the general tooltip skips `.agc-cmp`; the uk and en strings |
 | `docs/superpowers/plans/` (A3 and B1) | Appendix A of both: the repointed rows |
-| `tests/` | new: `ds-composer`, `agent-place`, `agent-drafts`, `island-send-model`, `composer-host`, `composer-one-node`, `click-lock`, `ds-island-put`, `island-host-top`, `agent-island-wiring` (+ `_send-rows.mjs`); changed: see the tasks. Live: `tests/live/agent-island-composer.test.mjs` (new), `_island-pill.mjs` (new helper), the kits and 16 retargeted live files (Task 3) |
+| `tests/` | new: `ds-composer`, `agent-place`, `agent-drafts`, `agent-drafts-flow`, `agent-drafts-fuzz`, `island-send-model`, `composer-host`, `composer-one-node`, `click-lock`, `ds-island-put`, `island-host-top`, `agent-island-wiring` (+ `_send-rows.mjs`); changed: see the tasks. Live: `tests/live/agent-island-composer.test.mjs` (new), `_island-pill.mjs` (new helper), the kits and 16 retargeted live files (Task 3) |
 | release prep | `CHANGELOG.md` (`## [Unreleased]`) |
 
 ## Task 0: Pre-flight
@@ -1034,13 +1034,12 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
 PL=docs/superpowers/plans
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a3-ui.md > "$MUT/a3-mutate.py"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
-python3 -B "$MUT/a3-mutate.py" --anchors views-chip-text-uncapped
 python3 -B "$MUT/a3-mutate.py" views-chip-text-uncapped
 python3 -B "$MUT/b1-mutate.py" --anchors chip-pin-lost
 python3 -B "$MUT/b1-mutate.py" chip-pin-lost
 ```
 
-Expected: `bad anchors: 0` for every call; every row `killed` (2 rows here: 1 of A3, 1 of B1). A survivor means a missing test: add it.
+Expected: no `BAD-ANCHOR` line (the script of B1 also ends its `--anchors` calls with `bad anchors: 0`; the script of A3 has no anchors mode, its run says `BAD-ANCHOR` for a missing anchor); every row `killed` (2 rows here: 1 of A3, 1 of B1). A survivor means a missing test: add it.
 
 - [ ] **Step 7: Commit**
 
@@ -1749,11 +1748,10 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
 PL=docs/superpowers/plans
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a3-ui.md > "$MUT/a3-mutate.py"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
-python3 -B "$MUT/a3-mutate.py" --anchors views-external-tip-missing views-queue-waitingfor-ignored
 python3 -B "$MUT/a3-mutate.py" views-external-tip-missing views-queue-waitingfor-ignored
 ```
 
-Expected: `bad anchors: 0` for every call; every row `killed` (2 rows here: 2 of A3, 0 of B1). A survivor means a missing test: add it.
+Expected: no `BAD-ANCHOR` line (the script of B1 also ends its `--anchors` calls with `bad anchors: 0`; the script of A3 has no anchors mode, its run says `BAD-ANCHOR` for a missing anchor); every row `killed` (2 rows here: 2 of A3, 0 of B1). A survivor means a missing test: add it.
 
 - [ ] **Step 7: Commit**
 
@@ -4911,7 +4909,7 @@ python3 -B "$MUT/b1-mutate.py" --anchors send-allows-add-or-count tally-count-bo
 python3 -B "$MUT/b1-mutate.py" send-allows-add-or-count tally-count-box-lost tally-sync-bypassed
 ```
 
-Expected: `bad anchors: 0` for every call; every row `killed` (3 rows here: 0 of A3, 3 of B1). A survivor means a missing test: add it.
+Expected: no `BAD-ANCHOR` line (the script of B1 also ends its `--anchors` calls with `bad anchors: 0`; the script of A3 has no anchors mode, its run says `BAD-ANCHOR` for a missing anchor); every row `killed` (3 rows here: 0 of A3, 3 of B1). A survivor means a missing test: add it.
 
 - [ ] **Step 8: Commit**
 
@@ -4922,7 +4920,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Task 4: One composer node and ONE FIELD: host, painter, open, close, move, remember, drafts, errors
 
-**Files:** Create `app/agent-drafts.js`, `app/composer-host.js`, `tests/agent-drafts.test.mjs`, `tests/agent-island-wiring.test.mjs`, `tests/composer-host.test.mjs`, `tests/composer-one-node.test.mjs`, `tests/ds-island-put.test.mjs`, `tests/island-host-top.test.mjs`; modify `app/agent-mode.css`, `app/agent-mode.js`, `app/agent-views.js`, `app/app.js`, `app/ds-composer.js`, `app/ds-island.js`, `app/ds-tooltip.js`, `app/i18n.js`, `app/island-host.js`, `app/tooltip.js`, `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`, `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`, `tests/agent-mode-drop.test.mjs`, `tests/agent-mode.test.mjs`, `tests/agent-views.test.mjs`, `tests/comment-aim-wiring.test.mjs`, `tests/ds-composer.test.mjs`, `tests/ds-tooltip.test.mjs`, `tests/island-b1-wiring.test.mjs`, `tests/live/_agent-kit.mjs`, `tests/live/_island-pill.mjs`, `tests/live/_spaces-kit.mjs`, `tests/tooltip.test.mjs`. **Size:** L. **Dedicated reviewer:** YES.
+**Files:** Create `app/agent-drafts.js`, `app/composer-host.js`, `tests/agent-drafts-flow.test.mjs`, `tests/agent-drafts-fuzz.test.mjs`, `tests/agent-drafts.test.mjs`, `tests/agent-island-wiring.test.mjs`, `tests/composer-host.test.mjs`, `tests/composer-one-node.test.mjs`, `tests/ds-island-put.test.mjs`, `tests/island-host-top.test.mjs`; modify `app/agent-mode.css`, `app/agent-mode.js`, `app/agent-views.js`, `app/app.js`, `app/ds-composer.js`, `app/ds-island.js`, `app/ds-tooltip.js`, `app/i18n.js`, `app/island-host.js`, `app/tooltip.js`, `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`, `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`, `tests/agent-mode-drop.test.mjs`, `tests/agent-mode.test.mjs`, `tests/agent-views.test.mjs`, `tests/comment-aim-wiring.test.mjs`, `tests/ds-composer.test.mjs`, `tests/ds-tooltip.test.mjs`, `tests/island-b1-wiring.test.mjs`, `tests/live/_agent-kit.mjs`, `tests/live/_island-pill.mjs`, `tests/live/_spaces-kit.mjs`, `tests/tooltip.test.mjs`. **Size:** L. **Dedicated reviewer:** YES.
 
 `composerEl` is created once and lives for the whole page: it stands under the chat in the agent panel, or in the top section of the island, and it is MOVED between them (`moveInto`, which uses `moveBefore` where the browser has it), never copied. Everything that belonged to the field moves with it: the listeners (click, reply field, Enter in an empty field, IME, menu toggle) are bound on `composerEl`, and the click of the panel host skips what lies inside it, so nothing is dispatched twice.
 
@@ -4932,13 +4930,15 @@ The pill (`toggleAgent`, one answer `agentAt`): open anywhere, it closes and the
 
 **Drafts** (the table of moments drives this task: build `agent-drafts.js` and its table test first). The controller owns them: `setText`, `prefill`, a queue cancel that brings text back, `sendStart` before the request, `sent` / `abort` after it, `dispose` flushes; at creation the controller takes its text from `drafts.get(key)` itself. The page only creates the store over `sessionStorage` (silent when it is not there), flushes it on `pagehide`, drops the draft of a deleted task and, when a send that began in a controller that is gone fails, merges the lost text (`agmLostText`: into the living controller of the same task through `prefill`, else `sendFailed`). The painter (`agmPaintComposer`) and `agmDrop` never touch drafts.
 
+**Sends in flight (K-4, F-1).** Every send is tracked by its own text: `sendStart(key, text)` adds it to the task's list of sends in flight, `sent(key, text)` and `abort(key, text)` remove only that one, and `set(key, text, own)` strips only the caller's OWN text (the controller keeps it in `flying`) from the field, wherever it stands (`withoutSent`: a text that came back from a failed send lies BEFORE it). A slow send of a dropped controller and the send of a new controller of the same task therefore never release or strip each other, and a failure that brings text back (`abort` before `onLostText`) never has it cut. `tests/agent-drafts-fuzz.test.mjs` drives the real module and the real controller with a fake client, storage and timers over fixed seeds (300 per variant, 0.9 s): type, send, success, failure, controller drop, change of task and back, timers, reload, with and without overlapping sends. Its oracle, after every action: a sent text never comes back in a field or in storage; a text in flight is not in storage; no text appears twice; an unsent text is never lost. Each bug has a row that the table, the flow test or the random test kills.
+
 **Errors of a send (K-2).** The controller keeps `sendError` (set when a send or a retry fails, cleared by the next edit or the next send) and `composerParts` puts its sentence into the note line (`role="alert"`) in both places; the chat line of stage A stops showing it (`st.error` is cleared for a send, but not for the dead token), so the sentence stands in one place. Rows and tests of stage A that read the chat line for a send failure are repointed. `onSendError` lets the page raise a toast with the same sentence when no composer is visible. `cancelled` gets its own sentence; every server reason and a network failure map to a sentence in uk and en, never a raw code. An external agent that appears or goes now repaints the head as well (`["head", "composer"]`), so the tooltip of the end-cap does not go stale.
 
 The DS tooltips: the composer, wherever it stands, is served by ONE DS tooltip (`mountTooltips(composerEl)`); the island's tooltip skips it (`env.skip`), the general tooltip skips `.agc-cmp`; never two at once, in the panel and above the island, menus in the top layer included. The tools row keeps the focus when it is repainted (`writeKeepFocus`, pinned by a test).
 
 `setIslandTop` of B1 puts a node that is already connected elsewhere with `moveBefore` where the browser has it (own test `ds-island-put`, three rows).
 
-**Rows of the older tables that this task takes the anchor from** (A3: `mode-send-skips-chat-create`, `mode-send-failure-loses-text`, `mode-external-flag-ignored`, `mode-composer-when-not-ready`, `views-updating-unmapped`, `app-draft-saved-while-sending`, `app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-draft-not-saved`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`, `app-composer-repaint-closes-menu`; B1: `legacy-takes-island`, `app-ds-tips-not-mounted`, `app-ds-tips-on-document`, and the two live rows `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted`). The four rows of A3 that were live-only (`app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`) get a node killer in `agent-island-wiring.test.mjs`, so they are killed here without a browser.
+**Rows of the older tables that this task takes the anchor from** (A3: `mode-text-not-cleared`, `mode-clears-text-typed-meanwhile`, `mode-send-keeps-sent-prefix` (the lines that guard against lost and doubled text: the sent beginning leaves the field through `withoutSent` now), `mode-send-skips-chat-create`, `mode-send-failure-loses-text`, `mode-external-flag-ignored`, `mode-composer-when-not-ready`, `views-updating-unmapped`, `app-draft-saved-while-sending`, `app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-draft-not-saved`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`, `app-composer-repaint-closes-menu`; B1: `legacy-takes-island`, `app-ds-tips-not-mounted`, `app-ds-tips-on-document`, and the two live rows `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted`). The four rows of A3 that were live-only (`app-draft-kept-after-task-delete`, `app-draft-not-restored`, `app-focus-menu-not-restored`, `app-composing-not-reset-on-host-replace`) get a node killer in `agent-island-wiring.test.mjs`, so they are killed here without a browser.
 
 **Also in this task:** a change of the composer's visibility repaints the end-cap in the same frame (`composerVisibleOf`, `sendsOnScreen`, `agmSyncCap`), the language switch relabels the group and the field in place (`relabelComposer`) and repaints the parts, the first build fills the painter's memo (`prime`), and the caret keeps its place counted from the end of the text.
 
@@ -4952,7 +4952,7 @@ Create `tests/agent-drafts.test.mjs`:
 // Чернетки композера: один власник (чистий модуль) і таблиця МОМЕНТІВ. Ніде надісланий текст не повертається зі сховища, а пізня невдала відправка не пише поверх новішої чернетки.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDrafts, DRAFT_MAX, DRAFT_PREFIX, DRAFT_WAIT_MS } from "../app/agent-drafts.js";
+import { createDrafts, DRAFT_MAX, DRAFT_PREFIX, DRAFT_WAIT_MS, withoutSent } from "../app/agent-drafts.js";
 
 const K = "s1|t1";
 const mkStore = (seed = {}) => { const m = new Map(Object.entries(seed)); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } }; };
@@ -4969,8 +4969,8 @@ test("таблиця моментів: надісланий текст не по
     ["відправка, далі закриття до наступного кадру", (d) => { d.set(K, "abc"); d.flush(); d.sendStart(K, "abc"); }, ""],
     ["відправка, поле порожніє, скид контролера з порожнім полем", (d) => { d.set(K, "abc"); d.flush(); d.sendStart(K, "abc"); d.set(K, ""); d.flush(); }, ""],
     ["відправка, зміна задачі посеред відправки (контролер скинуто, відповідь іще не прийшла)", (d) => { d.set(K, "abc"); d.sendStart(K, "abc"); d.flush(); }, ""],
-    ["відправка вдалась", (d) => { d.set(K, "abc"); d.sendStart(K, "abc"); d.sent(K); d.set(K, ""); d.flush(); }, ""],
-    ["відправка, поки йшла — дописане лишається, надіслане ні", (d) => { d.set(K, "abc"); d.flush(); d.sendStart(K, "abc"); d.set(K, "abc xyz"); d.flush(); }, "xyz"],
+    ["відправка вдалась", (d) => { d.set(K, "abc"); d.sendStart(K, "abc"); d.sent(K, "abc"); d.set(K, ""); d.flush(); }, ""],
+    ["відправка, поки йшла — дописане лишається, надіслане ні", (d) => { d.set(K, "abc"); d.flush(); d.sendStart(K, "abc"); d.set(K, "abc xyz", "abc"); d.flush(); }, "xyz"],
     ["відправка без відкладеного запису до неї (правка й відправка в межах 300 мс)", (d) => { d.set(K, "abc"); d.sendStart(K, "abc"); }, ""],
   ];
   for (const [name, run, want] of rows) {
@@ -4993,8 +4993,9 @@ test("відправка прибирає чернетку зі сховища �
 test("невдала відправка: втрачений текст зливається З ПОЧАТКУ, дописане за ним (abc падає, поки набирають xyz)", () => {
   const { d, store } = make();
   d.set(K, "abc"); d.sendStart(K, "abc");
-  d.set(K, "abc xyz");                         // у полі лишалося відправлюване й дописане
+  d.set(K, "abc xyz", "abc");                  // у полі лишалося відправлюване й дописане
   assert.equal(d.get(K), "xyz");
+  d.abort(K, "abc");                           // «у дорозі» знімається ДО зливання (F-1), саме зливання не чіпає інших відправок
   assert.equal(d.sendFailed(K, "abc"), "abc\nxyz");
   assert.equal(d.get(K), "abc\nxyz");
   assert.equal(inStore(store), "abc\nxyz", "у сховищі теж, одразу");
@@ -5020,9 +5021,9 @@ test("пізня невдача не пише поверх новішої чер
 test("контролер живий і відправка не вдалась: abort знімає «відправлюване», поле авторитетне", () => {
   const { d } = make();
   d.set(K, "abc"); d.sendStart(K, "abc");
-  d.abort(K);
-  d.set(K, "abc");
-  assert.equal(d.get(K), "abc", "без abort чернеткою став би порожній залишок");
+  d.abort(K, "abc");
+  d.set(K, "abc", "abc");
+  assert.equal(d.get(K), "abc", "відправку знято: поле з її текстом — це вже звичайна чернетка, а не «відправлюване»");
 });
 
 test("запис у сховище відкладений на 300 мс; flush пише одразу; перезавантаження до запису губить лише набране в цьому вікні", () => {
@@ -5062,6 +5063,241 @@ test("ключі окремі: задача А не бачить чернетк�
   d.drop("s1|a");
   assert.equal(d.get("s1|a"), ""); assert.equal(store.m.has(DRAFT_PREFIX + "s1|a"), false);
   assert.equal(reload(store).get("s1|b"), "B");
+});
+
+test("F-1: відправка не вдалась, а контролер тієї ж задачі вже інший і живий — текст, що вертається, не зрізається, коли чернетка ще мала «у дорозі»", () => {
+  const { d } = make();
+  d.set(K, "old"); d.sendStart(K, "old");                  // відправка знятого контролера
+  d.set(K, "new"); d.sendStart(K, "new");                  // новий контролер тієї ж задачі відправляє своє
+  d.abort(K, "old");                                       // старе не вдалось: «у дорозі» знімається ДО того, як текст вертається в поле
+  d.set(K, "old\nnew more", "new");                        // `prefill` лягає ПЕРЕД відправлюваним: воно не на початку
+  assert.equal(d.get(K), "old\nmore", "відправлюване знято де б воно не стояло, втрачене лишилось");
+});
+
+test("K-4: дві відправки однієї задачі в дорозі мають кожна свою охорону: відповідь на першу не знімає охорони з другої", () => {
+  const { d, store } = make();
+  d.set(K, "one"); d.sendStart(K, "one");                  // повільна відправка знятого контролера
+  d.set(K, "two"); d.sendStart(K, "two");                  // нова відправка нового
+  d.sent(K, "one");                                        // відповідь на першу
+  d.set(K, "two more", "two");                             // друга ще в дорозі: її текст у чернетку не потрапляє
+  d.flush();
+  assert.equal(d.get(K), "more"); assert.equal(inStore(store), "more");
+  d.abort(K, "two");
+  d.set(K, "two more", "two");                             // охорони нема: поле з її текстом тепер звичайна чернетка
+  assert.equal(d.get(K), "two more");
+  d.abort(K, "nothing here");                              // чужого й неіснуючого «у дорозі» abort не чіпає
+});
+
+test("текст поля без відправленого шматка: де б він не стояв; нема входження чи порожнє — текст як є; кінцеві пробіли не лишаються", () => {
+  assert.equal(withoutSent("abc xyz", "abc"), "xyz");
+  assert.equal(withoutSent("back\nabc xyz", "abc"), "back\nxyz");
+  assert.equal(withoutSent("back\nabc", "abc"), "back");
+  assert.equal(withoutSent("abc", "abc"), "");
+  assert.equal(withoutSent("other", "abc"), "other");
+  assert.equal(withoutSent("abc", ""), "abc");
+  assert.equal(withoutSent("  abc \n", ""), "  abc \n", "нічого не відправлялось (торець без тексту): поле не чіпаємо, навіть пробіли");
+});
+```
+
+Create `tests/agent-drafts-flow.test.mjs`:
+
+```javascript
+// Чернетки й контролер: дві відправки однієї задачі в дорозі (повільна знятого контролера й нова), пізня невдача (F-1) і відповідь на першу (K-4). Справжні `agent-drafts.js`
+// і `agent-mode.js` над підробним клієнтом, відправка якого висить, доки тест її не вирішить.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setLang } from "../app/i18n.js";
+import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
+import { createAgentMode } from "../app/agent-mode.js";
+
+setLang("en");
+const tick = () => new Promise((r) => setImmediate(r));
+const mkStore = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } }; };
+
+/** Клієнт: усе, крім `send`, відповідає одразу; `send` висить у `waits`. */
+function slowClient() {
+  const waits = [];
+  const client = {
+    machineGet: async () => ({ state: "ready", ready: true }),
+    machinePost: async (p, b) => (p === "way" ? { way: b.way } : {}),
+    taskGet: async (t, p) => (p === "chats" ? { chats: [{ id: "c1" }], current: "c1", way: "inside" } : { pending: ["p1"], turns: [] }),
+    taskPost: (t, p, b) => (p === "send" ? new Promise((res, rej) => { waits.push({ text: b.text, res, rej }); }) : Promise.resolve(p === "chat" ? { chat: { id: "c1" } } : {})),
+    stream: () => () => {},
+  };
+  return { client, waits };
+}
+const mk = (client, extra) => createAgentMode({ client, task: "a", space: "S", key: "S|a", sleep: async () => {}, ...extra });
+const fail = (w) => { const e = new Error("x"); e.code = "busy"; w.rej(e); };
+
+test("F-1: відправка знятого контролера не вдалась, а контролер тієї ж задачі вже новий і сам відправляє — втрачений текст лягає в його поле перед відправлюваним, ніщо не губиться", async () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const { client, waits } = slowClient();
+  let living = null;
+  const lost = (text) => { if (living) living.prefill(text); else drafts.sendFailed("S|a", text); };   // те, що робить сторінка (`agmLostText`)
+  const old = mk(client, { drafts, onLostText: lost });
+  await old.init(); old.setText("old");
+  const p1 = old.act("send"); await tick(); old.dispose();
+  living = mk(client, { drafts, onLostText: lost });
+  await living.init(); living.setText("new");
+  const p2 = living.act("send"); await tick();
+  assert.equal(waits.length, 2, "обидві відправки в дорозі");
+  living.setText("new more");
+  fail(waits[0]); await p1;                                                    // стара не вдалась
+  assert.equal(living.state.text, "old\nnew more", "втрачений текст — ПЕРЕД відправлюваним");
+  drafts.flush();
+  assert.equal(store.m.get(DRAFT_PREFIX + "S|a"), "old\nmore", "у сховищі втрачене й дописане, відправлюваного нема");
+  waits[1].res({}); await p2;                                                  // нова вдалась
+  assert.equal(living.state.text, "old\nmore", "відправлене зникло з поля, де б воно не стояло");
+  drafts.flush();
+  assert.equal(store.m.get(DRAFT_PREFIX + "S|a"), "old\nmore");
+});
+
+test("K-4: відповідь на першу з двох відправок однієї задачі не знімає охорони з другої", async () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const { client, waits } = slowClient();
+  const old = mk(client, { drafts });
+  await old.init(); old.setText("one");
+  const p1 = old.act("send"); await tick(); old.dispose();
+  const cur = mk(client, { drafts });
+  await cur.init(); cur.setText("two");
+  const p2 = cur.act("send"); await tick();
+  waits[0].res({}); await p1;                                                  // перша вдалась
+  cur.setText("two more"); drafts.flush();
+  assert.equal(store.m.get(DRAFT_PREFIX + "S|a"), "more", "друга ще в дорозі: її текст у сховищі не лежить");
+  waits[1].res({}); await p2;
+  assert.equal(cur.state.text, "more");
+});
+```
+
+Create `tests/agent-drafts-fuzz.test.mjs`:
+
+```javascript
+// Випадковий тест чернеток: справжній `agent-drafts.js` і справжній контролер над підробними клієнтом, сховищем і таймерами (чистий, без DOM, фіксовані зерна, швидкий).
+// Дії в довільному порядку: набір, відправка, успіх, збій, закриття контролера (скид), зміна задачі й повернення, таймер відкладеного запису, перезавантаження.
+// ОРАКУЛ (перевіряється після КОЖНОЇ дії):
+//   1 надісланий (вдало) текст не повертається ні в полі, ні у сховищі;
+//   2 текст, що відправляється (запит у дорозі), у сховищі не лежить;
+//   3 жодного тексту двічі (ні в полі, ні у сховищі);
+//   4 неотправлений текст не губиться (його видно в полі чи в чернетці своєї задачі).
+// Два варіанти: відправки однієї задачі НЕ перекриваються, і перекриваються (повільна відправка знятого контролера й нова відправка нового).
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createDrafts } from "../app/agent-drafts.js";
+import { createAgentMode } from "../app/agent-mode.js";
+
+const imm = () => new Promise((r) => setImmediate(r));
+const settle = async () => { for (let i = 0; i < 6; i++) await imm(); };
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+const toks = (s) => (String(s).match(/t\d+/g) || []);
+
+async function run(seed, steps, { overlap }) {
+  const R = rng(seed);
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  let timers = [];
+  const mkDrafts = () => createDrafts({ storage, setTimer: (f) => { const h = { f }; timers.push(h); return h; }, clearTimer: (h) => { timers = timers.filter((x) => x !== h); } });
+  let drafts = mkDrafts();
+  let reqs = [];   // {id, task, text, toks, state:'wait'|'ok'|'fail'|'dead', res, rej}
+  let nid = 0, ntok = 0;
+  const client = {
+    machineGet: async () => ({ state: "ready", ready: true }),
+    machinePost: async (p, b) => (p === "way" ? { way: b.way } : {}),
+    taskGet: async (t, p) => (p === "chats" ? { chats: [{ id: "c1" }], current: "c1", way: "inside" } : { pending: ["p1"], turns: [] }),
+    taskPost: (t, p, b) => {
+      if (p !== "send") return Promise.resolve(p === "chat" ? { chat: { id: "c1" } } : {});
+      return new Promise((res, rej) => { reqs.push({ id: nid++, task: t, text: b.text, toks: toks(b.text), state: "wait", res, rej }); });
+    },
+    stream: () => () => {},
+  };
+  let agm = null;
+  const log = [];
+  const KEY = (t) => `S|${t}`;
+  const lost = (key, text) => { if (agm && agm.key === key) agm.prefill(text); else drafts.sendFailed(key, text); };
+  const ensure = async (t) => {
+    if (agm && agm.key !== KEY(t)) drop();
+    if (agm) return;
+    const key = KEY(t);
+    agm = createAgentMode({ client, task: t, space: "S", key, sleep: async () => {}, drafts, onLostText: (text) => lost(key, text) });
+    await agm.init(); await settle();
+  };
+  const drop = () => { if (agm) { agm.dispose(); agm = null; } };
+  const visible = (t) => (agm && agm.key === KEY(t) ? agm.state.text : drafts.get(KEY(t)));
+  const stored = (t) => store.get(`dc-agm-draft:${KEY(t)}`) ?? "";
+  const tasks = ["A", "B"];
+  let cur = "A";
+  await ensure(cur);
+  const allTypedFor = new Map();   // token -> task
+  const fail = (msg) => { throw new Error(`seed ${seed}: ${msg}\n` + log.join("\n")); };
+
+  const check = (phase) => {
+    for (const t of tasks) {
+      const vis = visible(t), sto = stored(t);
+      const vt = toks(vis), st = toks(sto);
+      for (const r of reqs) if (r.task === t) {
+        if (r.state === "dead") continue;
+        if (r.state === "ok") for (const k of r.toks) { if (vt.includes(k)) fail(`${phase}: sent token ${k} (req ${r.id}) back in visible(${t})="${vis}"`); if (st.includes(k)) fail(`${phase}: sent token ${k} back in storage(${t})="${sto}"`); }
+        if (r.state === "wait") for (const k of r.toks) { if (st.includes(k)) fail(`${phase}: in-flight token ${k} in storage(${t})="${sto}"`); }
+      }
+      // duplicates
+      const seen = new Set(); for (const k of vt) { if (seen.has(k)) fail(`${phase}: dup ${k} in visible(${t})="${vis}"`); seen.add(k); }
+      const seen2 = new Set(); for (const k of st) { if (seen2.has(k)) fail(`${phase}: dup ${k} in storage(${t})="${sto}"`); seen2.add(k); }
+    }
+    // loss
+    for (const [k, t] of allTypedFor) {
+      const rs = reqs.filter((r) => r.toks.includes(k));
+      const vis = toks(visible(t));
+      if (rs.some((r) => r.state === "ok" || r.state === "dead")) continue;
+      if (rs.some((r) => r.state === "wait")) continue;
+      if (!vis.includes(k)) fail(`${phase}: token ${k} (task ${t}) lost; visible="${visible(t)}" storage="${stored(t)}"; reqs=${JSON.stringify(rs.map((r) => [r.id, r.state]))}`);
+    }
+  };
+  const ops = ["type", "type", "type", "send", "ok", "failr", "close", "change", "back", "tick", "reload"];
+  for (let i = 0; i < steps; i++) {
+    const op = ops[Math.floor(R() * ops.length)];
+    if (op === "type") {
+      if (!agm) { log.push("type(skip: no controller)"); continue; }
+      const k = `t${ntok++}`; allTypedFor.set(k, cur);
+      agm.setText(agm.state.text ? `${agm.state.text} ${k}` : k); log.push(`type ${k} @${cur}`);
+    } else if (op === "send") {
+      if (!agm) continue;
+      if (!overlap && reqs.some((r) => r.state === "wait" && r.task === cur)) { log.push("send(skip: one in flight)"); continue; }
+      log.push(`send @${cur} text="${agm.state.text}"`);
+      agm.act("send").catch(() => {}); await settle();
+    } else if (op === "ok" || op === "failr") {
+      const w = reqs.filter((r) => r.state === "wait"); if (!w.length) continue;
+      const r = w[Math.floor(R() * w.length)];
+      log.push(`${op === "ok" ? "success" : "failure"} req${r.id} ${r.task} [${r.toks}]`);
+      if (op === "ok") { r.state = "ok"; r.res({}); } else { r.state = "fail"; const e = new Error("x"); e.code = "busy"; r.rej(e); }
+      await settle();
+    } else if (op === "close") { log.push("close(drop controller)"); drop(); }
+    else if (op === "change") { cur = cur === "A" ? "B" : "A"; log.push(`change -> ${cur}`); await ensure(cur); }
+    else if (op === "back") { log.push(`ensure ${cur}`); await ensure(cur); }
+    else if (op === "tick") { log.push("timers"); const ts = timers; timers = []; ts.forEach((h) => h.f()); }
+    else if (op === "reload") {
+      log.push("reload"); drafts.flush(); for (const r of reqs) if (r.state === "wait") r.state = "dead";
+      drop(); drafts = mkDrafts(); reqs = reqs.filter((r) => r.state !== "wait" || true);
+      await ensure(cur);
+    }
+    check(`after ${op}`);
+  }
+}
+
+
+const SEEDS = 300, STEPS = 40;
+async function many(overlap) {
+  const bad = [];
+  for (let seed = 1; seed <= SEEDS; seed++) {
+    try { await run(seed, STEPS, { overlap }); } catch (e) { bad.push(e.message.split("\n").slice(0, 12).join("\n")); }
+  }
+  return bad;
+}
+test("випадкові порядки подій: відправки однієї задачі не перекриваються — 0 збоїв оракула", async () => {
+  const bad = await many(false);
+  assert.equal(bad.length, 0, `${bad.length} із ${SEEDS} зерен; перший збій:\n${bad[0] ?? ""}`);
+});
+test("випадкові порядки подій: відправки однієї задачі ПЕРЕКРИВАЮТЬСЯ — 0 збоїв оракула", async () => {
+  const bad = await many(true);
+  assert.equal(bad.length, 0, `${bad.length} із ${SEEDS} зерен; перший збій:\n${bad[0] ?? ""}`);
 });
 ```
 
@@ -6379,10 +6615,10 @@ test("legacyTarget: елемент усередині .island чи композ�
 - [ ] **Step 2: Run them and see them fail**
 
 ```bash
-node --test tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected (measured on the replay of this plan): `# fail 35` (`# pass 66`). A new test file that cannot import its module counts as one failure.
+Expected (measured on the replay of this plan): `# fail 37` (`# pass 66`). A new test file that cannot import its module counts as one failure.
 
 - [ ] **Step 3: Implement**
 
@@ -6395,11 +6631,12 @@ Create `app/agent-drafts.js`:
  *
  * Правило: текст, що ВІДПРАВЛЯЄТЬСЯ, зникає з памʼяті ТА зі сховища в мить `sendStart`, до запиту. Тому в жоден момент (закриття до наступного кадру,
  * зміна задачі посеред відправки, скид із порожнім полем, перезавантаження) надісланий текст не повертається з `sessionStorage` і не йде вдруге.
- *   set(key, text)        текст поля (правка). Поки відправка йде, у чернетку потрапляє лише дописане після відправлюваного.
- *   sendStart(key, text)  відправка починається: чернетка зникає тут і тепер (памʼять, сховище, відкладений запис).
- *   sent(key)             відправка вдалась: пропозиція «відправлюване» знімається, чернетка лишається тим, що дописано.
- *   sendFailed(key, text) відправка не вдалась, а живого контролера цієї задачі нема: втрачений текст зливається З ПОЧАТКУ, дописане — за ним.
- *   abort(key)            відправка не вдалась, контролер живий: поле й так має весь текст, лишається зняти «відправлюване».
+ *   set(key, text, own)   текст поля (правка). `own` — текст СВОЄЇ відправки в дорозі (контролер знає лише її): з початку тексту знімається саме він, і в чернетку
+ *                         потрапляє лише дописане після нього. Чужі відправки в дорозі (знятого контролера тієї ж задачі) поле не стосуються.
+ *   sendStart(key, text)  відправка починається: чернетка зникає тут і тепер (памʼять, сховище, відкладений запис); текст стає «у дорозі».
+ *   sent(key, text)       ця відправка вдалась: знімається ЛИШЕ її «у дорозі» (відповідь на першу не знімає охорони з другої); чернетка лишається тим, що дописано.
+ *   abort(key, text)      ця відправка не вдалась (контролер живий чи знятий): знімається ЛИШЕ її «у дорозі»; зливання — `sendFailed`, або поле контролера, що живий.
+ *   sendFailed(key, text) відправка не вдалась, а живого контролера цієї задачі нема: втрачений текст зливається З ПОЧАТКУ, дописане — за ним (ЛИШЕ злиття, «у дорозі» знімає `abort`).
  *   get(key)              поточна чернетка (памʼять, далі сховище).
  *   flush()               відкладені записи — у сховище (`pagehide`, скид контролера, перед відправкою).
  *   drop(key)             задачу видалено: чернетки нема ніде.
@@ -6413,9 +6650,21 @@ export const DRAFT_WAIT_MS = 300;
 const keyOf = (key) => `${DRAFT_PREFIX}${String(key)}`;
 const clean = (s) => String(s ?? "");
 
+/**
+ * Текст поля без відправленого шматка: поле = [повернутий із зупиненої черги чи втрачений текст] + відправлюване + дописане, тож відправлюване стоїть НЕ обовʼязково
+ * на початку. Знімається його перше входження разом із пробілами, що за ним; нема входження — текст як є.
+ */
+export function withoutSent(text, sent) {
+  const t = clean(text), own = clean(sent);
+  const i = own === "" ? -1 : t.indexOf(own);
+  if (i < 0) return t;
+  const before = t.slice(0, i), after = t.slice(i + own.length).replace(/^\s+/, "");
+  return after === "" ? before.replace(/\s+$/, "") : before + after;
+}
+
 export function createDrafts({ storage = null, wait = DRAFT_WAIT_MS, setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) } = {}) {
   const mem = new Map();        // ключ → чернетка (авторитет, поки сторінка жива)
-  const inflight = new Map();   // ключ → текст, що відправляється
+  const inflight = new Map();   // ключ → тексти, що відправляються (відправок однієї задачі в дорозі може бути кілька: знятого контролера й нового)
   const pending = new Set();    // ключі, чий запис у сховище відкладено
   let timer = null;
 
@@ -6435,35 +6684,37 @@ export function createDrafts({ storage = null, wait = DRAFT_WAIT_MS, setTimer = 
     pending.add(key);
     if (timer === null) timer = setTimer(() => { timer = null; flush(); }, wait);
   };
-  const rest = (key, text) => {                // поле = відправлюване + дописане: чернеткою стає лише дописане
-    const sent = inflight.get(key);
-    return sent && text.startsWith(sent) ? text.slice(sent.length).replace(/^\s+/, "") : text;
+  const flying = (key, text) => (inflight.get(key) ?? []).includes(text);
+  const release = (key, text) => {            // знімає одну своя «у дорозі»; чужі лишаються
+    const l = inflight.get(key); if (!l) return;
+    const i = l.indexOf(text); if (i >= 0) l.splice(i, 1);
+    if (l.length === 0) inflight.delete(key);
   };
+  const rest = (key, text, own) => (own && own !== "" && flying(key, own) ? withoutSent(text, own) : text);   // поле = відправлюване + дописане: чернеткою стає дописане
 
   return {
-    set(key, text) {
-      const v = rest(key, clean(text));
+    set(key, text, own = "") {
+      const v = rest(key, clean(text), own);
       mem.set(key, v);
       later(key);
     },
     sendStart(key, text) {
       const t = clean(text);
       if (t.trim() === "") return;
-      inflight.set(key, t);
-      mem.set(key, rest(key, mem.get(key) ?? t));   // відправлюване виходить із чернетки; дописане вже набране лишається
+      inflight.set(key, [...(inflight.get(key) ?? []), t]);
+      mem.set(key, rest(key, mem.get(key) ?? t, t));   // відправлюване виходить із чернетки; дописане вже набране лишається
       settle(key);                                   // зі сховища — одразу, до запиту
     },
-    sent(key) { inflight.delete(key); later(key); },
+    sent(key, text) { release(key, clean(text)); later(key); },
     sendFailed(key, text) {
       const lost = clean(text);
-      inflight.delete(key);
       const now = mem.get(key) ?? this.get(key);
       const merged = now.trim() === "" ? lost : lost.trim() === "" ? now : `${lost}\n${now}`;
       mem.set(key, merged);
       settle(key);
       return merged;
     },
-    abort(key) { inflight.delete(key); },
+    abort(key, text) { release(key, clean(text)); },
     get(key) {
       if (mem.has(key)) return mem.get(key);
       if (!storage) return "";
@@ -6516,7 +6767,7 @@ Replace with:
 // Синк після ходу (AI-коміт, GitLab, дашборд) робить СЕРВЕР для задачі ходу: тут його не викликаємо, інакше він пройшов би двічі.
 import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
 import { answersComplete } from "./agent-answers.js";
-import { createDrafts } from "./agent-drafts.js";
+import { createDrafts, withoutSent } from "./agent-drafts.js";
 import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
@@ -6555,6 +6806,7 @@ export function createAgentMode({
     tab: "chat", counts: {}, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
   let disposed = false;
+  let flying = "";   // текст ЦІЄЇ відправки в дорозі (контролер шле одну за раз; відправки знятого контролера тієї ж задачі — не його)
 ```
 
 **Edit 150: `app/agent-mode.js`**
@@ -6648,13 +6900,13 @@ Replace with:
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
     /** Текст поля. Нова правка знімає помилку відправки з рядка-примітки композера (вона жила до наступної правки чи відправки). */
-    setText(v) { st.text = String(v || ""); if (key) drafts.set(key, st.text); if (st.sendError) { st.sendError = null; changed(["composer"]); } },
+    setText(v) { st.text = String(v || ""); if (key) drafts.set(key, st.text, flying); if (st.sendError) { st.sendError = null; changed(["composer"]); } },
     /** Текст, що повернувся з зупиненої черги («Зупинити й оновити»): лягає в поле ПЕРЕД тим, що вже набрано. */
     prefill(text) {
       const s = String(text || "");
       if (!s.trim()) return;
       st.text = st.text.trim() ? `${s}\n${st.text}` : s;
-      if (key) drafts.set(key, st.text);
+      if (key) drafts.set(key, st.text, flying);
       changed(["composer"]);
     },
     setCounts(c) { st.counts = c || {}; },
@@ -6805,19 +7057,20 @@ Replace with:
       case "send": case "retry": {
         if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });
         const text = name === "send" ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
-        if (key && text.trim() !== "") drafts.sendStart(key, text);                   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
+        if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         try {
           await ensureChat();
           if (!st.stop) await openStream();
           await client.taskPost(task, "send", { text, chat: st.chatId });
         } catch (e) {
           if (text.trim() === "") throw e;
+          if (key) { drafts.abort(key, text); flying = ""; }                                  // «у дорозі» знімається ДО зливання: інакше чернетка зрізала б текст, що вертається (F-1)
           if (disposed) { try { onLostText(text); } catch { /* не валить контролер */ } }   // задачу змінили, поки відправка йшла: текст зливає хазяїн (у живий контролер тієї ж задачі чи в чернетку), тут його не пишемо
-          else if (key) { drafts.abort(key); drafts.set(key, st.text); }                              // контролер живий: поле й так має весь текст
+          else if (key) { drafts.set(key, st.text); }                              // контролер живий: поле й так має весь текст
           throw e;
         }
-        if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\s+/, "");   // відправлене зникає з поля; дописане за час запиту лишається (без провідних пробілів)
-        if (key && text.trim() !== "") { drafts.sent(key); if (!disposed) drafts.set(key, st.text); }
+        if (name === "send") st.text = withoutSent(st.text, text);   // відправлене зникає з поля; дописане за час запиту лишається (без провідних пробілів)
+        if (key && text.trim() !== "") { drafts.sent(key, text); flying = ""; if (!disposed) drafts.set(key, st.text); }
         await loadBatch().catch(swallow);   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
         break;
       }
@@ -8482,7 +8735,7 @@ Replace with:
     'live-poll-in-outside': ('app/agent-mode.js', 'if (disposed || dead || st.way !== "inside" || !st.loaded || now() - st.polledAt', 'if (disposed || dead || !st.loaded || now() - st.polledAt', L('26')),
     'app-gate-implicit-space': ('app/app.js', "return !!currentTaskId && !!sp && !!sp.path && mode3() === 'layout';", "return !!currentTaskId && mode3() === 'layout';", L('28')),
     'app-draft-not-restored': ('app/agent-mode.js', 'text: key ? drafts.get(key) : "",', 'text: "",', U('agent-mode')),
-    'app-draft-not-saved': ('app/agent-mode.js', 'st.text = String(v || ""); if (key) drafts.set(key, st.text);', 'st.text = String(v || "");', U('agent-mode')),
+    'app-draft-not-saved': ('app/agent-mode.js', 'st.text = String(v || ""); if (key) drafts.set(key, st.text, flying);', 'st.text = String(v || "");', U('agent-mode')),
     'app-focus-head-not-restored': ('app/app.js', "  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }\n  agmRefocus(fk);\n", "  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }\n", L('19')),
     'app-focus-menu-not-restored': ('app/app.js', '  agmRefocus(fk);\n}\n/** Клавіатурний фокус переживає', '}\n/** Клавіатурний фокус переживає', U('agent-island-wiring')),
     'app-composing-not-reset-on-drop': ('app/app.js', "  agmComposing = false;\n  if (agm) agm.dispose();", "  if (agm) agm.dispose();", U('agent-mode-drop')),
@@ -8670,7 +8923,7 @@ Replace with:
 | `live-poll-in-outside` | `app/agent-mode.js` | `if (disposed //// dead //// st.way !== "inside" //// !st.loaded //// no…` | live `agent-mode.test.mjs` (`^26:`) |
 | `app-gate-implicit-space` | `app/app.js` | `return !!currentTaskId && !!sp && !!sp.path && mode3() === 'layout';` | live `agent-mode.test.mjs` (`^28:`) |
 | `app-draft-not-restored` | `app/agent-mode.js` | `text: key ? drafts.get(key) : "",` | `agent-mode.test.mjs` |
-| `app-draft-not-saved` | `app/agent-mode.js` | `st.text = String(v \|\| ""); if (key) drafts.set(key, st.text);` | `agent-mode.test.mjs` |
+| `app-draft-not-saved` | `app/agent-mode.js` | `st.text = String(v \|\| ""); if (key) drafts.set(key, st.text, fl...` | `agent-mode.test.mjs` |
 | `app-focus-head-not-restored` | `app/app.js` | `  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }   agmRefo…` | live `agent-mode.test.mjs` (`^19:`) |
 | `app-focus-menu-not-restored` | `app/app.js` | `  agmRefocus(fk); } /** Клавіатурний фокус переживає` | `agent-island-wiring.test.mjs` |
 | `app-composing-not-reset-on-drop` | `app/app.js` | `  agmComposing = false;   if (agm) agm.dispose();` | `agent-mode-drop.test.mjs` (a node test, no browser: the live test 21 depends on time when only this guard is removed) |
@@ -8827,19 +9080,188 @@ Replace with:
 ```
 
 
+**Edit 216: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
+
+Find (exactly once):
+
+```markdown
+    'mode-streams-while-not-ready': ('app/agent-mode.js', 'st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }', 'st.way === "inside" && st.chatId && !st.stop && !st.opening) openStream(fresh); }', U('agent-mode')),
+    'mode-send-skips-chat-create': ('app/agent-mode.js', '          await ensureChat();\n          if (!st.stop) await openStream();', '          if (!st.stop) await openStream();', U('agent-mode')),
+    'mode-chat-id-is-the-row': ('app/agent-mode.js', 'st.chatId = r.chat.id;', 'st.chatId = r.chat;', U('agent-mode')),
+    'mode-text-not-cleared': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', '', U('agent-mode')),
+    'mode-error-swallowed': ('app/agent-mode.js', 'st.error = (e && e.code) || "error";', 'st.error = null;', U('agent-mode')),
+    'mode-way-keeps-stream': ('app/agent-mode.js', 'else closeStream();', 'else {}', U('agent-mode')),
+    'mode-turn-no-reload': ('app/agent-mode.js', 'new Set(["turn", "reset", "history"])', 'new Set(["reset", "history"])', U('agent-mode')),
+```
+
+Replace with:
+
+```markdown
+    'mode-streams-while-not-ready': ('app/agent-mode.js', 'st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }', 'st.way === "inside" && st.chatId && !st.stop && !st.opening) openStream(fresh); }', U('agent-mode')),
+    'mode-send-skips-chat-create': ('app/agent-mode.js', '          await ensureChat();\n          if (!st.stop) await openStream();', '          if (!st.stop) await openStream();', U('agent-mode')),
+    'mode-chat-id-is-the-row': ('app/agent-mode.js', 'st.chatId = r.chat.id;', 'st.chatId = r.chat;', U('agent-mode')),
+    'mode-text-not-cleared': ('app/agent-mode.js', 'st.text = withoutSent(st.text, text);', 'void 0;', U('agent-mode')),
+    'mode-error-swallowed': ('app/agent-mode.js', 'st.error = (e && e.code) || "error";', 'st.error = null;', U('agent-mode')),
+    'mode-way-keeps-stream': ('app/agent-mode.js', 'else closeStream();', 'else {}', U('agent-mode')),
+    'mode-turn-no-reload': ('app/agent-mode.js', 'new Set(["turn", "reset", "history"])', 'new Set(["reset", "history"])', U('agent-mode')),
+```
+
+**Edit 217: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
+
+Find (exactly once):
+
+```markdown
+    'segment-badge-never': ('app/ds-segment.js', '(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")', '""', U('ds-segment')),
+    'mode-key-ignored': ('app/agent-mode.js', '!!ctl && ctl.key !== key', '!!ctl && false', U('agent-mode')),
+    'mode-load-serial': ('app/agent-mode.js', 'const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);', 'const chats = (await Promise.allSettled([client.taskGet(task, "chats")]))[0];\n    const batch = (await Promise.allSettled([client.taskGet(task, "batch")]))[0];', U('agent-mode')),
+    'mode-clears-text-typed-meanwhile': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send") st.text = "";', U('agent-mode')),
+    'mode-init-no-retry': ('app/agent-mode.js', 'for (let i = 0; i < INIT_TRIES && !disposed; i++) {', 'for (let i = 0; i < 1 && !disposed; i++) {', U('agent-mode')),
+    'mode-load-failure-not-flagged': ('app/agent-mode.js', '          st.loadFailed = true;\n          changed();', '          changed();', U('agent-mode')),
+    'mode-recheck-no-reload': ('app/agent-mode.js', 'if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed = !(await load(false)); } finally { st.loading = false; } }', '', U('agent-mode')),
+```
+
+Replace with:
+
+```markdown
+    'segment-badge-never': ('app/ds-segment.js', '(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")', '""', U('ds-segment')),
+    'mode-key-ignored': ('app/agent-mode.js', '!!ctl && ctl.key !== key', '!!ctl && false', U('agent-mode')),
+    'mode-load-serial': ('app/agent-mode.js', 'const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);', 'const chats = (await Promise.allSettled([client.taskGet(task, "chats")]))[0];\n    const batch = (await Promise.allSettled([client.taskGet(task, "batch")]))[0];', U('agent-mode')),
+    'mode-clears-text-typed-meanwhile': ('app/agent-mode.js', 'st.text = withoutSent(st.text, text);', 'st.text = "";', U('agent-mode')),
+    'mode-init-no-retry': ('app/agent-mode.js', 'for (let i = 0; i < INIT_TRIES && !disposed; i++) {', 'for (let i = 0; i < 1 && !disposed; i++) {', U('agent-mode')),
+    'mode-load-failure-not-flagged': ('app/agent-mode.js', '          st.loadFailed = true;\n          changed();', '          changed();', U('agent-mode')),
+    'mode-recheck-no-reload': ('app/agent-mode.js', 'if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed = !(await load(false)); } finally { st.loading = false; } }', '', U('agent-mode')),
+```
+
+**Edit 218: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
+
+Find (exactly once):
+
+```markdown
+    'mode-way-batch-fail-keeps-stream': ('app/agent-mode.js', '        await loadBatch().catch(swallow);\n        if (st.way === "inside") baseline();', '        await loadBatch();\n        if (st.way === "inside") baseline();', U('agent-mode')),
+    'mode-restart-twice': ('app/agent-mode.js', 'if (!id || opening.has(id)) break;', 'if (!id) break;', U('agent-mode')),
+    'mode-restart-fail-marks-opened': ('app/agent-mode.js', '        opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', '        openedChats.add(id); opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', U('agent-mode')),
+    'mode-send-keeps-sent-prefix': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send" && st.text === text) st.text = "";', U('agent-mode')),
+    'mode-load-waits-for-runtime': ('app/agent-mode.js', 'if (withRuntime) startRuntime();', 'if (withRuntime) await client.machineGet("runtime").then((v) => { if (v) st.runtime = v; }, () => {});', U('agent-mode')),
+    'mode-lead-before-load': ('app/agent-mode.js', 'leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),', 'leadHTML: () => (true ? waysHTML({ way: st.way }) : ""),', U('agent-mode')),
+    'mode-late-runtime-no-stream': ('app/agent-mode.js', 'st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); changed();', 'st.runtime = v; noteSeam(); reopenIfClosed(); changed();', U('agent-mode')),
+```
+
+Replace with:
+
+```markdown
+    'mode-way-batch-fail-keeps-stream': ('app/agent-mode.js', '        await loadBatch().catch(swallow);\n        if (st.way === "inside") baseline();', '        await loadBatch();\n        if (st.way === "inside") baseline();', U('agent-mode')),
+    'mode-restart-twice': ('app/agent-mode.js', 'if (!id || opening.has(id)) break;', 'if (!id) break;', U('agent-mode')),
+    'mode-restart-fail-marks-opened': ('app/agent-mode.js', '        opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', '        openedChats.add(id); opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', U('agent-mode')),
+    'mode-send-keeps-sent-prefix': ('app/agent-mode.js', 'st.text = withoutSent(st.text, text);', 'st.text = st.text === text ? "" : st.text;', U('agent-mode')),
+    'mode-load-waits-for-runtime': ('app/agent-mode.js', 'if (withRuntime) startRuntime();', 'if (withRuntime) await client.machineGet("runtime").then((v) => { if (v) st.runtime = v; }, () => {});', U('agent-mode')),
+    'mode-lead-before-load': ('app/agent-mode.js', 'leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),', 'leadHTML: () => (true ? waysHTML({ way: st.way }) : ""),', U('agent-mode')),
+    'mode-late-runtime-no-stream': ('app/agent-mode.js', 'st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); changed();', 'st.runtime = v; noteSeam(); reopenIfClosed(); changed();', U('agent-mode')),
+```
+
+**Edit 219: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
+
+Find (exactly once):
+
+```markdown
+| `mode-streams-while-not-ready` | `app/agent-mode.js` | `st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening)…` | `agent-mode.test.mjs` |
+| `mode-send-skips-chat-create` | `app/agent-mode.js` | `          await ensureChat();           if (!st.stop) await openStr...` | `agent-mode.test.mjs` |
+| `mode-chat-id-is-the-row` | `app/agent-mode.js` | `st.chatId = r.chat.id;` | `agent-mode.test.mjs` |
+| `mode-text-not-cleared` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
+| `mode-error-swallowed` | `app/agent-mode.js` | `st.error = (e && e.code) //// "error";` | `agent-mode.test.mjs` |
+| `mode-way-keeps-stream` | `app/agent-mode.js` | `else closeStream();` | `agent-mode.test.mjs` |
+| `mode-turn-no-reload` | `app/agent-mode.js` | `new Set(["turn", "reset", "history"])` | `agent-mode.test.mjs` |
+```
+
+Replace with:
+
+```markdown
+| `mode-streams-while-not-ready` | `app/agent-mode.js` | `st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening)…` | `agent-mode.test.mjs` |
+| `mode-send-skips-chat-create` | `app/agent-mode.js` | `          await ensureChat();           if (!st.stop) await openStr...` | `agent-mode.test.mjs` |
+| `mode-chat-id-is-the-row` | `app/agent-mode.js` | `st.chatId = r.chat.id;` | `agent-mode.test.mjs` |
+| `mode-text-not-cleared` | `app/agent-mode.js` | `st.text = withoutSent(st.text, text);` | `agent-mode.test.mjs` |
+| `mode-error-swallowed` | `app/agent-mode.js` | `st.error = (e && e.code) //// "error";` | `agent-mode.test.mjs` |
+| `mode-way-keeps-stream` | `app/agent-mode.js` | `else closeStream();` | `agent-mode.test.mjs` |
+| `mode-turn-no-reload` | `app/agent-mode.js` | `new Set(["turn", "reset", "history"])` | `agent-mode.test.mjs` |
+```
+
+**Edit 220: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
+
+Find (exactly once):
+
+```markdown
+| `segment-badge-never` | `app/ds-segment.js` | `(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")` | `ds-segment.test.mjs` |
+| `mode-key-ignored` | `app/agent-mode.js` | `!!ctl && ctl.key !== key` | `agent-mode.test.mjs` |
+| `mode-load-serial` | `app/agent-mode.js` | `const [chats, batch] = await Promise.allSettled([client.taskGet(task, "…` | `agent-mode.test.mjs` |
+| `mode-clears-text-typed-meanwhile` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
+| `mode-init-no-retry` | `app/agent-mode.js` | `for (let i = 0; i < INIT_TRIES && !disposed; i++) {` | `agent-mode.test.mjs` |
+| `mode-load-failure-not-flagged` | `app/agent-mode.js` | `          st.loadFailed = true;           changed();` | `agent-mode.test.mjs` |
+| `mode-recheck-no-reload` | `app/agent-mode.js` | `if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed…` | `agent-mode.test.mjs` |
+```
+
+Replace with:
+
+```markdown
+| `segment-badge-never` | `app/ds-segment.js` | `(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")` | `ds-segment.test.mjs` |
+| `mode-key-ignored` | `app/agent-mode.js` | `!!ctl && ctl.key !== key` | `agent-mode.test.mjs` |
+| `mode-load-serial` | `app/agent-mode.js` | `const [chats, batch] = await Promise.allSettled([client.taskGet(task, "…` | `agent-mode.test.mjs` |
+| `mode-clears-text-typed-meanwhile` | `app/agent-mode.js` | `st.text = withoutSent(st.text, text);` | `agent-mode.test.mjs` |
+| `mode-init-no-retry` | `app/agent-mode.js` | `for (let i = 0; i < INIT_TRIES && !disposed; i++) {` | `agent-mode.test.mjs` |
+| `mode-load-failure-not-flagged` | `app/agent-mode.js` | `          st.loadFailed = true;           changed();` | `agent-mode.test.mjs` |
+| `mode-recheck-no-reload` | `app/agent-mode.js` | `if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed…` | `agent-mode.test.mjs` |
+```
+
+**Edit 221: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
+
+Find (exactly once):
+
+```markdown
+| `mode-way-batch-fail-keeps-stream` | `app/agent-mode.js` | `        await loadBatch().catch(swallow);         if (st.way === "insid…` | `agent-mode.test.mjs` |
+| `mode-restart-twice` | `app/agent-mode.js` | `if (!id //// opening.has(id)) break;` | `agent-mode.test.mjs` |
+| `mode-restart-fail-marks-opened` | `app/agent-mode.js` | `        opening.add(id);         try { await client.taskPost(task, "cha…` | `agent-mode.test.mjs` |
+| `mode-send-keeps-sent-prefix` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
+| `mode-load-waits-for-runtime` | `app/agent-mode.js` | `if (withRuntime) startRuntime();` | `agent-mode.test.mjs` |
+| `mode-lead-before-load` | `app/agent-mode.js` | `leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),` | `agent-mode.test.mjs` |
+| `mode-late-runtime-no-stream` | `app/agent-mode.js` | `st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); chan…` | `agent-mode.test.mjs` |
+```
+
+Replace with:
+
+```markdown
+| `mode-way-batch-fail-keeps-stream` | `app/agent-mode.js` | `        await loadBatch().catch(swallow);         if (st.way === "insid…` | `agent-mode.test.mjs` |
+| `mode-restart-twice` | `app/agent-mode.js` | `if (!id //// opening.has(id)) break;` | `agent-mode.test.mjs` |
+| `mode-restart-fail-marks-opened` | `app/agent-mode.js` | `        opening.add(id);         try { await client.taskPost(task, "cha…` | `agent-mode.test.mjs` |
+| `mode-send-keeps-sent-prefix` | `app/agent-mode.js` | `st.text = withoutSent(st.text, text);` | `agent-mode.test.mjs` |
+| `mode-load-waits-for-runtime` | `app/agent-mode.js` | `if (withRuntime) startRuntime();` | `agent-mode.test.mjs` |
+| `mode-lead-before-load` | `app/agent-mode.js` | `leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),` | `agent-mode.test.mjs` |
+| `mode-late-runtime-no-stream` | `app/agent-mode.js` | `st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); chan…` | `agent-mode.test.mjs` |
+```
+
+
 - [ ] **Step 4: Run them and see them pass**
 
 ```bash
-node --test tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/click-lock.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected (measured on the replay of this plan): `# tests 287`, `# pass 287`, `# fail 0`.
+Expected (measured on the replay of this plan): `# tests 187`, `# pass 187`, `# fail 0`.
+
+- [ ] **Step 5: The live test of the old counter in `agent-mode`**
+
+These are static edits of live files; they run in Task 6. Here they only have to parse:
+
+- [ ] **Step 4: Run them and see them pass**
+
+```bash
+node --test tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+```
+
+Expected (measured on the replay of this plan): `# tests 294`, `# pass 294`, `# fail 0`.
 
 - [ ] **Step 5: The live helpers: the place option of the kits**
 
 These are static edits of live files; they run in Task 6. Here they only have to parse:
 
-**Edit 216: `tests/live/_agent-kit.mjs`**
+**Edit 222: `tests/live/_agent-kit.mjs`**
 
 Find (exactly once):
 
@@ -8865,7 +9287,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 /**
 ```
 
-**Edit 217: `tests/live/_agent-kit.mjs`**
+**Edit 223: `tests/live/_agent-kit.mjs`**
 
 Find (exactly once):
 
@@ -8891,7 +9313,7 @@ export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env
     portBase, env: { ...(scenario ? { DEAI_AGENT_CLAUDE_CMD: FAKE(scenario) } : {}), ...env },
 ```
 
-**Edit 218: `tests/live/_agent-kit.mjs`**
+**Edit 224: `tests/live/_agent-kit.mjs`**
 
 Find (exactly once):
 
@@ -8919,7 +9341,7 @@ Replace with:
   page.__warns = [];                               // `console.warn` сторінки: шов `DEAI_AGENT_CLAUDE_CMD` пише одне попередження, а на картці тексту не має
 ```
 
-**Edit 219: `tests/live/_island-pill.mjs`**
+**Edit 225: `tests/live/_island-pill.mjs`**
 
 Find (exactly once):
 
@@ -8944,7 +9366,7 @@ export const seedPanelPlace = (ctx) => seedPlace(ctx, "panel");
 
 ```
 
-**Edit 220: `tests/live/_spaces-kit.mjs`**
+**Edit 226: `tests/live/_spaces-kit.mjs`**
 
 Find (exactly once):
 
@@ -8995,11 +9417,11 @@ Expected: `ok` for every file (not run in a browser here).
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
-python3 -B "$MUT/mutate.py" --anchors host-composer-copied host-click-twice host-reply-on-chat-host host-ime-on-chat-host host-drop-keeps-node host-drop-island-stays host-shown-panel-only host-close-panel-hides-island host-focus-key-panel-only host-refocus-panel-only move-always-inserts move-throw-lost move-same-place-moves move-moves-disconnected shell-acts-place-only tip-island-takes-composer tip-legacy-takes-composer tip-composer-unmounted tip-island-skip-dropped views-place-buttons-always views-place-island-order keep-focus-not-restored keep-focus-ignores-val place-now-ignores-runtime place-now-writes-store place-act-not-stored place-act-unknown-place place-act-island-unchecked shell-act-leaks-to-controller collapse-keeps-focus-off top-before-agent top-content-as-string esc-aim-skipped esc-field-aim-skipped esc-field-closes-with-menu esc-shell-composer-skipped open-paints-after-top open-without-runtime close-hides-shown-flag fallback-silent fallback-no-panel storage-event-ignored controller-can-compose-always errors-cancelled-unmapped paint-field-rebuilt paint-parts-not-painted paint-ime-not-honoured paint-not-ready-destroys paint-menu-bound-twice place-while-panel-closed open-island-neighbours-stay open-island-keeps-panel open-agent-keeps-island sync-keeps-island-on-home top-wanted-without-runtime top-wanted-on-home top-wanted-not-here toggle-island-not-closed toggle-focus-lost toggle-ignores-place error-toast-dropped error-toast-always ctl-send-error-kept-on-edit ctl-send-error-kept-on-send put-always-replaces put-moves-detached put-move-throws host-language-drops-top drafts-storage-throws drafts-key-not-per-task error-lost-text-dropped lost-text-ignores-living-controller draft-flush-on-pagehide draft-owner-painter ctl-send-error-not-set ctl-send-error-for-any-act ctl-error-kept-in-chat ctl-error-dead-cleared ctl-lost-text-dropped ctl-lost-text-when-alive ctl-send-start-missing ctl-failed-alive-field-not-draft ctl-prefill-not-draft ctl-dispose-no-flush drafts-write-empty drafts-unbounded drafts-send-start-keeps-storage drafts-merge-order drafts-merge-overwrites drafts-rest-ignored drafts-no-debounce drafts-flush-keeps-timer drafts-abort-keeps-inflight paint-prime-missing composer-prime-writes composer-caret-from-start composer-relabel-group-missing composer-relabel-field-missing lang-relabel-missing cap-sync-missing cap-sync-memo-missing cap-sync-after-move-missing visible-ignores-hidden visible-ignores-tab sends-cap-beside-composer
-python3 -B "$MUT/mutate.py" host-composer-copied host-click-twice host-reply-on-chat-host host-ime-on-chat-host host-drop-keeps-node host-drop-island-stays host-shown-panel-only host-close-panel-hides-island host-focus-key-panel-only host-refocus-panel-only move-always-inserts move-throw-lost move-same-place-moves move-moves-disconnected shell-acts-place-only tip-island-takes-composer tip-legacy-takes-composer tip-composer-unmounted tip-island-skip-dropped views-place-buttons-always views-place-island-order keep-focus-not-restored keep-focus-ignores-val place-now-ignores-runtime place-now-writes-store place-act-not-stored place-act-unknown-place place-act-island-unchecked shell-act-leaks-to-controller collapse-keeps-focus-off top-before-agent top-content-as-string esc-aim-skipped esc-field-aim-skipped esc-field-closes-with-menu esc-shell-composer-skipped open-paints-after-top open-without-runtime close-hides-shown-flag fallback-silent fallback-no-panel storage-event-ignored controller-can-compose-always errors-cancelled-unmapped paint-field-rebuilt paint-parts-not-painted paint-ime-not-honoured paint-not-ready-destroys paint-menu-bound-twice place-while-panel-closed open-island-neighbours-stay open-island-keeps-panel open-agent-keeps-island sync-keeps-island-on-home top-wanted-without-runtime top-wanted-on-home top-wanted-not-here toggle-island-not-closed toggle-focus-lost toggle-ignores-place error-toast-dropped error-toast-always ctl-send-error-kept-on-edit ctl-send-error-kept-on-send put-always-replaces put-moves-detached put-move-throws host-language-drops-top drafts-storage-throws drafts-key-not-per-task error-lost-text-dropped lost-text-ignores-living-controller draft-flush-on-pagehide draft-owner-painter ctl-send-error-not-set ctl-send-error-for-any-act ctl-error-kept-in-chat ctl-error-dead-cleared ctl-lost-text-dropped ctl-lost-text-when-alive ctl-send-start-missing ctl-failed-alive-field-not-draft ctl-prefill-not-draft ctl-dispose-no-flush drafts-write-empty drafts-unbounded drafts-send-start-keeps-storage drafts-merge-order drafts-merge-overwrites drafts-rest-ignored drafts-no-debounce drafts-flush-keeps-timer drafts-abort-keeps-inflight paint-prime-missing composer-prime-writes composer-caret-from-start composer-relabel-group-missing composer-relabel-field-missing lang-relabel-missing cap-sync-missing cap-sync-memo-missing cap-sync-after-move-missing visible-ignores-hidden visible-ignores-tab sends-cap-beside-composer
+python3 -B "$MUT/mutate.py" --anchors host-composer-copied host-click-twice host-reply-on-chat-host host-ime-on-chat-host host-drop-keeps-node host-drop-island-stays host-shown-panel-only host-close-panel-hides-island host-focus-key-panel-only host-refocus-panel-only move-always-inserts move-throw-lost move-same-place-moves move-moves-disconnected shell-acts-place-only tip-island-takes-composer tip-legacy-takes-composer tip-composer-unmounted tip-island-skip-dropped views-place-buttons-always views-place-island-order keep-focus-not-restored keep-focus-ignores-val place-now-ignores-runtime place-now-writes-store place-act-not-stored place-act-unknown-place place-act-island-unchecked shell-act-leaks-to-controller collapse-keeps-focus-off top-before-agent top-content-as-string esc-aim-skipped esc-field-aim-skipped esc-field-closes-with-menu esc-shell-composer-skipped open-paints-after-top open-without-runtime close-hides-shown-flag fallback-silent fallback-no-panel storage-event-ignored controller-can-compose-always errors-cancelled-unmapped paint-field-rebuilt paint-parts-not-painted paint-ime-not-honoured paint-not-ready-destroys paint-menu-bound-twice place-while-panel-closed open-island-neighbours-stay open-island-keeps-panel open-agent-keeps-island sync-keeps-island-on-home top-wanted-without-runtime top-wanted-on-home top-wanted-not-here toggle-island-not-closed toggle-focus-lost toggle-ignores-place error-toast-dropped error-toast-always ctl-send-error-kept-on-edit ctl-send-error-kept-on-send put-always-replaces put-moves-detached put-move-throws host-language-drops-top drafts-storage-throws drafts-key-not-per-task error-lost-text-dropped lost-text-ignores-living-controller draft-flush-on-pagehide draft-owner-painter ctl-send-error-not-set ctl-send-error-for-any-act ctl-error-kept-in-chat ctl-error-dead-cleared ctl-lost-text-dropped ctl-lost-text-when-alive ctl-send-start-missing ctl-failed-alive-field-not-draft ctl-prefill-not-draft ctl-dispose-no-flush drafts-write-empty drafts-unbounded drafts-send-start-keeps-storage drafts-merge-order drafts-merge-overwrites drafts-rest-ignored drafts-no-debounce drafts-flush-keeps-timer drafts-abort-keeps-inflight drafts-release-clears-all drafts-strip-any-inflight drafts-without-sent-only-at-start drafts-lost-merge-skipped drafts-without-sent-empty-trims ctl-flying-not-set ctl-send-success-keeps-text-in-field paint-prime-missing composer-prime-writes composer-caret-from-start composer-relabel-group-missing composer-relabel-field-missing lang-relabel-missing cap-sync-missing cap-sync-memo-missing cap-sync-after-move-missing visible-ignores-hidden visible-ignores-tab sends-cap-beside-composer
+python3 -B "$MUT/mutate.py" host-composer-copied host-click-twice host-reply-on-chat-host host-ime-on-chat-host host-drop-keeps-node host-drop-island-stays host-shown-panel-only host-close-panel-hides-island host-focus-key-panel-only host-refocus-panel-only move-always-inserts move-throw-lost move-same-place-moves move-moves-disconnected shell-acts-place-only tip-island-takes-composer tip-legacy-takes-composer tip-composer-unmounted tip-island-skip-dropped views-place-buttons-always views-place-island-order keep-focus-not-restored keep-focus-ignores-val place-now-ignores-runtime place-now-writes-store place-act-not-stored place-act-unknown-place place-act-island-unchecked shell-act-leaks-to-controller collapse-keeps-focus-off top-before-agent top-content-as-string esc-aim-skipped esc-field-aim-skipped esc-field-closes-with-menu esc-shell-composer-skipped open-paints-after-top open-without-runtime close-hides-shown-flag fallback-silent fallback-no-panel storage-event-ignored controller-can-compose-always errors-cancelled-unmapped paint-field-rebuilt paint-parts-not-painted paint-ime-not-honoured paint-not-ready-destroys paint-menu-bound-twice place-while-panel-closed open-island-neighbours-stay open-island-keeps-panel open-agent-keeps-island sync-keeps-island-on-home top-wanted-without-runtime top-wanted-on-home top-wanted-not-here toggle-island-not-closed toggle-focus-lost toggle-ignores-place error-toast-dropped error-toast-always ctl-send-error-kept-on-edit ctl-send-error-kept-on-send put-always-replaces put-moves-detached put-move-throws host-language-drops-top drafts-storage-throws drafts-key-not-per-task error-lost-text-dropped lost-text-ignores-living-controller draft-flush-on-pagehide draft-owner-painter ctl-send-error-not-set ctl-send-error-for-any-act ctl-error-kept-in-chat ctl-error-dead-cleared ctl-lost-text-dropped ctl-lost-text-when-alive ctl-send-start-missing ctl-failed-alive-field-not-draft ctl-prefill-not-draft ctl-dispose-no-flush drafts-write-empty drafts-unbounded drafts-send-start-keeps-storage drafts-merge-order drafts-merge-overwrites drafts-rest-ignored drafts-no-debounce drafts-flush-keeps-timer drafts-abort-keeps-inflight drafts-release-clears-all drafts-strip-any-inflight drafts-without-sent-only-at-start drafts-lost-merge-skipped drafts-without-sent-empty-trims ctl-flying-not-set ctl-send-success-keeps-text-in-field paint-prime-missing composer-prime-writes composer-caret-from-start composer-relabel-group-missing composer-relabel-field-missing lang-relabel-missing cap-sync-missing cap-sync-memo-missing cap-sync-after-move-missing visible-ignores-hidden visible-ignores-tab sends-cap-beside-composer
 ```
 
-Expected: `bad anchors: 0`; every row `killed` (`rows: 105, not killed: 0, orphans: 0`). A row that survives means a test is missing: add it, do not weaken the row.
+Expected: `bad anchors: 0`; every row `killed` (`rows: 112, not killed: 0, orphans: 0`). A row that survives means a test is missing: add it, do not weaken the row.
 
 - [ ] **Step 7: Rows of the older tables whose anchors this task took away, repointed** (the Edit blocks of Step 3 changed the script, the table and, where a row was renamed, the run lines of the stage plan; here the rows are run from the plan files as they stand now)
 
@@ -9008,25 +9430,24 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
 PL=docs/superpowers/plans
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a3-ui.md > "$MUT/a3-mutate.py"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
-python3 -B "$MUT/a3-mutate.py" --anchors mode-send-failure-loses-text mode-external-flag-ignored mode-composer-when-not-ready views-updating-unmapped app-draft-saved-while-sending app-draft-kept-after-task-delete app-draft-not-restored app-draft-not-saved app-focus-menu-not-restored app-composing-not-reset-on-host-replace app-composer-repaint-closes-menu mode-send-skips-chat-create
-python3 -B "$MUT/a3-mutate.py" mode-send-failure-loses-text mode-external-flag-ignored mode-composer-when-not-ready views-updating-unmapped app-draft-saved-while-sending app-draft-kept-after-task-delete app-draft-not-restored app-draft-not-saved app-focus-menu-not-restored app-composing-not-reset-on-host-replace app-composer-repaint-closes-menu mode-send-skips-chat-create
+python3 -B "$MUT/a3-mutate.py" mode-send-failure-loses-text mode-external-flag-ignored mode-composer-when-not-ready views-updating-unmapped app-draft-saved-while-sending app-draft-kept-after-task-delete app-draft-not-restored app-draft-not-saved app-focus-menu-not-restored app-composing-not-reset-on-host-replace app-composer-repaint-closes-menu mode-send-skips-chat-create mode-text-not-cleared mode-clears-text-typed-meanwhile mode-send-keeps-sent-prefix
 python3 -B "$MUT/b1-mutate.py" --anchors legacy-takes-island app-ds-tips-not-mounted app-ds-tips-on-document
 python3 -B "$MUT/b1-mutate.py" legacy-takes-island app-ds-tips-not-mounted app-ds-tips-on-document
 python3 -B "$MUT/b1-mutate.py" --anchors live-shell-legacy-tip-leaks live-shell-ds-tips-not-mounted
 ```
 
-Expected: `bad anchors: 0` for every call; every row `killed` (15 rows here: 12 of A3, 3 of B1). The live row(s) `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted` are only anchor-checked here: their killer needs a browser (Task 6, Step 4). A survivor means a missing test: add it.
+Expected: no `BAD-ANCHOR` line (the script of B1 also ends its `--anchors` calls with `bad anchors: 0`; the script of A3 has no anchors mode, its run says `BAD-ANCHOR` for a missing anchor); every row `killed` (18 rows here: 15 of A3, 3 of B1). The live row(s) `live-shell-legacy-tip-leaks`, `live-shell-ds-tips-not-mounted` are only anchor-checked here: their killer needs a browser (Task 6, Step 4). A survivor means a missing test: add it.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent-mode): one composer node, one field, above the island or in the panel (B2a task 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
+git add -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent-mode): one composer node, one field, above the island or in the panel (B2a task 4)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-drafts.js app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/composer-host.js app/ds-composer.js app/ds-island.js app/ds-tooltip.js app/i18n.js app/island-host.js app/tooltip.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/live/_agent-kit.mjs tests/live/_island-pill.mjs tests/live/_spaces-kit.mjs tests/tooltip.test.mjs
 ```
 
 ## Task 5: The end-cap works: send, queue, hollow, cancel, reasons, one send at a time
 
-**Files:** Create `app/click-lock.js`, `tests/click-lock.test.mjs`; modify `app/agent-mode.js`, `app/app.js`, `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`, `tests/agent-island-wiring.test.mjs`, `tests/agent-mode.test.mjs`, `tests/live/agent-mode.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
+**Files:** Create `app/click-lock.js`, `tests/click-lock.test.mjs`; modify `app/agent-mode.js`, `app/app.js`, `tests/agent-island-wiring.test.mjs`, `tests/agent-mode.test.mjs`, `tests/live/agent-mode.test.mjs`. **Size:** M. **Dedicated reviewer:** no.
 
 The end-cap of the capsule becomes real. `agmCapModel` feeds `islandSendModel({ where: "cap" })` from the controller (`pendingCount`, `running`, `queuedTurn`, `canCompose`, the external flag) and is null outside «Тут» and while a composer is visible: above the island, or in the panel under the «Чат» tab (`composerVisible`; on the other tabs the composer is hidden and the cap stays). `paintIslandAgent` passes `send: capOf(model)` (the DS refuses `count` together with `send`, so the pill carries the number only when there is no cap). The act `agentcap` reads the model AT THE CLICK, not the markup (the cap may have changed between the frame and the press): `send` sends the batch only (`agm.act("send", { noText: true })`), a hollow cap cancels the queue (`queue-cancel`; the controller returns the text of the cancelled turn into the field, nothing is lost) and, when text came back, opens the composer at its place so that it is seen, a runtime that is not ready opens the agent where the reason is shown.
 
@@ -9036,11 +9457,10 @@ The closed draft is never sent silently (C7): with `noText` the controller check
 
 The reasons in the tooltip (slot, task, «waiting for chat X») come from `queueWhy` (Task 2); the cap with a not-ready runtime is not a real `disabled` (the DS has no such option and `attrs` are static): its reason is in the tip and its click goes where the reason can be read.
 
-**Rows of the older tables that this task takes the anchor from** (A3): `mode-text-not-cleared`, `mode-clears-text-typed-meanwhile`, `mode-send-keeps-sent-prefix` (the lines that guard against lost and doubled text, which `noText` rewrites).
 
 - [ ] **Step 1: Write the failing tests**
 
-**Edit 221: `tests/agent-island-wiring.test.mjs`**
+**Edit 227: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -9065,7 +9485,7 @@ Replace with:
 test("місце: збережене на машині, але панель — де «Тут» не пропонується чи середовище не готове; читання не пише у сховище", () => {
 ```
 
-**Edit 222: `tests/agent-island-wiring.test.mjs`**
+**Edit 228: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -9122,7 +9542,7 @@ test("`writeKeepFocus`: перемальовка ряду інструменті
   const i = src.indexOf("function writeKeepFocus(");
 ```
 
-**Edit 223: `tests/agent-mode.test.mjs`**
+**Edit 229: `tests/agent-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -9215,7 +9635,7 @@ Expected (measured on the replay of this plan): `# fail 5` (`# pass 181`). A new
 
 - [ ] **Step 3: Implement**
 
-**Edit 224: `app/agent-mode.js`**
+**Edit 230: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -9241,7 +9661,7 @@ Replace with:
     /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
 ```
 
-**Edit 225: `app/agent-mode.js`**
+**Edit 231: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -9267,7 +9687,7 @@ Replace with:
         st.sending = true;
 ```
 
-**Edit 226: `app/agent-mode.js`**
+**Edit 232: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -9276,7 +9696,7 @@ Find (exactly once):
       case "send": case "retry": {
         if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });
         const text = name === "send" ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
-        if (key && text.trim() !== "") drafts.sendStart(key, text);                   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
+        if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         try {
           await ensureChat();
 ```
@@ -9288,38 +9708,13 @@ Replace with:
       case "send": case "retry": {
         if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });
         const text = name === "send" && data.noText !== true ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
-        if (key && text.trim() !== "") drafts.sendStart(key, text);                   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
+        if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         try {
           await ensureChat();
 ```
 
-**Edit 227: `app/agent-mode.js`**
 
-Find (exactly once):
-
-```javascript
-          else if (key) { drafts.abort(key); drafts.set(key, st.text); }                              // контролер живий: поле й так має весь текст
-          throw e;
-        }
-        if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\s+/, "");   // відправлене зникає з поля; дописане за час запиту лишається (без провідних пробілів)
-        if (key && text.trim() !== "") { drafts.sent(key); if (!disposed) drafts.set(key, st.text); }
-        await loadBatch().catch(swallow);   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
-        break;
-```
-
-Replace with:
-
-```javascript
-          else if (key) { drafts.abort(key); drafts.set(key, st.text); }                              // контролер живий: поле й так має весь текст
-          throw e;
-        }
-        if (name === "send" && text !== "" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\s+/, "");   // відправлене зникає з поля; дописане за час запиту лишається (без провідних пробілів)
-        if (key && text.trim() !== "") { drafts.sent(key); if (!disposed) drafts.set(key, st.text); }
-        await loadBatch().catch(swallow);   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
-        break;
-```
-
-**Edit 228: `app/app.js`**
+**Edit 233: `app/app.js`**
 
 Find (exactly once):
 
@@ -9358,7 +9753,7 @@ import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
 ```
 
-**Edit 229: `app/app.js`**
+**Edit 234: `app/app.js`**
 
 Find (exactly once):
 
@@ -9384,7 +9779,7 @@ const agentAt = () => (islandCmpOpen ? 'island' : agentOpen ? 'panel' : null);
 const composerVisible = () => composerVisibleOf({ hidden: composerEl.hidden, islandOpen: islandCmpOpen, panelOpen: agentOpen, inPanel: composerEl.parentNode === agentHost, tab: agm?.tab() });   // у панелі композер під вкладкою «Чат»: на вкладках карток (правки, відкриті, готово) хост сховано
 ```
 
-**Edit 230: `app/app.js`**
+**Edit 235: `app/app.js`**
 
 Find (exactly once):
 
@@ -9415,7 +9810,7 @@ Replace with:
     islandAgentKey = key;
 ```
 
-**Edit 231: `app/app.js`**
+**Edit 236: `app/app.js`**
 
 Find (exactly once):
 
@@ -9446,7 +9841,7 @@ function openIslandComposer() {
   agmEnsure();
 ```
 
-**Edit 232: `app/app.js`**
+**Edit 237: `app/app.js`**
 
 Find (exactly once):
 
@@ -9507,176 +9902,7 @@ export function createClickLock(ms = CLICK_LOCK_MS, now = () => performance.now(
 }
 ```
 
-**Edit 233: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
-
-Find (exactly once):
-
-```markdown
-    'mode-streams-while-not-ready': ('app/agent-mode.js', 'st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }', 'st.way === "inside" && st.chatId && !st.stop && !st.opening) openStream(fresh); }', U('agent-mode')),
-    'mode-send-skips-chat-create': ('app/agent-mode.js', '          await ensureChat();\n          if (!st.stop) await openStream();', '          if (!st.stop) await openStream();', U('agent-mode')),
-    'mode-chat-id-is-the-row': ('app/agent-mode.js', 'st.chatId = r.chat.id;', 'st.chatId = r.chat;', U('agent-mode')),
-    'mode-text-not-cleared': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', '', U('agent-mode')),
-    'mode-error-swallowed': ('app/agent-mode.js', 'st.error = (e && e.code) || "error";', 'st.error = null;', U('agent-mode')),
-    'mode-way-keeps-stream': ('app/agent-mode.js', 'else closeStream();', 'else {}', U('agent-mode')),
-    'mode-turn-no-reload': ('app/agent-mode.js', 'new Set(["turn", "reset", "history"])', 'new Set(["reset", "history"])', U('agent-mode')),
-```
-
-Replace with:
-
-```markdown
-    'mode-streams-while-not-ready': ('app/agent-mode.js', 'st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }', 'st.way === "inside" && st.chatId && !st.stop && !st.opening) openStream(fresh); }', U('agent-mode')),
-    'mode-send-skips-chat-create': ('app/agent-mode.js', '          await ensureChat();\n          if (!st.stop) await openStream();', '          if (!st.stop) await openStream();', U('agent-mode')),
-    'mode-chat-id-is-the-row': ('app/agent-mode.js', 'st.chatId = r.chat.id;', 'st.chatId = r.chat;', U('agent-mode')),
-    'mode-text-not-cleared': ('app/agent-mode.js', 'if (name === "send" && text !== "" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', '', U('agent-mode')),
-    'mode-error-swallowed': ('app/agent-mode.js', 'st.error = (e && e.code) || "error";', 'st.error = null;', U('agent-mode')),
-    'mode-way-keeps-stream': ('app/agent-mode.js', 'else closeStream();', 'else {}', U('agent-mode')),
-    'mode-turn-no-reload': ('app/agent-mode.js', 'new Set(["turn", "reset", "history"])', 'new Set(["reset", "history"])', U('agent-mode')),
-```
-
-**Edit 234: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
-
-Find (exactly once):
-
-```markdown
-    'segment-badge-never': ('app/ds-segment.js', '(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")', '""', U('ds-segment')),
-    'mode-key-ignored': ('app/agent-mode.js', '!!ctl && ctl.key !== key', '!!ctl && false', U('agent-mode')),
-    'mode-load-serial': ('app/agent-mode.js', 'const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);', 'const chats = (await Promise.allSettled([client.taskGet(task, "chats")]))[0];\n    const batch = (await Promise.allSettled([client.taskGet(task, "batch")]))[0];', U('agent-mode')),
-    'mode-clears-text-typed-meanwhile': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send") st.text = "";', U('agent-mode')),
-    'mode-init-no-retry': ('app/agent-mode.js', 'for (let i = 0; i < INIT_TRIES && !disposed; i++) {', 'for (let i = 0; i < 1 && !disposed; i++) {', U('agent-mode')),
-    'mode-load-failure-not-flagged': ('app/agent-mode.js', '          st.loadFailed = true;\n          changed();', '          changed();', U('agent-mode')),
-    'mode-recheck-no-reload': ('app/agent-mode.js', 'if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed = !(await load(false)); } finally { st.loading = false; } }', '', U('agent-mode')),
-```
-
-Replace with:
-
-```markdown
-    'segment-badge-never': ('app/ds-segment.js', '(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")', '""', U('ds-segment')),
-    'mode-key-ignored': ('app/agent-mode.js', '!!ctl && ctl.key !== key', '!!ctl && false', U('agent-mode')),
-    'mode-load-serial': ('app/agent-mode.js', 'const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);', 'const chats = (await Promise.allSettled([client.taskGet(task, "chats")]))[0];\n    const batch = (await Promise.allSettled([client.taskGet(task, "batch")]))[0];', U('agent-mode')),
-    'mode-clears-text-typed-meanwhile': ('app/agent-mode.js', 'if (name === "send" && text !== "" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send") st.text = "";', U('agent-mode')),
-    'mode-init-no-retry': ('app/agent-mode.js', 'for (let i = 0; i < INIT_TRIES && !disposed; i++) {', 'for (let i = 0; i < 1 && !disposed; i++) {', U('agent-mode')),
-    'mode-load-failure-not-flagged': ('app/agent-mode.js', '          st.loadFailed = true;\n          changed();', '          changed();', U('agent-mode')),
-    'mode-recheck-no-reload': ('app/agent-mode.js', 'if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed = !(await load(false)); } finally { st.loading = false; } }', '', U('agent-mode')),
-```
-
-**Edit 235: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
-
-Find (exactly once):
-
-```markdown
-    'mode-way-batch-fail-keeps-stream': ('app/agent-mode.js', '        await loadBatch().catch(swallow);\n        if (st.way === "inside") baseline();', '        await loadBatch();\n        if (st.way === "inside") baseline();', U('agent-mode')),
-    'mode-restart-twice': ('app/agent-mode.js', 'if (!id || opening.has(id)) break;', 'if (!id) break;', U('agent-mode')),
-    'mode-restart-fail-marks-opened': ('app/agent-mode.js', '        opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', '        openedChats.add(id); opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', U('agent-mode')),
-    'mode-send-keeps-sent-prefix': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send" && st.text === text) st.text = "";', U('agent-mode')),
-    'mode-load-waits-for-runtime': ('app/agent-mode.js', 'if (withRuntime) startRuntime();', 'if (withRuntime) await client.machineGet("runtime").then((v) => { if (v) st.runtime = v; }, () => {});', U('agent-mode')),
-    'mode-lead-before-load': ('app/agent-mode.js', 'leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),', 'leadHTML: () => (true ? waysHTML({ way: st.way }) : ""),', U('agent-mode')),
-    'mode-late-runtime-no-stream': ('app/agent-mode.js', 'st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); changed();', 'st.runtime = v; noteSeam(); reopenIfClosed(); changed();', U('agent-mode')),
-```
-
-Replace with:
-
-```markdown
-    'mode-way-batch-fail-keeps-stream': ('app/agent-mode.js', '        await loadBatch().catch(swallow);\n        if (st.way === "inside") baseline();', '        await loadBatch();\n        if (st.way === "inside") baseline();', U('agent-mode')),
-    'mode-restart-twice': ('app/agent-mode.js', 'if (!id || opening.has(id)) break;', 'if (!id) break;', U('agent-mode')),
-    'mode-restart-fail-marks-opened': ('app/agent-mode.js', '        opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', '        openedChats.add(id); opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', U('agent-mode')),
-    'mode-send-keeps-sent-prefix': ('app/agent-mode.js', 'if (name === "send" && text !== "" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send" && text !== "" && st.text === text) st.text = "";', U('agent-mode')),
-    'mode-load-waits-for-runtime': ('app/agent-mode.js', 'if (withRuntime) startRuntime();', 'if (withRuntime) await client.machineGet("runtime").then((v) => { if (v) st.runtime = v; }, () => {});', U('agent-mode')),
-    'mode-lead-before-load': ('app/agent-mode.js', 'leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),', 'leadHTML: () => (true ? waysHTML({ way: st.way }) : ""),', U('agent-mode')),
-    'mode-late-runtime-no-stream': ('app/agent-mode.js', 'st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); changed();', 'st.runtime = v; noteSeam(); reopenIfClosed(); changed();', U('agent-mode')),
-```
-
-**Edit 236: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
-
-Find (exactly once):
-
-```markdown
-| `mode-streams-while-not-ready` | `app/agent-mode.js` | `st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening)…` | `agent-mode.test.mjs` |
-| `mode-send-skips-chat-create` | `app/agent-mode.js` | `          await ensureChat();           if (!st.stop) await openStr...` | `agent-mode.test.mjs` |
-| `mode-chat-id-is-the-row` | `app/agent-mode.js` | `st.chatId = r.chat.id;` | `agent-mode.test.mjs` |
-| `mode-text-not-cleared` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
-| `mode-error-swallowed` | `app/agent-mode.js` | `st.error = (e && e.code) //// "error";` | `agent-mode.test.mjs` |
-| `mode-way-keeps-stream` | `app/agent-mode.js` | `else closeStream();` | `agent-mode.test.mjs` |
-| `mode-turn-no-reload` | `app/agent-mode.js` | `new Set(["turn", "reset", "history"])` | `agent-mode.test.mjs` |
-```
-
-Replace with:
-
-```markdown
-| `mode-streams-while-not-ready` | `app/agent-mode.js` | `st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening)…` | `agent-mode.test.mjs` |
-| `mode-send-skips-chat-create` | `app/agent-mode.js` | `          await ensureChat();           if (!st.stop) await openStr...` | `agent-mode.test.mjs` |
-| `mode-chat-id-is-the-row` | `app/agent-mode.js` | `st.chatId = r.chat.id;` | `agent-mode.test.mjs` |
-| `mode-text-not-cleared` | `app/agent-mode.js` | `if (name === "send" && text !== "" && st.text.startsWith(text)) st....` | `agent-mode.test.mjs` |
-| `mode-error-swallowed` | `app/agent-mode.js` | `st.error = (e && e.code) //// "error";` | `agent-mode.test.mjs` |
-| `mode-way-keeps-stream` | `app/agent-mode.js` | `else closeStream();` | `agent-mode.test.mjs` |
-| `mode-turn-no-reload` | `app/agent-mode.js` | `new Set(["turn", "reset", "history"])` | `agent-mode.test.mjs` |
-```
-
-**Edit 237: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
-
-Find (exactly once):
-
-```markdown
-| `segment-badge-never` | `app/ds-segment.js` | `(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")` | `ds-segment.test.mjs` |
-| `mode-key-ignored` | `app/agent-mode.js` | `!!ctl && ctl.key !== key` | `agent-mode.test.mjs` |
-| `mode-load-serial` | `app/agent-mode.js` | `const [chats, batch] = await Promise.allSettled([client.taskGet(task, "…` | `agent-mode.test.mjs` |
-| `mode-clears-text-typed-meanwhile` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
-| `mode-init-no-retry` | `app/agent-mode.js` | `for (let i = 0; i < INIT_TRIES && !disposed; i++) {` | `agent-mode.test.mjs` |
-| `mode-load-failure-not-flagged` | `app/agent-mode.js` | `          st.loadFailed = true;           changed();` | `agent-mode.test.mjs` |
-| `mode-recheck-no-reload` | `app/agent-mode.js` | `if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed…` | `agent-mode.test.mjs` |
-```
-
-Replace with:
-
-```markdown
-| `segment-badge-never` | `app/ds-segment.js` | `(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")` | `ds-segment.test.mjs` |
-| `mode-key-ignored` | `app/agent-mode.js` | `!!ctl && ctl.key !== key` | `agent-mode.test.mjs` |
-| `mode-load-serial` | `app/agent-mode.js` | `const [chats, batch] = await Promise.allSettled([client.taskGet(task, "…` | `agent-mode.test.mjs` |
-| `mode-clears-text-typed-meanwhile` | `app/agent-mode.js` | `if (name === "send" && text !== "" && st.text.startsWith(text)) st....` | `agent-mode.test.mjs` |
-| `mode-init-no-retry` | `app/agent-mode.js` | `for (let i = 0; i < INIT_TRIES && !disposed; i++) {` | `agent-mode.test.mjs` |
-| `mode-load-failure-not-flagged` | `app/agent-mode.js` | `          st.loadFailed = true;           changed();` | `agent-mode.test.mjs` |
-| `mode-recheck-no-reload` | `app/agent-mode.js` | `if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed…` | `agent-mode.test.mjs` |
-```
-
-**Edit 238: `docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md`**
-
-Find (exactly once):
-
-```markdown
-| `mode-way-batch-fail-keeps-stream` | `app/agent-mode.js` | `        await loadBatch().catch(swallow);         if (st.way === "insid…` | `agent-mode.test.mjs` |
-| `mode-restart-twice` | `app/agent-mode.js` | `if (!id //// opening.has(id)) break;` | `agent-mode.test.mjs` |
-| `mode-restart-fail-marks-opened` | `app/agent-mode.js` | `        opening.add(id);         try { await client.taskPost(task, "cha…` | `agent-mode.test.mjs` |
-| `mode-send-keeps-sent-prefix` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
-| `mode-load-waits-for-runtime` | `app/agent-mode.js` | `if (withRuntime) startRuntime();` | `agent-mode.test.mjs` |
-| `mode-lead-before-load` | `app/agent-mode.js` | `leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),` | `agent-mode.test.mjs` |
-| `mode-late-runtime-no-stream` | `app/agent-mode.js` | `st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); chan…` | `agent-mode.test.mjs` |
-```
-
-Replace with:
-
-```markdown
-| `mode-way-batch-fail-keeps-stream` | `app/agent-mode.js` | `        await loadBatch().catch(swallow);         if (st.way === "insid…` | `agent-mode.test.mjs` |
-| `mode-restart-twice` | `app/agent-mode.js` | `if (!id //// opening.has(id)) break;` | `agent-mode.test.mjs` |
-| `mode-restart-fail-marks-opened` | `app/agent-mode.js` | `        opening.add(id);         try { await client.taskPost(task, "cha…` | `agent-mode.test.mjs` |
-| `mode-send-keeps-sent-prefix` | `app/agent-mode.js` | `if (name === "send" && text !== "" && st.text.startsWith(text)) st....` | `agent-mode.test.mjs` |
-| `mode-load-waits-for-runtime` | `app/agent-mode.js` | `if (withRuntime) startRuntime();` | `agent-mode.test.mjs` |
-| `mode-lead-before-load` | `app/agent-mode.js` | `leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),` | `agent-mode.test.mjs` |
-| `mode-late-runtime-no-stream` | `app/agent-mode.js` | `st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); chan…` | `agent-mode.test.mjs` |
-```
-
-
-- [ ] **Step 4: Run them and see them pass**
-
-```bash
-node --test tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/click-lock.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-```
-
-Expected (measured on the replay of this plan): `# tests 187`, `# pass 187`, `# fail 0`.
-
-- [ ] **Step 5: The live test of the old counter in `agent-mode`**
-
-These are static edits of live files; they run in Task 6. Here they only have to parse:
-
-**Edit 239: `tests/live/agent-mode.test.mjs`**
+**Edit 238: `tests/live/agent-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -9728,30 +9954,17 @@ Expected: `ok` for every file (not run in a browser here).
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
-python3 -B "$MUT/mutate.py" --anchors cap-model-reads-draft cap-sends-text cap-state-from-stale-model cap-not-wired cap-model-not-from-controller cap-queued-from-nowhere ctl-notext-ignored ctl-notext-truthy ctl-notext-wakes-queue ctl-notext-eats-draft-space ctl-send-double ctl-queued-turn-missing cap-model-under-open-composer cap-hollow-sends cap-not-ready-sends cap-cancel-text-unseen cap-lock-not-held cap-lock-not-set pill-ignores-lock lock-never-expires lock-too-short lock-not-started
-python3 -B "$MUT/mutate.py" cap-model-reads-draft cap-sends-text cap-state-from-stale-model cap-not-wired cap-model-not-from-controller cap-queued-from-nowhere ctl-notext-ignored ctl-notext-truthy ctl-notext-wakes-queue ctl-notext-eats-draft-space ctl-send-double ctl-queued-turn-missing cap-model-under-open-composer cap-hollow-sends cap-not-ready-sends cap-cancel-text-unseen cap-lock-not-held cap-lock-not-set pill-ignores-lock lock-never-expires lock-too-short lock-not-started
+python3 -B "$MUT/mutate.py" --anchors cap-model-reads-draft cap-sends-text cap-state-from-stale-model cap-not-wired cap-model-not-from-controller cap-queued-from-nowhere ctl-notext-ignored ctl-notext-truthy ctl-notext-wakes-queue ctl-send-double ctl-queued-turn-missing cap-model-under-open-composer cap-hollow-sends cap-not-ready-sends cap-cancel-text-unseen cap-lock-not-held cap-lock-not-set pill-ignores-lock lock-never-expires lock-too-short lock-not-started
+python3 -B "$MUT/mutate.py" cap-model-reads-draft cap-sends-text cap-state-from-stale-model cap-not-wired cap-model-not-from-controller cap-queued-from-nowhere ctl-notext-ignored ctl-notext-truthy ctl-notext-wakes-queue ctl-send-double ctl-queued-turn-missing cap-model-under-open-composer cap-hollow-sends cap-not-ready-sends cap-cancel-text-unseen cap-lock-not-held cap-lock-not-set pill-ignores-lock lock-never-expires lock-too-short lock-not-started
 ```
 
-Expected: `bad anchors: 0`; every row `killed` (`rows: 22, not killed: 0, orphans: 0`). A row that survives means a test is missing: add it, do not weaken the row.
+Expected: `bad anchors: 0`; every row `killed` (`rows: 21, not killed: 0, orphans: 0`). A row that survives means a test is missing: add it, do not weaken the row.
 
-- [ ] **Step 7: Rows of the older tables whose anchors this task took away, repointed** (the Edit blocks of Step 3 changed the script, the table and, where a row was renamed, the run lines of the stage plan; here the rows are run from the plan files as they stand now)
-
-```bash
-MUT="${TMPDIR:-/tmp}/deai-island-b2a-mut"
-PL=docs/superpowers/plans
-awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-a3-ui.md > "$MUT/a3-mutate.py"
-awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
-python3 -B "$MUT/a3-mutate.py" --anchors mode-text-not-cleared mode-clears-text-typed-meanwhile mode-send-keeps-sent-prefix
-python3 -B "$MUT/a3-mutate.py" mode-text-not-cleared mode-clears-text-typed-meanwhile mode-send-keeps-sent-prefix
-```
-
-Expected: `bad anchors: 0` for every call; every row `killed` (3 rows here: 3 of A3, 0 of B1). A survivor means a missing test: add it.
-
-- [ ] **Step 8: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add -- app/agent-mode.js app/app.js app/click-lock.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/click-lock.test.mjs tests/live/agent-mode.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent-mode): the end-cap sends the batch, cancels the queue, one send at a time (B2a task 5)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-mode.js app/app.js app/click-lock.js docs/superpowers/plans/2026-12-07-agent-mode-a3-ui.md tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/click-lock.test.mjs tests/live/agent-mode.test.mjs
+git add -- app/agent-mode.js app/app.js app/click-lock.js tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/click-lock.test.mjs tests/live/agent-mode.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent-mode): the end-cap sends the batch, cancels the queue, one send at a time (B2a task 5)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-mode.js app/app.js app/click-lock.js tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/click-lock.test.mjs tests/live/agent-mode.test.mjs
 ```
 
 ## Task 6: Live checks, release note and the gates
@@ -10122,7 +10335,7 @@ Expected: `ok`; `# fail 0`.
 
 One entry under `### Змінено` of `## [Unreleased]`. Anchored on the next heading, so it works before or after the entries of plan B1:
 
-**Edit 240: `CHANGELOG.md`**
+**Edit 239: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -10160,7 +10373,7 @@ python3 -B "$MUT/b1-mutate.py" live-shell-legacy-tip-leaks live-shell-ds-tips-no
 for f in agent-island-composer agent-mode agent-interaction agent-shell agent-sources claude-status comments-team flow-2c-e2e flow-2g1 flow-comments flow-edits flow-walk frame-nav-commenter island-wave4 module-tools pin-tools tabs; do echo "== $f"; node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"; done
 ```
 
-Expected: `# fail 0` for every node run except the known reds recorded in the status line of the base; `OK` for the Python run; `bad anchors: 0`; `rows: 188, not killed: 0, orphans: 0` for `unit` and `rows: 13, not killed: 0, orphans: 0` for `live`; the two live rows of B1 killed. The live files run one at a time (the loop), one Chromium at a time, never in the Browser pane of the desktop app. A red live file is read against the table of Task 3 and the risk named there before anything is changed.
+Expected: `# fail 0` for every node run except the known reds recorded in the status line of the base; `OK` for the Python run; `bad anchors: 0`; `rows: 194, not killed: 0, orphans: 0` for `unit` and `rows: 13, not killed: 0, orphans: 0` for `live`; the two live rows of B1 killed. The live files run one at a time (the loop), one Chromium at a time, never in the Browser pane of the desktop app. A red live file is read against the table of Task 3 and the risk named there before anything is changed.
 
 - [ ] **Step 5: Commit**
 
@@ -10205,7 +10418,7 @@ What B2b can use, and where each part is proved:
 
 ## Appendix A: Mutation script and table
 
-Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with plan B2a applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 188 node rows; `live` runs the 13 rows that need a browser; a name runs one row.
+Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with plan B2a applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 194 node rows; `live` runs the 13 rows that need a browser; a name runs one row.
 
 ````python
 """Мутаційний прогін плану B2a (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B2a). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -10330,7 +10543,6 @@ _ROWS = [
     ('ctl-notext-ignored', 'app/agent-mode.js', 'const text = name === "send" && data.noText !== true ? st.text : "";', 'const text = name === "send" ? st.text : "";', U('agent-mode')),
     ('ctl-notext-truthy', 'app/agent-mode.js', 'text: data.noText === true ? "" : st.text', 'text: data.noText ? "" : st.text', U('agent-mode')),
     ('ctl-notext-wakes-queue', 'app/agent-mode.js', 'queuedTurn: data.noText === true ? false : !!queued()', 'queuedTurn: !!queued()', U('agent-mode')),
-    ('ctl-notext-eats-draft-space', 'app/agent-mode.js', 'text !== "" && st.text.startsWith(text)', 'st.text.startsWith(text)', U('agent-mode')),
     ('ctl-send-double', 'app/agent-mode.js', 'if (st.sending || st.waying || st.way !== "inside") return;', 'if (st.waying || st.way !== "inside") return;', U('agent-mode')),
     ('ctl-queued-turn-missing', 'app/agent-mode.js', '    queuedTurn: () => queued(),', '    queuedTurn: () => null,', U('agent-island-wiring', 'agent-mode')),
     # ---- Task 1 (slots; the field is not a part)
@@ -10394,19 +10606,26 @@ _ROWS = [
     ('ctl-error-dead-cleared', 'app/agent-mode.js', 'if (sendFail && !dead) st.error = null;', 'if (sendFail) st.error = null;', U('agent-mode')),
     ('ctl-lost-text-dropped', 'app/agent-mode.js', 'if (disposed) { try { onLostText(text); }', 'if (false) { try { onLostText(text); }', U('agent-mode')),
     ('ctl-lost-text-when-alive', 'app/agent-mode.js', 'if (disposed) { try { onLostText(text); }', 'if (true) { try { onLostText(text); }', U('agent-mode')),
-    ('ctl-send-start-missing', 'app/agent-mode.js', '        if (key && text.trim() !== "") drafts.sendStart(key, text);', '', U('agent-mode')),
-    ('ctl-failed-alive-field-not-draft', 'app/agent-mode.js', 'else if (key) { drafts.abort(key); drafts.set(key, st.text); }', 'else if (key) { drafts.abort(key); }', U('agent-mode')),
-    ('ctl-prefill-not-draft', 'app/agent-mode.js', '      if (key) drafts.set(key, st.text);\n      changed(["composer"]);', '      changed(["composer"]);', U('agent-mode')),
+    ('ctl-send-start-missing', 'app/agent-mode.js', '        if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }', '        flying = text;', U('agent-mode')),
+    ('ctl-failed-alive-field-not-draft', 'app/agent-mode.js', 'else if (key) { drafts.set(key, st.text); }', 'else if (key) { }', U('agent-mode')),
+    ('ctl-prefill-not-draft', 'app/agent-mode.js', '      if (key) drafts.set(key, st.text, flying);\n      changed(["composer"]);', '      changed(["composer"]);', U('agent-mode')),
     ('ctl-dispose-no-flush', 'app/agent-mode.js', 'dispose() { disposed = true; closeStream(); drafts.flush(); },', 'dispose() { disposed = true; closeStream(); },', U('agent-mode')),
     ('drafts-write-empty', 'app/agent-drafts.js', 'if (text.trim() === "" || text.length > DRAFT_MAX) storage.removeItem', 'if (text.length > DRAFT_MAX) storage.removeItem', U('agent-drafts')),
     ('drafts-unbounded', 'app/agent-drafts.js', 'if (text.trim() === "" || text.length > DRAFT_MAX) storage.removeItem', 'if (text.trim() === "") storage.removeItem', U('agent-drafts')),
     ('drafts-send-start-keeps-storage', 'app/agent-drafts.js', '      settle(key);                                   // зі сховища', '      pending.delete(key);                           // зі сховища', U('agent-drafts')),
     ('drafts-merge-order', 'app/agent-drafts.js', '`${lost}\\n${now}`', '`${now}\\n${lost}`', U('agent-drafts')),
     ('drafts-merge-overwrites', 'app/agent-drafts.js', 'const merged = now.trim() === "" ? lost : lost.trim() === "" ? now : `${lost}\\n${now}`;', 'const merged = lost;', U('agent-drafts')),
-    ('drafts-rest-ignored', 'app/agent-drafts.js', 'return sent && text.startsWith(sent) ? text.slice(sent.length).replace(/^\\s+/, "") : text;', 'return text;', U('agent-drafts')),
+    ('drafts-rest-ignored', 'app/agent-drafts.js', 'flying(key, own) ? withoutSent(text, own) : text);', 'flying(key, own) ? text : text);', U('agent-drafts')),
     ('drafts-no-debounce', 'app/agent-drafts.js', '    if (timer === null) timer = setTimer(() => { timer = null; flush(); }, wait);', '    flush();', U('agent-drafts')),
     ('drafts-flush-keeps-timer', 'app/agent-drafts.js', '    if (timer !== null) { clearTimer(timer); timer = null; }\n    for', '    for', U('agent-drafts')),
-    ('drafts-abort-keeps-inflight', 'app/agent-drafts.js', '    abort(key) { inflight.delete(key); },', '    abort(key) { },', U('agent-drafts')),
+    ('drafts-abort-keeps-inflight', 'app/agent-drafts.js', '    abort(key, text) { release(key, clean(text)); },', '    abort(key, text) { },', U('agent-drafts')),
+    ('drafts-release-clears-all', 'app/agent-drafts.js', 'const i = l.indexOf(text); if (i >= 0) l.splice(i, 1);', 'l.length = 0; void text;', U('agent-drafts', 'agent-drafts-flow', 'agent-drafts-fuzz')),
+    ('drafts-strip-any-inflight', 'app/agent-drafts.js', 'const rest = (key, text, own) => (own && own !== "" && flying(key, own) ? withoutSent(text, own) : text);', 'const rest = (key, text) => { const l = inflight.get(key); return l && l.length ? withoutSent(text, l[0]) : text; };', U('agent-drafts', 'agent-drafts-flow', 'agent-drafts-fuzz')),
+    ('drafts-without-sent-only-at-start', 'app/agent-drafts.js', 'const i = own === "" ? -1 : t.indexOf(own);', 'const i = own !== "" && t.startsWith(own) ? 0 : -1;', U('agent-drafts', 'agent-drafts-flow', 'agent-drafts-fuzz')),
+    ('drafts-lost-merge-skipped', 'app/agent-drafts.js', 'const merged = now.trim() === "" ? lost : lost.trim() === "" ? now : `${lost}\\n${now}`;', 'const merged = now.trim() === "" ? lost : lost.trim() === "" ? now : `${now}\\n${lost}`;', U('agent-drafts', 'agent-drafts-flow', 'agent-drafts-fuzz')),
+    ('drafts-without-sent-empty-trims', 'app/agent-drafts.js', 'const i = own === "" ? -1 : t.indexOf(own);', 'const i = t.indexOf(own);', U('agent-drafts', 'agent-drafts-flow')),
+    ('ctl-flying-not-set', 'app/agent-mode.js', '{ drafts.sendStart(key, text); flying = text; }', '{ drafts.sendStart(key, text); }', U('agent-drafts-flow', 'agent-drafts-fuzz')),
+    ('ctl-send-success-keeps-text-in-field', 'app/agent-mode.js', 'st.text = withoutSent(st.text, text);', 'st.text = st.text.startsWith(text) ? st.text.slice(text.length) : st.text;', U('agent-drafts-flow', 'agent-drafts-fuzz')),
     ('paint-prime-missing', 'app/app.js', '    paintComposerParts(slot, parts, { prime: true });', '', U('agent-island-wiring')),
     ('composer-prime-writes', 'app/ds-composer.js', '    if (prime) { painted.set(el, html); continue; }', '', U('ds-composer')),
     ('composer-caret-from-start', 'app/ds-composer.js', 'ta.setSelectionRange(Math.max(0, v.length - fromEnd[0]), Math.max(0, v.length - fromEnd[1]));', 'ta.setSelectionRange(fromEnd[0], fromEnd[1]);', U('ds-composer')),
@@ -10443,7 +10662,7 @@ _ROWS = [
     ('live-error-toast-dropped', 'app/app.js', 'onSendError: (code) => { if (!composerVisible()) toast(errorText(code)); },', 'onSendError: () => {},', L('agent-island-composer', '11:')),
     ('live-lock-not-set', 'app/app.js', '    capLock.hold();\n', '', L('agent-island-composer', '12:')),
     ('live-lang-field-rebuilt', 'app/app.js', '  relabelComposer(composerEl, composerLabels());', '  composerEl.replaceChildren();', L('agent-island-composer', '13:')),
-    ('live-draft-send-start-missing', 'app/agent-mode.js', '        if (key && text.trim() !== "") drafts.sendStart(key, text);', '', L('agent-island-composer', '14:')),
+    ('live-draft-send-start-missing', 'app/agent-mode.js', '        if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }', '        flying = text;', L('agent-island-composer', '14:')),
 ]
 
 MUTATIONS = {n: (f, o, nw, c) for n, f, o, nw, c in _ROWS}
@@ -10652,7 +10871,6 @@ if __name__ == '__main__':
 | `ctl-notext-ignored` | `app/agent-mode.js` | `agent-mode` |
 | `ctl-notext-truthy` | `app/agent-mode.js` | `agent-mode` |
 | `ctl-notext-wakes-queue` | `app/agent-mode.js` | `agent-mode` |
-| `ctl-notext-eats-draft-space` | `app/agent-mode.js` | `agent-mode` |
 | `ctl-send-double` | `app/agent-mode.js` | `agent-mode` |
 | `ctl-queued-turn-missing` | `app/agent-mode.js` | `agent-island-wiring`, `agent-mode` |
 | `composer-chips-unlabelled` | `app/ds-composer.js` | `ds-composer` |
@@ -10724,6 +10942,13 @@ if __name__ == '__main__':
 | `drafts-no-debounce` | `app/agent-drafts.js` | `agent-drafts` |
 | `drafts-flush-keeps-timer` | `app/agent-drafts.js` | `agent-drafts` |
 | `drafts-abort-keeps-inflight` | `app/agent-drafts.js` | `agent-drafts` |
+| `drafts-release-clears-all` | `app/agent-drafts.js` | `agent-drafts`, `agent-drafts-flow`, `agent-drafts-fuzz` |
+| `drafts-strip-any-inflight` | `app/agent-drafts.js` | `agent-drafts`, `agent-drafts-flow`, `agent-drafts-fuzz` |
+| `drafts-without-sent-only-at-start` | `app/agent-drafts.js` | `agent-drafts`, `agent-drafts-flow`, `agent-drafts-fuzz` |
+| `drafts-lost-merge-skipped` | `app/agent-drafts.js` | `agent-drafts`, `agent-drafts-flow`, `agent-drafts-fuzz` |
+| `drafts-without-sent-empty-trims` | `app/agent-drafts.js` | `agent-drafts`, `agent-drafts-flow` |
+| `ctl-flying-not-set` | `app/agent-mode.js` | `agent-drafts-flow`, `agent-drafts-fuzz` |
+| `ctl-send-success-keeps-text-in-field` | `app/agent-mode.js` | `agent-drafts-flow`, `agent-drafts-fuzz` |
 | `paint-prime-missing` | `app/app.js` | `agent-island-wiring` |
 | `composer-prime-writes` | `app/ds-composer.js` | `ds-composer` |
 | `composer-caret-from-start` | `app/ds-composer.js` | `ds-composer` |
@@ -10787,7 +11012,7 @@ if __name__ == '__main__':
 | `app-ds-tips-on-document` | B1 | T4 | `app/app.js` | `island-b1-wiring.test.mjs` |
 | `live-shell-legacy-tip-leaks` | B1 | T4 | `app/tooltip.js` | live `island-b1`: «оболонка: кнопка інструмента» |
 | `live-shell-ds-tips-not-mounted` | B1 | T4 | `app/app.js` | live `island-b1`: «оболонка: кнопка інструмента» |
-| `mode-text-not-cleared` | A3 | T5 | `app/agent-mode.js` | `agent-mode.test.mjs` |
-| `mode-clears-text-typed-meanwhile` | A3 | T5 | `app/agent-mode.js` | `agent-mode.test.mjs` |
-| `mode-send-keeps-sent-prefix` | A3 | T5 | `app/agent-mode.js` | `agent-mode.test.mjs` |
+| `mode-text-not-cleared` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
+| `mode-clears-text-typed-meanwhile` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
+| `mode-send-keeps-sent-prefix` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
 | `mode-send-skips-chat-create` | A3 | T4 | `app/agent-mode.js` | `agent-mode.test.mjs` |
