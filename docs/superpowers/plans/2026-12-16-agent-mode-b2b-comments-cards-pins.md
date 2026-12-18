@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`cc8d160d`, the code of `4da3eab0` plus the aim fix M-1, with plan B2a applied on top of it, then `node bin/icons.mjs`) with 0 bad anchors (20 creates, 267 edits), and the result equals the tree this plan was written from (file by file; the two files of the commenter bundle, `app/vendor/comment-layer.min.js` and `commenter/build-stamp.json`, are rebuilt by `npm run build` in `commenter/`, not typed). The red and the green numbers below were measured on that replay with single node test files of each task. On the final tree the node test files that mention anything this plan changes (187 files) are all green, and so are the node tests of `commenter/`. Every unit row of Appendix A (146 rows) is killed; the unit rows of every older table are killed again on that tree (B2a 199 of 212, B1 251 of 285, A4 113 of 158, A5 217 of 236, the aim table 63 of 70, A3 275 of 276; the rest of each table needs a browser), with ONE exception that is older than this plan: the A3 row `mode-send-ok-batch-fail-errors` survives on the base (cc8d160d with B2a) as well, before any line of this plan is applied; the anchors of every table (A3, A4, A5, B1, B2a, aim and this one) are checked on the final tree: 0 bad each. NOT yet run: every live file (the five new ones, 35 tests, and the files that Tasks 1 and 2 retarget), the Python suite, the gallery and the new look in a browser (the amber dot, the cards, the pin tones, the narrow island). Each of them says so in its step. This line changes only when the checks are run.
+> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`b869253d`: the code of `4da3eab0`, the aim fix M-1 and its follow-up, LT-1 with LT-1b and the B1 CHANGELOG line, with plan B2a (commit `5b4a503b` of the plan branch) applied on top of it, then `node bin/icons.mjs`) with 0 bad anchors (19 creates, 252 edits), and the result equals the tree this plan was written from (file by file; the two files of the commenter bundle, `app/vendor/comment-layer.min.js` and `commenter/build-stamp.json`, are rebuilt by `npm run build` in `commenter/`, not typed). The red and the green numbers below were measured on that replay with single node test files of each task. On the final tree the node test files that mention anything this plan changes (187 files) are all green, and so are the node tests of `commenter/`. Every unit row of Appendix A (201 rows in all; the live rows are not run here) is killed; the unit rows of every older table are killed again on that tree (B2a 199 of 212, B1 251 of 285, A4 113 of 158, A5 217 of 236, the aim table 90 of 101, A3 276 of 306; the LT-1 table has 16 rows, all of them live, none is run here; the rest of each table needs a browser), with no survivor; the anchors of every table (A3, A4, A5, B1, B2a, aim, LT-1 and this one) are checked on the final tree: 0 bad each, except LT-1, whose one row `entry-module-no-click` is taken away by Task 2 and replaced by `entry-module-no-item-click` of this plan (Appendix A). NOT yet run: every live file (the five new ones, 42 tests, and the files that Tasks 1 and 2 retarget), the Python suite, the gallery and the new look in a browser (the amber dot, the cards, the pin tones, the narrow island). Each of them says so in its step. This line changes only when the checks are run.
 
 **Goal:** Finish the «Тут» island: a designer who uses only the mouse can leave an agent comment, leave a team comment, choose the mode, freeze the page and find the team's list; the agent's questions and permission requests come up as cards above the island while the panel is closed; the pins on the page tell the state of the batch; the island survives a narrow window.
 
@@ -25,7 +25,7 @@
 6. **Language.** Plans and specs in English. Code comments in Ukrainian, like the rest of `app/`. Every UI string goes through `t()` with uk and en keys (Tasks 1, 2 and 3 add them); no caption nobody asked for (names that only a screen reader hears, `aria-label`, are not captions).
 7. **DS only, tokens only.** `ds.css` and `agent-mode.css` hold token references and private `--_*` variables only; the lint of `tests/_ds-css.mjs`, `tests/agent-mode-css.test.mjs` and the literal ratchet of `styles.css` (`tests/ds-ratchet.test.mjs`) stay as they are; a new rule in `styles.css` uses `var(--…)` and adds no literal. A state rule has its `[data-ds-force~=…]` pair where the DS asks for one. No guard is loosened.
 8. **Motion.** This plan adds one animation (the pulse of the green dot on a pin in work, in the commenter) and it exists only under `prefers-reduced-motion: no-preference`. The menu and the section above the island move as in B1 and B2a.
-9. **In place.** The tools row is rewritten as before, the menu node is NOT inside it, and the cards node is NOT inside `.ds-island`: neither is lost when the row is repainted or when the language changes (`remountIfLangChanged` carries both).
+9. **In place.** The tools row is rewritten as before, the menu node is NOT inside it, and the cards node is NOT inside `.ds-island`: neither is lost when the row is repainted or when the language changes (`remountIfLangChanged` carries both and the status region of the cards).
 
 ## What a designer sees (the guarantees of this plan, and where each is proved)
 
@@ -35,14 +35,15 @@
 | …can leave a team comment | the aim is the same; the audience switch of the comment card is the one of stage A (unchanged) | live `comments-panel` (retargeted), `comments-team` |
 | …can choose the mode | the menu trigger next to the button opens a menu of the four modes (radio rows, more than one mode only); it shows while comments are open or the aim is on (C4) | unit `island-cmt-group`, `island-cmt-menu`; live `island-cmt` 1, 2, 4, 6 |
 | …can freeze the page, and sees whether it is frozen | a checkbox row in the menu; when the page is NOT frozen the trigger carries a dot and its accessible name says so in words | unit `island-cmt-group`; live `island-cmt` 3 |
-| …can find the team's list | 5a: a menu item «Коментарі команди» under a divider, with the number of open comments; it opens and closes the panel and leaves the aim as it was | unit `island-cmt-entry`; live `island-cmt` 9 and the helper `tests/live/_comments-entry.mjs` |
-| …can answer the agent with the panel closed | cards above the island, the cards and acts of the panel; one place at a time; the pill says «Чекає» with an amber dot | unit `island-cards`, `island-cards-wiring`; live `island-cards` 1 to 8 |
-| A card never answers a request of another task, chat or turn; a double click answers once; a late answer is refused | the click is checked against the CURRENT task and chat and the CURRENT row of the request, and a short hold follows each answer | unit `island-cards`, `island-cards-wiring`; live `island-cards` 3, 5, 6 |
+| …can find the team's list | 5a: a menu item «Коментарі команди» under a divider, with the number of open comments; it opens and closes the panel; picking it turns an aim that is on OFF (the list is for reading; the button or C arms it again) | unit `island-cmt-entry`, `island-cmt-wiring`; live `island-cmt` 9 and the helper `tests/live/_comments-entry.mjs` |
+| …can answer the agent when the chat is not on screen | cards above the island, the cards and acts of the panel; one place at a time (the chat on screen means the panel is open on its «Чат» tab; on another tab the cards stay above the island); the pill says «Чекає» with an amber dot; a screen reader hears a new request once, from a status region that is created once | unit `island-cards`, `island-cards-wiring`; live `island-cards` 1, 2, 7 |
+| A card never answers blind: not a request of another task, chat or turn; not twice; not a card that has just appeared or slid under the pointer | the click is checked against the CURRENT task and chat, the CURRENT row of the request and the AGE of the card (younger than `GUARD_MS`: refused); any change of the ordered set of shown cards holds ALL cards; a new card never moves a card already shown; «Відповісти» with nothing chosen sends nothing and starts no hold; a hold starts only when a request really goes out | unit `island-cards`, `island-cards-wiring`; live `island-cards` 3, 4, 5, 6, 9, 10 |
 | The pins say where the batch is | four tones: hollow (in the batch), ink with a live dot (in work), dimmed with a check (done in the last turn, until the next send), amber (the agent asks); the numbers are the ones of the mock-up, the chips and the list | unit `pin-tones`, `pin-tones-wiring`; live `pin-tones` |
 | A host that passes no lists gets its output byte for byte | the tone rules are a separate `<style data-cl-tones>` added on the first list; `STYLE` is untouched | unit `pin-tones-wiring`; the golden files are compared by `tests/live/commenter-golden.test.mjs` (not run here) |
-| A narrow window keeps working | below 640 px the idle word «Агент» folds first (the mark stays); the working words and the send never fold; toasts and the notice rise over the cards and the composer | unit `island-fit`; live `island-narrow` |
+| A narrow window keeps working | below 640 px, or whenever the content of the island does not fit (measured with the word shown), the idle word «Агент» folds first (the mark stays); the working words and the send never fold; toasts and the notice rise over the cards and the composer | unit `island-fit`; live `island-narrow`, `flow-comments` 10 |
 | Nothing the owner did not ask for | no new visible caption; the only new strings are names for a screen reader, a menu item and a group label, all from the dictionary in uk and en | unit `i18n`, `i18n-keys`, `i18n-literals` |
-| Keyboard, screen reader, reduced motion, reload, two tabs | the whole path is also done without the mouse; the pill names its state in words; no pulse under «Менше руху»; a reload keeps the card and drops the aim | live `island-here` 1 to 7 (not run) |
+| Keyboard, screen reader, reduced motion, reload, two tabs | the whole path is also done without the mouse: Tab from the pill passes the tools and then the cards (the cards node follows the island in the DOM; nothing steals focus when a card appears); the pill names its state in words; no pulse under «Менше руху»; a reload keeps the card and drops the aim | live `island-cards` 7, `island-here` 3 to 7 (not run) |
+| The eight states of the decision table | each row (pill, end-cap, group, pins) is one live check, in uk and in en | live `island-here` 1, 1б, 1в, 2, 2б, 2в |
 | No guard is loosened | every changed expectation of an older test is named below with its reason; the older tables are anchor-checked and their unit rows killed | Appendix A and B |
 
 ## What this plan changes in the tree (and where it departs from the brief and the outline)
@@ -50,16 +51,17 @@
 - **The task order differs from the brief in one place.** The brief put «group + freeze + menu + click = C» in Task 1 and «where the team's list opens» in Task 2. Written that way, Task 1 would have to change the meaning of the button and its tests at once. Here Task 1 builds the group and the lasting menu with the button still doing what it did (so every commit is green), and Task 2 turns the click into the key C, adds the team item (5a), the helper for the live tests and the retarget of the live files. The six tasks cover the six items of the brief.
 - **The group «Коментарі» is on every task.** The button no longer depends on a team channel; without one it arms the aim for the agent (and says «Коментарі» in its name), with one it also names the open count. Only the amber number of NEW team comments stays drawn on the button (hiding it would silently hide answers); the plain count of open comments moves into the menu item (5a). The button is `data-act="cmtaim"`; `data-act="comments"` stays what it was for the panel (the toggle, the panel's own ×, the preview), so no old route changes meaning.
 - **The menu is a lasting node.** `#isl-cmt-menu` is a DS menu (`menuHTML`, `attachMenu`) kept outside the row that is rewritten with `innerHTML`; only the trigger is rewritten and re-bound. Item state (`aria-checked`, the number) is updated in place; the structure changes only with the kind of items or the language, and then the menu closes first. It shows while comments are open OR the aim is on (C4) and only when it has something to choose.
+- **The mode menu stays open when it reshapes** (the layer reads its tool, the modes appear): the focus returns to the same item (by its kind and value), else to the first. The old behaviour closed it under the designer's hands.
 - **Pending aim.** After B2a the pill no longer shows the aim. The button shows `aimShown()` (the aim that is armed, or requested before the layer was ready), so pressing C before the layer is ready gives a pressed button at once and the menu with the team item; the modes and the freeze appear when the layer has read its tool. Live test 8 presses C before the layer is ready.
 - **The two missing shortcut rows.** The help list of shortcuts gets `Esc` (parent element) and `← →` (neighbour element); the guard that every hint in the help is a bound key is strengthened so that a hint with several keys is split and EVERY part is checked (a pair like `← →` would otherwise pass on its first key).
-- **Cards above the island.** A permission or question of the agent, while the panel is closed and the way is «Тут», comes up above the island (the same `permissionCardHTML` / `askCardHTML`, the same acts `perm`, `ask-accept`, `ask-decline`, through the same `agmDispatch`). At most three are shown (the others wait; the pill already says «Чекає»); the node is a `role="group"` with a name inside an `aria-live="polite"` container. When the panel opens, the cards are in the chat and not above the island (one place at a time); the toast of the old flow is silent while the cards are visible. The pill says «Чекає» with an amber dot (R3c, C8: one dot slot, red wins); an agent that is «Зупинено» is not overwritten.
-- **A card never answers a request it was not drawn for.** `clickGuard` refuses an unknown act, a card whose scope (task and chat) is not the current one, a request whose row is gone or of another kind, a request already answered, and any click within 500 ms of the previous answer (the pointer still stands where the answered card was, and the next card takes its place). The guard is opt-in in `app.js` only: the panel path and `tests/agent-mode.test.mjs`, which pins that the controller itself still posts an act without a matching row, are untouched. Focus: when the card under the keyboard focus leaves, focus goes to the same button of another card, else the first button of the cards, else the pill, never to `body`.
-- **Pin tones.** `pinTones({ pending, turns })` returns three lists: `work` (pins of running turns), `batch` (pending and queued, minus work) and `done` (pins whose result in the LAST turn is `done`, shown only while that turn is `done` or `partial`; the next send makes it a new last turn, so the check goes away). The commenter takes them through `setPinState({ batch, work, done })`; ask beats work beats batch beats done. A closed comment is drawn only while it is in `done`. The tone rules and the pulse are a separate `TONE_CSS`, added as `<style data-cl-tones>` only on the first call that carries a list, so the golden files of a host that never passes one do not change by a byte. The numbers are the commenter's own (`_seqOf`), the one source of the mock-up, the chips and the list.
-- **The narrow island.** `watchIsland` (in `island-host.js`) sets `data-narrow` on `.ds-island` below 640 px of the host (with a hysteresis up to 664), `--island-lift` (how far the composer and the cards raise the island's top above its resting top) and `--island-top-h` (the height of the top section) on `<html>`. The old toast and notice rules (`64px`, `106px`, with the chips) stay exactly as they are, because `tests/toast-above-island.test.mjs` pins them; new later rules add `var(--island-lift, 0px)`. `islandInsetOver` counts the cards.
+- **Cards above the island.** A permission or question of the agent, while the chat is not on screen (the panel is closed, or open on another tab than «Чат») and the way is «Тут», comes up above the island (the same `permissionCardHTML` / `askCardHTML`, the same acts `perm`, `ask-accept`, `ask-decline`, through the same `agmDispatch`). At most three are shown (the others wait; the pill already says «Чекає»); the node is a `role="group"` with a name and the number of cards waiting is NOT drawn (no «ще N» caption). A screen reader hears a NEW request once, from a separate status region (`#isl-cards-live`, `role="status"`, created once, empty, never `display:none`, text from the strings of the old toast) and not from the repainted group. When the chat is on screen, the cards are in the chat and not above the island (one place at a time; the island repaints on open, close and tab change); the toast of the old flow is silent while the cards are visible. The pill says «Чекає» with an amber dot (R3c, C8: one dot slot, red wins); an agent that is «Зупинено» is not overwritten.
+- **A card never answers a request it was not drawn for.** `clickGuard` refuses an unknown act, a card whose scope (task and chat) is not the current one, a request whose row is gone or of another kind, a request already answered, a card younger than 500 ms (`shownAt` of each card), and any click within 500 ms of a change of the ordered set of shown cards (a card that slides under a pointer that has not moved cannot be clicked until the hold ends, also when the change came from another tab) or of an answer that really went out. «Відповісти» with nothing chosen is checked by the island first (`answerGate`): it shows the existing «Дайте відповідь на кожне питання» inside the card, sends nothing and starts no hold. **Order of the stack, and a departure from the board:** the board draws the cards in the order of the requests, the first on top, so a new card would push the older ones up. Here the newest card comes on TOP and the oldest stays nearest to the island, so a new card never moves one already shown (the guarantee above all). On a task or chat switch the cards are cleared at once (the scope key changes) and the new ones start as new. The form of a question (radio, checkbox, the «Інше» text) and the focus survive the repaint (`snapshotAsks` / `restoreAsks`, the same as in the chat). The guard is opt-in in `app.js` only: the panel path and `tests/agent-mode.test.mjs`, which pins that the controller itself still posts an act without a matching row, are untouched. Focus: a repaint puts focus back on the same button, radio, checkbox or «Інше» field (with its selection); when that card leaves, focus goes to the first button of the cards, else the pill, never to `body`. Keyboard route: the cards node follows the island in the DOM, so Tab from the pill passes the tools and then the cards, and a card that appears never takes focus.
+- **Pin tones.** `pinTones({ pending, turns })` returns three lists: `work` (pins of running turns), `batch` (pending and queued, minus work) and `done` (pins whose result in the LAST turn is `done`, shown only while that turn is `done` or `partial`; the next send makes it a new last turn, so the check goes away). The commenter takes them through `setPinState({ batch, work, done })`; ask beats work beats batch beats done. Only `work` has the live dot (spec §7 rule 6 and the board): 7 px, the commenter's own colour copy of `--ds-ok`; `done` is a check without a dot. The done tone after a cancelled follow-up send stays until the next send, as C3 says (the cancelled turn is not a new last turn that finished). A closed comment is drawn only while it is in `done`. The tone rules and the pulse are a separate `TONE_CSS`, added as `<style data-cl-tones>` only on the first call that carries a list, so the golden files of a host that never passes one do not change by a byte. The numbers are the commenter's own (`_seqOf`), the one source of the mock-up, the chips and the list.
+- **The narrow island.** `watchIsland` (in `island-host.js`) sets `data-narrow` on `.ds-island` below 640 px of the host (with a hysteresis up to 664) or when the island's own content overflows (`scrollWidth > clientWidth`, measured with the idle word shown, in the same synchronous step, no state kept), `--island-lift` (how far the composer and the cards raise the island's top above its resting top) and `--island-top-h` (the height of the top section) on `<html>`. The old toast and notice rules (`64px`, `106px`, with the chips) stay exactly as they are, because `tests/toast-above-island.test.mjs` pins them; new later rules add `var(--island-lift, 0px)`. `islandInsetOver` counts the cards.
 - **The `styles.css` ratchet does not grow;** the cards' width is `35rem` because the lint of `agent-mode.css` allows no px literal above 2 and the DS has no width token (this is the same 560 px as the composer; see the open points).
 - **Dead CSS is left on purpose.** `.isl-modes`, `.isl-freeze*` in `styles.css` no longer have markup. Removing them lowers the literal counts of the ratchet, which is allowed, but it is a cleanup, not part of this plan.
-- **Older tests that are changed (named, never silently):** `tests/island.test.mjs` and `tests/island-b1-same.test.mjs` (the markup of the group changed on purpose; the golden rows are re-snapped, their titles say «B2b»), `tests/island-b1-group.test.mjs`, `tests/aim-request-wiring.test.mjs` (test 11) and `tests/comment-aim-wiring.test.mjs` (test 20) (the tool is read while comments are open OR the aim is on), `tests/shell-palette.test.mjs` (the hint guard is STRONGER), `tests/comment-pins-wiring.test.mjs` (the run stubs gained `agm` and `pinTones`; the exact call shape now includes the three lists), and 26 existing live files (three of them helpers) that reached the team's list or the aim through the old button or the old mode buttons (the team's list goes through `tests/live/_comments-entry.mjs` now).
-- **The older mutation tables.** The new code takes 7 anchors away from older rows: 3 rows of A4 (Task 3; repointed), 1 row of B1 (Task 1; repointed) and 3 rows of B1 (`cmtmode-title`, `freeze-title` in Task 1 and `comments-flag-dropped` in Task 2) whose guarded markup is gone and which are retired. Each is handled in its task and listed in Appendix A.
+- **Older tests that are changed (named, never silently):** `tests/island.test.mjs` and `tests/island-b1-same.test.mjs` (the markup of the group changed on purpose; the golden rows are re-snapped, their titles say «B2b»), `tests/island-b1-group.test.mjs`, `tests/aim-request-wiring.test.mjs` (test 11) and `tests/comment-aim-wiring.test.mjs` (test 20) (the tool is read while comments are open OR the aim is on), `tests/shell-palette.test.mjs` (the hint guard is STRONGER), `tests/agent-island-wiring.test.mjs` 24 (a test of B2a that pins the text of `agmSyncCap`; the function now also watches the chat tab, for the cards), `tests/comment-pins-wiring.test.mjs` (the run stubs gained `agm` and `pinTones`; the exact call shape now includes the three lists), and 23 existing live files (two of them helpers) that reached the aim or the team's list in a way that 5a changes. The team's list and its entry (selector, state, enabled, count, new count) are reached ONLY through `tests/live/_comments-entry.mjs`, so that 5a to 5b changes one module; the exceptions are listed in Task 2.
+- **The older mutation tables.** The new code takes 8 anchors away from older rows: 3 rows of A4 (Task 3; repointed), 1 row of B1 (Task 1; repointed), 1 row of LT-1 (`entry-module-no-click`, Task 2; the table lives outside the repository, so it is repointed by the row `entry-module-no-item-click` of this plan) and 3 rows of B1 (`cmtmode-title`, `freeze-title` in Task 1 and `comments-flag-dropped` in Task 2) whose guarded markup is gone and which are retired. Each is handled in its task and listed in Appendix A.
 
 ## File map (plan B2b)
 
@@ -68,7 +70,7 @@
 | `app/island.js` | `islandMenuModel` (pure: what the menu holds), `islandToolsHTML` (the group, the trigger, `aimBtn`), `menuRow`, `splitDash` |
 | `app/island-cmt-menu.js` (new) | `createCmtMenu`: the lasting menu node, `sync`, `bind`, `close` |
 | `app/cmt-entry.js` (new) | `CMT_ENTRY` (`menu` is 5a, `click` is 5b), `teamItem`, `clickPlan` |
-| `app/island-cards.js` (new) | `islandCards`, `cardsHTML`, `clickGuard`, `scopeOf`, `MAX_CARDS`, `GUARD_MS` |
+| `app/island-cards.js` (new) | `islandCards`, `shownIds`, `holdAfter`, `stampShown`, `cardsHTML`, `clickGuard`, `answerGate`, `cardFocusKey`, `cardRefocus`, `scopeOf`, `idOf`, `MAX_CARDS`, `GUARD_MS` |
 | `app/pin-tones.js` (new) | `pinTones({ pending, turns })` |
 | `app/island-fit.js` (new), `app/island-host.js` | `narrowOf`, `liftOf`, `BASE_LIFT`; `watchIsland`; carrying the menu and the cards node across a rebuild; measuring after mount and update |
 | `app/app.js` | the menu and the cards wiring, `BAR_ACTIONS.cmtaim`, `cmtToolWanted`, `paintIslandCards`, the card click handler, `paintPinStates` with the tones, `islandInsetOver`, `watchIsland` |
@@ -77,18 +79,18 @@
 | `app/i18n.js`, `app/shell-palette.js` | `islNotFrozen`, `islMenuTeam`, `islCardsLabel`, `inspKeyParent`, `inspKeyNeighbour` (uk and en); the two shortcut rows |
 | `commenter/src/comment-layer.js`, `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json` | `TONE_CSS`, `setPinState` with the lists, `_tonePin`, `_pinLive`; the bundle is built, not typed |
 | `tests/*.test.mjs` (new: `island-cmt-group`, `island-cmt-menu`, `island-cmt-wiring`, `island-cmt-entry`, `island-cards`, `island-cards-wiring`, `pin-tones`, `pin-tones-wiring`, `island-fit`) | the red tests of each task |
-| `tests/live/_comments-entry.mjs` (new), `_island-pill.mjs` and 25 more existing live files | the ONLY door of the live tests to the team's comments; the menu helpers; the retargeted tests |
+| `tests/live/_comments-entry.mjs` (new; on the newest base: Edit blocks on LT-1's file), `_island-pill.mjs` and 23 more existing live files | the ONLY door of the live tests to the team's comments (and to its entry); the menu helpers; the retargeted tests |
 | `tests/live/island-cmt`, `island-cards`, `pin-tones`, `island-narrow`, `island-here` (new) | the live checks of Tasks 1 to 6 (not run here) |
 
 ## Task 0: Pre-flight
 
 **Dedicated reviewer:** no. Nothing is changed in this task.
 
-- [ ] **Step 1: The base** (this plan was written against `cc8d160d` with plan B2a applied and built; if the code branch has moved since, in particular the aim follow-up (`app/aim-request.js` as a pure scheduler, `window.__dcAimTimers`, `flowKeysEnabled` reading the shown aim, `toggleAim` acting on what the button shows) or the live-test entry (LT-1, the file `tests/live/_comments-entry.mjs`), rebase, re-run Step 2 and the anchor check of Appendix B before Task 1)
+- [ ] **Step 1: The base** (this plan was written against `b869253d` (the aim follow-up with `app/aim-request.js` as a pure scheduler, LT-1 with the file `tests/live/_comments-entry.mjs`, LT-1b, the B1 CHANGELOG line) with plan B2a applied and built; if the code branch has moved since, rebase, re-run Step 2 and the anchor check of Appendix B before Task 1)
 
 ```bash
 git rev-parse --abbrev-ref HEAD
-git merge-base --is-ancestor cc8d160d HEAD && echo base-ok
+git merge-base --is-ancestor b869253d HEAD && echo base-ok
 ls app/ds-composer.js app/agent-place.js app/composer-host.js app/aim-request.js tests/live/_island-pill.mjs
 git status --short | head
 node --test tests/island*.test.mjs tests/ds-*.test.mjs tests/agent-*.test.mjs tests/aim-request*.test.mjs tests/comment-aim-wiring.test.mjs tests/shell-palette.test.mjs tests/comment-pins-wiring.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
@@ -109,7 +111,7 @@ grep -n "permissionCardHTML\|askCardHTML" app/agent-views.js | head -2
 ls app/island-cmt-menu.js app/cmt-entry.js app/island-cards.js app/pin-tones.js app/island-fit.js tests/live/_comments-entry.mjs 2>&1 | grep -c "No such file"
 ```
 
-Expected: one line, three lines, two lines, nine lines and one line for the first five greps (in that order); one line for `openAsks`; two lines for the card builders; the last command prints `6`. If a name is missing, stop and report: this plan is anchored on it. If `tests/live/_comments-entry.mjs` already exists (LT-1 landed), see Task 2, Step 6: the file of this plan REPLACES it, and its four exports must stay.
+Expected: one line, three lines, two lines, nine lines and one line for the first five greps (in that order); one line for `openAsks`; two lines for the card builders; the last command prints `5` (the helper `tests/live/_comments-entry.mjs` of LT-1 already exists: Task 2 edits it and keeps every export). If a name is missing, stop and report: this plan is anchored on it.
 
 - [ ] **Step 3: Anchors this plan edits** (the finds below match by text; line numbers drift. Keep the anchors short when you rebase)
 
@@ -129,7 +131,7 @@ MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"; mkdir -p "$MUT"
 echo "$MUT"
 ```
 
-Save the mutation script of the aim fix (`aim-mutate-cc8d160d.py`, kept by the controller outside the repository) as `$MUT/aim-mutate.py`, the script of **Appendix A** as `$MUT/mutate.py` and the checker of **Appendix B** as `$MUT/anch.py`. The rows of the older tables are run from copies of their own Appendix A, taken from the plan files AFTER the task has edited them:
+Save the mutation script of the aim fix (`aim-mutate-45dff069.py`, 103 rows, kept by the controller outside the repository; plan B2a retires two of its rows, so it has 101 after B2a) as `$MUT/aim-mutate.py`, the script of LT-1 (16 rows, kept by the controller outside the repository) as `$MUT/lt1-mutate.py`, the script of **Appendix A** as `$MUT/mutate.py` and the checker of **Appendix B** as `$MUT/anch.py`. The rows of the older tables are run from copies of their own Appendix A, taken from the plan files AFTER the task has edited them:
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
@@ -137,10 +139,10 @@ PL=docs/superpowers/plans
 for p in a3-ui:a3 a4-ops-release:a4 a5-behaviour:a5; do f=${p%%:*}; n=${p##*:}; awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-07-agent-mode-$f.md > "$MUT/$n-mutate.py"; done
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b1-island-ds.md > "$MUT/b1-mutate.py"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' $PL/2026-12-16-agent-mode-b2a-island-composer.md > "$MUT/b2a-mutate.py"
-for t in a3 a4 a5 b1 b2a aim; do echo -n "$t: "; python3 -B "$MUT/anch.py" "$MUT/$t-mutate.py"; done
+for t in a3 a4 a5 b1 b2a aim lt1; do echo -n "$t: "; python3 -B "$MUT/anch.py" "$MUT/$t-mutate.py"; done
 ```
 
-Expected: `bad anchors: 0` for each of the six tables on the base. A row whose file does not exist yet is `BAD-ANCHOR` for that row (never a crash), so the script can be run before every task.
+Expected: `bad anchors: 0` for each of the seven tables on the base. A row whose file does not exist yet is `BAD-ANCHOR` for that row (never a crash), so the script can be run before every task.
 
 - [ ] **Step 5: The port band is free**
 
@@ -804,7 +806,7 @@ Replace with:
 node --test tests/aim-request-wiring.test.mjs tests/comment-aim-wiring.test.mjs tests/island-b1-group.test.mjs tests/island-b1-same.test.mjs tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs tests/island.test.mjs tests/shell-palette.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `aim-request-wiring.test.mjs` (pass 12, fail 1), `comment-aim-wiring.test.mjs` (pass 12, fail 1), `island-b1-group.test.mjs` (pass 5, fail 1), `island-b1-same.test.mjs` (pass 12, fail 16), `island-cmt-group.test.mjs` (pass 0, fail 1), `island-cmt-menu.test.mjs` (pass 0, fail 1), `island-cmt-wiring.test.mjs` (pass 1, fail 4), `island.test.mjs` (pass 26, fail 3), `shell-palette.test.mjs` (pass 100, fail 1).
+Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `aim-request-wiring.test.mjs` (pass 14, fail 1), `comment-aim-wiring.test.mjs` (pass 12, fail 1), `island-b1-group.test.mjs` (pass 5, fail 1), `island-b1-same.test.mjs` (pass 12, fail 16), `island-cmt-group.test.mjs` (pass 0, fail 1), `island-cmt-menu.test.mjs` (pass 0, fail 1), `island-cmt-wiring.test.mjs` (pass 1, fail 4), `island.test.mjs` (pass 26, fail 3), `shell-palette.test.mjs` (pass 100, fail 1).
 
 - [ ] **Step 3: The code**
 
@@ -1180,7 +1182,7 @@ Replace with:
 node --test tests/aim-request-wiring.test.mjs tests/comment-aim-wiring.test.mjs tests/island-b1-group.test.mjs tests/island-b1-same.test.mjs tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs tests/island.test.mjs tests/shell-palette.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `aim-request-wiring.test.mjs` (pass 13, fail 0), `comment-aim-wiring.test.mjs` (pass 13, fail 0), `island-b1-group.test.mjs` (pass 6, fail 0), `island-b1-same.test.mjs` (pass 28, fail 0), `island-cmt-group.test.mjs` (pass 8, fail 0), `island-cmt-menu.test.mjs` (pass 8, fail 0), `island-cmt-wiring.test.mjs` (pass 5, fail 0), `island.test.mjs` (pass 29, fail 0), `shell-palette.test.mjs` (pass 101, fail 0).
+Expected: no `not ok`; `aim-request-wiring.test.mjs` (pass 15, fail 0), `comment-aim-wiring.test.mjs` (pass 13, fail 0), `island-b1-group.test.mjs` (pass 6, fail 0), `island-b1-same.test.mjs` (pass 28, fail 0), `island-cmt-group.test.mjs` (pass 8, fail 0), `island-cmt-menu.test.mjs` (pass 8, fail 0), `island-cmt-wiring.test.mjs` (pass 5, fail 0), `island.test.mjs` (pass 29, fail 0), `shell-palette.test.mjs` (pass 101, fail 0).
 
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
@@ -1321,14 +1323,14 @@ Replace with:
 Find (exactly once):
 
 ```js
-import { seedPins, shootAll, t45Task } from "./_t45-fixture.mjs";
+} from "./_comments-entry.mjs";
 
 ```
 
 Replace with:
 
 ```js
-import { seedPins, shootAll, t45Task } from "./_t45-fixture.mjs";
+} from "./_comments-entry.mjs";
 import { freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
 
 ```
@@ -1761,11 +1763,11 @@ Expected: each repointed row `killed` (the rows of A4 that name a live test are 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors menu-shows-always menu-needs-aim-and-panel menu-ignores-aim menu-ignores-panel menu-on-home menu-modes-unfiltered menu-modes-one-is-enough menu-modes-on-overview menu-freeze-without-capability menu-freeze-on-overview menu-dot-when-frozen menu-dot-text-not-in-name group-label-lost group-separator-always menu-item-help-dropped menu-node-rebuilt-every-sync menu-open-not-closed-before-rebuild menu-checked-not-synced menu-hidden-stays-open menu-rebind-same-trigger menu-old-trigger-kept menu-expanded-lost-on-rebind menu-pick-kind-lost menu-kbd-shape-rebuild tool-ignores-open-panel tool-from-pending-aim menu-trigger-not-rebound menu-sync-before-write menu-lost-on-language-change keys-esc-row-dropped keys-arrows-row-dropped keys-guard-single-key i18n-menu-hint-en-dropped
-python3 -B "$MUT/mutate.py" menu-shows-always menu-needs-aim-and-panel menu-ignores-aim menu-ignores-panel menu-on-home menu-modes-unfiltered menu-modes-one-is-enough menu-modes-on-overview menu-freeze-without-capability menu-freeze-on-overview menu-dot-when-frozen menu-dot-text-not-in-name group-label-lost group-separator-always menu-item-help-dropped menu-node-rebuilt-every-sync menu-open-not-closed-before-rebuild menu-checked-not-synced menu-hidden-stays-open menu-rebind-same-trigger menu-old-trigger-kept menu-expanded-lost-on-rebind menu-pick-kind-lost menu-kbd-shape-rebuild tool-ignores-open-panel tool-from-pending-aim menu-trigger-not-rebound menu-sync-before-write menu-lost-on-language-change keys-esc-row-dropped keys-arrows-row-dropped keys-guard-single-key i18n-menu-hint-en-dropped
+python3 -B "$MUT/mutate.py" --anchors menu-shows-always menu-needs-aim-and-panel menu-ignores-aim menu-ignores-panel menu-on-home menu-modes-unfiltered menu-modes-one-is-enough menu-modes-on-overview menu-freeze-without-capability menu-freeze-on-overview menu-dot-when-frozen menu-dot-text-not-in-name group-label-lost group-separator-always menu-item-help-dropped menu-node-rebuilt-every-sync menu-checked-not-synced menu-hidden-stays-open menu-rebind-same-trigger menu-old-trigger-kept menu-expanded-lost-on-rebind menu-pick-kind-lost menu-kbd-shape-rebuild tool-ignores-open-panel tool-from-pending-aim menu-trigger-not-rebound menu-sync-before-write menu-lost-on-language-change keys-esc-row-dropped keys-arrows-row-dropped keys-guard-single-key i18n-menu-hint-en-dropped
+python3 -B "$MUT/mutate.py" menu-shows-always menu-needs-aim-and-panel menu-ignores-aim menu-ignores-panel menu-on-home menu-modes-unfiltered menu-modes-one-is-enough menu-modes-on-overview menu-freeze-without-capability menu-freeze-on-overview menu-dot-when-frozen menu-dot-text-not-in-name group-label-lost group-separator-always menu-item-help-dropped menu-node-rebuilt-every-sync menu-checked-not-synced menu-hidden-stays-open menu-rebind-same-trigger menu-old-trigger-kept menu-expanded-lost-on-rebind menu-pick-kind-lost menu-kbd-shape-rebuild tool-ignores-open-panel tool-from-pending-aim menu-trigger-not-rebound menu-sync-before-write menu-lost-on-language-change keys-esc-row-dropped keys-arrows-row-dropped keys-guard-single-key i18n-menu-hint-en-dropped
 ```
 
-Expected: `rows: 33, bad anchors: 0`, then every line `killed` and `rows: 33, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 32, bad anchors: 0`, then every line `killed` and `rows: 32, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 8: Commit**
 
@@ -1801,13 +1803,13 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Dedicated reviewer:** no. The one risk (a live file that reached the team's list through the old button) is removed by the helper and checked by the controller's CHECK GO run of the retargeted files.
 
-**What the designer gets.** A click on «Коментарі» is the key C: the aim is armed (or released), the button is pressed, the menu shows. It works on every task, with or without a team channel. The team's list is a menu item «Коментарі команди» under a divider, with the number of open comments in the DS's `kbd` slot; it opens and closes the panel and leaves the aim as it was. Without a team channel there is no such item (there is no list).
+**What the designer gets.** A click on «Коментарі» is the key C: the aim is armed (or released), the button is pressed, the menu shows. It works on every task, with or without a team channel. The team's list is a menu item «Коментарі команди» under a divider, with the number of open comments in the DS's `kbd` slot; it opens and closes the panel and turns an aim that is on OFF (decision, recommended default: the list is for reading, the cards of the page would otherwise stay live under the panel; the button or C arms the aim again; told to the owner in the open points). Without a team channel there is no such item (there is no list). When the layer reads its tool and the menu reshapes while it is open, the menu stays open and the focus returns to the same item (`island-cmt-menu`); the number next to the team item is updated in place.
 
 **Design.**
 - `app/cmt-entry.js` is pure and holds the owner's open choice: `CMT_ENTRY = "menu"` (5a). `teamItem({ variant, team, count, label })` is the menu item (only in 5a, only with a channel; a negative or garbage count is `0`). `clickPlan({ variant, aimOn, panelOpen, team })` says what a click does with the panel: in 5a the panel is never touched; in 5b the click opens the panel together with the aim and a second click closes both. Both variants are tested in the same file, so the switch is one line and a handful of flipped expectations (Appendix C).
 - `BAR_ACTIONS.cmtaim` reads `aimShown().aim` (what the button shows) BEFORE it toggles, so the plan is computed on the state the designer saw. It does nothing on the home screen or in the clean view.
 - The button is `data-act="cmtaim"`, `aria-pressed` is the shown aim, the tip is «Коментарі · C» with `aria-keyshortcuts="C"`. `data-act="comments"` keeps its old meaning for the panel.
-- `tests/live/_comments-entry.mjs` is the ONLY door of the live tests to the team's comments: `openTeamComments(page)`, `closeTeamComments(page)`, `teamCommentsOpen(page)`, `teamCommentsCount(page)` (the number at the entry, or `null`) and the selector constants. This plan creates the whole file (the four exports of LT-1 and a few more: `toggleTeamComments`, `teamCommentsBadge`, `teamEntryPresent`); if LT-1 has landed on the code branch, its file is REPLACED by this one and its four exports must keep their signatures (Task 0, Step 2). The 5a task changes only this helper and adds its own tests; `comments-panel` and `flow-comments` must stay green through it. The helper arms the aim only when the trigger is absent and releases it afterwards, so it leaves the page as it found it.
+- `tests/live/_comments-entry.mjs` is the ONLY door of the live tests to the team's comments: `openTeamComments(page)`, `closeTeamComments(page)`, `teamCommentsOpen(page)`, `teamCommentsCount(page)` (the number at the entry, or `null`), `teamCommentsNewCount(page)` (the amber number of new comments), `teamCommentsEntryState(page)` (`"pressed"`, `"idle"` or `null`), `teamCommentsEntryEnabled(page)`, `TEAM_COMMENTS_ENTRY` (the selector) and the other selector constants. This plan creates the whole file in this tree; on the newest base it is a set of Edit blocks on the file of LT-1 (every export of LT-1 stays: `startServerWithTeamChannel` too), see the hand-off. The 5a task changes only this helper and adds its own tests; `comments-panel` and `flow-comments` must stay green through it. **Every live file that this task retargets reaches the team's comments ONLY through the helper** (open, close, open?, count, new count, state, enabled, the entry selector for waiting or focusing), so that 5a to 5b changes one module. Files that still touch the entry or the panel directly, each with its reason: `comments-team` (one `#cmt-panel [data-act="comments"]`: it reads the colour of the panel's own × button, inside the panel), `overview-comments` (two: a hit test of the panel's own × button, inside the panel), `preview-comments` and `preview-inspector` (`#bar [data-act="comments"]`: the button of the preview shell's own bar; there is no island in the preview, 5a and 5b do not touch it, and `preview-comments` 523 asserts that it is absent without comments). Files that only read the inside of `#cmt-panel` (its rows, its hidden state after the helper acted) keep reading it: `_flow-fixture`, `agent-sources`, `comment-goto`, `comments`, `comments-panel`, `comments-team`, `flow-2c-e2e`, `flow-2g1`, `flow-2g1-ui`, `flow-2g3`, `flow-comments`, `flow-mode`, `flow-walk`, `frame-nav-commenter`, `offscreen-pin`, `overview-comments`, `pin-click-scroll`, `pin-tools`, `preview-follow`, `aim-polish`, `agent-interaction`. The helper arms the aim only when the trigger is absent and releases it afterwards, so it leaves the page as it found it.
 
 - [ ] **Step 1: The red tests** (write them first)
 
@@ -2017,16 +2019,111 @@ Replace with:
 Find (exactly once):
 
 ```js
+function node(model) {
   const rows = model.items.map((i) => ({ checked: String(!!i.checked), getAttribute(n) { return n === "aria-checked" ? this.checked : null; }, setAttribute(n, v) { if (n === "aria-checked") this.checked = v; } }));
 ```
 
 Replace with:
 
 ```js
-  const rows = model.items.map((i) => ({ kbd: { textContent: i.kbd ?? "" }, querySelector(sel) { return sel === ".ds-menu__kbd" && this.kbd.textContent !== "" ? this.kbd : null; }, checked: String(!!i.checked), getAttribute(n) { return n === "aria-checked" ? this.checked : null; }, setAttribute(n, v) { if (n === "aria-checked") this.checked = v; } }));
+function node(model) {   // `node.doc` — подільний «документ» підробки: `activeElement` ставить `focus()` пункту
+  const rows = model.items.map((i) => ({ dataset: Object.fromEntries([...String(i.attrs ?? "").matchAll(/data-(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]])), focus() { node.doc.activeElement = this; }, kbd: { textContent: i.kbd ?? "" }, querySelector(sel) { return sel === ".ds-menu__kbd" && this.kbd.textContent !== "" ? this.kbd : null; }, checked: String(!!i.checked), getAttribute(n) { return n === "aria-checked" ? this.checked : null; }, setAttribute(n, v) { if (n === "aria-checked") this.checked = v; } }));
 ```
 
 **Edit 56: `tests/island-cmt-menu.test.mjs`**
+
+Find (exactly once):
+
+```js
+}
+function kit() {
+```
+
+Replace with:
+
+```js
+}
+node.doc = { activeElement: null };
+function kit() {
+```
+
+**Edit 57: `tests/island-cmt-menu.test.mjs`**
+
+Find (exactly once):
+
+```js
+    doc: null, mount: (el) => log.mounted.push(el), onPick: (p) => log.picks.push(p), build: node,
+```
+
+Replace with:
+
+```js
+    doc: node.doc, mount: (el) => log.mounted.push(el), onPick: (p) => log.picks.push(p), build: node,
+```
+
+**Edit 58: `tests/island-cmt-menu.test.mjs`**
+
+Find (exactly once):
+
+```js
+test("структура змінилась (інші пункти чи мова): відкрите меню спершу закривається, потім вузол перебудовується; вузол той самий", () => {
+```
+
+Replace with:
+
+```js
+test("структура змінилась (інші пункти чи мова): вузол той самий; ВІДКРИТЕ меню лишається відкритим, фокус — на тому самому пункті", () => {
+```
+
+**Edit 59: `tests/island-cmt-menu.test.mjs`**
+
+Find (exactly once):
+
+```js
+  assert.equal(el.hides, 1);
+```
+
+Replace with:
+
+```js
+  assert.equal(el.hides, 0, "меню не закривається, коли шар прочитав інструмент і зʼявились режими");
+  assert.equal(el.popover, true);
+```
+
+**Edit 60: `tests/island-cmt-menu.test.mjs`**
+
+Find (exactly once):
+
+```js
+  assert.equal(el.rows.length, 2);
+});
+```
+
+Replace with:
+
+```js
+  assert.equal(el.rows.length, 2);
+});
+
+test("перебудова відкритого меню повертає фокус на той самий пункт (за `data-cmt` і `data-value`); зник — перший пункт; закрите меню фокуса не краде", () => {
+  const { menu } = kit();
+  menu.sync(MODEL());
+  const el = menu.node();
+  el.popover = true;
+  node.doc.activeElement = el.rows[1];                       // фокус на режимі «B»
+  menu.sync(MODEL({ items: [...MODEL().items, { type: "item", label: "Team", kbd: "2", attrs: 'data-cmt="team"' }] }));
+  assert.equal(node.doc.activeElement.dataset.value, "b", "той самий пункт");
+  node.doc.activeElement = el.rows[1];
+  menu.sync(MODEL({ items: [MODEL().items[0], MODEL().items[2]] }));
+  assert.equal(node.doc.activeElement.dataset.value, "a", "пункт зник — перший");
+  el.popover = false;
+  node.doc.activeElement = null;
+  menu.sync(MODEL({ items: MODEL().items }));
+  assert.equal(node.doc.activeElement, null, "закрите меню не бере фокус");
+});
+```
+
+**Edit 61: `tests/island-cmt-menu.test.mjs`**
 
 Find (exactly once):
 
@@ -2056,7 +2153,7 @@ test("число поруч із пунктом команди (kbd) оновл�
 
 ```
 
-**Edit 57: `tests/island-cmt-wiring.test.mjs`**
+**Edit 62: `tests/island-cmt-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -2080,14 +2177,15 @@ test("кнопка групи (B2b): `cmtaim` — клавіша C за план
   assert.match(m[1], /clickPlan\(\{ variant: CMT_ENTRY, aimOn: aimShown\(\)\.aim, panelOpen: cmtOpen, team: !noTeamComments\(\) \}\)/, "приціл — показаний (`aimShown`, з очікуваним), не голий cmtAim");
   assert.ok(m[1].indexOf("clickPlan") < m[1].indexOf("toggleAim()"), "план — ДО перемикання (інакше дивимось на вже змінений приціл)");
   assert.match(m[1], /plan\.panel === 'open'\) setCommentsOpen\(true\); else if \(plan\.panel === 'close'\) setCommentsOpen\(false\)/);
-  assert.match(src, /else if \(kind === 'team'\) BAR_ACTIONS\.comments\(\);/, "пункт «Коментарі команди» — той самий перемикач панелі, що й був");
+  assert.match(src, /else if \(kind === 'team'\) \{ BAR_ACTIONS\.comments\(\); if \(aimShown\(\)\.aim\) aimOff\(\); \}/, "пункт «Коментарі команди» — той самий перемикач панелі, що й був; приціл, що був, знімається (список для читання)");
+  assert.ok(src.indexOf("BAR_ACTIONS.comments(); if (aimShown().aim) aimOff();") !== -1, "приціл знімається ПІСЛЯ перемикання панелі");
   assert.match(src, /aim: aimShown\(\)\.aim, entry: CMT_ENTRY,/, "острівець малюється з того ж вибору");
   assert.match(/\n  comments: \(\) => \{[\s\S]*?setCommentsOpen\(!cmtOpen\);/.exec(src)?.[0] ?? "", /noTeamComments\(\)\) return;/, "перемикач панелі без каналу не працює, як і раніше");
 });
 
 ```
 
-**Edit 58: `tests/island.test.mjs`**
+**Edit 63: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2101,7 +2199,7 @@ Replace with:
   assert.deepEqual(acts(h), ["cmtaim", "inspector", "feedback"]);
 ```
 
-**Edit 59: `tests/island.test.mjs`**
+**Edit 64: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2115,7 +2213,7 @@ Replace with:
   assert.deepEqual(acts(islandToolsHTML({ screen: "task", mode: "overview" })), ["cmtaim", "feedback"]);
 ```
 
-**Edit 60: `tests/island.test.mjs`**
+**Edit 65: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2155,7 +2253,7 @@ test("кнопка «Коментарі» (B2b) — у задачі в обох 
 test("нові від команди: бурштинове число лишається на кнопці з власним aria-label; без нових — його нема", () => {
 ```
 
-**Edit 61: `tests/island.test.mjs`**
+**Edit 66: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2173,7 +2271,7 @@ Replace with:
   assert.equal(islandToolsHTML({ screen: "task", mode: "layout", team: false, commentsNew: 4 }).includes("isl-count"), false, "без команди нових нема");
 ```
 
-**Edit 62: `tests/island.test.mjs`**
+**Edit 67: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2189,7 +2287,7 @@ const DS_CMT = (aim, n) => `<button class="isl-btn" data-act="cmtaim" aria-press
 const DS_TRIG = `<button class="isl-btn isl-menu" data-act="cmtmenu" aria-haspopup="menu" aria-expanded="false" aria-controls="isl-cmt-menu" aria-label="Режим коментування" data-tip="Режим коментування">${SVG("comment")}<svg class="ico" width="12" height="12" fill="none" aria-hidden="true"><use href="#i-chevdown"/></svg></button>`;
 ```
 
-**Edit 63: `tests/island.test.mjs`**
+**Edit 68: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2207,7 +2305,7 @@ Replace with:
     GROUP(`<button class="isl-btn" data-act="cmtaim" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" data-tip="Коментарі" data-tip-kbd="C" aria-keyshortcuts="C"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>`) + SEP + DS_BUG);
 ```
 
-**Edit 64: `tests/island.test.mjs`**
+**Edit 69: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2221,7 +2319,7 @@ Replace with:
   assert.deepEqual(acts(h), ["cmtaim", "inspector", "modtool", "modtool", "feedback"]);
 ```
 
-**Edit 65: `tests/island.test.mjs`**
+**Edit 70: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2235,7 +2333,7 @@ Replace with:
     const btn = h.match(/<button[^>]*data-act="cmtaim"[^>]*>/)[0];
 ```
 
-**Edit 66: `tests/island.test.mjs`**
+**Edit 71: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2261,7 +2359,7 @@ Replace with:
   assert.ok(sep(h.slice(h.indexOf('data-act="cmtaim"'), h.indexOf('data-act="feedback"'))) >= 1, "роздільник перед багом");
 ```
 
-**Edit 67: `tests/island.test.mjs`**
+**Edit 72: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2290,7 +2388,7 @@ test("острівець: приціл (aim) міняє лише натисну�
   assert.doesNotMatch(islandToolsHTML({ screen: "home" }), /askagent|cmtaim/);
 ```
 
-**Edit 68: `tests/island.test.mjs`**
+**Edit 73: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2305,7 +2403,7 @@ Replace with:
   assert.equal(islandToolsHTML({ screen: "task", mode: "overview", aim: true, commentTool: TOOL, team: false }).includes("cmtmenu"), false, "на «Огляді» без команди вибирати нема з чого");
 ```
 
-**Edit 69: `tests/island.test.mjs`**
+**Edit 74: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2328,7 +2426,7 @@ test("кнопка «Коментарі» (B2b): в Deai — data-tip «Коме
   assert.match(islandToolsHTML({ tools: ["cmt"] }), /data-act="comments"[^>]*title="Коментарі · C"/, "превʼю лишає cmtKey й панель");
 ```
 
-**Edit 70: `tests/island.test.mjs`**
+**Edit 75: `tests/island.test.mjs`**
 
 Find (exactly once):
 
@@ -2349,11 +2447,11 @@ Replace with:
 node --test tests/island-b1-same.test.mjs tests/island-cmt-entry.test.mjs tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs tests/island.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `island-b1-same.test.mjs` (pass 10, fail 18), `island-cmt-entry.test.mjs` (pass 0, fail 1), `island-cmt-group.test.mjs` (pass 6, fail 2), `island-cmt-menu.test.mjs` (pass 8, fail 1), `island-cmt-wiring.test.mjs` (pass 5, fail 1), `island.test.mjs` (pass 17, fail 12).
+Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `island-b1-same.test.mjs` (pass 10, fail 18), `island-cmt-entry.test.mjs` (pass 0, fail 1), `island-cmt-group.test.mjs` (pass 6, fail 2), `island-cmt-menu.test.mjs` (pass 7, fail 3), `island-cmt-wiring.test.mjs` (pass 5, fail 1), `island.test.mjs` (pass 17, fail 12).
 
 - [ ] **Step 3: The code**
 
-**Edit 71: `app/app.js`**
+**Edit 76: `app/app.js`**
 
 Find (exactly once):
 
@@ -2370,7 +2468,7 @@ import { CMT_ENTRY, clickPlan } from './cmt-entry.js';
 import { browserEnv } from './motion.js';
 ```
 
-**Edit 72: `app/app.js`**
+**Edit 77: `app/app.js`**
 
 Find (exactly once):
 
@@ -2381,10 +2479,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  onPick: ({ kind, value }) => { if (kind === 'mode') BAR_ACTIONS.cmtmode(value); else if (kind === 'freeze') BAR_ACTIONS.cmtfreeze(); else if (kind === 'team') BAR_ACTIONS.comments(); } });
+  onPick: ({ kind, value }) => { if (kind === 'mode') BAR_ACTIONS.cmtmode(value); else if (kind === 'freeze') BAR_ACTIONS.cmtfreeze(); else if (kind === 'team') { BAR_ACTIONS.comments(); if (aimShown().aim) aimOff(); } } });   // список — для читання: приціл, що був, знімається (C чи клік по «Коментарі» озброює знову)
 ```
 
-**Edit 73: `app/app.js`**
+**Edit 78: `app/app.js`**
 
 Find (exactly once):
 
@@ -2398,7 +2496,7 @@ Replace with:
     inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), aim: aimShown().aim, entry: CMT_ENTRY,
 ```
 
-**Edit 74: `app/app.js`**
+**Edit 79: `app/app.js`**
 
 Find (exactly once):
 
@@ -2449,7 +2547,7 @@ export function clickPlan({ variant = CMT_ENTRY, aimOn = false, panelOpen = fals
 }
 ```
 
-**Edit 75: `app/i18n.js`**
+**Edit 80: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -2466,7 +2564,7 @@ Replace with:
   cmtIsland: (n) => n ? `Коментарі, відкритих: ${n}` : 'Коментарі',
 ```
 
-**Edit 76: `app/i18n.js`**
+**Edit 81: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -2483,21 +2581,76 @@ Replace with:
   cmtIsland: (n) => n ? `Comments, ${n} open` : 'Comments',
 ```
 
-**Edit 77: `app/island-cmt-menu.js`**
+**Edit 82: `app/island-cmt-menu.js`**
 
 Find (exactly once):
 
 ```js
+ * коли стан режиму чи заморозки прийшов із шару. Структура пунктів змінилась (інший вид, інша мова) — меню спершу закривається, потім
+ * перебудовується. Модуль без `window`: документ, будівник вузла й `attachMenu` приходять параметрами, тож його перевіряє `node --test` на підробках;
+```
+
+Replace with:
+
+```js
+ * коли стан режиму чи заморозки прийшов із шару. Структура пунктів змінилась (інший вид, інша мова) — вузол той самий, пункти замінюються, відкрите меню
+ * лишається відкритим, а фокус повертається на той самий пункт. Модуль без `window`: документ, будівник вузла й `attachMenu` приходять параметрами, тож його перевіряє `node --test` на підробках;
+```
+
+**Edit 83: `app/island-cmt-menu.js`**
+
+Find (exactly once):
+
+```js
+const ITEM = '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]';
+/** Відбиток СТРУКТУРИ пунктів (без стану `checked`): його зміна означає перебудову, зміна стану — лише `aria-checked`. */
 const shapeOf = (m) => JSON.stringify([m.label, m.items.map((i) => [i.type, i.label, i.group ?? null, i.attrs ?? "", i.kbd ?? ""])]);
 ```
 
 Replace with:
 
 ```js
+/** Ключ пункту для повернення фокуса: вид і значення (`data-cmt`, `data-value`). */
+const keyOf = (r) => (r?.dataset ? `${r.dataset.cmt ?? ""}|${r.dataset.value ?? ""}` : "");
+const ITEM = '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]';
+/** Відбиток СТРУКТУРИ пунктів (без стану `checked`): його зміна означає перебудову, зміна стану — лише `aria-checked`. */
 const shapeOf = (m) => JSON.stringify([m.label, m.items.map((i) => [i.type, i.label, i.group ?? null, i.attrs ?? ""])]);
 ```
 
-**Edit 78: `app/island-cmt-menu.js`**
+**Edit 84: `app/island-cmt-menu.js`**
+
+Find (exactly once):
+
+```js
+        if (open()) el.hidePopover();
+```
+
+Replace with:
+
+```js
+        /* Шар прочитав свій інструмент, меню змінило вигляд (зʼявились режими): відкрите меню ЛИШАЄТЬСЯ відкритим, фокус — на тому самому пункті (інакше людина, що вже тягнеться до пункту, втрачає його). */
+        const wasOpen = open();
+        const keep = wasOpen ? keyOf(doc?.activeElement) : "";
+```
+
+**Edit 85: `app/island-cmt-menu.js`**
+
+Find (exactly once):
+
+```js
+        shape = shapeOf(model);
+      }
+```
+
+Replace with:
+
+```js
+        shape = shapeOf(model);
+        if (wasOpen) { const rs = [...el.querySelectorAll(ITEM)]; (rs.find((r) => keep && keyOf(r) === keep) ?? rs[0])?.focus(); }
+      }
+```
+
+**Edit 86: `app/island-cmt-menu.js`**
 
 Find (exactly once):
 
@@ -2515,7 +2668,7 @@ Replace with:
         if (i.checked != null && rows[n] && rows[n].getAttribute("aria-checked") !== String(!!i.checked)) rows[n].setAttribute("aria-checked", String(!!i.checked));
 ```
 
-**Edit 79: `app/island.js`**
+**Edit 87: `app/island.js`**
 
 Find (exactly once):
 
@@ -2532,7 +2685,7 @@ import { CMT_ENTRY, teamItem } from "./cmt-entry.js";
 
 ```
 
-**Edit 80: `app/island.js`**
+**Edit 88: `app/island.js`**
 
 Find (exactly once):
 
@@ -2546,7 +2699,7 @@ Replace with:
 export function islandMenuModel({ screen = "task", mode = "layout", aim = false, commentsOn = false, commentTool = null, team = false, teamCount = 0, entry = CMT_ENTRY } = {}) {
 ```
 
-**Edit 81: `app/island.js`**
+**Edit 89: `app/island.js`**
 
 Find (exactly once):
 
@@ -2565,7 +2718,7 @@ Replace with:
   const icon = commentTool && Object.hasOwn(MODE_ICON, commentTool.mode) ? MODE_ICON[commentTool.mode] : "comment";
 ```
 
-**Edit 82: `app/island.js`**
+**Edit 90: `app/island.js`**
 
 Find (exactly once):
 
@@ -2592,7 +2745,7 @@ function aimBtn({ aim, commentsNew, team, commentsCount }) {
 }
 ```
 
-**Edit 83: `app/island.js`**
+**Edit 91: `app/island.js`**
 
 Find (exactly once):
 
@@ -2606,7 +2759,7 @@ Replace with:
 export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, aim = false, entry = CMT_ENTRY, tools = null, modTools = [], flow = false, flowEdit = null } = {}) {
 ```
 
-**Edit 84: `app/island.js`**
+**Edit 92: `app/island.js`**
 
 Find (exactly once):
 
@@ -2629,26 +2782,89 @@ Replace with:
 node --test tests/island-b1-same.test.mjs tests/island-cmt-entry.test.mjs tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs tests/island.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `island-b1-same.test.mjs` (pass 28, fail 0), `island-cmt-entry.test.mjs` (pass 6, fail 0), `island-cmt-group.test.mjs` (pass 8, fail 0), `island-cmt-menu.test.mjs` (pass 9, fail 0), `island-cmt-wiring.test.mjs` (pass 6, fail 0), `island.test.mjs` (pass 29, fail 0).
+Expected: no `not ok`; `island-b1-same.test.mjs` (pass 28, fail 0), `island-cmt-entry.test.mjs` (pass 7, fail 0), `island-cmt-group.test.mjs` (pass 8, fail 0), `island-cmt-menu.test.mjs` (pass 10, fail 0), `island-cmt-wiring.test.mjs` (pass 6, fail 0), `island.test.mjs` (pass 29, fail 0).
 
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
-About 58 click sites in 17 live files, and hand edits in the others (24 existing live files in all, two of them helpers: `comments-panel`, `comments-team`, `overview-comments`, `pin-tools`, `flow-comments`, `flow-mode`, `flow-edits`, `flow-2c-e2e`, `flow-2g1`, `flow-2g1-ui`, `flow-2g3`, `flow-walk`, `agent-interaction`, `agent-island-composer`, `_flow-fixture`, `_team-env`, `aim-polish`) go through the helper; four new live tests (7 to 10 of `island-cmt`) cover the click, the C before the layer is ready, the team item with its number and the solo task.
+On the newest base LT-1 already sends most live files through the helper, so this task edits 23 existing live files (two of them helpers: `_flow-fixture`, `_team-env`) only where the 5a meaning differs: the entry is the aim button (state `pressed` means the aim), the list is a menu item (`openTeamComments`, `teamCommentsOpen`), the number is read from the menu item, `teamEntryPresent` replaces the "no button" checks; four new live tests (7 to 10 of `island-cmt`) cover the click, the C before the layer is ready, the team item with its number and the solo task.
 
-Create `tests/live/_comments-entry.mjs`:
+**Edit 93: `tests/live/_comments-entry.mjs`**
+
+Find (exactly once):
 
 ```js
-/**
+ * ЄДИНИЙ вхід живих тестів до командних «Коментарів» (список команди в оболонці).
+ *
+ * Тести кажуть «відкрий список команди», «скільки на вході», «чи відкрито» — а ЯК це зроблено в оболонці, знає лише цей файл.
+ * Сьогодні вхід — кнопка `data-act="comments"` в острівці (`#isl-tools`), вона є лише в просторі з командним каналом (DВ4), а сам список —
+ * права панель `#cmt-panel`. Етап B2b (список команди як пункт меню режиму) змінить ЛИШЕ цей модуль: тести за ним не чіпаються.
+ * Імена — за змістом, не за DOM: тест не повинен писати `#cmt-panel` чи `data-act="comments"` сам.
+ *
+ * Файл НЕ `*.test.mjs` навмисно (як `_memo.mjs`): `npm run test:live` бере лише їх.
+ *
+ * Що тут є:
+ *   · `openTeamComments` / `closeTeamComments` — ідемпотентні (відкритий не відкривається вдруге, закритий не закривається вдруге);
+ *   · `teamCommentsOpen` — чи відкрито список команди;
+ *   · `teamCommentsCount` / `teamCommentsNewCount` — число на вході (відкриті командні / нові відповіді), `null` — числа нема;
+ *   · `teamCommentsEntryEnabled` — вхід на екрані й не вимкнений;
+ *   · `teamCommentsEntryState` — `"pressed" | "idle" | null` (`null` — входу на екрані нема: простір без команди);
+ *   · `startServerWithTeamChannel` — сервер із командним каналом над ГОТОВОЮ текою задачі (простір `mod` + `memo-comments`).
+```
+
+Replace with:
+
+```js
  * ЄДИНИЙ шлях живих тестів до списку командних коментарів (LT-1, B2b Task 2). Де список відкривається — рішення власника (5a чи 5b, екран 5 дошки), тож
  * жоден тест не клікає по ньому сам: усі йдуть через ці функції, і зміна виду — це зміна ЦЬОГО файла (плюс `app/cmt-entry.js`).
  * 5a (типово): кнопка «Коментарі» = приціл (C); список — пункт «Коментарі команди» в меню групи, з числом відкритих.
- * Функції лишають приціл таким, яким він був до виклику: якщо для відкриття довелось озброїти приціл, вони його ж і знімають.
+ * Функції лишають приціл знятим, якщо він був знятий: для відкриття, можливо, довелось його озброїти (пункт списку сам його знімає, 5a), і вони не лишають його озброєним. Приціл, що був озброєний ДО виклику `openTeamComments`, пункт знімає: список — для читання.
  * Вимагає командного каналу (без нього пункта нема — див. `teamEntryPresent`).
- */
+ * Файл НЕ `*.test.mjs` навмисно (як `_memo.mjs`): `npm run test:live` бере лише їх. `startServerWithTeamChannel` — сервер із командним каналом над ГОТОВОЮ текою задачі (простір `mod` + `memo-comments`).
+```
+
+**Edit 94: `tests/live/_comments-entry.mjs`**
+
+Find (exactly once):
+
+```js
+
+/** Вхід до списку команди на екрані. Єдине місце, де він названий селектором. */
+export const TEAM_COMMENTS_ENTRY = '#isl-tools [data-act="comments"]';
+
+const open = (page) => page.evaluate(() => { const p = document.getElementById("cmt-panel"); return !!p && !p.hidden; });
+
+/** Список команди відкрито. */
+export const teamCommentsOpen = open;
+
+/** Відкриває список команди й чекає, поки він видимий. Відкритий уже — нічого не натискає. Без входу (простір без команди) — падає зрозумілою помилкою. */
+export async function openTeamComments(page) {
+  if (!(await open(page))) {
+    assert.ok(await page.locator(TEAM_COMMENTS_ENTRY).count(), "openTeamComments: входу до списку команди нема (простір без командного каналу?)");
+    await page.locator(TEAM_COMMENTS_ENTRY).click();
+  }
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+}
+
+/** Закриває список команди й чекає, поки він сховано. Закритий уже — нічого не натискає. */
+export async function closeTeamComments(page) {
+  if (await open(page)) await page.locator(TEAM_COMMENTS_ENTRY).click();
+  await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
+}
+
+const badge = (page, sel) => page.evaluate(([entry, s]) => document.querySelector(entry)?.querySelector(s)?.textContent ?? null, [TEAM_COMMENTS_ENTRY, sel]);
+/** Число на вході (відкриті командні коментарі) або `null`, коли числа нема (або входу нема). Бейдж «нових» сюди не входить. */
+export const teamCommentsCount = (page) => badge(page, ".isl-count:not(.isl-count--new)");
+```
+
+Replace with:
+
+```js
 import { CMT_TRIGGER, closeCmtMenu, cmtItem, openCmtMenu } from "./_island-pill.mjs";
 
 /** Кнопка групи «Коментарі» (= клавіша C). */
 export const CMT_AIM_BTN = '#hud [data-act="cmtaim"]';
+/** Вхід у командні коментарі для тих, кому треба лише дочекатись або сфокусувати його: той самий вузол, що `CMT_AIM_BTN`; змінюється в одному місці (5a → 5b). */
+export const TEAM_COMMENTS_ENTRY = CMT_AIM_BTN;
 /** Пункт меню «Коментарі команди». */
 export const TEAM_ITEM = cmtItem("team");
 const PANEL = "#cmt-panel";
@@ -2666,9 +2882,10 @@ async function reachMenu(page) {
   await openCmtMenu(page);
   return armed;
 }
-/** Зняти приціл, який озброїли заради меню (друге натискання тієї ж кнопки). */
+const aimIsOn = (page) => page.evaluate(() => !!window.__dcCmtAim() || (window.__dcAimPending?.() ?? null) !== null);
+/** Зняти приціл, який озброїли заради меню (друге натискання тієї ж кнопки). Пункт списку сам знімає приціл (5a), тож кнопку тиснемо лише коли він ще ввімкнений: інакше друге натискання озброїло б його знову. */
 async function release(page, armed) {
-  if (!armed) return;
+  if (!armed || !(await aimIsOn(page))) return;
   await page.click(CMT_AIM_BTN);
   await page.waitForFunction(() => (window.__dcAimPending?.() ?? null) === null && !window.__dcCmtAim(), null, { timeout: 8000 });
 }
@@ -2712,6 +2929,24 @@ export async function teamCommentsBadge(page) {
   const n = await teamCommentsCount(page);
   return n ? String(n) : null;
 }
+const badge = (page, sel) => page.evaluate(([entry, s]) => document.querySelector(entry)?.querySelector(s)?.textContent ?? null, [TEAM_COMMENTS_ENTRY, sel]);
+```
+
+**Edit 95: `tests/live/_comments-entry.mjs`**
+
+Find (exactly once):
+
+```js
+  return v === null ? null : v === "true" ? "pressed" : "idle";
+}
+```
+
+Replace with:
+
+```js
+  return v === null ? null : v === "true" ? "pressed" : "idle";
+}
+
 /** Чи є вхід у список команди (пункт меню). Без каналу — ні. Приціл лишається як був. */
 export async function teamEntryPresent(page) {
   const armed = await reachMenu(page);
@@ -2722,7 +2957,7 @@ export async function teamEntryPresent(page) {
 }
 ```
 
-**Edit 85: `tests/live/_flow-fixture.mjs`**
+**Edit 96: `tests/live/_flow-fixture.mjs`**
 
 Find (exactly once):
 
@@ -2739,35 +2974,24 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 86: `tests/live/_flow-fixture.mjs`**
+**Edit 97: `tests/live/_team-env.mjs`**
 
 Find (exactly once):
 
 ```js
-  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) await page.locator('#isl-tools [data-act="comments"]').click();
+import { VIEW, postJson, sleep, stop } from "./_spaces-kit.mjs";
+
 ```
 
 Replace with:
 
 ```js
-  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) await toggleTeamComments(page);
+import { VIEW, postJson, sleep, stop } from "./_spaces-kit.mjs";
+import { TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
+
 ```
 
-**Edit 87: `tests/live/_flow-fixture.mjs`**
-
-Find (exactly once):
-
-```js
-  if (!(await page.locator("#cmt-panel").evaluate((e) => e.hidden))) await page.locator('#isl-tools [data-act="comments"]').click();
-```
-
-Replace with:
-
-```js
-  if (!(await page.locator("#cmt-panel").evaluate((e) => e.hidden))) await toggleTeamComments(page);
-```
-
-**Edit 88: `tests/live/_team-env.mjs`**
+**Edit 98: `tests/live/_team-env.mjs`**
 
 Find (exactly once):
 
@@ -2778,10 +3002,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await env.page.waitForSelector('#hud [data-act="cmtaim"]');
+  await env.page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
-**Edit 89: `tests/live/agent-interaction.test.mjs`**
+**Edit 99: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -2794,11 +3018,11 @@ Replace with:
 
 ```js
 } from "./_flow-fixture.mjs";
-import { teamEntryPresent, toggleTeamComments } from "./_comments-entry.mjs";
+import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 90: `tests/live/agent-interaction.test.mjs`**
+**Edit 100: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -2809,10 +3033,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await page.waitForSelector('#hud [data-act="cmtaim"]');             // є командний канал: кнопка «Коментарі» в острівці
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);             // є командний канал: кнопка «Коментарі» в острівці
 ```
 
-**Edit 91: `tests/live/agent-interaction.test.mjs`**
+**Edit 101: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -2826,7 +3050,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 92: `tests/live/agent-interaction.test.mjs`**
+**Edit 102: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -2840,7 +3064,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "вхід у список команди без команди (B2b: кнопка групи є — приціл на агента)");
 ```
 
-**Edit 93: `tests/live/agent-island-composer.test.mjs`**
+**Edit 103: `tests/live/agent-island-composer.test.mjs`**
 
 Find (exactly once):
 
@@ -2854,7 +3078,7 @@ Replace with:
   const btn = page.locator('#isl-tools [data-act="inspector"], #isl-tools [data-act="cmtaim"]').first();
 ```
 
-**Edit 94: `tests/live/aim-polish.test.mjs`**
+**Edit 104: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -2867,11 +3091,11 @@ Replace with:
 
 ```js
 import { aimOn, pickMode } from "./_island-pill.mjs";
-import { toggleTeamComments } from "./_comments-entry.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
 ```
 
-**Edit 95: `tests/live/aim-polish.test.mjs`**
+**Edit 105: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -2882,10 +3106,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
-**Edit 96: `tests/live/aim-polish.test.mjs`**
+**Edit 106: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -2903,7 +3127,7 @@ Replace with:
   await page.locator("#cmt-panel").waitFor();
 ```
 
-**Edit 97: `tests/live/aim-polish.test.mjs`**
+**Edit 107: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -2921,7 +3145,7 @@ Replace with:
   await page.locator("#cmt-panel").waitFor();
 ```
 
-**Edit 98: `tests/live/aim-polish.test.mjs`**
+**Edit 108: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -2939,7 +3163,7 @@ Replace with:
   await page.locator("#cmt-panel").waitFor();
 ```
 
-**Edit 99: `tests/live/aim-polish.test.mjs`**
+**Edit 109: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -2953,7 +3177,7 @@ Replace with:
   await toggleTeamComments(page);                         // панель не залежить від прицілу й запиту не скасовує
 ```
 
-**Edit 100: `tests/live/comment-goto.test.mjs`**
+**Edit 110: `tests/live/comment-goto.test.mjs`**
 
 Find (exactly once):
 
@@ -2970,7 +3194,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 101: `tests/live/comment-goto.test.mjs`**
+**Edit 111: `tests/live/comment-goto.test.mjs`**
 
 Find (exactly once):
 
@@ -2984,7 +3208,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 102: `tests/live/comment-goto.test.mjs`**
+**Edit 112: `tests/live/comment-goto.test.mjs`**
 
 Find (exactly once):
 
@@ -2998,7 +3222,24 @@ Replace with:
     if (await page.evaluate(() => !document.getElementById("cmt-panel").hidden)) await toggleTeamComments(page);
 ```
 
-**Edit 103: `tests/live/commenter-shot-local.test.mjs`**
+**Edit 113: `tests/live/commenter-shot-local.test.mjs`**
+
+Find (exactly once):
+
+```js
+import { startServer, taskFixture } from "./fixture.mjs";
+
+```
+
+Replace with:
+
+```js
+import { startServer, taskFixture } from "./fixture.mjs";
+import { TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
+
+```
+
+**Edit 114: `tests/live/commenter-shot-local.test.mjs`**
 
 Find (exactly once):
 
@@ -3009,186 +3250,7 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
-```
-
-**Edit 104: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-import { freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
-
-```
-
-Replace with:
-
-```js
-import { freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
-import { teamCommentsBadge, teamCommentsOpen, toggleTeamComments } from "./_comments-entry.mjs";
-
-```
-
-**Edit 105: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await page.waitForSelector('#hud [data-act="comments"]');
-```
-
-Replace with:
-
-```js
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
-```
-
-**Edit 106: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-const islCount = (page) => page.evaluate(() => document.querySelector('#hud [data-act="comments"] .isl-count')?.textContent ?? null);
-```
-
-Replace with:
-
-```js
-const islCount = (page) => teamCommentsBadge(page);   // B2b: число відкритих командних — біля входу в список (пункт меню), не на кнопці
-```
-
-**Edit 107: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  assert.equal(await page.getAttribute('#hud [data-act="comments"]', "aria-pressed"), "false");
-```
-
-Replace with:
-
-```js
-  assert.equal(String(await teamCommentsOpen(page)), "false");
-```
-
-**Edit 108: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
-  assert.equal(await panelOpen(page), true);
-  assert.equal(await page.getAttribute('#hud [data-act="comments"]', "aria-pressed"), "true");
-```
-
-Replace with:
-
-```js
-  await toggleTeamComments(page);
-  await waitSnap(page);
-  assert.equal(await panelOpen(page), true);
-  assert.equal(String(await teamCommentsOpen(page)), "true");
-```
-
-**Edit 109: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await page.click('#hud [data-act="comments"]');   // назад у «Коментарі»: далі сценарії 7–13 ідуть із відкритою панеллю
-```
-
-Replace with:
-
-```js
-  await toggleTeamComments(page);   // назад у «Коментарі»: далі сценарії 7–13 ідуть із відкритою панеллю
-```
-
-**Edit 110: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await page.click('#hud [data-act="comments"]');                      // далі сценарії ідуть із відкритою панеллю
-```
-
-Replace with:
-
-```js
-  await toggleTeamComments(page);                      // далі сценарії ідуть із відкритою панеллю
-```
-
-**Edit 111: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-    })]));
-  });
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
-  assert.equal(await page.locator('#cmt-panel .ag-fold[data-val="closed"]').count(), 0, "закритий пін агента у складеній секції «Коментарів»");
-```
-
-Replace with:
-
-```js
-    })]));
-  });
-  await toggleTeamComments(page);
-  await waitSnap(page);
-  assert.equal(await page.locator('#cmt-panel .ag-fold[data-val="closed"]').count(), 0, "закритий пін агента у складеній секції «Коментарів»");
-```
-
-**Edit 112: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  assert.match(await page.getAttribute("#frame", "src"), /it=it2/);
-  await page.click('#hud [data-act="comments"]');
-  await page.waitForSelector('#cmt-panel .ag-fold[data-val="earlier"]');
-```
-
-Replace with:
-
-```js
-  assert.match(await page.getAttribute("#frame", "src"), /it=it2/);
-  await toggleTeamComments(page);
-  await page.waitForSelector('#cmt-panel .ag-fold[data-val="earlier"]');
-```
-
-**Edit 113: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await page.click('#hud [data-act="comments"]');         // далі сценарії ідуть із відкритою панеллю
-```
-
-Replace with:
-
-```js
-  await toggleTeamComments(page);         // далі сценарії ідуть із відкритою панеллю
-```
-
-**Edit 114: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await pick("it1");
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
-```
-
-Replace with:
-
-```js
-  await pick("it1");
-  await toggleTeamComments(page);
-  await waitSnap(page);
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
 **Edit 115: `tests/live/comments-panel.test.mjs`**
@@ -3196,17 +3258,13 @@ Replace with:
 Find (exactly once):
 
 ```js
-  await pick("it2");
-  await page.click('#hud [data-act="comments"]');
-  await page.waitForSelector('#cmt-panel .ag-fold[data-val="earlier"]');
+  assert.equal(await teamCommentsEntryState(page), "idle");
 ```
 
 Replace with:
 
 ```js
-  await pick("it2");
-  await toggleTeamComments(page);
-  await page.waitForSelector('#cmt-panel .ag-fold[data-val="earlier"]');
+  assert.equal(await teamCommentsOpen(page), false);
 ```
 
 **Edit 116: `tests/live/comments-panel.test.mjs`**
@@ -3214,38 +3272,16 @@ Replace with:
 Find (exactly once):
 
 ```js
-  // Макет: панель відкрита, у рамці є примітки «на іншій сторінці» (піни «Пошуку» при відкритій «Головній»).
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
+  assert.equal(await teamCommentsEntryState(page), "pressed");
 ```
 
 Replace with:
 
 ```js
-  // Макет: панель відкрита, у рамці є примітки «на іншій сторінці» (піни «Пошуку» при відкритій «Головній»).
-  await toggleTeamComments(page);
-  await waitSnap(page);
+  assert.equal(await teamCommentsOpen(page), true);
 ```
 
 **Edit 117: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = D;
-  await page.click('#hud [data-act="comments"]');
-  await until(() => panelOpen(page));
-```
-
-Replace with:
-
-```js
-  const { page } = D;
-  await toggleTeamComments(page);
-  await until(() => panelOpen(page));
-```
-
-**Edit 118: `tests/live/comments-panel.test.mjs`**
 
 Find (exactly once):
 
@@ -3259,107 +3295,7 @@ Replace with:
   await toggleTeamComments(page);       // панель закрито: нема ні панелі, ні прицілу
 ```
 
-**Edit 119: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  });
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
-```
-
-Replace with:
-
-```js
-  });
-  await toggleTeamComments(page);
-  await waitSnap(page);
-```
-
-**Edit 120: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page, frame } = await boot(t, PORT_BASE + 70);
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
-```
-
-Replace with:
-
-```js
-  const { page, frame } = await boot(t, PORT_BASE + 70);
-  await toggleTeamComments(page);
-  await waitSnap(page);
-```
-
-**Edit 121: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page, frame } = await boot(t, PORT_BASE + 80);
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
-```
-
-Replace with:
-
-```js
-  const { page, frame } = await boot(t, PORT_BASE + 80);
-  await toggleTeamComments(page);
-  await waitSnap(page);
-```
-
-**Edit 122: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-const newBadge = (page) => page.evaluate(() => document.querySelector('#hud [data-act="comments"] .isl-count--new')?.textContent ?? null);
-```
-
-Replace with:
-
-```js
-const newBadge = (page) => page.evaluate(() => document.querySelector('#hud [data-act="cmtaim"] .isl-count--new')?.textContent ?? null);
-```
-
-**Edit 123: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  assert.equal(await newBadge(page), null);
-  await page.click('#hud [data-act="comments"]');
-  await waitSnap(page);
-```
-
-Replace with:
-
-```js
-  assert.equal(await newBadge(page), null);
-  await toggleTeamComments(page);
-  await waitSnap(page);
-```
-
-**Edit 124: `tests/live/comments-panel.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await page.click('#hud [data-act="comments"]');
-```
-
-Replace with:
-
-```js
-  await toggleTeamComments(page);
-```
-
-**Edit 125: `tests/live/comments-team.test.mjs`**
+**Edit 118: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3372,11 +3308,11 @@ Replace with:
 
 ```js
 import { VIEW, postJson, sleep, stop, guardRealDeai } from "./_spaces-kit.mjs";
-import { teamCommentsBadge, teamEntryPresent, toggleTeamComments } from "./_comments-entry.mjs";
+import { teamCommentsBadge, teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsNewCount } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 126: `tests/live/comments-team.test.mjs`**
+**Edit 119: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3387,10 +3323,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await env.page.waitForSelector(team ? '#hud [data-act="cmtaim"]' : '#hud [data-island="agent"][data-act="agent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
+  await env.page.waitForSelector(team ? TEAM_COMMENTS_ENTRY : '#hud [data-island="agent"][data-act="agent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
 ```
 
-**Edit 127: `tests/live/comments-team.test.mjs`**
+**Edit 120: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3408,7 +3344,7 @@ const openPanel = async (page) => {
   await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");   // Т-В20b: рядкова панель v6 (шапка `.ag-top`)
 ```
 
-**Edit 128: `tests/live/comments-team.test.mjs`**
+**Edit 121: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3422,7 +3358,7 @@ Replace with:
 const islBadge = (page) => teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 ```
 
-**Edit 129: `tests/live/comments-team.test.mjs`**
+**Edit 122: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3436,11 +3372,11 @@ Replace with:
 
 ```js
   await page.reload();
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   await openPanel(page);
 ```
 
-**Edit 130: `tests/live/comments-team.test.mjs`**
+**Edit 123: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3452,11 +3388,11 @@ const totalCount = (page) => page.evaluate(() => document.querySelector('#hud [d
 Replace with:
 
 ```js
-const newCount = (page) => page.evaluate(() => document.querySelector('#hud [data-act="cmtaim"] .isl-count--new')?.textContent ?? null);
+const newCount = (page) => teamCommentsNewCount(page);
 const totalCount = async (page) => ((await teamCommentsBadge(page)) === null ? null : "isl-count");   // B2b: «число є» — відкритих більше нуля
 ```
 
-**Edit 131: `tests/live/comments-team.test.mjs`**
+**Edit 124: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3473,12 +3409,12 @@ Replace with:
 ```js
   /* Маркер збережено: після перезавантаження пін — уже не новий. */
   await page.reload();
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
   assert.equal(await totalCount(page), "isl-count", `після перезавантаження пін знову «новий»: ${await totalCount(page)}`);
 ```
 
-**Edit 132: `tests/live/comments-team.test.mjs`**
+**Edit 125: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3492,11 +3428,11 @@ Replace with:
 
 ```js
   await page.reload();
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
 ```
 
-**Edit 133: `tests/live/comments-team.test.mjs`**
+**Edit 126: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3510,7 +3446,7 @@ Replace with:
   await toggleTeamComments(page);             // закрити панель
 ```
 
-**Edit 134: `tests/live/comments-team.test.mjs`**
+**Edit 127: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3521,10 +3457,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
-**Edit 135: `tests/live/comments-team.test.mjs`**
+**Edit 128: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3538,7 +3474,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "входу в список команди без команди нема (B2b: кнопка групи є — приціл на агента)");
 ```
 
-**Edit 136: `tests/live/comments-team.test.mjs`**
+**Edit 129: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3556,7 +3492,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");
 ```
 
-**Edit 137: `tests/live/comments-team.test.mjs`**
+**Edit 130: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3570,7 +3506,7 @@ Replace with:
   await toggleTeamComments(page);                       // закрити C
 ```
 
-**Edit 138: `tests/live/comments.test.mjs`**
+**Edit 131: `tests/live/comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3587,7 +3523,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 139: `tests/live/comments.test.mjs`**
+**Edit 132: `tests/live/comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3601,7 +3537,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 140: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 133: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3614,11 +3550,11 @@ Replace with:
 
 ```js
 } from "./_flow-fixture.mjs";
-import { teamCommentsOpen, toggleTeamComments } from "./_comments-entry.mjs";
+import { teamCommentsOpen, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 141: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 134: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3629,10 +3565,10 @@ const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
 Replace with:
 
 ```js
-const BTN_COMMENTS = '#isl-tools [data-act="cmtaim"]';   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
+const BTN_COMMENTS = TEAM_COMMENTS_ENTRY;   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
 ```
 
-**Edit 142: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 135: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3646,7 +3582,7 @@ Replace with:
 const openCmt = async (page) => { if (!(await panelOpen(page, "#cmt-panel"))) await toggleTeamComments(page); await cmtUp(page); };
 ```
 
-**Edit 143: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 136: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3657,10 +3593,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  assert.equal(await pressed(page, BTN_COMMENTS), "true", "B2b: кнопка групи натиснута, поки приціл");
+  assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи натиснута, поки приціл");
 ```
 
-**Edit 144: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 137: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3674,7 +3610,7 @@ Replace with:
   await toggleTeamComments(page);                                          // «Коментарі» закривають «Агент» (права панель одна), приціл не чіпають
 ```
 
-**Edit 145: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 138: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3686,10 +3622,10 @@ Replace with:
 
 ```js
   assert.equal(await teamCommentsOpen(page), true, "B2b: панель відкрито пунктом меню; кнопка групи не натиснута — приціл знято");
-  assert.equal(await pressed(page, BTN_COMMENTS), "false");
+  assert.equal(await teamCommentsEntryState(page), "idle");
 ```
 
-**Edit 146: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 139: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3703,7 +3639,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 147: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 140: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3716,11 +3652,11 @@ Replace with:
 
 ```js
 } from "./_flow-fixture.mjs";
-import { toggleTeamComments } from "./_comments-entry.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 148: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 141: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3731,10 +3667,10 @@ const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
 Replace with:
 
 ```js
-const BTN_COMMENTS = '#isl-tools [data-act="cmtaim"]';   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
+const BTN_COMMENTS = TEAM_COMMENTS_ENTRY;   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
 ```
 
-**Edit 149: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 142: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3748,7 +3684,7 @@ Replace with:
   await toggleTeamComments(page);                              // 0.42: панель відкриває лише кнопка «Коментарі» (C — приціл)
 ```
 
-**Edit 150: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 143: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3762,7 +3698,7 @@ Replace with:
 test("12 (UI-07c, B2b): кнопка «Коментарі» острівця — aria-label із числом, aria-keyshortcuts C (клік = клавіша C), підказка ДС «Коментарі» з клавішею (data-tip, без title)", async () => {
 ```
 
-**Edit 151: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 144: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3776,7 +3712,7 @@ Replace with:
   assert.equal(b.ks, "C", "B2b: клік по кнопці = клавіша C");
 ```
 
-**Edit 152: `tests/live/flow-2g1.test.mjs`**
+**Edit 145: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3793,7 +3729,7 @@ import { teamEntryPresent, toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 153: `tests/live/flow-2g1.test.mjs`**
+**Edit 146: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3810,7 +3746,7 @@ const ITEM = (k) => `#bar [data-act="export"][data-val="${k}"]`;
 /* B2a: пілюля «Агент» (`PILL`, `data-act="agent"`) відкриває й закриває панель; приціл на один коментар озброюють клавіші C / G (`armAim`), його стан читає `aimOn`. */
 ```
 
-**Edit 154: `tests/live/flow-2g1.test.mjs`**
+**Edit 147: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3828,7 +3764,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
 
-**Edit 155: `tests/live/flow-2g1.test.mjs`**
+**Edit 148: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3846,7 +3782,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
 
-**Edit 156: `tests/live/flow-2g1.test.mjs`**
+**Edit 149: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3860,7 +3796,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 157: `tests/live/flow-2g1.test.mjs`**
+**Edit 150: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3874,7 +3810,7 @@ Replace with:
   assert.equal(await teamEntryPresent(solo), false, "без команди нема списку команди (B2b: кнопка групи є — приціл на агента)");
 ```
 
-**Edit 158: `tests/live/flow-2g3.test.mjs`**
+**Edit 151: `tests/live/flow-2g3.test.mjs`**
 
 Find (exactly once):
 
@@ -3891,7 +3827,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 159: `tests/live/flow-2g3.test.mjs`**
+**Edit 152: `tests/live/flow-2g3.test.mjs`**
 
 Find (exactly once):
 
@@ -3908,7 +3844,7 @@ const TOOL = (v) => `#isl-tools [data-act="fxtool"][data-val="${v}"]`;
 const NO_LBL = '#flow-root .fv-lbl[data-e="3"]';       // підпис гілки «Ні» (d → h): ребро з індексом 3
 ```
 
-**Edit 160: `tests/live/flow-2g3.test.mjs`**
+**Edit 153: `tests/live/flow-2g3.test.mjs`**
 
 Find (exactly once):
 
@@ -3926,7 +3862,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
 
-**Edit 161: `tests/live/flow-2g3.test.mjs`**
+**Edit 154: `tests/live/flow-2g3.test.mjs`**
 
 Find (exactly once):
 
@@ -3940,7 +3876,24 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 162: `tests/live/flow-comments.test.mjs`**
+**Edit 155: `tests/live/flow-comments.test.mjs`**
+
+Find (exactly once):
+
+```js
+
+import { teamCommentsEntryEnabled, teamCommentsEntryState } from "./_comments-entry.mjs";
+import {
+```
+
+Replace with:
+
+```js
+
+import {
+```
+
+**Edit 156: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3953,47 +3906,49 @@ Replace with:
 
 ```js
 } from "./_flow-fixture.mjs";
-import { teamEntryPresent, toggleTeamComments } from "./_comments-entry.mjs";
+import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryEnabled, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 163: `tests/live/flow-comments.test.mjs`**
+**Edit 157: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
 ```js
-  const btn = page.locator('#isl-tools [data-act="comments"]');
+  const page = await openFlowWithTeam(FLOW);                           // LT-1: вхід до «Коментарів» є лише в просторі з командним каналом (DВ4) — тест про нього, тож сервер із командою
+  const pill = page.locator('#hud [data-island="agent"][data-act="agent"]');
 ```
 
 Replace with:
 
 ```js
-  const btn = page.locator('#isl-tools [data-act="cmtaim"]');
+  const page = await openFlowWithTeam(FLOW);                           // LT-1: вхід до «Коментарів» є лише в просторі з командним каналом (DВ4) — тест про нього, тож сервер із командою
+  const btn = page.locator(TEAM_COMMENTS_ENTRY);
+  const pill = page.locator('#hud [data-island="agent"][data-act="agent"]');
 ```
 
-**Edit 164: `tests/live/flow-comments.test.mjs`**
+**Edit 158: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
 ```js
-  assert.equal(await btn.getAttribute("aria-pressed"), "false", "кнопка «Коментарі» від прицілу не натискається");
+  assert.equal(await teamCommentsEntryState(page), "idle", "кнопка «Коментарі» від прицілу не натискається");
 ```
 
 Replace with:
 
 ```js
-  assert.equal(await btn.getAttribute("aria-pressed"), "true", "B2b: кнопка групи «Коментарі» натиснута, поки приціл");
+  assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи «Коментарі» натиснута, поки приціл");
 ```
 
-**Edit 165: `tests/live/flow-comments.test.mjs`**
+**Edit 159: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
 ```js
-  await btn.click();                                                  // «Коментарі» — лише панель: замка нема
-  await panelOpen(page);
+  await openCommentsPanel(page);                                      // «Коментарі» — лише панель: замка нема
   assert.equal(await page.locator(LOCK).count(), 0, "кнопка «Коментарі» приціл не вмикає");
-  await btn.click();
+  await closeCommentsPanel(page);
 ```
 
 Replace with:
@@ -4008,14 +3963,15 @@ Replace with:
   await panelOpen(page);
   assert.equal(await page.locator(LOCK).count(), 0, "список команди приціл не вмикає");
   await toggleTeamComments(page);
+  await panelShut(page);
 ```
 
-**Edit 166: `tests/live/flow-comments.test.mjs`**
+**Edit 160: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
 ```js
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "кнопки «Коментарі» без команди нема");
+  assert.equal(await teamCommentsEntryState(page), null, "кнопки «Коментарі» без команди нема");
 ```
 
 Replace with:
@@ -4024,52 +3980,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "входу в список команди без команди нема (кнопка групи є — приціл на агента)");
 ```
 
-**Edit 167: `tests/live/flow-edits.test.mjs`**
-
-Find (exactly once):
-
-```js
-import { startServer, taskFixture } from "./fixture.mjs";
-
-```
-
-Replace with:
-
-```js
-import { startServer, taskFixture } from "./fixture.mjs";
-import { toggleTeamComments } from "./_comments-entry.mjs";
-
-```
-
-**Edit 168: `tests/live/flow-edits.test.mjs`**
-
-Find (exactly once):
-
-```js
-    await page.click('#hud [data-act="comments"]');
-```
-
-Replace with:
-
-```js
-    await toggleTeamComments(page);
-```
-
-**Edit 169: `tests/live/flow-edits.test.mjs`**
-
-Find (exactly once):
-
-```js
-    assert.equal(await page.locator('#isl-tools [data-act="comments"]').isDisabled(), false);
-```
-
-Replace with:
-
-```js
-    assert.equal(await page.locator('#isl-tools [data-act="cmtaim"]').isDisabled(), false);
-```
-
-**Edit 170: `tests/live/flow-mode.test.mjs`**
+**Edit 161: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -4082,29 +3993,34 @@ Replace with:
 
 ```js
 import { pickTemplate } from "./_vp.mjs";
-import { toggleTeamComments } from "./_comments-entry.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryEnabled, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 171: `tests/live/flow-mode.test.mjs`**
+**Edit 162: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
 ```js
     const btn = page.locator('#isl-tools [data-act="comments"]');
+    assert.equal(await btn.isDisabled(), false);
 ```
 
 Replace with:
 
 ```js
-    const btn = page.locator('#isl-tools [data-act="cmtaim"]');
+    const btn = page.locator(TEAM_COMMENTS_ENTRY);
+    assert.equal(await teamCommentsEntryEnabled(page), true);
 ```
 
-**Edit 172: `tests/live/flow-mode.test.mjs`**
+**Edit 163: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
 ```js
+    assert.equal(await btn.getAttribute("aria-pressed"), "false", "приціл кнопку «Коментарі» не натискає");
+    await page.keyboard.press("c");
+    await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
     await btn.click();
     await page.waitForSelector("#cmt-panel:not([hidden])");
     assert.equal(await btn.getAttribute("aria-pressed"), "true");
@@ -4115,14 +4031,17 @@ Find (exactly once):
 Replace with:
 
 ```js
+    assert.equal(await teamCommentsEntryState(page), "idle", "приціл кнопку «Коментарі» не натискає");
+    await page.keyboard.press("c");
+    await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
     await toggleTeamComments(page);                                  // B2b: список команди — пункт меню групи; кнопка групи — приціл (C)
     await page.waitForSelector("#cmt-panel:not([hidden])");
-    assert.equal(await btn.getAttribute("aria-pressed"), "false", "список команди приціл не вмикає, кнопка групи не натиснута");
+    assert.equal(await teamCommentsEntryState(page), "idle", "список команди приціл не вмикає, кнопка групи не натиснута");
     assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0, "список команди приціл не вмикає");
     await toggleTeamComments(page);
 ```
 
-**Edit 173: `tests/live/flow-mode.test.mjs`**
+**Edit 164: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -4136,7 +4055,7 @@ Replace with:
     await toggleTeamComments(page);
 ```
 
-**Edit 174: `tests/live/flow-mode.test.mjs`**
+**Edit 165: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -4154,7 +4073,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 175: `tests/live/flow-walk.test.mjs`**
+**Edit 166: `tests/live/flow-walk.test.mjs`**
 
 Find (exactly once):
 
@@ -4171,38 +4090,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 176: `tests/live/flow-walk.test.mjs`**
-
-Find (exactly once):
-
-```js
-const COUNTER = '#hud [data-island="agent"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
-const CMT_BTN = '#isl-tools [data-act="comments"]';
-const sel = (page) => page.evaluate(() => window.__dcFvSelection());
-```
-
-Replace with:
-
-```js
-const COUNTER = '#hud [data-island="agent"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
-const sel = (page) => page.evaluate(() => window.__dcFvSelection());
-```
-
-**Edit 177: `tests/live/flow-walk.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await page.locator(CMT_BTN).click();                                                              // 0.42: панель — кнопкою; приціл вона не знімає
-```
-
-Replace with:
-
-```js
-  await toggleTeamComments(page);                                                              // 0.42: панель — кнопкою; приціл вона не знімає
-```
-
-**Edit 178: `tests/live/frame-nav-commenter.test.mjs`**
+**Edit 167: `tests/live/frame-nav-commenter.test.mjs`**
 
 Find (exactly once):
 
@@ -4219,7 +4107,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 179: `tests/live/frame-nav-commenter.test.mjs`**
+**Edit 168: `tests/live/frame-nav-commenter.test.mjs`**
 
 Find (exactly once):
 
@@ -4233,7 +4121,7 @@ Replace with:
   await toggleTeamComments(page);   // 0.42: кнопка лише відкриває панель «Коментарі»; приціл — пігулка «Агент»
 ```
 
-**Edit 180: `tests/live/island-cmt.test.mjs`**
+**Edit 169: `tests/live/island-cmt.test.mjs`**
 
 Find (exactly once):
 
@@ -4253,7 +4141,7 @@ Replace with:
  */
 ```
 
-**Edit 181: `tests/live/island-cmt.test.mjs`**
+**Edit 170: `tests/live/island-cmt.test.mjs`**
 
 Find (exactly once):
 
@@ -4268,12 +4156,33 @@ import { openFlowSolo, openFlowWithTeam, resetComments, setupFlowFixture, teardo
 import { CMT_AIM_BTN, closeTeamComments, openTeamComments, teamCommentsCount, teamCommentsOpen, teamEntryPresent } from "./_comments-entry.mjs";
 ```
 
-**Edit 182: `tests/live/island-cmt.test.mjs`**
+**Edit 171: `tests/live/island-cmt.test.mjs`**
 
 Find (exactly once):
 
 ```js
   await page.click('#hud [data-act="comments"]');
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+  await page.waitForSelector(TRIGGER);
+  assert.equal(await aimOn(page), false);
+  await page.click('#hud [data-act="comments"]');
+```
+
+Replace with:
+
+```js
+  await openTeamComments(page);                                // пункт списку: панель відкрита, приціл знято (список для читання)
+  await page.waitForSelector(TRIGGER);
+  assert.equal(await aimOn(page), false);
+  await closeTeamComments(page);
+```
+
+**Edit 172: `tests/live/island-cmt.test.mjs`**
+
+Find (exactly once):
+
+```js
+  await closeTeamComments(page);
   await page.waitForFunction((sel) => !document.querySelector(sel), TRIGGER);
   assert.deepEqual(page.__errors, []);
   await page.close();
@@ -4284,7 +4193,7 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await page.click('#hud [data-act="comments"]');
+  await closeTeamComments(page);
   await page.waitForFunction((sel) => !document.querySelector(sel), TRIGGER);
   assert.deepEqual(page.__errors, []);
   await page.close();
@@ -4330,7 +4239,7 @@ test("8: C до готовності шару «Огляду» — кнопка 
   await page.close();
 });
 
-test("9: список команди — пункт меню з числом; відкриває й закриває панель; приціл лишається як був", async () => {
+test("9: список команди — пункт меню з числом; відкриває й закриває панель; приціл, що був, знімається (список для читання), без прицілу — лишається знятим", async () => {
   const { page } = await open();
   assert.equal(await aimOn(page), false);
   const n = await teamCommentsCount(page);
@@ -4344,7 +4253,7 @@ test("9: список команди — пункт меню з числом; в
   await armAim(page);
   await aimIs(page, true);
   await openTeamComments(page);
-  assert.equal(await aimOn(page), true, "приціл, озброєний до відкриття списку, лишився");
+  assert.equal(await aimOn(page), false, "приціл, озброєний до відкриття списку, знято: список — для читання, C чи клік по «Коментарі» озброює знову");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -4367,7 +4276,7 @@ test("10: без командного каналу — група й кнопк�
 
 ```
 
-**Edit 183: `tests/live/iterations-list.test.mjs`**
+**Edit 173: `tests/live/iterations-list.test.mjs`**
 
 Find (exactly once):
 
@@ -4384,7 +4293,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 184: `tests/live/iterations-list.test.mjs`**
+**Edit 174: `tests/live/iterations-list.test.mjs`**
 
 Find (exactly once):
 
@@ -4398,7 +4307,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 185: `tests/live/offscreen-pin.test.mjs`**
+**Edit 175: `tests/live/offscreen-pin.test.mjs`**
 
 Find (exactly once):
 
@@ -4415,7 +4324,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 186: `tests/live/offscreen-pin.test.mjs`**
+**Edit 176: `tests/live/offscreen-pin.test.mjs`**
 
 Find (exactly once):
 
@@ -4429,7 +4338,7 @@ Replace with:
   await toggleTeamComments(env.page);
 ```
 
-**Edit 187: `tests/live/overview-comments.test.mjs`**
+**Edit 177: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4446,7 +4355,7 @@ import { teamCommentsBadge, toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 188: `tests/live/overview-comments.test.mjs`**
+**Edit 178: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4460,7 +4369,7 @@ Replace with:
 const islCount = (page) => teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 ```
 
-**Edit 189: `tests/live/overview-comments.test.mjs`**
+**Edit 179: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4474,7 +4383,7 @@ Replace with:
   await toggleTeamComments(page);   // панель оболонки (0.42: C — приціл, панель відкриває лише кнопка острівця)
 ```
 
-**Edit 190: `tests/live/overview-comments.test.mjs`**
+**Edit 180: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4488,7 +4397,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 191: `tests/live/overview-comments.test.mjs`**
+**Edit 181: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4502,7 +4411,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 192: `tests/live/pin-click-scroll.test.mjs`**
+**Edit 182: `tests/live/pin-click-scroll.test.mjs`**
 
 Find (exactly once):
 
@@ -4515,11 +4424,11 @@ Replace with:
 
 ```js
 import { startServer, taskFixture } from "./fixture.mjs";
-import { toggleTeamComments } from "./_comments-entry.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 193: `tests/live/pin-click-scroll.test.mjs`**
+**Edit 183: `tests/live/pin-click-scroll.test.mjs`**
 
 Find (exactly once):
 
@@ -4533,13 +4442,13 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await page.waitForSelector('#hud [data-act="cmtaim"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   const frame = await (await page.$("#frame")).contentFrame();
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   await toggleTeamComments(page);
 ```
 
-**Edit 194: `tests/live/pin-tools.test.mjs`**
+**Edit 184: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4552,11 +4461,11 @@ Replace with:
 
 ```js
 } from "./_flow-fixture.mjs";
-import { teamCommentsBadge, teamEntryPresent, toggleTeamComments } from "./_comments-entry.mjs";
+import { teamCommentsBadge, teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 195: `tests/live/pin-tools.test.mjs`**
+**Edit 185: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4570,7 +4479,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "макет без командного каналу: входу в список команди нема (DВ4); кнопка групи є — це приціл на агента");
 ```
 
-**Edit 196: `tests/live/pin-tools.test.mjs`**
+**Edit 186: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4581,10 +4490,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  assert.equal(await page.locator('#isl-tools [data-act="cmtaim"]').getAttribute("aria-pressed"), "true", "B2b: кнопка групи «Коментарі» — приціл (клавіша C), натиснута");
+  assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи «Коментарі» — приціл (клавіша C), натиснута");
 ```
 
-**Edit 197: `tests/live/pin-tools.test.mjs`**
+**Edit 187: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4598,7 +4507,7 @@ Replace with:
   await toggleTeamComments(page);             // панель відкриває лише її кнопка
 ```
 
-**Edit 198: `tests/live/pin-tools.test.mjs`**
+**Edit 188: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4616,7 +4525,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
 
-**Edit 199: `tests/live/pin-tools.test.mjs`**
+**Edit 189: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4630,7 +4539,7 @@ Replace with:
   const badge = await teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 ```
 
-**Edit 200: `tests/live/pin-tools.test.mjs`**
+**Edit 190: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4644,7 +4553,7 @@ Replace with:
   const newCount = () => page.evaluate(() => document.querySelector('#isl-tools [data-act="cmtaim"] .isl-count--new')?.textContent ?? null);
 ```
 
-**Edit 201: `tests/live/pin-tools.test.mjs`**
+**Edit 191: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4662,7 +4571,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
 
-**Edit 202: `tests/live/pin-tools.test.mjs`**
+**Edit 192: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4676,7 +4585,7 @@ Replace with:
   await toggleTeamComments(page);              // закрити панель
 ```
 
-**Edit 203: `tests/live/pin-tools.test.mjs`**
+**Edit 193: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4690,7 +4599,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "без команди входу в список команди нема");
 ```
 
-**Edit 204: `tests/live/pin-tools.test.mjs`**
+**Edit 194: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4712,7 +4621,7 @@ Replace with:
   assert.equal(await cmtShown(page), true, "передумова: «Коментарі» відкриті в просторі з командою");
 ```
 
-**Edit 205: `tests/live/pin-tools.test.mjs`**
+**Edit 195: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4726,7 +4635,7 @@ Replace with:
   await page.waitForFunction(() => !document.querySelector('#isl-cmt-menu [data-cmt="team"]'), null, { timeout: 8000 });   // входу в список команди нема: простір без команди
 ```
 
-**Edit 206: `tests/live/pin-tools.test.mjs`**
+**Edit 196: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4758,7 +4667,6 @@ node --check tests/live/flow-2g1-ui.test.mjs
 node --check tests/live/flow-2g1.test.mjs
 node --check tests/live/flow-2g3.test.mjs
 node --check tests/live/flow-comments.test.mjs
-node --check tests/live/flow-edits.test.mjs
 node --check tests/live/flow-mode.test.mjs
 node --check tests/live/flow-walk.test.mjs
 node --check tests/live/frame-nav-commenter.test.mjs
@@ -4775,7 +4683,7 @@ Expected: no output from `node --check`; `# fail 0`.
 
 - [ ] **Step 6: Repoint the older rows this task breaks** (the Edit blocks below change the plan files of the older stages, where those rows live)
 
-**Edit 207: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
+**Edit 197: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
 
 Find (exactly once):
 
@@ -4789,7 +4697,7 @@ Replace with:
     # 'comments-flag-dropped': retired by plan B2b (the comments button is `aimBtn` now and carries its tip through `tipFor(true, …)` in one place; guarded by `aim-btn-tip-without-key`)
 ```
 
-**Edit 208: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
+**Edit 198: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
 
 Find (exactly once):
 
@@ -4808,6 +4716,7 @@ Extract the older table again (Task 0, Step 4) and run the repointed rows:
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
+python3 -B "$MUT/a4-mutate.py" entry-module-no-click
 for t in a4 b1; do echo -n "$t: "; python3 -B "$MUT/anch.py" "$MUT/$t-mutate.py"; done
 ```
 
@@ -4817,16 +4726,16 @@ Expected: each repointed row `killed` (the rows of A4 that name a live test are 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home team-pick-arms-aim entry-not-passed-to-island i18n-team-en-dropped
-python3 -B "$MUT/mutate.py" entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home team-pick-arms-aim entry-not-passed-to-island i18n-team-en-dropped
+python3 -B "$MUT/mutate.py" --anchors menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped
+python3 -B "$MUT/mutate.py" menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped
 ```
 
-Expected: `rows: 21, bad anchors: 0`, then every line `killed` and `rows: 21, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 26, bad anchors: 0`, then every line `killed` and `rows: 26, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add -- tests/island-cmt-entry.test.mjs tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs app/cmt-entry.js app/island-cmt-menu.js tests/live/_comments-entry.mjs tests/live/island-cmt.test.mjs
+git add -- tests/island-cmt-entry.test.mjs tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs app/cmt-entry.js app/island-cmt-menu.js tests/live/island-cmt.test.mjs
 git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): click on «Коментарі» is key C, the team's list is a menu item, one entry helper for live tests (B2b T2). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/island-b1-same.test.mjs \
   tests/island-cmt-entry.test.mjs \
@@ -4855,7 +4764,6 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
   tests/live/flow-2g1.test.mjs \
   tests/live/flow-2g3.test.mjs \
   tests/live/flow-comments.test.mjs \
-  tests/live/flow-edits.test.mjs \
   tests/live/flow-mode.test.mjs \
   tests/live/flow-walk.test.mjs \
   tests/live/frame-nav-commenter.test.mjs \
@@ -4868,24 +4776,38 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
   docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md
 ```
 
-## Task 3: Cards above the island: a permission or a question while the panel is closed
+## Task 3: Cards above the island: a permission or a question while the chat is not on screen
 
 **Size:** L.
 
 **Dedicated reviewer:** YES. A button on the island answers an agent's request; the worst failure is an answer that lands on a request nobody meant. The brief of the reviewer is at the end of this task.
 
-**What the designer gets.** With the way «Тут» and the panel closed, a permission request or a question of the agent comes up as a card above the island (the look of screen 3 of the board: the same card the panel shows, in a column above the island), with the same buttons. The pill says «Чекає» with an amber dot (R3c, C8). When the panel opens, the cards are in the chat and not above the island (one place at a time). At most three cards are drawn; the others wait their turn.
+**What the designer gets.** With the way «Тут» and the chat not on screen (the panel closed, or open on another tab), a permission request or a question of the agent comes up as a card above the island (the look of screen 3 of the board: the same card the panel shows, in a column above the island), with the same buttons. The pill says «Чекає» with an amber dot (R3c, C8). When the chat is on screen, the cards are in the chat and not above the island (one place at a time). At most three cards are drawn; the others wait their turn and nothing says how many (no caption nobody drew). **A card never answers blind** (the blocker of the review): a card younger than half a second refuses a click; any change of the ordered set of shown cards holds every card for half a second, so a card that slides under a pointer that has not moved (the one above was answered, here or in another tab) cannot be clicked at once; a new card never moves a card already shown (it comes on top). This departs from the board, which draws the first request on top: the board's order would push older cards up when a new one arrives.
 
 **Design.**
-- `islandCards({ rows, panelOpen, allowed, scope })` (pure) decides what shows. `cardsHTML(model, label)` draws the list as a `role="group"` named by `islCardsLabel`; each list carries `data-scope` (`task|chat`).
-- `clickGuard({ act, request, onCard, now, row, at, until })` returns `{ ok, why }` with the reasons `act`, `scope`, `row`, `answered`, `held`. The handler in `app.js` takes `row` from `agm.state.chat.byId` at the moment of the click, the scope from the CURRENT task and chat, and the hold from the previous answer (`GUARD_MS`, 500 ms). A refused click does nothing and is not an error.
-- `#isl-cards` is appended to `.island` (outside `.ds-island`, whose `clip-path` would cut it), has `aria-live="polite"`, is rewritten only when its markup changed, and keeps the keyboard focus (the same button, else the first card button, else the pill).
+- `islandCards({ rows, chatVisible, allowed, scope, prev })` (pure) decides what shows and in what order (`shownIds`: the kept ones keep their places, the new ones come on top, at most `MAX_CARDS`; there is no `more`). `chatVisible` is `agentOpen && agm.tab() === 'chat'`, the same condition as `composerVisibleOf`; the island repaints on `openAgent`, `closeAgent` and a tab change (`agmSyncCap`). `cardsHTML(model, label)` draws the list as a `role="group"` named by `islCardsLabel`; each list carries `data-scope` (`task|chat`).
+- `clickGuard({ act, request, onCard, now, row, at, shownAt, until })` returns `{ ok, why }` with the reasons `act`, `scope`, `row`, `answered`, `young`, `held`. The handler in `app.js` takes `row` from `agm.state.chat.byId` at the moment of the click, the scope from the CURRENT task and chat, `shownAt` from the map of first appearances (`stampShown`) and the hold from the last change of the shown set or answer (`holdAfter`, `GUARD_MS`, 500 ms). A refused click does nothing and is not an error. `answerGate` runs after the guard: «Відповісти» with nothing chosen shows `agmErrIncomplete` inside the card, sends nothing and starts no hold; the hold of a click starts only when `agmDispatch` is about to post.
+- `#isl-cards` is appended to `.island` after `.ds-island` (outside it, because its `clip-path` would cut it; this order is also the Tab order: the pill, the tools, then the cards), is rewritten only when its markup changed, and keeps the form (`snapshotAsks` / `restoreAsks`) and the keyboard focus (the same button, radio, checkbox or «Інше» field with its selection; else the first card button; else the pill). A separate status region `#isl-cards-live` (`role="status"`, the visually hidden `.ds-island__live`, created once, empty, never `display:none`) speaks only NEW requests, with the strings of the old toast; `remountIfLangChanged` carries it.
 - The pill model gets `wait` (the amber dot), shown only in the state `waiting`; a red `alert` still wins (one dot slot). `agmCardVisible` counts the island cards as visible, so the old toast is silent while they are.
 - Task 3 does NOT change the controller: `act()` of the controller still posts what it is asked to, the guard is in the island's handler. The panel path is untouched.
 
-**The brief of the dedicated reviewer.** Read `app/island-cards.js`, the card click handler and `paintIslandCards` in `app/app.js`, `alertHTML` in `app/ds-island.js`. Try to break: (1) a card of task A answers the request of task B after a task switch (the node is not repainted yet); (2) a card whose request was answered in the panel a moment ago; (3) a double click and a click on the card that took the place of the one just answered; (4) a late answer after the other tab answered; (5) the card leaves while the pointer is on it; (6) a request whose id is reused in another turn; (7) screen-reader speech: the live region speaks a new card once and not on every repaint; the group has a name; (8) focus after the card leaves; (9) the panel opens while a card is half answered. Report each as PASS or FAIL with the line that proves it.
+**The brief of the dedicated reviewer.** Read `app/island-cards.js`, the card click handler and `paintIslandCards` in `app/app.js`, `alertHTML` in `app/ds-island.js`. Try to break: (1) a card of task A answers the request of task B after a task switch (the node is not repainted yet); (2) a card whose request was answered in the panel a moment ago; (3) a double click and a click on the card that took the place of the one just answered; (4) a late answer after the other tab answered; (5) the card leaves while the pointer is on it; (6) a request whose id is reused in another turn (pre-existing in the controller, see the open points); (7) screen-reader speech: the status region speaks a new card once and not on every repaint; the group has a name; (8) focus after the card leaves, and the form kept across a repaint; (9) the panel opens, or the tab changes, while a card is half answered; (10) the guard of age and of the changed set: is there a path (a repaint with the same set, a reorder, a card that leaves and returns) where a click on a card that moved or appeared is accepted within the hold; (11) `answerGate`: nothing goes out and no hold starts. Report each as PASS or FAIL with the line that proves it.
 
 - [ ] **Step 1: The red tests** (write them first)
+
+**Edit 199: `tests/agent-island-wiring.test.mjs`**
+
+Find (exactly once):
+
+```js
+  assert.match(src, /let capSeenVisible = null;\nfunction agmSyncCap\(\) \{ if \(composerVisible\(\) !== capSeenVisible\) paintIslandAgent\(\); \}/);
+```
+
+Replace with:
+
+```js
+  assert.match(src, /let capSeenVisible = null;\nfunction agmSyncCap\(\) \{ if \(composerVisible\(\) !== capSeenVisible \|\| \(agentOpen && agm\?\.tab\(\) === 'chat'\) !== islCardsSeenChat\) paintIslandAgent\(\); \}/);
+```
 
 Create `tests/island-cards-wiring.test.mjs`:
 
@@ -4919,32 +4841,68 @@ function fn(name) {
 
 test("вузол карток: один, у `.island` (не в `.ds-island`), доклеюється лише коли є що показувати", () => {
   assert.match(src, /const islCards = document\.createElement\('div'\);/);
-  assert.match(src, /islCards\.id = 'isl-cards'; islCards\.className = 'isl-cards'; islCards\.setAttribute\('aria-live', 'polite'\);/);
+  assert.match(src, /islCards\.id = 'isl-cards'; islCards\.className = 'isl-cards';/);
+  assert.doesNotMatch(src, /islCards\.setAttribute\('aria-live'/, "група карток сама не `aria-live`: її вміст перемальовується, промовляє окрема область");
   const p = fn("paintIslandCards");
   assert.match(p, /if \(html && islCards\.parentNode !== islandEl\) islandEl\.append\(islCards\);/);
   assert.match(p, /if \(html !== islCardsHtml\)/, "розмітка не змінилась — вузол не чіпаємо (кнопка під курсором не перестворюється)");
   assert.equal(src.includes("islCards.after") || src.includes("ds-island').append(islCards") || src.includes('".ds-island").append(islCards'), false);
 });
 
-test("модель карток: панель відкрита → їх нема; лише «Тут» цієї задачі; область — з поточних задачі й чату; читання — `openAsks`", () => {
+test("модель карток: чат на екрані → їх нема; лише «Тут» цієї задачі; область — з поточних задачі й чату; читання — `openAsks`", () => {
   const p = fn("paintIslandCards");
   assert.match(p, /const inside = !!agm && !homeOpen && agmAllowed\(\) && agm\.way\(\) === 'inside';/);
   assert.match(p, /scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
-  assert.match(p, /islandCards\(\{ rows: inside \? openAsks\(agm\.state\.chat\) : \[\], panelOpen: agentOpen, allowed: inside, scope \}\)/);
+  assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat';/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат»), а не щоразу, коли панель відкрита");
+  assert.match(p, /islandCards\(\{ rows: inside \? openAsks\(agm\.state\.chat\) : \[\], chatVisible, allowed: inside, scope, prev: islCardsIds \}\)/);
+  assert.match(p, /if \(scope !== islCardsScope\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsSaid = new Set\(\); \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
 });
 
-test("клік: лише через `clickGuard` з ПОТОЧНИМИ задачею й чатом і живим рядком запиту; охорона після відповіді ставиться лише на прийнятий клік; далі той самий `agmDispatch`", () => {
+test("клік: лише через `clickGuard` з ПОТОЧНИМИ задачею й чатом, живим рядком запиту і ВІКОМ картки; потім воротар відповіді; утримання — лише коли запит справді йде", () => {
   const m = /islCards\.addEventListener\('click', \(e\) => \{([\s\S]*?)\n\}\);/.exec(src);
   assert.ok(m, "обробник кліку карток");
   const b = m[1];
   assert.match(b, /clickGuard\(\{ act: el\.dataset\.agmAct, request, onCard: list\?\.dataset\.scope, now: scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
-  assert.match(b, /row: agm\.state\.chat\.byId\.get\(`\$\{kind\}:\$\{request\}`\)/);
-  assert.match(b, /at: Date\.now\(\), until: islCardsGuardUntil/);
-  assert.notEqual(b.indexOf("if (!g.ok) return;"), -1, "відмова охоронця виходить із обробника");
-  assert.ok(b.indexOf("if (!g.ok) return;") < b.indexOf("islCardsGuardUntil = Date.now() + GUARD_MS"), "охорона — після відмови, не до неї");
-  assert.ok(b.indexOf("islCardsGuardUntil = Date.now() + GUARD_MS") < b.indexOf("agmDispatch(el)"));
+  assert.match(b, /const row = agm\.state\.chat\.byId\.get\(`\$\{kind\}:\$\{request\}`\);/);
+  assert.match(b, /row, at: Date\.now\(\), shownAt: islCardsAt\.get\(`\$\{kind\}:\$\{request\}`\), until: islCardsGuardUntil/);
+  const iGuard = b.indexOf("if (!g.ok) return;"), iGate = b.indexOf("answerGate("), iHold = b.indexOf("islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS)"), iDisp = b.indexOf("agmDispatch(el)");
+  assert.ok(iGuard !== -1 && iGuard < iGate && iGate < iHold && iHold < iDisp, "порядок: охоронець → воротар відповіді → утримання → відправка");
+  assert.match(b, /answerGate\(\{ act: el\.dataset\.agmAct, row, answers: readAnswers\(card\) \}\)/);
+  assert.match(b, /if \(!gate\.ok\) \{[^}]*errorLineHTML\('answer-incomplete'\)[^}]*return;\s*\}/, "недообрана відповідь: ті самі слова, що в панелі, всередині картки; нічого не йде");
   assert.equal((b.match(/agmDispatch\(/g) ?? []).length, 1, "жодного іншого шляху до контролера");
   assert.doesNotMatch(b, /agm\.act\(/, "картка не кличе контролер напряму");
+});
+
+test("перемальовка карток: форма питання (радіо, прапорці, текст «Інше») і фокус переживають її; набір і вік карток ведуться на кожен малюнок", () => {
+  const p = fn("paintIslandCards");
+  assert.match(p, /const picked = snapshotAsks\(islCards\);/);
+  assert.match(p, /const fk = cardFocusKey\(document\.activeElement, islCards\);/);
+  assert.match(p, /restoreAsks\(islCards, picked\);/);
+  assert.ok(p.indexOf("snapshotAsks(islCards)") < p.indexOf("islCards.innerHTML = html") && p.indexOf("islCards.innerHTML = html") < p.indexOf("restoreAsks(islCards, picked)"), "знімок ДО перемальовки, повернення — ПІСЛЯ");
+  assert.match(p, /const same = cardRefocus\(islCards, fk\);/);
+  assert.match(p, /\(same \?\? islCards\.querySelector\('\[data-agm-act\]'\) \?\? islandEl\.querySelector\('\[data-island="agent"\]\[data-act="agent"\]'\)\)\?\.focus\(\{ preventScroll: true \}\);/);
+  assert.match(p, /islCardsGuardUntil = holdAfter\(\{ prev: islCardsIds, ids: model\.ids, at: now, until: islCardsGuardUntil \}\);/, "будь-яка зміна набору — утримання для всіх");
+  assert.match(p, /islCardsAt = stampShown\(islCardsAt, model\.ids, now\);/);
+  assert.ok(p.indexOf("holdAfter(") < p.indexOf("islCardsIds = model.ids;"), "утримання рахується до того, як набір запамʼятався");
+});
+
+test("жива область: створена раз, порожня, лишається в DOM (не display:none), промовляє лише НОВІ запити наявними рядками словника, очищається разом з картками", () => {
+  assert.match(src, /islCardsLive\.id = 'isl-cards-live'; islCardsLive\.className = 'ds-island__live'; islCardsLive\.setAttribute\('role', 'status'\);\nislandEl\.append\(islCardsLive\);/);
+  const a = fn("islCardsAnnounce");
+  assert.match(a, /const fresh = model\.rows\.filter\(\(r\) => !islCardsSaid\.has\(`\$\{r\.kind\}:\$\{r\.request\}`\)\);/);
+  assert.match(a, /islCardsSaid = new Set\(model\.ids\);/);
+  assert.match(a, /askToastPlan\(fresh\.map/, "ті самі рядки, що в тоста про запит");
+  assert.match(a, /plan\.key === 'agmAskAway' \? t\('islWordWaiting'\) : t\(plan\.key, plan\.arg\)/, "без назви задачі — слово «Чекає», не «в іншій задачі»");
+  assert.match(a, /if \(!model\.show\) \{ if \(islCardsLive\.textContent\) islCardsLive\.textContent = ''; return; \}/);
+  assert.match(fn("paintIslandCards"), /islCardsAnnounce\(model\);/);
+  assert.equal(/\.isl-cards-live|#isl-cards-live[^{]*\{[^}]*display:none/.test(css), false, "область не ховається display:none");
+});
+
+test("панель і вкладка міняють, де картки: відкриття й закриття панелі та вкладка перемальовують острівець", () => {
+  assert.match(fn("openAgent"), /paintAgent\(true\);\n  paintIslandAgent\(\);/);
+  assert.match(fn("closeAgent"), /paintIsland\(\);\n  paintIslandAgent\(\);/);
+  assert.match(src, /function agmSyncCap\(\) \{ if \(composerVisible\(\) !== capSeenVisible \|\| \(agentOpen && agm\?\.tab\(\) === 'chat'\) !== islCardsSeenChat\) paintIslandAgent\(\); \}/);
+  assert.match(fn("paintIslandCards"), /islCardsSeenChat = chatVisible;/);
 });
 
 test("пілюля: запит чекає → слово «Чекає» і бурштинова крапка; «Зупинено» запит не затирає; крапка — той самий модель карток", () => {
@@ -4961,7 +4919,8 @@ test("події чату оновлюють картки навіть без м
 
 test("перебудова острівця (мова) переносить вузол карток", () => {
   assert.match(host, /const cards = host\.querySelector\("#isl-cards"\);/);
-  assert.match(host, /if \(cards\) host\.append\(cards\);/);
+  assert.match(host, /const live = host\.querySelector\("#isl-cards-live"\);/);
+  assert.match(host, /if \(live\) host\.append\(live\);\n  if \(cards\) host\.append\(cards\);/, "область й картки — після острівця: Tab від пілюлі йде інструментами, потім картками");
 });
 
 test("стилі карток — в `agent-mode.css` (у `ds.css` їх не пустить лінтер: селектор не `.ds-*`); вузол стоїть над усім острівцем і не перекриває сам острівець", () => {
@@ -4992,12 +4951,13 @@ test("пілюля в ДС на місці: стара крапка знімає
   assert.equal((ds.match(/alertHTML\(/g) ?? []).length, 2, "розмітка пілюлі + оновлення на місці");
 });
 
-test("фокус на кнопці картки переживає перемальовку: та сама кнопка → перша кнопка інших карток → пілюля; не падає на body", () => {
+test("фокус у картці переживає перемальовку: той самий елемент → перша кнопка інших карток → пілюля; не падає на body", () => {
   const p = fn("paintIslandCards");
-  assert.match(p, /const held = islCards\.contains\(was\) && was\.dataset \? \{ \.\.\.was\.dataset \} : null;/);
+  assert.match(p, /const fk = cardFocusKey\(document\.activeElement, islCards\);/);
   assert.match(p, /\(same \?\? islCards\.querySelector\('\[data-agm-act\]'\) \?\? islandEl\.querySelector\('\[data-island="agent"\]\[data-act="agent"\]'\)\)\?\.focus\(\{ preventScroll: true \}\);/);
-  assert.ok(p.indexOf("const held") < p.indexOf("islCards.innerHTML = html"), "фокус запамʼятовується ДО перемальовки");
-  assert.match(p, /if \(held\) \{/, "відновлення — лише коли фокус був на картці");
+  assert.ok(p.indexOf("const fk") < p.indexOf("islCards.innerHTML = html"), "фокус запамʼятовується ДО перемальовки");
+  assert.match(p, /if \(fk\) \{/, "відновлення — лише коли фокус був у картці");
+  assert.match(p, /if \(same && fk\.custom && fk\.start !== null\) same\.setSelectionRange\?\.\(fk\.start, fk\.end\);/, "виділення в полі «Інше» теж повертається");
 });
 ```
 
@@ -5011,7 +4971,7 @@ Create `tests/island-cards.test.mjs`:
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setLang } from "../app/i18n.js";
-import { GUARD_MS, MAX_CARDS, cardsHTML, clickGuard, islandCards, scopeOf } from "../app/island-cards.js";
+import { GUARD_MS, MAX_CARDS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, idOf, islandCards, scopeOf, shownIds, stampShown } from "../app/island-cards.js";
 
 setLang("uk");
 const PERM = (n, over = {}) => ({ kind: "permission", request: `p${n}`, answered: null, tool: "Bash", what: "run", target: "npm test", options: [{ kind: "allow_once" }, { kind: "reject_once" }], ...over });
@@ -5028,7 +4988,7 @@ test("область картки — задача|чат; без будь-як�
 test("показуються лише відкриті запити, коли панель закрита: «одне місце за раз»", () => {
   const rows = [PERM(1), ASK(1)];
   assert.equal(islandCards({ rows, scope: SCOPE }).show, true);
-  assert.equal(islandCards({ rows, scope: SCOPE, panelOpen: true }).show, false, "панель відкрита — картки в чаті");
+  assert.equal(islandCards({ rows, scope: SCOPE, chatVisible: true }).show, false, "чат на екрані — картки в чаті");
   assert.equal(islandCards({ rows, scope: SCOPE, allowed: false }).show, false, "не «Тут» цієї задачі");
   assert.equal(islandCards({ rows, scope: "" }).show, false, "без області картки нічого не знають про свій чат");
   assert.equal(islandCards({ rows: [], scope: SCOPE }).show, false);
@@ -5041,10 +5001,59 @@ test("сміття в рядках ігнорується; рядок без `re
   assert.deepEqual(m.rows.map((r) => r.request), ["p2"]);
 });
 
-test(`не більше ${MAX_CARDS} карток разом; решта чекає й лічиться в \`more\`; порядок — як у чаті`, () => {
-  const m = islandCards({ rows: [PERM(1), ASK(1), PERM(2), PERM(3), ASK(2)], scope: SCOPE });
-  assert.deepEqual(m.rows.map((r) => r.request), ["p1", "q1", "p2"]);
-  assert.equal(m.more, 2);
+test(`не більше ${MAX_CARDS} карток разом; решта чекає й займає місце, коли воно звільниться; дошка карток «ще N» не малює`, () => {
+  const open = [PERM(1), ASK(1), PERM(2), PERM(3), ASK(2)];
+  const m = islandCards({ rows: open, scope: SCOPE });
+  assert.equal(m.rows.length, MAX_CARDS);
+  assert.equal("more" in m, false, "кількість очікуваних не малюється й не віддається");
+  const next = islandCards({ rows: open.filter((r) => r.request !== "q1"), scope: SCOPE, prev: m.ids });
+  assert.deepEqual(next.rows.map((r) => r.request).sort(), ["p1", "p2", "p3"].sort(), "місце, що звільнилось, взяв наступний очікуваний");
+});
+
+test("порядок стосу: новачок ЗВЕРХУ, ті, що вже на екрані, лишаються на своїх місцях (картка, що з'явилась, нічого не зсуває)", () => {
+  const a = islandCards({ rows: [PERM(1), ASK(1)], scope: SCOPE });
+  assert.deepEqual(a.rows.map(idOf), ["ask:q1", "permission:p1"], "перший запит — найближчий до острівця (знизу), новіший — вище");
+  const b = islandCards({ rows: [PERM(1), ASK(1), PERM(2)], scope: SCOPE, prev: a.ids });
+  assert.deepEqual(b.ids, ["permission:p2", ...a.ids], "новачок зверху, старі в тому ж порядку");
+  const c = islandCards({ rows: [PERM(2), PERM(1), ASK(1)], scope: SCOPE, prev: a.ids });
+  assert.deepEqual(c.ids.slice(1), a.ids, "навіть коли чат поставив новий запит ПЕРЕД старими, старі лишаються на місцях");
+});
+
+test("shownIds: не більше max; ті, що вже були й ще відкриті, мають перевагу над новими; дублікати й закриті в `prev` відкидаються", () => {
+  const open = [PERM(1), PERM(2), PERM(3), PERM(4)];
+  assert.deepEqual(shownIds({ prev: ["permission:p3", "permission:p3", "permission:gone"], open }), ["permission:p2", "permission:p1", "permission:p3"]);
+  assert.deepEqual(shownIds({ prev: ["permission:p3"], open, max: 2 }), ["permission:p1", "permission:p3"]);
+  assert.deepEqual(shownIds({ prev: undefined, open: [], max: 2 }), []);
+});
+
+test("утримання: будь-яка зміна впорядкованого набору (поява, зникнення однієї, зсув) продовжує його на GUARD_MS; той самий набір — ні; порожній набір — ні", () => {
+  assert.equal(holdAfter({ prev: [], ids: ["a"], at: 1000, until: 0 }), 1000 + GUARD_MS, "перша поява");
+  assert.equal(holdAfter({ prev: ["a", "b"], ids: ["b"], at: 2000, until: 0 }), 2000 + GUARD_MS, "картка відповіла в іншій вкладці: та, що з'їхала, утримана");
+  assert.equal(holdAfter({ prev: ["a", "b"], ids: ["b", "a"], at: 2000, until: 0 }), 2000 + GUARD_MS, "зсув теж зміна");
+  assert.equal(holdAfter({ prev: ["a"], ids: ["a"], at: 3000, until: 2600 }), 2600, "набір той самий — утримання не чіпаємо");
+  assert.equal(holdAfter({ prev: ["a"], ids: [], at: 3000, until: 0 }), 0, "клікати нема по чому");
+  assert.equal(holdAfter({ prev: [], ids: ["a"], at: 1000, until: 5000 }), 5000, "довше існуюче утримання не скорочується");
+});
+
+test("вік картки: нова картка кліку не приймає, поки не мине GUARD_MS; вік рахується від першої появи, а не від перемальовки", () => {
+  const t0 = stampShown(new Map(), ["a", "b"], 1000);
+  const t1 = stampShown(t0, ["a", "b", "c"], 1400);
+  assert.deepEqual([...t1], [["a", 1000], ["b", 1000], ["c", 1400]], "відомі зберігають свій час, новий — поточний");
+  assert.equal(stampShown(t1, ["c"], 2000).has("a"), false, "зниклі забуваються");
+  assert.equal(clickGuard(OK({ at: 1400 + GUARD_MS - 1, shownAt: 1400 })).why, "young");
+  assert.equal(clickGuard(OK({ at: 1400 + GUARD_MS, shownAt: 1400 })).ok, true, "рівно через GUARD_MS картка вже приймає клік");
+  assert.equal(clickGuard(OK({ shownAt: undefined })).why, "young", "невідомий вік — відмова (відмовляємо, коли не певні)");
+  assert.equal(clickGuard(OK({ shownAt: NaN })).why, "young");
+});
+
+test("«Відповісти» без відповіді не проходить воротар: нічого не йде, утримання не починається; перелічені відповіді проходять; решта дій — завжди", () => {
+  const q = { questions: [{ key: "q0" }, { key: "q1" }] };
+  assert.deepEqual(answerGate({ act: "ask-accept", row: q, answers: {} }), { ok: false, why: "incomplete" });
+  assert.equal(answerGate({ act: "ask-accept", row: q, answers: { q0: "a" } }).ok, false, "одне з двох питань — мало");
+  assert.equal(answerGate({ act: "ask-accept", row: q, answers: { q0: "a", q1_custom: "x" } }).ok, true);
+  assert.equal(answerGate({ act: "ask-decline", row: q, answers: {} }).ok, true, "«Пропустити» відповіді не вимагає");
+  assert.equal(answerGate({ act: "perm", row: PERM(1), answers: {} }).ok, true);
+  assert.equal(answerGate({ act: "ask-accept", row: undefined, answers: { q0: "a" } }).ok, false, "рядка нема — нічого слати");
 });
 
 test("розмітка: ті самі картки й дії, що в чаті; область — у `data-scope`; назва групи — зі словника; порожня модель — порожній рядок", () => {
@@ -5057,7 +5066,7 @@ test("розмітка: ті самі картки й дії, що в чаті; 
   assert.doesNotMatch(cardsHTML(islandCards({ rows: [PERM(1)], scope: 't"><b>' }), "x"), /<b>/, "область екранується");
 });
 
-const OK = (over = {}) => ({ act: "perm", request: "p1", onCard: SCOPE, now: SCOPE, row: PERM(1), at: 1000, until: 0, ...over });
+const OK = (over = {}) => ({ act: "perm", request: "p1", onCard: SCOPE, now: SCOPE, row: PERM(1), at: 1000, shownAt: 0, until: 0, ...over });
 
 test("охоронець: звичайний клік по відкритій картці своєї задачі й чату проходить", () => {
   assert.deepEqual(clickGuard(OK()), { ok: true, why: "" });
@@ -5088,8 +5097,8 @@ test("охоронець: дія не відповідає виду запиту
 
 test(`охоронець: ${GUARD_MS} мс після попередньої відповіді нові картки кліків не приймають (курсор ще там, де була закрита картка)`, () => {
   assert.equal(clickGuard(OK({ at: 1000, until: 1000 + GUARD_MS })).why, "held");
-  assert.equal(clickGuard(OK({ at: 1000 + GUARD_MS, until: 1000 + GUARD_MS })).ok, true, "рівно в кінці охорони клік уже проходить");
-  assert.equal(clickGuard(OK({ at: 0, until: 0 })).ok, true);
+  assert.equal(clickGuard(OK({ at: 1000 + GUARD_MS, until: 1000 + GUARD_MS })).ok, true, "рівно в кінці утримання клік уже проходить");
+  assert.equal(clickGuard(OK({ at: GUARD_MS, until: 0 })).ok, true);
 });
 
 test("англійська: назва групи — зі словника, не прошита", () => {
@@ -5102,20 +5111,58 @@ test("порожня область картки й порожня област�
   assert.equal(clickGuard({ act: "perm", request: "p1", onCard: "", now: "", row }).why, "scope");
   assert.equal(clickGuard({ act: "perm", request: "p1", onCard: undefined, now: undefined, row }).why, "scope");
 });
+
+/* Фокус у картці: підробне дерево з тими властивостями, які читає `cardFocusKey` / `cardRefocus` (`dataset`, `closest`, `type`, `name`, `value`, `classList`). */
+function fakeCards(spec) {
+  const root = { cards: [], contains(el) { return this.all.includes(el); }, all: [], querySelectorAll(sel) { return sel === ".agc-card" ? this.cards : []; } };
+  for (const c of spec) {
+    const card = { dataset: { request: c.request }, els: [], querySelectorAll() { return this.els; } };
+    for (const e of c.els) {
+      const fs = e.key ? { dataset: { key: e.key } } : null;
+      const el = { dataset: e.dataset ?? {}, type: e.type ?? "button", name: e.name, value: e.value, selectionStart: e.sel?.[0], selectionEnd: e.sel?.[1], classList: { contains: (x) => x === e.cls },
+        closest(sel) { return sel === ".agc-card" ? card : sel === "fieldset" ? fs : null; } };
+      card.els.push(el); root.all.push(el);
+    }
+    root.cards.push(card);
+  }
+  return root;
+}
+
+test("фокус на кнопці картки повертається на ту саму кнопку (дія + варіант + запит); на іншу картку тієї ж дії — ні", () => {
+  const root = fakeCards([{ request: "p1", els: [{ dataset: { agmAct: "perm", option: "allow_once" } }, { dataset: { agmAct: "perm", option: "reject_once" } }] }, { request: "p2", els: [{ dataset: { agmAct: "perm", option: "allow_once" } }] }]);
+  const k = cardFocusKey(root.all[1], root);
+  assert.deepEqual(k, { request: "p1", act: "perm", option: "reject_once" });
+  const fresh = fakeCards([{ request: "p1", els: [{ dataset: { agmAct: "perm", option: "allow_once" } }, { dataset: { agmAct: "perm", option: "reject_once" } }] }]);
+  assert.equal(cardRefocus(fresh, k), fresh.all[1]);
+  assert.equal(cardRefocus(fakeCards([{ request: "p9", els: [{ dataset: { agmAct: "perm", option: "reject_once" } }] }]), k), null, "картки з тим запитом нема — null, і перемальовка кине фокус на першу кнопку чи пілюлю");
+});
+
+test("фокус на радіо, прапорці й полі «Інше» повертається за запитом, ключем питання, імʼям і значенням; виділення тексту запамʼятовується", () => {
+  const spec = [{ request: "q1", els: [{ key: "q0", type: "radio", name: "q1_q0", value: "a" }, { key: "q0", type: "radio", name: "q1_q0", value: "b" }, { key: "q0", type: "text", cls: "agc-custom", sel: [2, 4] }, { key: "q1", type: "checkbox", name: "q1_q1", value: "x" }] }];
+  const root = fakeCards(spec);
+  assert.deepEqual(cardFocusKey(root.all[1], root), { request: "q1", key: "q0", name: "q1_q0", value: "b" });
+  assert.deepEqual(cardFocusKey(root.all[2], root), { request: "q1", key: "q0", custom: true, start: 2, end: 4 });
+  const fresh = fakeCards(spec);
+  assert.equal(cardRefocus(fresh, cardFocusKey(root.all[1], root)), fresh.all[1], "радіо — за імʼям і значенням");
+  assert.equal(cardRefocus(fresh, cardFocusKey(root.all[2], root)), fresh.all[2], "поле «Інше» — того ж питання");
+  assert.equal(cardRefocus(fresh, cardFocusKey(root.all[3], root)), fresh.all[3], "прапорець");
+  assert.equal(cardFocusKey({ dataset: {}, closest: () => null }, root), null, "фокус поза картками");
+  assert.equal(cardFocusKey(root.all[0], { contains: () => false }), null);
+});
 ```
 
 
 - [ ] **Step 2: Run them: red**
 
 ```bash
-node --test tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
+node --test tests/agent-island-wiring.test.mjs tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `island-cards-wiring.test.mjs` (pass 0, fail 11), `island-cards.test.mjs` (pass 0, fail 1).
+Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `agent-island-wiring.test.mjs` (pass 24, fail 1), `island-cards-wiring.test.mjs` (pass 0, fail 14), `island-cards.test.mjs` (pass 0, fail 1).
 
 - [ ] **Step 3: The code**
 
-**Edit 209: `app/agent-mode.css`**
+**Edit 200: `app/agent-mode.css`**
 
 Find (exactly once):
 
@@ -5136,22 +5183,26 @@ Replace with:
 
 ```
 
-**Edit 210: `app/app.js`**
+**Edit 201: `app/app.js`**
 
 Find (exactly once):
 
 ```js
+import { LOGIN_CMD, composerLabels, errorText } from './agent-views.js';
+import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, stashBack, takeBack } from './agent-chat-model.js';
 ```
 
 Replace with:
 
 ```js
+import { LOGIN_CMD, composerLabels, errorLineHTML, errorText } from './agent-views.js';
+import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
-import { GUARD_MS, cardsHTML, clickGuard, islandCards, scopeOf } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, islandCards, scopeOf, stampShown } from './island-cards.js';
 ```
 
-**Edit 211: `app/app.js`**
+**Edit 202: `app/app.js`**
 
 Find (exactly once):
 
@@ -5166,12 +5217,16 @@ Replace with:
 const islTools = document.getElementById('isl-tools');
 /* Картки запитів агента над острівцем (B2b, Task 3): вузол стоїть у `.island`, але ПОЗА `.ds-island` (її `clip-path` під час `setIslandTop` обрізав би нащадків); його несе `remountIfLangChanged`. */
 const islCards = document.createElement('div');
-islCards.id = 'isl-cards'; islCards.className = 'isl-cards'; islCards.setAttribute('aria-live', 'polite');
-let islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0;
+islCards.id = 'isl-cards'; islCards.className = 'isl-cards';
+/* Жива область для читача екрана: створена РАЗ, порожня, лишається в DOM (не `display:none`); промовляє лише НОВІ запити (за ключем), наявними рядками словника. Сама група карток не `aria-live`: її вміст перемальовується. Після острівця в DOM: Tab від пілюлі йде інструментами, потім картками. */
+const islCardsLive = document.createElement('div');
+islCardsLive.id = 'isl-cards-live'; islCardsLive.className = 'ds-island__live'; islCardsLive.setAttribute('role', 'status');
+islandEl.append(islCardsLive);
+let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsScope = '', islCardsSaid = new Set();
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 ```
 
-**Edit 212: `app/app.js`**
+**Edit 203: `app/app.js`**
 
 Find (exactly once):
 
@@ -5188,39 +5243,67 @@ Replace with:
 function paintIslandCards() {
   const inside = !!agm && !homeOpen && agmAllowed() && agm.way() === 'inside';
   const scope = inside ? scopeOf({ task: currentTaskId, chat: agm.state.chatId }) : '';
-  const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], panelOpen: agentOpen, allowed: inside, scope });
+  if (scope !== islCardsScope) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsSaid = new Set(); }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
+  const chatVisible = agentOpen && agm?.tab() === 'chat';
+  islCardsSeenChat = chatVisible;   // картки в чаті, коли чат на екрані (як `composerVisibleOf`): на інших вкладках панелі їх над острівцем видно
+  const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], chatVisible, allowed: inside, scope, prev: islCardsIds });
+  const now = Date.now();
+  islCardsGuardUntil = holdAfter({ prev: islCardsIds, ids: model.ids, at: now, until: islCardsGuardUntil });   // будь-яка зміна набору — утримання для всіх карток
+  islCardsAt = stampShown(islCardsAt, model.ids, now);
+  islCardsIds = model.ids;
   const html = cardsHTML(model, t('islCardsLabel'));
   if (html !== islCardsHtml) {
     islCardsHtml = html;
-    const was = document.activeElement;
-    const held = islCards.contains(was) && was.dataset ? { ...was.dataset } : null;   // фокус на кнопці картки: після перемальовки він не має впасти на body (клавіатурний дизайнер)
+    const picked = snapshotAsks(islCards);                          // недообрана форма питання переживає перемальовку (як у чаті)
+    const fk = cardFocusKey(document.activeElement, islCards);      // фокус на кнопці, полі чи радіо картки не має впасти на body
     islCards.innerHTML = html;
     if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);
-    if (held) {
-      const same = held.agmAct && held.request ? islCards.querySelector(`[data-agm-act="${held.agmAct}"][data-request="${CSS.escape(held.request)}"]${held.option ? `[data-option="${CSS.escape(held.option)}"]` : ''}`) : null;
-      (same ?? islCards.querySelector('[data-agm-act]') ?? islandEl.querySelector('[data-island="agent"][data-act="agent"]'))?.focus({ preventScroll: true });   // та сама кнопка, інакше перша кнопка інших карток, інакше пілюля
+    restoreAsks(islCards, picked);
+    if (fk) {
+      const same = cardRefocus(islCards, fk);
+      (same ?? islCards.querySelector('[data-agm-act]') ?? islandEl.querySelector('[data-island="agent"][data-act="agent"]'))?.focus({ preventScroll: true });   // той самий елемент, інакше перша кнопка інших карток, інакше пілюля
+      if (same && fk.custom && fk.start !== null) same.setSelectionRange?.(fk.start, fk.end);
     }
   }
   islCardsOn = model.show;
+  islCardsAnnounce(model);
   return model;
+}
+/** Нові запити — одним реченням наявними рядками словника (як тост про запит); старі не повторюються; без карток область очищається. */
+function islCardsAnnounce(model) {
+  const fresh = model.rows.filter((r) => !islCardsSaid.has(`${r.kind}:${r.request}`));
+  islCardsSaid = new Set(model.ids);
+  if (!model.show) { if (islCardsLive.textContent) islCardsLive.textContent = ''; return; }
+  if (!fresh.length) return;
+  const sp = spaceNow()?.id ?? '';
+  const plan = askToastPlan(fresh.map((r) => ({ space: sp, task: currentTaskId, request: r.request, type: r.kind })), { titleOf: agmAskTitle, here: sp });
+  islCardsLive.textContent = plan ? (plan.key === 'agmAskAway' ? t('islWordWaiting') : t(plan.key, plan.arg)) : '';
 }
 /* Клік по картці над острівцем: той самий `agmDispatch`, що й у чаті, але лише через `clickGuard` (та сама задача й чат, запит ще відкритий, дія — карткова, не «охорона» після попередньої відповіді). */
 islCards.addEventListener('click', (e) => {
   const el = e.target.closest?.('[data-agm-act]');
   if (!el || !agm || !islCards.contains(el)) return;
   const list = el.closest('.isl-cards__list');
+  const card = el.closest('.agc-card');
   const request = el.dataset.request;
   const kind = el.dataset.agmAct === 'perm' ? 'permission' : 'ask';
+  const row = agm.state.chat.byId.get(`${kind}:${request}`);
   const g = clickGuard({ act: el.dataset.agmAct, request, onCard: list?.dataset.scope, now: scopeOf({ task: currentTaskId, chat: agm.state.chatId }),
-    row: agm.state.chat.byId.get(`${kind}:${request}`), at: Date.now(), until: islCardsGuardUntil });
+    row, at: Date.now(), shownAt: islCardsAt.get(`${kind}:${request}`), until: islCardsGuardUntil });
   if (!g.ok) return;
-  islCardsGuardUntil = Date.now() + GUARD_MS;
+  const gate = answerGate({ act: el.dataset.agmAct, row, answers: readAnswers(card) });
+  if (!gate.ok) {   // «Відповісти» без вибору: нічого не йде й утримання не починається; ті самі слова, що в панелі, всередині картки
+    card.querySelector('.agc-turn--err')?.remove();
+    card.insertAdjacentHTML('beforeend', errorLineHTML('answer-incomplete'));
+    return;
+  }
+  islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS);   // утримання лише тут, коли запит справді йде
   agmDispatch(el);
 });
 function paintIslandAgent() {
 ```
 
-**Edit 213: `app/app.js`**
+**Edit 204: `app/app.js`**
 
 Find (exactly once):
 
@@ -5236,7 +5319,7 @@ Replace with:
   const state = cards.show && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
 ```
 
-**Edit 214: `app/app.js`**
+**Edit 205: `app/app.js`**
 
 Find (exactly once):
 
@@ -5250,7 +5333,7 @@ Replace with:
     send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, wait: cards.show, chips });
 ```
 
-**Edit 215: `app/app.js`**
+**Edit 206: `app/app.js`**
 
 Find (exactly once):
 
@@ -5267,7 +5350,59 @@ Replace with:
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); }   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
 ```
 
-**Edit 216: `app/app.js`**
+**Edit 207: `app/app.js`**
+
+Find (exactly once):
+
+```js
+  paintAgent(true);
+  agentBadges(true);
+```
+
+Replace with:
+
+```js
+  paintAgent(true);
+  paintIslandAgent();                                     // картки запитів: панель відкрита — вони в чаті (одне місце за раз)
+  agentBadges(true);
+```
+
+**Edit 208: `app/app.js`**
+
+Find (exactly once):
+
+```js
+  agentBadges(true);
+  paintIsland();
+}
+/** Пілюля «Агент»: відкрито де завгодно — закрити (друге натискання), фокус — на пілюлю; закрито — відкрити там, де агент відкривався востаннє. */
+```
+
+Replace with:
+
+```js
+  agentBadges(true);
+  paintIsland();
+  paintIslandAgent();                                     // панель закрита — запити знову над острівцем
+}
+/** Пілюля «Агент»: відкрито де завгодно — закрити (друге натискання), фокус — на пілюлю; закрито — відкрити там, де агент відкривався востаннє. */
+```
+
+**Edit 209: `app/app.js`**
+
+Find (exactly once):
+
+```js
+function agmSyncCap() { if (composerVisible() !== capSeenVisible) paintIslandAgent(); }
+```
+
+Replace with:
+
+```js
+function agmSyncCap() { if (composerVisible() !== capSeenVisible || (agentOpen && agm?.tab() === 'chat') !== islCardsSeenChat) paintIslandAgent(); }   // вкладка панелі міняє й те, де картки запитів: у чаті чи над острівцем
+```
+
+**Edit 210: `app/app.js`**
 
 Find (exactly once):
 
@@ -5281,7 +5416,7 @@ Replace with:
 function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
 ```
 
-**Edit 217: `app/ds-gallery.js`**
+**Edit 211: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -5298,7 +5433,7 @@ Replace with:
     { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
 ```
 
-**Edit 218: `app/ds-island.js`**
+**Edit 212: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -5314,7 +5449,7 @@ const alertHTML = (agent) => (agent.alert ? '<span class="ds-island__alert" aria
   : agent.wait ? '<span class="ds-island__alert ds-island__alert--wait" aria-hidden="true"></span>' : "");
 ```
 
-**Edit 219: `app/ds-island.js`**
+**Edit 213: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -5328,7 +5463,7 @@ Replace with:
     + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent)}</button>`
 ```
 
-**Edit 220: `app/ds-island.js`**
+**Edit 214: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -5343,7 +5478,7 @@ Replace with:
   if (dot) pill.insertAdjacentHTML("beforeend", dot);
 ```
 
-**Edit 221: `app/ds.css`**
+**Edit 215: `app/ds.css`**
 
 Find (exactly once):
 
@@ -5360,7 +5495,7 @@ Replace with:
 /* жива область стану: прихована, але читається */
 ```
 
-**Edit 222: `app/i18n.js`**
+**Edit 216: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -5377,7 +5512,7 @@ Replace with:
   cmtIsland: (n) => n ? `Коментарі, відкритих: ${n}` : 'Коментарі',
 ```
 
-**Edit 223: `app/i18n.js`**
+**Edit 217: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -5394,7 +5529,7 @@ Replace with:
   cmtIsland: (n) => n ? `Comments, ${n} open` : 'Comments',
 ```
 
-**Edit 224: `app/island-agent.js`**
+**Edit 218: `app/island-agent.js`**
 
 Find (exactly once):
 
@@ -5408,7 +5543,7 @@ Replace with:
 export function islandAgentModel({ state, t, intro = false, open = false, place = "panel", send = null, count = 0, alert = false, wait = false, chips = [] }) {
 ```
 
-**Edit 225: `app/island-agent.js`**
+**Edit 219: `app/island-agent.js`**
 
 Find (exactly once):
 
@@ -5429,36 +5564,68 @@ Create `app/island-cards.js`:
 
 ```js
 /**
- * Картки запитів агента НАД острівцем (B2b, Task 3): дозвіл і питання, поки панель агента закрита. Це ТІ САМІ картки й дії, що в чаті
- * (`permissionCardHTML`, `askCardHTML`; дії `perm`, `ask-accept`, `ask-decline`), лише в іншому місці: «одне місце за раз» — коли панель відкрита,
- * картки в чаті, над острівцем їх нема. Модуль чистий: без `window`, лише рішення «що показати» й «чи можна відповісти».
- * Головний ризик — відповісти на запит ІНШОЇ задачі, чату чи ходу (картка лишилась у DOM, а під нею вже інше) і подвійний клік. Тому кожна
- * картка несе `data-scope` (`задача|чат`), а клік проходить `clickGuard`: ті самі задача й чат, запит ще відкритий, дія — з трьох карткових.
+ * Картки запитів агента НАД острівцем (B2b, Task 3): дозвіл і питання, поки чат агента не на екрані. Це ТІ САМІ картки й дії, що в чаті
+ * (`permissionCardHTML`, `askCardHTML`; дії `perm`, `ask-accept`, `ask-decline`), лише в іншому місці: «одне місце за раз» — коли чат на екрані
+ * (панель відкрита на вкладці «Чат»), картки в чаті, над острівцем їх нема. Модуль чистий: без `window`, лише рішення «що показати» й «чи можна відповісти».
+ *
+ * Головний ризик — відповісти НАВСЛІПУ: на запит ІНШОЇ задачі, чату чи ходу, або на картку, що зʼявилась (чи з'їхала під курсор) за мить до кліку.
+ * Тому: (1) кожна картка несе `data-scope` (`задача|чат`), а клік проходить `clickGuard`: ті самі задача й чат, запит ще відкритий, дія — з трьох карткових;
+ * (2) картка, молодша за `GUARD_MS`, кліку не приймає (`shownAt` кожної); (3) КОЖНА зміна впорядкованого набору показаних карток запускає утримання для всіх
+ * (картка, що з'їхала під нерухомий курсор, не клікається, поки не мине `GUARD_MS`); (4) нова картка НІКОЛИ не зсуває ту, що вже на екрані: новачок стає
+ * ЗВЕРХУ стосу (списку над острівцем, найближча до острівця — найстаріша). Дошка малює картки в порядку запитів, першу зверху; при такому порядку нова
+ * картка підпирала б старі знизу й зсувала їх — тут свідомо інакше.
  */
+import { answersComplete } from "./agent-answers.js";
 import { askCardHTML, permissionCardHTML } from "./agent-views.js";
 import { esc } from "./esc.js";
 
-/** Скільки карток видно разом: решта чекає своєї черги (пілюля й так каже «Чекає»). */
+/** Скільки карток видно разом: решта чекає своєї черги (пілюля й так каже «Чекає»), займає місце, коли воно звільниться. */
 export const MAX_CARDS = 3;
-/** Після відповіді з острівця кілька мс нові картки не приймають кліків: курсор ще стоїть там, де була щойно закрита картка (її місце займає наступна). */
+/** Утримання: вік картки, до якого вона не приймає кліку, і час після зміни набору чи відповіді, коли не приймає жодна. */
 export const GUARD_MS = 500;
 /** Дія кнопки → вид запиту, на який вона відповідає. Усе, чого тут нема, з острівця не діє. */
 const KIND_OF = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
 
 /** Ключ області картки: задача + чат. Порожній, коли будь-якого з них нема. */
 export const scopeOf = ({ task, chat } = {}) => (task && chat ? `${task}|${chat}` : "");
+/** Ключ запиту: вид + id (id дозволу й питання можуть збігтися). */
+export const idOf = (r) => `${r.kind}:${r.request}`;
 
 /**
- * `rows` — відкриті запити чату (`openAsks`); `panelOpen` — панель агента відкрита (картки тоді в чаті); `allowed` — «Тут» цієї задачі й чат є.
- * Повертає `{ show, rows, scope, more }`: `more` — скільки ще чекає (не показано), `scope` — область для `data-scope`.
+ * Які запити показані й у якому порядку. `prev` — ключі, показані перед цим (у їхньому порядку); `open` — відкриті запити в порядку чату.
+ * Ті, що вже були й ще відкриті, лишаються на своїх місцях (не більше `max`); вільні місця займають нові, і вони йдуть ПЕРЕД старими (зверху стосу);
+ * серед нових останній запит — найвище. Повертає ключі.
  */
-export function islandCards({ rows = [], panelOpen = false, allowed = true, scope = "" } = {}) {
-  const open = Array.isArray(rows) ? rows.filter((r) => r && (r.kind === "permission" || r.kind === "ask") && r.answered === null && typeof r.request === "string") : [];
-  if (panelOpen || !allowed || !scope || !open.length) return { show: false, rows: [], scope, more: 0 };
-  return { show: true, rows: open.slice(0, MAX_CARDS), scope, more: Math.max(0, open.length - MAX_CARDS) };
+export function shownIds({ prev = [], open = [], max = MAX_CARDS } = {}) {
+  const ids = open.map(idOf);
+  const kept = (Array.isArray(prev) ? prev : []).filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i).slice(0, max);
+  const fresh = ids.filter((id) => !kept.includes(id)).slice(0, Math.max(0, max - kept.length));
+  return [...fresh.reverse(), ...kept];
 }
 
-/** Розмітка вузла `#isl-cards`: група з назвою (`label` — словник) і картки в порядку запитів; порожня модель — порожній рядок. */
+/**
+ * `rows` — відкриті запити чату (`openAsks`); `chatVisible` — чат агента на екрані (картки тоді в ньому); `allowed` — «Тут» цієї задачі й чат є;
+ * `prev` — що було показано перед цим. Повертає `{ show, rows, ids, scope }`: `rows` — показані картки зверху вниз, `ids` — їхні ключі.
+ */
+export function islandCards({ rows = [], chatVisible = false, allowed = true, scope = "", prev = [] } = {}) {
+  const open = Array.isArray(rows) ? rows.filter((r) => r && (r.kind === "permission" || r.kind === "ask") && r.answered === null && typeof r.request === "string") : [];
+  if (chatVisible || !allowed || !scope || !open.length) return { show: false, rows: [], ids: [], scope };
+  const ids = shownIds({ prev, open });
+  const byId = new Map(open.map((r) => [idOf(r), r]));
+  return { show: true, rows: ids.map((id) => byId.get(id)), ids, scope };
+}
+
+/** Утримання після зміни набору: будь-яка зміна впорядкованого списку показаних (поява, зникнення однієї, зсув) продовжує його до `at + GUARD_MS`. Порожній набір утримання не дає: клікати нема по чому. */
+export const holdAfter = ({ prev = [], ids = [], at = 0, until = 0 } = {}) => (ids.length && prev.join("\n") !== ids.join("\n") ? Math.max(until, at + GUARD_MS) : until);
+
+/** Коли кожна картка зʼявилась: відомі зберігають свій час, нові — `at`; зниклі забуваються. */
+export function stampShown(prev, ids, at) {
+  const out = new Map();
+  for (const id of ids) out.set(id, prev?.has?.(id) ? prev.get(id) : at);
+  return out;
+}
+
+/** Розмітка вузла `#isl-cards`: група з назвою (`label` — словник) і картки зверху вниз; порожня модель — порожній рядок. */
 export function cardsHTML(model, label) {
   if (!model.show) return "";
   const body = model.rows.map((r) => (r.kind === "permission" ? permissionCardHTML(r) : askCardHTML(r))).join("");
@@ -5466,20 +5633,52 @@ export function cardsHTML(model, label) {
 }
 
 /**
- * Чи можна виконати дію картки. `onCard` — `data-scope` картки, на якій клікнули; `now` — область зараз; `row` — запис запиту в чаті ЗАРАЗ (або `undefined`);
- * `at`/`until` — час кліку й кінець «охорони» після попередньої відповіді. Повертає `{ ok, why }`; `why` — для тестів і журналу, людині не показується.
+ * Чи можна виконати дію картки. `onCard` — `data-scope` списку, на якому клікнули; `now` — область зараз; `row` — запис запиту в чаті ЗАРАЗ (або `undefined`);
+ * `at` — час кліку; `shownAt` — коли ця картка зʼявилась (немає — відмова); `until` — кінець утримання після зміни набору чи відповіді.
+ * Повертає `{ ok, why }`; `why` — для тестів і журналу, людині не показується.
  */
-export function clickGuard({ act, request, onCard, now, row, at = 0, until = 0 } = {}) {
+export function clickGuard({ act, request, onCard, now, row, at = 0, shownAt, until = 0 } = {}) {
   if (!Object.hasOwn(KIND_OF, act)) return { ok: false, why: "act" };
   if (!onCard || !now || onCard !== now) return { ok: false, why: "scope" };
   if (!row || row.kind !== KIND_OF[act] || row.request !== request) return { ok: false, why: "row" };
   if (row.answered !== null) return { ok: false, why: "answered" };
+  if (!Number.isFinite(shownAt) || at - shownAt < GUARD_MS) return { ok: false, why: "young" };
   if (at < until) return { ok: false, why: "held" };
   return { ok: true, why: "" };
 }
+
+/** «Відповісти» без вибору нічого не шле: чи кожне питання має відповідь (варіант або власний текст). Перевіряє острівець ДО утримання й запиту. Не питання — завжди можна. */
+export const answerGate = ({ act, row, answers } = {}) => (act !== "ask-accept" || answersComplete(row?.questions, answers) ? { ok: true, why: "" } : { ok: false, why: "incomplete" });
+
+/**
+ * Фокус у картці перед перемальовкою: що саме було в фокусі — кнопка (дія + варіант), радіо чи прапорець (імʼя + значення), поле «Інше» (з виділенням).
+ * Повертає ключ або `null` (фокус поза картками).
+ */
+export function cardFocusKey(el, root) {
+  if (!el || !root || !root.contains?.(el) || !el.dataset) return null;
+  const request = el.closest?.(".agc-card")?.dataset?.request ?? el.dataset.request;
+  if (!request) return null;
+  if (el.dataset.agmAct) return { request, act: el.dataset.agmAct, option: el.dataset.option ?? "" };
+  const key = el.closest?.("fieldset")?.dataset?.key ?? "";
+  if (el.classList?.contains("agc-custom")) return { request, key, custom: true, start: el.selectionStart ?? null, end: el.selectionEnd ?? null };
+  if (el.type === "radio" || el.type === "checkbox") return { request, key, name: el.name, value: el.value };
+  return null;
+}
+/** Той самий елемент у свіжо намальованих картках (за ключем `cardFocusKey`) або `null`. */
+export function cardRefocus(root, k) {
+  if (!root || !k) return null;
+  const card = [...root.querySelectorAll(".agc-card")].find((c) => c.dataset?.request === k.request);
+  if (!card) return null;
+  for (const el of card.querySelectorAll("button,input")) {
+    if (k.act !== undefined && el.dataset?.agmAct === k.act && (el.dataset.option ?? "") === k.option) return el;
+    if (k.custom && el.classList?.contains("agc-custom") && (el.closest?.("fieldset")?.dataset?.key ?? "") === k.key) return el;
+    if (k.value !== undefined && (el.type === "radio" || el.type === "checkbox") && el.name === k.name && el.value === k.value) return el;
+  }
+  return null;
+}
 ```
 
-**Edit 226: `app/island-host.js`**
+**Edit 220: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -5493,10 +5692,11 @@ Replace with:
 ```js
   const tools = host.querySelector("#isl-tools");
   const cards = host.querySelector("#isl-cards");   // картки запитів агента стоять у `.island` поза `.ds-island`: `mountIsland` перезаписує весь вміст
+  const live = host.querySelector("#isl-cards-live");   // жива область карток: створена раз, мусить пережити перебудову разом із ними
   const menu = host.querySelector("#isl-cmt-menu");   // постійний вузол меню «Коментарі» стоїть поруч із рядком інструментів і теж переїжджає
 ```
 
-**Edit 227: `app/island-host.js`**
+**Edit 221: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -5509,6 +5709,7 @@ Replace with:
 
 ```js
   if (tools && menu) tools.after(menu);
+  if (live) host.append(live);
   if (cards) host.append(cards);
   if (topOpen) { const isl = host.querySelector(".ds-island"); isl?.prepend(top); isl?.setAttribute("data-top", "open"); }
 ```
@@ -5517,28 +5718,30 @@ Replace with:
 - [ ] **Step 4: Run them: green**
 
 ```bash
-node --test tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
+node --test tests/agent-island-wiring.test.mjs tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `island-cards-wiring.test.mjs` (pass 10, fail 0), `island-cards.test.mjs` (pass 11, fail 0).
+Expected: no `not ok`; `agent-island-wiring.test.mjs` (pass 25, fail 0), `island-cards-wiring.test.mjs` (pass 14, fail 0), `island-cards.test.mjs` (pass 19, fail 0).
 
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
-`tests/live/island-cards.test.mjs` (8 tests, base 48200) runs the fake `claude` with the scenarios `perm_write`, `ask` and `perm_two_writes`; it ends with `guardRealDeai()`.
+`tests/live/island-cards.test.mjs` (10 tests, one base 48200, this task commits it correct: each scenario waits for its own card, `perm_write` for a permission, `ask` for a question; no later task repairs it) runs the fake `claude` with the scenarios `perm_write`, `ask` and `perm_two_writes`. Test 6 makes a real late click in the second window before it knows the answer; test 7 presses real Tab keys from the pill; tests 9 and 10 put a new card under a pointer that has not moved (after an answer, and after an answer in another window); it ends with `guardRealDeai()`.
 
 Create `tests/live/island-cards.test.mjs`:
 
 ```js
 /**
  * Картки запитів агента над острівцем (B2b, Task 3) проти ПІДРОБНОГО `claude` (`_agent-kit.mjs`): жодного справжнього `claude`, порти 48200+.
- *   1 запит дозволу при ЗАКРИТІЙ панелі: картка над острівцем, пілюля «Чекає» з бурштиновою крапкою; «Дозволити» закриває картку й крапку
- *   2 одне місце за раз: панель відкрита — картка в чаті, над острівцем нема; закрита — картка знову над острівцем (запит ще відкритий)
+ *   1 запит дозволу, чат не на екрані: картка над острівцем, пілюля «Чекає» з бурштиновою крапкою; жива область порожня до запиту й промовляє новий запит; «Дозволити» закриває картку
+ *   2 одне місце за раз: чат на екрані — картка в чаті, над острівцем нема; на іншій вкладці панелі й при закритій панелі — над острівцем
  *   3 подвійний клік — один запит; кнопки зникають одразу
- *   4 питання («Відповісти» / «Пропустити») над острівцем; відповідь неповна — не шлеться, картка лишається
- *   5 інша задача: картка не відповідає на запит першої (область `задача|чат`); після повернення запит на місці
- *   6 два вікна: відповідь в одному закриває картку в другому; пізній клік у другому — без помилки й без другої відправки
- *   7 лише клавіатурою: Tab доходить до кнопок картки, Enter відповідає; група має назву, пілюля називає стан словом
+ *   4 питання: «Відповісти» без вибору не шле, пояснює всередині картки й не починає утримання; недообрана форма переживає перемальовку; «Пропустити» шле decline
+ *   5 інша задача: картки першої зникають одразу, жодної відповіді з переходу; після повернення запит на місці
+ *   6 два вікна: відповідь в одному закриває картку в другому; справжній пізній клік у другому (до того, як воно дізналось) не дає помилки
+ *   7 лише клавіатурою: Tab від пілюлі доходить до кнопок картки (фокус ніхто не краде), Enter відповідає; група має назву
  *   8 над відкритим композером картка стоїть над усім острівцем і не перекриває композер
+ *   9 під нерухомим курсором зʼявилась нова картка: клік по ній відхилено, пізніше проходить
+ *  10 картка відповіла в іншому вікні: та, що заїхала на її місце, клік у межах утримання відхиляє
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -5547,14 +5750,7 @@ import { chromium } from "playwright";
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
 import { COUNTER, P, boot as bootKit, goTask } from "./_agent-kit.mjs";
 
-const PERM_PORT_BASE = 48200;
-const PLACE_PORT_BASE = 48300;
-const DOUBLE_PORT_BASE = 48400;
-const ASK_PORT_BASE = 48500;
-const TASKS_PORT_BASE = 48600;
-const TABS_PORT_BASE = 48700;
-const KEYS_PORT_BASE = 48800;
-const STACK_PORT_BASE = 48900;
+const PORT_BASE = 48200;   // один на файл (іншим завданням — 48100, 48300…48500): тести йдуть послідовно, кожен піднімає свій сервер на `PORT_BASE + hrtime % 100`
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
@@ -5567,6 +5763,7 @@ const ASKC = `${CARDS} .agc-card--ask`;
 const TOP = "#hud .ds-island__top";
 const FIELD = '[data-agm="composer"] .ds-reply__ta';
 const WORD = "#hud .ds-island__pill .ds-island__w:not([data-reserve])";
+const LIVE = "#hud #isl-cards-live";
 const DOT = "#hud .ds-island__pill .ds-island__alert--wait";
 const panelShown = (page) => page.evaluate(() => !document.getElementById("agent-panel").hidden);
 const answers = (page) => { const log = []; page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/(permission|answer)(\?|$)/.test(r.url())) log.push(r.url()); }); return log; };
@@ -5591,34 +5788,50 @@ async function askFromIsland(page, text) {
   await page.locator(COUNTER).click();
   await page.waitForSelector(TOP, { state: "hidden" }).catch(() => {});
 }
+const CARD_OF = (scenario) => (scenario === "ask" ? ASKC : PERM);   // сценарій питання чекає картку питання, решта — дозволу: кожен чекає СВОЮ картку
 async function permOnIsland(t, base, scenario = "perm_write", tasks = ["t1"]) {
   const k = await boot(t, base, scenario, tasks);
   await chooseInside(k.page);
   await askFromIsland(k.page, "пиши");
-  await k.page.locator(PERM).first().waitFor({ timeout: 25000 });
+  await k.page.locator(CARD_OF(scenario)).first().waitFor({ timeout: 25000 });
   return k;
 }
+const GUARD = 500;   // `GUARD_MS` карток
+const requestOf = (page) => page.locator(`${CARDS} .agc-card`).first().getAttribute("data-request");
 
 test("1: запит дозволу при закритій панелі — картка над острівцем, пілюля «Чекає» з бурштиновою крапкою; «Дозволити» закриває картку й крапку", async (t) => {
-  const { page } = await permOnIsland(t, PERM_PORT_BASE);
+  const { page } = await permOnIsland(t, PORT_BASE);
+  assert.equal(await page.locator(`${LIVE}`).getAttribute("role"), "status", "жива область для читача екрана");
+  assert.notEqual(((await page.locator(LIVE).textContent()) ?? "").trim(), "", "новий запит промовлено наявним рядком");
+  assert.equal(await page.locator(CARDS).getAttribute("aria-live"), null, "сама група не `aria-live`: її вміст перемальовується");
+  assert.notEqual(await page.locator(LIVE).evaluate((e) => getComputedStyle(e).display), "none", "область не ховається display:none");
+  assert.equal(await page.locator(DOT).count(), 1);
   assert.equal(await panelShown(page), false, "панель закрита");
   assert.equal((await page.locator(WORD).textContent()).trim(), "Чекає");
   assert.equal(await page.locator(DOT).count(), 1, "бурштинова крапка");
   assert.equal(await page.locator("#hud .ds-island__alert:not(.ds-island__alert--wait)").count(), 0, "червоної нема: слот один");
   const card = await page.locator(PERM).first().boundingBox(), isl = await page.locator("#hud .ds-island").boundingBox();
   assert.ok(card.y + card.height <= isl.y + 1, `картка не над острівцем: ${card.y + card.height} > ${isl.y}`);
+  await page.waitForTimeout(GUARD + 100);
   await page.locator(`${PERM} [data-option="allow_once"]`).first().click();
   await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
   await page.waitForFunction((sel) => !document.querySelector(sel), "#hud .ds-island__alert--wait", { timeout: 15000 });
+  assert.equal(await page.locator(LIVE).count(), 1, "область лишається в DOM");
+  assert.equal(((await page.locator(LIVE).textContent()) ?? "").trim(), "", "без карток область порожня");
   assert.deepEqual(page.__errors, []);
 });
 
 test("2: одне місце за раз — панель відкрита: картка в чаті, над острівцем нема; закрита — знову над острівцем", async (t) => {
-  const { page } = await permOnIsland(t, PLACE_PORT_BASE);
+  const { page } = await permOnIsland(t, PORT_BASE);
   await page.locator(COUNTER).click();
   await page.waitForSelector(`${P}:not([hidden])`);
   assert.equal(await page.locator(PERM).count(), 0, "над острівцем картки нема, поки панель відкрита");
   assert.equal(await page.locator(`${P} .agc-card--perm:not(:has(.agc-card__done))`).count(), 1, "картка в чаті");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="work"]`).click();
+  await page.locator(PERM).first().waitFor({ timeout: 5000 });
+  assert.equal(await page.locator(PERM).count(), 1, "чат не на екрані (інша вкладка) — запит над острівцем, його видно");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 5000 });
   await page.locator(COUNTER).click();
   await page.waitForSelector(P, { state: "hidden" });
   await page.locator(PERM).first().waitFor({ timeout: 5000 });
@@ -5627,23 +5840,28 @@ test("2: одне місце за раз — панель відкрита: ка
 });
 
 test("3: подвійний клік — один запит; кнопки зникають одразу", async (t) => {
-  const { page } = await permOnIsland(t, DOUBLE_PORT_BASE);
+  const { page } = await permOnIsland(t, PORT_BASE);
   const log = answers(page);
   const btn = page.locator(`${PERM} [data-option="allow_once"]`).first();
+  await page.waitForTimeout(GUARD + 100);
   await btn.dblclick({ delay: 0 });
   await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
   assert.equal(log.length, 1, `відповідей ${log.length}, а мало бути одна`);
   assert.deepEqual(page.__errors, []);
 });
 
-test("4: питання над острівцем — «Пропустити» шле decline; «Відповісти» без вибору не шле й лишає картку", async (t) => {
-  const { page } = await permOnIsland(t, ASK_PORT_BASE, "ask");
-  await page.locator(ASKC).first().waitFor({ timeout: 25000 });
+test("4: питання — «Відповісти» без вибору не шле, пояснює в картці й не утримує; вибрана форма переживає перемальовку; «Пропустити» шле decline", async (t) => {
+  const { page } = await permOnIsland(t, PORT_BASE, "ask");
   const log = answers(page);
+  await page.waitForTimeout(GUARD + 100);                                  // картка вже доросла до кліку
   await page.locator(`${ASKC} [data-agm-act="ask-accept"]`).first().click();
-  await page.waitForTimeout(400);
+  await page.locator(`${ASKC} .agc-turn--err`).first().waitFor({ timeout: 3000 });
   assert.equal(log.length, 0, "неповна відповідь не шлеться");
   assert.equal(await page.locator(ASKC).count(), 1, "картка лишилась");
+  await page.locator(`${ASKC} input[type="radio"]`).first().check();
+  await page.evaluate(() => window.__dcAgmPaint?.());                      // перемальовка острівця (модель та сама, вузол не міняється або міняється з поверненням форми)
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator(`${ASKC} input[type="radio"]:checked`).count(), 1, "вибір пережив перемальовку");
   await page.locator(`${ASKC} [data-agm-act="ask-decline"]`).first().click();
   await page.waitForFunction((sel) => !document.querySelector(sel), ASKC, { timeout: 15000 });
   assert.equal(log.length, 1);
@@ -5651,10 +5869,11 @@ test("4: питання над острівцем — «Пропустити» �
 });
 
 test("5: інша задача — картка першої не відповідає на запит першої з другої; після повернення запит на місці", async (t) => {
-  const { page } = await permOnIsland(t, TASKS_PORT_BASE, "perm_write", ["t1", "t2"]);
+  const { page } = await permOnIsland(t, PORT_BASE, "perm_write", ["t1", "t2"]);
   const request = await page.locator(PERM).first().getAttribute("data-request");
   const log = answers(page);
   await goTask(page, "t2");
+  await page.waitForFunction((sel) => !document.querySelector(sel), `${CARDS} .agc-card`, { timeout: 5000 });   // ключ області змінився: картки першої зникають одразу, не чекаючи опиту
   await page.locator(COUNTER).click().catch(() => {});
   assert.equal(await page.locator(`${CARDS} [data-request="${request}"]`).count(), 0, "картка запиту першої задачі в другій не показується");
   assert.equal(log.length, 0, "жодної відповіді з переходу");
@@ -5664,46 +5883,106 @@ test("5: інша задача — картка першої не відпові
   assert.deepEqual(page.__errors, []);
 });
 
-test("6: два вікна — відповідь в одному закриває картку в другому; пізній клік у другому без помилки й без другої відправки", async (t) => {
-  const { page: a, context, server } = await permOnIsland(t, TABS_PORT_BASE);
+test("6: два вікна — відповідь в одному закриває картку в другому; справжній пізній клік у другому (ще до того, як воно дізналось) без помилки", async (t) => {
+  const { page: a, context, server } = await permOnIsland(t, PORT_BASE);
   const b = await context.newPage();
   b.__errors = [];
   b.on("pageerror", (e) => b.__errors.push(String(e.message ?? e)));
   await b.goto(`${server.url}/app/`);
   await waitBarReady(b, 15000);
   await b.locator(PERM).first().waitFor({ timeout: 25000 });
-  const logB = answers(b);
+  await b.waitForTimeout(GUARD + 100);                                     // друга картка доросла: відмовляти буде не її вік, а те, що запит уже відповідь
+  const statuses = [];
+  b.on("response", (r) => { if (r.request().method() === "POST" && /\/api\/agent\/permission(\?|$)/.test(r.url())) statuses.push(r.status()); });
+  const btnB = b.locator(`${PERM} [data-option="allow_once"]`).first();
   await a.locator(`${PERM} [data-option="allow_once"]`).first().click();
+  await btnB.click({ timeout: 2000 }).catch(() => {});                     // пізній клік: друге вікно ще не бачило відповіді (якщо вже бачило — картки нема, і це теж чесно)
   await a.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
   await b.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 20000 });
-  assert.equal(logB.length, 0, "друге вікно нічого не слало");
+  assert.ok(statuses.every((c) => c < 500), `пізній клік не дав збою сервера: ${statuses}`);
   assert.deepEqual([a.__errors, b.__errors], [[], []]);
 });
 
-test("7: лише клавіатурою — Tab доходить до кнопок картки, Enter відповідає; група має назву, пілюля називає стан словом", async (t) => {
-  const { page } = await permOnIsland(t, KEYS_PORT_BASE);
+test("7: лише клавіатурою — Tab від пілюлі доходить до кнопок картки, фокус ніхто не краде; Enter відповідає; група має назву", async (t) => {
+  const { page } = await permOnIsland(t, PORT_BASE);
   assert.equal(await page.getAttribute(`${CARDS} [role="group"]`, "aria-label"), "Запити агента");
   assert.match(await page.getAttribute("#hud .ds-island__pill", "aria-label"), /Чекає/);
-  await page.locator(`${PERM} [data-option="allow_once"]`).first().focus();
-  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.option), "allow_once");
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest?.("#isl-cards")), false, "поява картки фокус не забрала");
+  await page.locator("#hud .ds-island__pill").focus();
+  let reached = false;
+  for (let i = 0; i < 14 && !reached; i += 1) {                           // Tab від пілюлі: інструменти, потім картки
+    await page.keyboard.press("Tab");
+    reached = await page.evaluate(() => !!document.activeElement?.closest?.("#isl-cards"));
+  }
+  assert.equal(reached, true, "Tab від пілюлі доходить до карток");
+  await page.waitForTimeout(GUARD + 100);
   await page.keyboard.press("Enter");
-  await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
+  await page.waitForFunction((sel) => !document.querySelector(sel), `${CARDS} .agc-card`, { timeout: 15000 });
   assert.equal(await page.evaluate(() => document.activeElement === document.body), false, "картка пішла — фокус не впав на body (пілюля або інша картка)");
   assert.deepEqual(page.__errors, []);
 });
 
 test("8: над відкритим композером картка стоїть над усім острівцем і не перекриває поле", async (t) => {
-  const { page } = await permOnIsland(t, STACK_PORT_BASE);
+  const { page } = await permOnIsland(t, PORT_BASE);
   await page.locator(COUNTER).click();
   const field = page.locator(`${TOP} ${FIELD}`);
   await field.waitFor({ timeout: 10000 });
   const card = await page.locator(PERM).first().boundingBox(), top = await page.locator(TOP).boundingBox();
   assert.ok(card.y + card.height <= top.y + 1, `картка перекриває композер: ${card.y + card.height} > ${top.y}`);
   await field.fill("лишається");
+  await page.waitForTimeout(GUARD + 100);
   await page.locator(`${PERM} [data-option="allow_once"]`).first().click();
   await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
   assert.equal(await field.inputValue(), "лишається", "відповідь на картку чернетки не чіпає");
   assert.deepEqual(page.__errors, []);
+});
+
+/** Дві відповіді поспіль (сценарій `perm_two_writes`): друга картка зʼявляється ЛИШЕ після відповіді на першу. */
+const centre = (box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+
+test("9: під нерухомим курсором зʼявилась нова картка — клік по ній відхилено; після утримання проходить", async (t) => {
+  const { page } = await permOnIsland(t, PORT_BASE, "perm_two_writes");
+  const log = answers(page);
+  const first = await requestOf(page);
+  await page.waitForTimeout(GUARD + 100);
+  const at = centre(await page.locator(`${PERM} [data-option="allow_once"]`).first().boundingBox());
+  await page.mouse.click(at.x, at.y);                                      // відповідь на першу
+  await page.waitForFunction((r) => { const c = document.querySelector("#isl-cards .agc-card"); return !!c && c.dataset.request !== r; }, first, { timeout: 15000 });
+  await page.mouse.click(at.x, at.y);                                      // курсор нерухомий: під ним уже ДРУГА картка
+  await page.waitForTimeout(250);
+  assert.equal(log.length, 1, `друга картка відповіла наосліп: ${log.length}`);
+  assert.equal(await page.locator(`${CARDS} .agc-card`).count(), 1, "друга картка лишилась");
+  await page.waitForTimeout(GUARD);
+  await page.locator(`${PERM} [data-option="allow_once"]`).first().click();
+  await page.waitForFunction((sel) => !document.querySelector(sel), `${CARDS} .agc-card`, { timeout: 15000 });
+  assert.equal(log.length, 2, "по закінченні утримання відповідь проходить");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("10: картка відповіла в іншому вікні — та, що заїхала на її місце, клік у межах утримання відхиляє", async (t) => {
+  const { page: a, context, server } = await permOnIsland(t, PORT_BASE, "perm_two_writes");
+  const b = await context.newPage();
+  b.__errors = [];
+  b.on("pageerror", (e) => b.__errors.push(String(e.message ?? e)));
+  await b.goto(`${server.url}/app/`);
+  await waitBarReady(b, 15000);
+  await b.locator(PERM).first().waitFor({ timeout: 25000 });
+  const first = await requestOf(b);
+  const logB = answers(b);
+  await b.waitForTimeout(GUARD + 100);
+  const at = centre(await b.locator(`${PERM} [data-option="allow_once"]`).first().boundingBox());
+  await a.waitForTimeout(GUARD + 100);
+  await a.locator(`${PERM} [data-option="allow_once"]`).first().click();
+  await b.waitForFunction((r) => { const c = document.querySelector("#isl-cards .agc-card"); return !!c && c.dataset.request !== r; }, first, { timeout: 25000 });
+  await b.mouse.click(at.x, at.y);                                         // пальець ще на місці першої картки: під ним уже друга
+  await b.waitForTimeout(250);
+  assert.equal(logB.length, 0, "друге вікно відповіло наосліп на картку, що заїхала");
+  assert.equal(await b.locator(`${CARDS} .agc-card`).count(), 1);
+  await b.waitForTimeout(GUARD);
+  await b.locator(`${PERM} [data-option="allow_once"]`).first().click();
+  await b.waitForFunction((sel) => !document.querySelector(sel), `${CARDS} .agc-card`, { timeout: 15000 });
+  assert.equal(logB.length, 1);
+  assert.deepEqual([a.__errors, b.__errors], [[], []]);
 });
 
 guardRealDeai();
@@ -5719,7 +5998,7 @@ Expected: no output from `node --check`; `# fail 0`.
 
 - [ ] **Step 6: Repoint the older rows this task breaks** (the Edit blocks below change the plan files of the older stages, where those rows live)
 
-**Edit 228: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 222: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -5733,7 +6012,7 @@ Replace with:
     'wiring-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen', 'function agmCardVisible() { return !homeOpen', U(UPD)),
 ```
 
-**Edit 229: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 223: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -5747,7 +6026,7 @@ Replace with:
 | `wiring-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen` |
 ```
 
-**Edit 230: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 224: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -5761,7 +6040,7 @@ Replace with:
     'wiring-card-visible-ignores-home': ('app/app.js', '(agentOpen || islCardsOn) && !homeOpen && agmAllowed()', '(agentOpen || islCardsOn) && agmAllowed()', U(UPD)),
 ```
 
-**Edit 231: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 225: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -5775,7 +6054,7 @@ Replace with:
 | `wiring-card-visible-ignores-home` | `app/app.js` | `(agentOpen || islCardsOn) && !homeOpen && agmAllowed()` |
 ```
 
-**Edit 232: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 226: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -5789,7 +6068,7 @@ Replace with:
     'app-ask-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen', 'function agmCardVisible() { return !homeOpen', L(8)),
 ```
 
-**Edit 233: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 227: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -5820,17 +6099,18 @@ Expected: each repointed row `killed` (the rows of A4 that name a live test are 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors cards-in-panel-too cards-outside-agent cards-without-scope cards-answered-still-shown cards-request-less-shown cards-unbounded cards-more-lost cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-guard-set-after-dispatch cards-click-direct-act cards-scope-from-card-only cards-shown-over-open-panel cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-lost-on-language-change cards-live-region-dropped ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
-python3 -B "$MUT/mutate.py" cards-in-panel-too cards-outside-agent cards-without-scope cards-answered-still-shown cards-request-less-shown cards-unbounded cards-more-lost cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-guard-set-after-dispatch cards-click-direct-act cards-scope-from-card-only cards-shown-over-open-panel cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-lost-on-language-change cards-live-region-dropped ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
+python3 -B "$MUT/mutate.py" --anchors cards-outside-agent cards-in-chat-too cards-unbounded cards-kept-not-first cards-newest-not-on-top cards-kept-forgotten cards-kept-closed-stays cards-kept-duplicated hold-not-on-set-change hold-on-same-set hold-shortened hold-on-order-only-blind stamp-forgets-known stamp-keeps-gone guard-young-accepted guard-unknown-age-accepted guard-young-off-by-one guard-held-ignored gate-incomplete-passes gate-all-acts focus-key-radio-lost focus-key-custom-lost refocus-other-request refocus-value-ignored cards-without-scope cards-answered-still-shown cards-request-less-shown cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-click-age-unknown cards-hold-before-gate cards-gate-silent cards-gate-skipped cards-hold-after-dispatch cards-click-direct-act cards-set-change-no-hold cards-age-not-stamped cards-order-not-remembered cards-scope-change-keeps-state cards-form-not-saved cards-form-not-restored cards-form-restored-before-rewrite cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-input-focus-ignored cards-selection-not-restored cards-live-attr-on-group cards-live-region-not-status cards-live-region-not-mounted cards-live-repeats-old cards-live-never-cleared cards-live-lost-on-language-change cards-hidden-whenever-panel-open cards-tab-change-no-repaint cards-open-no-repaint cards-close-no-repaint cards-after-island-order cards-lost-on-language-change cards-scope-from-card-only cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
+python3 -B "$MUT/mutate.py" cards-outside-agent cards-in-chat-too cards-unbounded cards-kept-not-first cards-newest-not-on-top cards-kept-forgotten cards-kept-closed-stays cards-kept-duplicated hold-not-on-set-change hold-on-same-set hold-shortened hold-on-order-only-blind stamp-forgets-known stamp-keeps-gone guard-young-accepted guard-unknown-age-accepted guard-young-off-by-one guard-held-ignored gate-incomplete-passes gate-all-acts focus-key-radio-lost focus-key-custom-lost refocus-other-request refocus-value-ignored cards-without-scope cards-answered-still-shown cards-request-less-shown cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-click-age-unknown cards-hold-before-gate cards-gate-silent cards-gate-skipped cards-hold-after-dispatch cards-click-direct-act cards-set-change-no-hold cards-age-not-stamped cards-order-not-remembered cards-scope-change-keeps-state cards-form-not-saved cards-form-not-restored cards-form-restored-before-rewrite cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-input-focus-ignored cards-selection-not-restored cards-live-attr-on-group cards-live-region-not-status cards-live-region-not-mounted cards-live-repeats-old cards-live-never-cleared cards-live-lost-on-language-change cards-hidden-whenever-panel-open cards-tab-change-no-repaint cards-open-no-repaint cards-close-no-repaint cards-after-island-order cards-lost-on-language-change cards-scope-from-card-only cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
 ```
 
-Expected: `rows: 39, bad anchors: 0`, then every line `killed` and `rows: 39, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 81, bad anchors: 0`, then every line `killed` and `rows: 81, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add -- tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs app/island-cards.js tests/live/island-cards.test.mjs
 git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): request cards above the island, guarded, with the amber dot (B2b T3). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
+  tests/agent-island-wiring.test.mjs \
   tests/island-cards-wiring.test.mjs \
   tests/island-cards.test.mjs \
   app/agent-mode.css \
@@ -5856,7 +6136,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Design.**
 - `pinTones({ pending, turns })` (pure): `work` = pins of turns that are `running`; `batch` = pending ∪ pins of `queued` turns, minus work; `done` = pins whose result is `done` in the LAST turn, only while that turn is `done` or `partial`, and not in work or batch. The result lists are deduplicated; garbage input gives empty lists; only own keys of `results` count.
-- `setPinState({ fresh, ask, selected, batch, work, done })`: a tone beats `fresh` and `agent`; ask > work > batch > done. A list that is passed makes the commenter add `<style data-cl-tones>` once (`TONE_CSS`, a constant next to `STYLE`; `STYLE` is untouched). The pulse of the green dot exists only under `prefers-reduced-motion: no-preference`. A closed comment is drawn only while its id is in `done` (`_pinLive`), in the relocation, the placement and the canvas pins alike.
+- `setPinState({ fresh, ask, selected, batch, work, done })`: a tone beats `fresh` and `agent`; ask > work > batch > done. A list that is passed makes the commenter add `<style data-cl-tones>` once (`TONE_CSS`, a constant next to `STYLE`; `STYLE` is untouched). Only `work` has the live dot, 7 px as on the board (spec §7 rule 6); `done` is the check without a dot. The pulse of the green dot exists only under `prefers-reduced-motion: no-preference`. A closed comment is drawn only while its id is in `done` (`_pinLive`), in the relocation, the placement and the canvas pins alike.
 - `paintPinStates` passes the lists only when the way is «Тут» (`agm.way() === 'inside'`) and repaints on the events of the batch.
 - The bundle is built, not typed: `(cd commenter && npm run build)`; the stamp test (`commenter-stamp`) pins that the bundle and `build-stamp.json` match the source.
 
@@ -5864,7 +6144,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 - [ ] **Step 1: The red tests** (write them first)
 
-**Edit 234: `tests/comment-pins-wiring.test.mjs`**
+**Edit 228: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -5878,7 +6158,7 @@ Replace with:
 function run({ layer = "ok", comments = [], pinNews = [], fresh = [], sel = null, agm = null, pinTones = () => ({ batch: [], work: [], done: [] }) } = {}) {
 ```
 
-**Edit 235: `tests/comment-pins-wiring.test.mjs`**
+**Edit 229: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -5896,7 +6176,7 @@ Replace with:
     () => L, { comments }, new Set(pinNews), new Set(fresh), sel, repliesOf, agm, pinTones);
 ```
 
-**Edit 236: `tests/comment-pins-wiring.test.mjs`**
+**Edit 230: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -5920,7 +6200,7 @@ Replace with:
   assert.deepEqual(calls, [{ fresh: [], ask: [], selected: null, batch: [], work: [], done: [] }]);
 ```
 
-**Edit 237: `tests/comment-pins-wiring.test.mjs`**
+**Edit 231: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -5999,6 +6279,12 @@ test("правила тонів — в окремому TONE_CSS, а НЕ в о�
 
 test("зелена крапка — копія токена ДС `--ds-ok` у hex (як папір, чорнило й бурштин)", () => {
   assert.match(TONE_CSS, new RegExp(`\\.root\\{--po:${hexOf("--ds-ok")}\\}`, "i"));
+});
+
+test("крапка — лише на `work` (правило 6 спеки §7: живий пін), на `done` її нема; розмір як на дошці: 7 px у кутку", () => {
+  assert.match(TONE_CSS, /\.pin\.work::after\{content:"";position:absolute;top:-2px;right:-2px;width:7px;height:7px;border-radius:50%;background:var\(--po\);/);
+  assert.equal(/\.pin\.done::after/.test(TONE_CSS), false, "на `done` лише галочка, без крапки");
+  assert.match(TONE_CSS, /\.pin\.done::before\{/, "галочка лишається");
 });
 
 test("жива крапка пульсує лише коли рух дозволено; зі `prefers-reduced-motion: reduce` вона стоїть (анімація — лише під `no-preference`)", () => {
@@ -6131,28 +6417,28 @@ test("успадкована властивість об'єкта результ
 node --test tests/comment-pins-wiring.test.mjs tests/pin-tones-wiring.test.mjs tests/pin-tones.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `comment-pins-wiring.test.mjs` (pass 15, fail 2), `pin-tones-wiring.test.mjs` (pass 2, fail 7), `pin-tones.test.mjs` (pass 0, fail 1).
+Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `comment-pins-wiring.test.mjs` (pass 15, fail 2), `pin-tones-wiring.test.mjs` (pass 2, fail 8), `pin-tones.test.mjs` (pass 0, fail 1).
 
 - [ ] **Step 3: The code**
 
-**Edit 238: `app/app.js`**
+**Edit 232: `app/app.js`**
 
 Find (exactly once):
 
 ```js
-import { GUARD_MS, cardsHTML, clickGuard, islandCards, scopeOf } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, islandCards, scopeOf, stampShown } from './island-cards.js';
 import { attachMenu } from './ds-menu.js';
 ```
 
 Replace with:
 
 ```js
-import { GUARD_MS, cardsHTML, clickGuard, islandCards, scopeOf } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, islandCards, scopeOf, stampShown } from './island-cards.js';
 import { pinTones } from './pin-tones.js';
 import { attachMenu } from './ds-menu.js';
 ```
 
-**Edit 239: `app/app.js`**
+**Edit 233: `app/app.js`**
 
 Find (exactly once):
 
@@ -6167,7 +6453,7 @@ Replace with:
   try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel, ...tones }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 ```
 
-**Edit 240: `app/app.js`**
+**Edit 234: `app/app.js`**
 
 Find (exactly once):
 
@@ -6213,7 +6499,7 @@ export function pinTones({ pending = [], turns = [] } = {}) {
 }
 ```
 
-**Edit 241: `commenter/src/comment-layer.js`**
+**Edit 235: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6236,7 +6522,7 @@ Replace with:
     .root{--po:#6CD092}
     .pin.batch{background:none;color:var(--pi);box-shadow:inset 0 0 0 1.5px var(--pi),0 0 0 1.5px var(--pp)}
     .pin.work{background:var(--pi);color:var(--pp);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
-    .pin.work::after,.pin.done::after{content:"";position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--po);box-shadow:0 0 0 1.5px var(--pp)}
+    .pin.work::after{content:"";position:absolute;top:-2px;right:-2px;width:7px;height:7px;border-radius:50%;background:var(--po);box-shadow:0 0 0 1.5px var(--pp)}
     .pin.done{background:var(--pp);color:color-mix(in srgb,var(--pi) 55%,var(--pp))}
     .pin.done::before{content:"";position:absolute;z-index:1;top:-1px;right:-1px;width:2.5px;height:5px;box-sizing:border-box;border:solid var(--pi);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
     .pin.lg.batch .lgf{fill:none;stroke:var(--pi);stroke-width:1.5px}
@@ -6250,7 +6536,7 @@ Replace with:
   const STYLE = `
 ```
 
-**Edit 242: `commenter/src/comment-layer.js`**
+**Edit 236: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6264,7 +6550,7 @@ Replace with:
         if (!this._pinLive(c) || !this._inScope(c) || this._otherPage(c)) { c._el = null; continue; }
 ```
 
-**Edit 243: `commenter/src/comment-layer.js`**
+**Edit 237: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6278,7 +6564,7 @@ Replace with:
         if (!this._pinLive(c) || !c._el) continue;
 ```
 
-**Edit 244: `commenter/src/comment-layer.js`**
+**Edit 238: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6292,7 +6578,7 @@ Replace with:
         : this.comments.filter((c) => this._pinLive(c) && this._inScope(c));
 ```
 
-**Edit 245: `commenter/src/comment-layer.js`**
+**Edit 239: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6324,7 +6610,7 @@ Replace with:
       p.classList.toggle('done', done);
 ```
 
-**Edit 246: `commenter/src/comment-layer.js`**
+**Edit 240: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6348,7 +6634,7 @@ Replace with:
       if ([...this._pinState.done].sort().join('|') !== was) { this._relocate(); this._placePins(); }   // `_placePins` на полотні сам іде в `_placeCanvasPins`
 ```
 
-**Edit 247: `commenter/src/comment-layer.js`**
+**Edit 241: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6372,7 +6658,7 @@ Replace with:
     /** `private` аудиторії = фідбек лишається на цій машині, тож заголовок розділу можна писати в контекст піна.
 ```
 
-**Edit 248: `commenter/src/comment-layer.js`**
+**Edit 242: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6406,158 +6692,11 @@ Expected: both files change, `# fail 0`. The esbuild of `commenter/` is the pinn
 node --test tests/comment-pins-wiring.test.mjs tests/pin-tones-wiring.test.mjs tests/pin-tones.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `comment-pins-wiring.test.mjs` (pass 17, fail 0), `pin-tones-wiring.test.mjs` (pass 9, fail 0), `pin-tones.test.mjs` (pass 9, fail 0).
+Expected: no `not ok`; `comment-pins-wiring.test.mjs` (pass 17, fail 0), `pin-tones-wiring.test.mjs` (pass 10, fail 0), `pin-tones.test.mjs` (pass 10, fail 0).
 
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
 `tests/live/pin-tones.test.mjs` (base 48300): A1 to A4 run the layer alone, B1 runs the whole path with the scenario `hold_release` and the MCP tool `comment_resolve`.
-
-**Edit 249: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-const PERM_PORT_BASE = 48200;
-const PLACE_PORT_BASE = 48300;
-const DOUBLE_PORT_BASE = 48400;
-const ASK_PORT_BASE = 48500;
-const TASKS_PORT_BASE = 48600;
-const TABS_PORT_BASE = 48700;
-const KEYS_PORT_BASE = 48800;
-const STACK_PORT_BASE = 48900;
-```
-
-Replace with:
-
-```js
-const PORT_BASE = 48200;   // один на файл: тести в ньому йдуть послідовно, кожен піднімає свій сервер на `PORT_BASE + hrtime % 100`
-```
-
-**Edit 250: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await k.page.locator(PERM).first().waitFor({ timeout: 25000 });
-```
-
-Replace with:
-
-```js
-  await k.page.locator(`${PERM}, ${ASKC}`).first().waitFor({ timeout: 25000 });
-```
-
-**Edit 251: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = await permOnIsland(t, PERM_PORT_BASE);
-```
-
-Replace with:
-
-```js
-  const { page } = await permOnIsland(t, PORT_BASE);
-```
-
-**Edit 252: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = await permOnIsland(t, PLACE_PORT_BASE);
-```
-
-Replace with:
-
-```js
-  const { page } = await permOnIsland(t, PORT_BASE);
-```
-
-**Edit 253: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = await permOnIsland(t, DOUBLE_PORT_BASE);
-```
-
-Replace with:
-
-```js
-  const { page } = await permOnIsland(t, PORT_BASE);
-```
-
-**Edit 254: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = await permOnIsland(t, ASK_PORT_BASE, "ask");
-```
-
-Replace with:
-
-```js
-  const { page } = await permOnIsland(t, PORT_BASE, "ask");
-```
-
-**Edit 255: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = await permOnIsland(t, TASKS_PORT_BASE, "perm_write", ["t1", "t2"]);
-```
-
-Replace with:
-
-```js
-  const { page } = await permOnIsland(t, PORT_BASE, "perm_write", ["t1", "t2"]);
-```
-
-**Edit 256: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page: a, context, server } = await permOnIsland(t, TABS_PORT_BASE);
-```
-
-Replace with:
-
-```js
-  const { page: a, context, server } = await permOnIsland(t, PORT_BASE);
-```
-
-**Edit 257: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = await permOnIsland(t, KEYS_PORT_BASE);
-```
-
-Replace with:
-
-```js
-  const { page } = await permOnIsland(t, PORT_BASE);
-```
-
-**Edit 258: `tests/live/island-cards.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page } = await permOnIsland(t, STACK_PORT_BASE);
-```
-
-Replace with:
-
-```js
-  const { page } = await permOnIsland(t, PORT_BASE);
-```
 
 Create `tests/live/pin-tones.test.mjs`:
 
@@ -6638,12 +6777,15 @@ test("А2: batch / work / done / ask на потрібних пінах; бур�
   await page.close();
 });
 
-test("А3: зелена крапка — токен ДС `--ds-ok`; зі `prefers-reduced-motion: reduce` не пульсує, інакше — пульсує", async () => {
+test("А3: зелена крапка лише на `work`, 7 px, токен ДС `--ds-ok`; зі `prefers-reduced-motion: reduce` не пульсує, інакше — пульсує", async () => {
   for (const reduced of [false, true]) {
     const page = await layer({ reduced });
-    await set(page, { work: ["a"] });
-    const dot = await page.evaluate(`(() => { const p = ${SH}.querySelector('.cp .pin.work'); const s = getComputedStyle(p, '::after'); return { bg: s.backgroundColor, anim: s.animationName }; })()`);
+    await set(page, { work: ["a"], done: ["d"] });
+    await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 2`);
+    const dot = await page.evaluate(`(() => { const p = ${SH}.querySelector('.cp .pin.work'); const s = getComputedStyle(p, '::after'); const d = getComputedStyle(${SH}.querySelector('.cp .pin.done'), '::after'); return { bg: s.backgroundColor, anim: s.animationName, w: s.width, doneDot: d.content }; })()`);
     assert.equal(dot.bg, "rgb(108, 208, 146)", "--ds-ok");
+    assert.equal(dot.w, "7px", "розмір крапки як на дошці");
+    assert.equal(dot.doneDot, "none", "на `done` крапки нема: живий лише `work` (правило 6 спеки §7)");
     assert.equal(dot.anim === "none", reduced, `анімація: ${dot.anim} (reduced=${reduced})`);
     await page.close();
   }
@@ -6710,7 +6852,6 @@ guardRealDeai();
 
 
 ```bash
-node --check tests/live/island-cards.test.mjs
 node --check tests/live/pin-tones.test.mjs
 node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 ```
@@ -6721,16 +6862,16 @@ Expected: no output from `node --check`; `# fail 0`.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch
-python3 -B "$MUT/mutate.py" tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch
+python3 -B "$MUT/mutate.py" --anchors tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state tone-done-dot tone-dot-size tone-done-dot-live layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch
+python3 -B "$MUT/mutate.py" tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state tone-done-dot tone-dot-size tone-done-dot-live layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch
 ```
 
-Expected: `rows: 29, bad anchors: 0`, then every line `killed` and `rows: 29, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 32, bad anchors: 0`, then every line `killed` and `rows: 32, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add -- tests/pin-tones-wiring.test.mjs tests/pin-tones.test.mjs app/pin-tones.js tests/live/island-cards.test.mjs tests/live/pin-tones.test.mjs
+git add -- tests/pin-tones-wiring.test.mjs tests/pin-tones.test.mjs app/pin-tones.js tests/live/pin-tones.test.mjs
 git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(commenter): pin tones batch, work, done; no change without lists (B2b T4). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/comment-pins-wiring.test.mjs \
   tests/pin-tones-wiring.test.mjs \
@@ -6738,7 +6879,6 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
   app/app.js \
   app/pin-tones.js \
   commenter/src/comment-layer.js \
-  tests/live/island-cards.test.mjs \
   tests/live/pin-tones.test.mjs \
   app/vendor/comment-layer.min.js \
   commenter/build-stamp.json
@@ -6754,7 +6894,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Design.**
 - `narrowOf(width, was)` with a hysteresis (on at 640, off at 664, so the edge does not flicker); `liftOf({ vh, islandTop, islandHeight, cardsTop, base })` is how far the top of the island (or of the cards, if higher) is above its resting top, never negative, zero when the island is not shown; `BASE_LIFT = 50` is the 14 px of `.island` plus the 36 px of the row, pinned by a test against the CSS.
-- `watchIsland(host, { cards, win, doc, observe })` measures on a `ResizeObserver` (host, its parent, the cards node), on `resize`, and after `mountIsland` and `updateIsland`; it writes only when a number changed.
+- `watchIsland(host, { cards, win, doc, observe })` also folds the idle word when the island's content does not fit: it takes `data-narrow` off, reads `scrollWidth > clientWidth` with the word shown and puts the final state back in the same step (nothing is painted between, nothing is remembered). It measures on a `ResizeObserver` (host, its parent, the cards node), on `resize`, and after `mountIsland` and `updateIsland`; it writes only when a number changed.
 - The old rules for the toast, the notice and the DS toasts (64 px, 106 px, with the chips) stay as they are (they are pinned); new later rules add `var(--island-lift, 0px)`. No literal is added, so the ratchet does not grow.
 - `islandInsetOver` (the room the island takes from the layout) takes the higher of the island and the cards.
 
@@ -6803,14 +6943,16 @@ test("підйом тостів: острівець у базовому стан
 function env({ w = 1280, h = 900, islandTop = 850, islandH = 44, cards = 0, cardsTop = 600, topH = 0 } = {}) {
   const attrs = new Set(), vars = {}, listeners = [], observed = [];
   const top = topH ? { getBoundingClientRect: () => ({ height: topH }) } : null;
-  const isl = { hasAttribute: (n) => attrs.has(n), setAttribute: (n) => attrs.add(n), removeAttribute: (n) => attrs.delete(n), querySelector: (s) => (s === ":scope > .ds-island__top" ? top : null) };
+  const sizes = { sw: 300, cw: 300 };   // `scrollWidth` / `clientWidth` острівця; переповнення дає лише показане слово (атрибут знято)
+  const isl = { hasAttribute: (n) => attrs.has(n), setAttribute: (n) => attrs.add(n), removeAttribute: (n) => attrs.delete(n), querySelector: (s) => (s === ":scope > .ds-island__top" ? top : null),
+    get scrollWidth() { return attrs.has("data-narrow") ? Math.min(sizes.sw, sizes.cw) : sizes.sw; }, get clientWidth() { return sizes.cw; } };
   const host = { __fit: null, parentElement: { clientWidth: w }, querySelector: (s) => (s === ".ds-island" ? isl : null), getBoundingClientRect: () => ({ top: islandTop, height: islandH }) };
   const cardsEl = { childElementCount: cards, getBoundingClientRect: () => ({ top: cardsTop, height: 200 }) };   // вузол без карток теж має висоту: рахувати його чи ні вирішує лише число дітей
   const win = { innerWidth: w, innerHeight: h, addEventListener: (n, f) => listeners.push([n, f]), removeEventListener: (n, f) => { const i = listeners.findIndex((x) => x[0] === n && x[1] === f); if (i >= 0) listeners.splice(i, 1); } };
   const doc = { documentElement: { style: { setProperty: (k, v) => { vars[k] = v; } } } };
   let cb = null;
   const observe = class { constructor(f) { cb = f; } observe(el) { observed.push(el); } disconnect() { observed.length = 0; } };
-  return { host, cardsEl, win, doc, observe, attrs, vars, listeners, observed, fire: () => cb(), set: (o) => { Object.assign(host.parentElement, o.w ? { clientWidth: o.w } : {}); if (o.islandTop !== undefined) host.getBoundingClientRect = () => ({ top: o.islandTop, height: islandH }); } };
+  return { host, cardsEl, win, doc, observe, attrs, vars, sizes, listeners, observed, fire: () => cb(), set: (o) => { Object.assign(host.parentElement, o.w ? { clientWidth: o.w } : {}); if (o.islandTop !== undefined) host.getBoundingClientRect = () => ({ top: o.islandTop, height: islandH }); } };
 }
 
 test("watchIsland: ставить data-narrow на `.ds-island` за шириною хоста, знімає, коли вікно розширилось; --island-lift і --island-top-h — на <html>", () => {
@@ -6826,6 +6968,26 @@ test("watchIsland: ставить data-narrow на `.ds-island` за ширин�
   e.set({ w: 420 }); fit.measure();
   e.set({ w: 662 }); fit.measure();
   assert.equal(e.attrs.has("data-narrow"), true, "662 після вузького — ще вузький (гістерезис)");
+});
+
+test("watchIsland: слово спокою згортається й тоді, коли вміст острівця не вміщається (широке вікно), і розгортається, коли місце зʼявилось; стану за переповненням не тримається", () => {
+  const e = env({ w: 1280 });
+  const fit = watchIsland(e.host, { cards: e.cardsEl, win: e.win, doc: e.doc, observe: e.observe });
+  assert.equal(e.attrs.has("data-narrow"), false, "вміщається — слово лишається");
+  e.sizes.sw = 340; fit.measure();
+  assert.equal(e.attrs.has("data-narrow"), true, "700 px з інструментом модуля: вміст ширший за острівець — слово згорнулось");
+  assert.equal(e.attrs.has("data-narrow"), true, "лишається згорнутим на наступному вимірі: міряємо з показаним словом, не з уже згорнутим");
+  fit.measure();
+  assert.equal(e.attrs.has("data-narrow"), true);
+  e.sizes.sw = 280; fit.measure();
+  assert.equal(e.attrs.has("data-narrow"), false, "місце зʼявилось — слово повернулось");
+  e.sizes.sw = 300; fit.measure();
+  assert.equal(e.attrs.has("data-narrow"), false, "рівно вміщається — не переповнення");
+  const n = env({ w: 420 });
+  const f2 = watchIsland(n.host, { cards: n.cardsEl, win: n.win, doc: n.doc, observe: n.observe });
+  assert.equal(n.attrs.has("data-narrow"), true, "вузьке вікно: як і раніше за шириною");
+  n.sizes.sw = 100; f2.measure();
+  assert.equal(n.attrs.has("data-narrow"), true, "вузьке вікно лишається вузьким і без переповнення");
 });
 
 test("watchIsland: картки вище острівця піднімають тости; без карток — лише висота композера; висоту верхньої секції видно у змінній", () => {
@@ -6920,7 +7082,7 @@ Expected, measured on the base of this task with only the tests of Step 1 applie
 
 - [ ] **Step 3: The code**
 
-**Edit 259: `app/agent-mode.css`**
+**Edit 243: `app/agent-mode.css`**
 
 Find (exactly once):
 
@@ -6937,7 +7099,7 @@ Replace with:
 .isl-cards__list{display:flex;flex-direction:column;gap:var(--ds-g-3)}
 ```
 
-**Edit 260: `app/app.js`**
+**Edit 244: `app/app.js`**
 
 Find (exactly once):
 
@@ -6951,24 +7113,24 @@ Replace with:
 import { mountIsland, updateIsland, watchIsland } from './island-host.js';
 ```
 
-**Edit 261: `app/app.js`**
+**Edit 245: `app/app.js`**
 
 Find (exactly once):
 
 ```js
-let islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0;
+let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsScope = '', islCardsSaid = new Set();
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 ```
 
 Replace with:
 
 ```js
-let islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0;
+let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsScope = '', islCardsSaid = new Set();
 watchIsland(islandEl, { cards: islCards });   // B2b, Task 5: `data-narrow`, `--island-lift`, `--island-top-h` — за справжніми розмірами острівця й карток
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 ```
 
-**Edit 262: `app/app.js`**
+**Edit 246: `app/app.js`**
 
 Find (exactly once):
 
@@ -6984,7 +7146,7 @@ Replace with:
   return isl.height && r ? Math.max(0, Math.round(r.bottom - top + 8)) : 0;
 ```
 
-**Edit 263: `app/ds.css`**
+**Edit 247: `app/ds.css`**
 
 Find (exactly once):
 
@@ -7036,7 +7198,7 @@ export function liftOf({ vh, islandTop, islandHeight = 1, cardsTop = null, base 
 }
 ```
 
-**Edit 264: `app/island-host.js`**
+**Edit 248: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -7053,7 +7215,7 @@ import { liftOf, narrowOf } from "./island-fit.js";
 
 ```
 
-**Edit 265: `app/island-host.js`**
+**Edit 249: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -7070,7 +7232,7 @@ Replace with:
 }
 ```
 
-**Edit 266: `app/island-host.js`**
+**Edit 250: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -7098,8 +7260,14 @@ export function watchIsland(host, { cards = null, win = globalThis.window, doc =
   const measure = () => {
     const isl = host.querySelector?.(".ds-island");
     const width = host.parentElement?.clientWidth || win.innerWidth;
-    narrow = narrowOf(width, narrow);
-    if (isl && isl.hasAttribute("data-narrow") !== narrow) { if (narrow) isl.setAttribute("data-narrow", ""); else isl.removeAttribute("data-narrow"); }
+    narrow = narrowOf(width, narrow);   // вузькість за шириною вікна — з гістерезисом
+    /* Слово спокою згортається ще й коли вміст острівця не вміщається (довга назва групи, інструмент модуля на 700 px): міряємо із ПОКАЗАНИМ словом (атрибут знято), далі ставимо остаточний стан тим самим синхронним кроком — між знімком і постановкою кадру нема, миготіння нема. Стану за переповненням не тримаємо: щоразу виміряно наново. */
+    let shown = narrow;
+    if (isl) {
+      if (isl.hasAttribute("data-narrow")) isl.removeAttribute("data-narrow");
+      shown = narrow || isl.scrollWidth > isl.clientWidth;
+      if (shown) isl.setAttribute("data-narrow", "");
+    }
     const r = host.getBoundingClientRect();
     const c = cards && cards.childElementCount > 0 ? cards.getBoundingClientRect() : null;
     const next = liftOf({ vh: win.innerHeight, islandTop: r.top, islandHeight: r.height, cardsTop: c && c.height > 0 ? c.top : null });
@@ -7118,7 +7286,7 @@ export function watchIsland(host, { cards = null, win = globalThis.window, doc =
 
 ```
 
-**Edit 267: `app/styles.css`**
+**Edit 251: `app/styles.css`**
 
 Find (exactly once):
 
@@ -7149,11 +7317,55 @@ html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .ds-toasts{botto
 node --test tests/island-fit.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `island-fit.test.mjs` (pass 10, fail 0).
+Expected: no `not ok`; `island-fit.test.mjs` (pass 12, fail 0).
 
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
-`tests/live/island-narrow.test.mjs` (base 48400, five tests at 1280, 760, 420, beside the open panel and in a 1280 by 420 window).
+`tests/live/island-narrow.test.mjs` (base 48400, five tests at 1280, 760, 420, beside the open panel and in a 1280 by 420 window) and test 10 of `tests/live/flow-comments.test.mjs` («Флоу» with a module tool at 700 px: the word folds because the content does not fit, nothing is clipped, the word returns at 1400).
+
+**Edit 252: `tests/live/flow-comments.test.mjs`**
+
+Find (exactly once):
+
+```js
+  await page.waitForFunction((id) => window.__dcAgentItems().includes(`pin:${id}`), c.id);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+```
+
+Replace with:
+
+```js
+  await page.waitForFunction((id) => window.__dcAgentItems().includes(`pin:${id}`), c.id);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("10: «Флоу» + інструмент модуля на 700 px — слово спокою «Агент» згортається, коли вміст острівця не вміщається; нічого не обрізано, слово повертається на просторому вікні", async () => {
+  const page = await openFlowWithTeam(FLOW, { viewport: { width: 700, height: 800 } });
+  await flowLayerReady(page);
+  const fit = () => page.evaluate(() => {
+    const isl = document.querySelector("#hud .ds-island");
+    const had = isl.hasAttribute("data-narrow");
+    isl.removeAttribute("data-narrow");
+    const overflowShown = isl.scrollWidth > isl.clientWidth;   // із показаним словом
+    if (had) isl.setAttribute("data-narrow", "");
+    return { had, overflowShown, clipped: isl.scrollWidth > isl.clientWidth, word: getComputedStyle(document.querySelector("#hud .ds-island__word") ?? isl).display };
+  });
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island__pill"), null, { timeout: 10000 });
+  const a = await fit();
+  assert.equal(a.had, a.overflowShown, `згортання йде за переповненням: ${JSON.stringify(a)}`);
+  assert.equal(a.clipped, false, "вміст острівця не обрізано");
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.notEqual((await fit()).word, "none", "на просторому вікні слово повернулось");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+```
 
 Create `tests/live/island-narrow.test.mjs`:
 
@@ -7292,6 +7504,7 @@ guardRealDeai();
 
 
 ```bash
+node --check tests/live/flow-comments.test.mjs
 node --check tests/live/island-narrow.test.mjs
 node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 ```
@@ -7302,11 +7515,11 @@ Expected: no output from `node --check`; `# fail 0`.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched
-python3 -B "$MUT/mutate.py" fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched
+python3 -B "$MUT/mutate.py" --anchors fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-overflow-not-measured fit-overflow-sticky fit-overflow-not-measured-live fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched
+python3 -B "$MUT/mutate.py" fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-overflow-not-measured fit-overflow-sticky fit-overflow-not-measured-live fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched
 ```
 
-Expected: `rows: 24, bad anchors: 0`, then every line `killed` and `rows: 24, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 27, bad anchors: 0`, then every line `killed` and `rows: 27, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 7: Commit**
 
@@ -7320,18 +7533,21 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
   app/island-fit.js \
   app/island-host.js \
   app/styles.css \
+  tests/live/flow-comments.test.mjs \
   tests/live/island-narrow.test.mjs
 ```
 
-## Task 6: «Тут» end to end: eight states, uk and en, screen reader names, keyboard, reduced motion, reload, two tabs
+## Task 6: «Тут» end to end: the eight states of the decision table, uk and en, screen reader names, keyboard, reduced motion, reload, two tabs
 
 **Size:** M.
 
 **Dedicated reviewer:** no. One live file; nothing in the app changes.
 
-**The eight states** (an interpretation: the brief says «eight states» and does not list them): rest, a batch («↑ N» on the end-cap), «Читає…», «Працює…», «Перевіряє…», «Чекає» (a card is shown), «Готово», «Зупинено». The queue and the end-cap in the queue are guarded by `agent-island-composer` 6, 7 and 12 and are not repeated.
+**The eight states** are the eight rows of the table in `refs/deai-island-send-variants-2026-12-07/decision.md` (pill, end-cap, the group «Коментарі», the pins): 1 batch empty, agent free (pill «Агент», no end-cap, «Коментарі»); 2 batch 3 («↑ 3» primary, the group open with the mode menu, 3 hollow pins); 3 batch 3 with the composer open (pill pressed, no end-cap, «↑ 3» in the composer, chips #1 to #3); 4 just sent («Працює…», no end-cap, 3 filled pins with the green dot); 5 working, a batch of 2 collects («↑ 2» primary, 3 in work and 2 hollow); 6 the next batch is queued (a hollow «⏲ 2», `aria-pressed="true"`); 7 «Готово» (3 dimmed pins with the check); 8 waits for an answer («Чекає», the amber dot, the card).
 
-`tests/live/island-here.test.mjs` (base 48500, seven tests): 1 and 2 walk the states in uk and in en (the word, the accessible name of the pill, the end-cap, the card; no Ukrainian letter in an English name); 3 checks that every button of the island has a name and that the group, the menu and the cards are named; 4 does the path with the keyboard only (the batch, the send, the answer on a card, the team's list from the menu); 5 emulates reduced motion; 6 reloads with a card shown; 7 opens a second tab. The status of Claude comes from `/api/claude-status` (a stubbed response with the `phase`), the batch, the permission and the cards come from the fake `claude`.
+`tests/live/island-here.test.mjs` (base 48500): **one live row per state, in uk and in en** (`1` and `2` walk the rows 1 to 6 on one long turn of the fake `claude`, `hold_release`; `1б` and `2б` is row 7 on a short turn; `1в` and `2в` is row 8 on a permission). Each row checks all its columns with real values (the word and the accessible name of the pill, the end-cap text, primary or hollow, the menu, the pin tones in the layer); an English row has no Ukrainian letter in the name. Row 8 checks one pin less than the table: the amber pin needs an agent reply in a comment and is not produced by this scenario; its precedence (ask over work) is guarded by `pin-tones` A2. The other tests: 3 names for a screen reader (every button of the island, the group, the menu and the cards are named); 4 the path with the keyboard only; 5 reduced motion; 6 reload with a card shown; 7 two tabs. The batch, the permission and the cards come from the fake `claude`; the words are the real ones (no status stub).
+
+**Red first, without a unit test:** this task has no unit red. Its tests are live and are killed by three live mutation rows (Appendix A: `here-queued-cap-primary`, `here-next-batch-cap-not-pressed-false`, `here-pins-without-tones`) that the controller runs at CHECK GO.
 
 - [ ] **Step 1: The live file** (this task adds no code and no unit test: the file exercises Tasks 1 to 5 together, and a browser is needed to run it, so its red run is the controller's CHECK GO run on a tree that lacks a task; here it is written and checked for syntax and for its port)
 
@@ -7341,10 +7557,9 @@ Create `tests/live/island-here.test.mjs`:
 ```js
 /**
  * «Тут» наскрізно (B2b, Task 6): острівець від кінця до кінця проти ПІДРОБНОГО `claude` (`_agent-kit.mjs`), порти 48500+. Жодного справжнього `claude` чи мережі.
- * «Вісім станів» (тлумачення плану: острівець показує їх не гірше за таблицю 8.1 спеки): 1 спокій · 2 пачка («↑ N» на торці) · 3 «Читає…» · 4 «Працює…» · 5 «Перевіряє…» · 6 «Чекає» (картка запиту) · 7 «Готово» · 8 «Зупинено».
- * Стани 1, 3, 4, 5, 7, 8 слово пілюлі бере з `/api/claude-status` (підміна відповіді; фаза `understanding`/`dev`/`checks`); 2 і 6 — справжні: пачка й запит дозволу від підробного `claude`. Чергу й торець у черзі стережуть `agent-island-composer.test.mjs` 6–7 і 12.
- *   1 вісім станів українською: слово, назва пілюлі (`aria-label`), торець, картка
- *   2 те саме англійською: слова зі словника `en`, назви без українських літер
+ * «Вісім станів» — вісім рядків таблиці в `refs/deai-island-send-variants-2026-12-07/decision.md` (пілюля · торець · група «Коментарі» · піни): 1 пачка порожня, агент вільний · 2 пачка 3 («↑ 3» primary, меню режимів, 3 пустих піни) · 3 пачка 3 і відкритий композер (пілюля натиснута, торця нема, чипи #1–#3) · 4 щойно відправлено («Працює…», 3 залиті піни) · 5 працює, збирається пачка 2 («↑ 2», 3 у роботі + 2 пустих) · 6 наступна пачка в черзі (полий «⏲ 2») · 7 «Готово» (3 приглушених піни з галочкою) · 8 «Чекає» (бурштинова крапка, картка). Слова пілюлі — справжні (з ходу підробного `claude`), без підміни відповіді.
+ *   1 рядки 1–6 українською (один хід `hold_release`), 1б рядок 7, 1в рядок 8
+ *   2 ті самі рядки англійською: слова зі словника `en`, назви без українських літер (2б, 2в — рядки 7 і 8)
  *   3 назви для читача екрана: кожна кнопка острівця має назву; група, меню й картки названі; пілюля називає стан словом, не лише кольором
  *   4 лише клавіатурою: пачка → відправка → відповідь на картку → список команди з меню; жодного кліку мишею
  *   5 менше руху: слово «працює» не мерехтить, крапка «чекає» не пульсує
@@ -7390,54 +7605,91 @@ async function setLangTo(page, lang) {
   await waitBarReady(page, 15000);
   await page.waitForSelector(PILL, { timeout: 15000 });
 }
-/** Слово пілюлі й назва — для стану, який підміняє `/api/claude-status`: `state` сесії, `phase` — фаза роботи. */
-async function statusRow(page, body, want, dict) {
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-  await stubStatus(page, body);
-  await page.reload();
-  await waitBarReady(page, 15000);
-  await page.waitForSelector(PILL, { timeout: 15000 });
-  await page.waitForFunction((w) => document.querySelector("#hud .ds-island__w:not([data-reserve])")?.textContent.trim().startsWith(w), want(dict), { timeout: 8000 });
-  return label(page);
+const SH = "document.querySelector('#frame').contentDocument.querySelector('[data-comment-layer]').shadowRoot";
+const GUARD = 500;   // `GUARD_MS` карток запитів
+/** Тони пінів шару зверху вниз за номером: `batch` (пустий) / `work` (залитий із зеленою точкою) / `done` (приглушений із галочкою) / `ask` (бурштин). */
+const tones = (page) => page.evaluate(`[...${SH}.querySelectorAll('.cp .pin')].map((p) => ['batch', 'work', 'done', 'ask'].filter((k) => p.classList.contains(k)).join('+') || 'plain')`);
+const count = (list, tone) => list.filter((x) => x === tone).length;
+/** Торець: `null` (нема) або `{ text, primary, pressed }` — «↑ N» primary, «⏲ N» полий (`aria-pressed="true"`, без заливки). */
+const cap = (page) => page.evaluate((sel) => { const b = document.querySelector(sel); return b ? { text: b.querySelector(".ds-island__send-n")?.textContent.trim() ?? "", primary: b.classList.contains("ds-btn--primary"), pressed: b.getAttribute("aria-pressed") } : null; }, CAP);
+const menuOn = (page) => page.locator('#hud [data-act="cmtmenu"]').count().then((n) => n === 1);
+const wordIs = (page, w) => page.waitForFunction((x) => document.querySelector("#hud .ds-island__w:not([data-reserve])")?.textContent.trim().startsWith(x), w, { timeout: 15000 });
+
+/** Вісім рядків таблиці `decision.md` (рішення про островок): ПІЛЮЛЯ · ТОРЕЦЬ · ГРУПА «Коментарі» · ПІНИ. Один рядок — одна перевірка всіх колонок (`spec`). */
+async function row(page, n, dict, spec) {
+  const at = `стан ${n}`;
+  await wordIs(page, spec.word);
+  assert.match(await label(page), new RegExp(`^${dict.agTitle}: ${spec.word}|^${dict.agTitle}$`), `${at}: назва пілюлі`);
+  if (dict === DICT.en) assert.doesNotMatch(await label(page), /[А-Яа-яІіЇїЄє]/, `${at}: англійською назва без українських літер`);
+  const c = await cap(page);
+  if (spec.cap === null) assert.equal(c, null, `${at}: торця нема`);
+  else { assert.ok(c, `${at}: торець є`); assert.equal(c.text, spec.cap.text, `${at}: число на торці`); assert.equal(c.primary, spec.cap.primary, `${at}: primary`); assert.equal(c.pressed, spec.cap.pressed ?? null, `${at}: aria-pressed (полий = true)`); }
+  assert.equal(await menuOn(page), spec.menu, `${at}: меню режимів ${spec.menu ? "є" : "нема"}`);
+  const t = await tones(page);
+  for (const [tone, n2] of Object.entries(spec.pins)) assert.equal(count(t, tone), n2, `${at}: пінів «${tone}»: ${JSON.stringify(t)}`);
+  if (spec.pill) assert.equal(await page.getAttribute(PILL, "aria-pressed"), spec.pill, `${at}: пілюля ${spec.pill === "true" ? "натиснута" : "відпущена"}`);
+  if (spec.chips !== undefined) assert.equal(await page.locator('#hud [role="group"][aria-label]:has(.ds-chip)').count() > 0, spec.chips, `${at}: «Змінені сторінки»`);
 }
 
 async function eightStates(t, dict, lang) {
-  const { page } = await boot(t, "perm_write");
+  /* 1–7: один справжній хід із затримкою (`hold_release`): агент зайнятий, поки тест не відпустить; слова пілюлі — справжні (з `/api/claude-status` без підміни). */
+  const k = await boot(t, "hold_release");
+  const { page } = k;
   if (lang !== "uk") await setLangTo(page, lang);
-  const idleWord = dict.agTitle;
-  assert.equal(await word(page), idleWord, "1 спокій");
-  assert.equal(await page.locator(CAP).count(), 0, "1: торця нема");
-  for (const [body, key] of [[{ state: "working", phase: "understanding" }, "islWordReading"], [{ state: "working", phase: "dev" }, "islWordWorking"],
-    [{ state: "working", phase: "checks" }, "islWordChecking"], [{ state: "done" }, "islWordDone"], [{ state: "blocked" }, "islWordStopped"]]) {
-    await statusRow(page, body, (d) => d[key], dict);
-    assert.match(await label(page), new RegExp(`^${dict.agTitle}: ${dict[key]}`), `назва пілюлі несе слово стану: ${key}`);
-    if (lang === "en") assert.doesNotMatch(await label(page), /[А-Яа-яІіЇїЄє]/, "англійською — без українських літер у назві");
-  }
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-  await page.reload();
-  await waitBarReady(page, 15000);
   await chooseInside(page);
-  await addPin(page, "Перша правка", 60);
-  await persisted(page, "Перша правка");
-  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "1", null, { timeout: 15000 });
-  assert.match(await page.getAttribute(CAP, "aria-label"), /1/, "2: торець із числом, названий");
+  await row(page, 1, dict, { word: dict.agTitle, cap: null, menu: false, pins: {} });
+  for (const [i, y] of [[1, 60], [2, 110], [3, 160]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await row(page, 2, dict, { word: dict.agTitle, cap: { text: "3", primary: true }, menu: true, pins: { batch: 3 } });
   await page.locator(COUNTER).click();
-  const field = page.locator(`${TOP} ${FIELD}`);
-  await field.waitFor({ timeout: 10000 });
-  await field.fill("пиши");
-  await field.press("Enter");
+  await page.locator(`${TOP} ${FIELD}`).waitFor({ timeout: 10000 });
+  assert.equal(await page.getAttribute(PILL, "aria-pressed"), "true", "стан 3: пілюля натиснута");
+  assert.equal(await cap(page), null, "стан 3: торця нема (відправка — в композері)");
+  assert.equal(await page.locator(`${TOP} .ds-chip`).count(), 3, "стан 3: чипи #1–#3 у композері");
+  assert.equal(count(await tones(page), "batch"), 3, "стан 3: три пустих піни");
+  await page.locator(`${TOP} ${FIELD}`).fill("пиши");
+  await page.locator(`${TOP} ${FIELD}`).press("Enter");                   // відправка з композера
   await page.locator(COUNTER).click();
-  await page.locator(PERM).first().waitFor({ timeout: 25000 });
-  assert.equal(await word(page), dict.islWordWaiting, "5 чекає");
-  assert.match(await label(page), new RegExp(dict.islWordWaiting));
-  assert.equal(await page.locator("#hud .ds-island__alert--wait").count(), 1, "5: бурштинова крапка");
+  await row(page, 4, dict, { word: dict.islWordWorking, cap: null, menu: false, pins: { work: 3 } });
+  for (const [i, y] of [[4, 210], [5, 260]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await row(page, 5, dict, { word: dict.islWordWorking, cap: { text: "2", primary: true, pressed: "false" }, menu: true, pins: { work: 3, batch: 2 } });
+  await page.locator(CAP).click();                                         // у чергу
+  await row(page, 6, dict, { word: dict.islWordWorking, cap: { text: "2", primary: false, pressed: "true" }, menu: true, pins: { work: 3, batch: 2 } });
+  assert.match(await page.getAttribute(CAP, "aria-label"), new RegExp(`${dict.islSendQueuedLabel(2).split(":")[0]}`), "стан 6: назва торця — «у черзі»");
   assert.deepEqual(page.__errors, []);
 }
 
-test("1: вісім станів «Тут» українською — слово, назва пілюлі, торець, картка", async (t) => { await eightStates(t, DICT.uk, "uk"); });
+/** 7: справжній короткий хід закінчився — «Готово» (і «Змінені сторінки», коли агент щось змінив), піни приглушені з галочкою. */
+async function doneState(t, dict, lang) {
+  const { page } = await boot(t, "turn_text");
+  if (lang !== "uk") await setLangTo(page, lang);
+  await chooseInside(page);
+  for (const [i, y] of [[1, 60], [2, 110], [3, 160]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await page.locator(CAP).click();                                         // «↑ 3» на торці: відправка
+  await row(page, 7, dict, { word: dict.islWordDone, cap: null, menu: false, pins: { done: 3 } });
+  assert.deepEqual(page.__errors, []);
+}
+
+/** 8: агент чекає відповіді — «Чекає», бурштинова крапка, картка над острівцем; піни в роботі. Бурштиновий пін (агентська відповідь у коментарі) на цьому сценарії не виникає: його перевіряє `pin-tones.test.mjs` (А2: бурштин сильніший), тут — решта колонок. */
+async function waitingState(t, dict, lang) {
+  const { page } = await boot(t, "perm_write");
+  if (lang !== "uk") await setLangTo(page, lang);
+  await chooseInside(page);
+  for (const [i, y] of [[1, 60], [2, 110], [3, 160]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await page.locator(CAP).click();
+  await page.locator(PERM).first().waitFor({ timeout: 25000 });
+  await row(page, 8, dict, { word: dict.islWordWaiting, cap: null, menu: false, pins: { work: 3 } });
+  assert.equal(await page.locator("#hud .ds-island__alert--wait").count(), 1, "стан 8: бурштинова крапка");
+  assert.deepEqual(page.__errors, []);
+}
+
+test("1: вісім станів «Тут» українською — рядки таблиці рішення: пілюля, торець, група «Коментарі», піни", async (t) => { await eightStates(t, DICT.uk, "uk"); });
+test("1б: «Готово» українською — рядок 7: пілюля, без торця, піни приглушені з галочкою", async (t) => { await doneState(t, DICT.uk, "uk"); });
+test("1в: «Чекає» українською — рядок 8: пілюля, бурштинова крапка, картка над острівцем", async (t) => { await waitingState(t, DICT.uk, "uk"); });
 test("2: те саме англійською — слова зі словника en, назви без українських літер", async (t) => {
   await eightStates(t, DICT.en, "en");
 });
+test("2б: «Готово» англійською — рядок 7", async (t) => { await doneState(t, DICT.en, "en"); });
+test("2в: «Чекає» англійською — рядок 8", async (t) => { await waitingState(t, DICT.en, "en"); });
 
 test("3: назви для читача екрана — кожна кнопка острівця названа; група, меню й картки названі; пілюля називає стан словом", async (t) => {
   const { page } = await boot(t, "perm_write");
@@ -7468,6 +7720,7 @@ test("4: лише клавіатурою — пачка, відправка, в�
   await page.keyboard.press("Enter");                       // Enter у полі шле
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
   await page.locator(`${PERM} [data-option="allow_once"]`).first().focus();
+  await page.waitForTimeout(GUARD + 100);                   // картка доросла до кліку (охорона `GUARD_MS`)
   await page.keyboard.press("Enter");                       // відповідь на картку
   await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
   await page.keyboard.press("Escape");                      // закрити композер
@@ -7550,6 +7803,7 @@ test("7: два вікна — пачка в обох, число на торц�
   await a.locator(COUNTER).click();
   await a.locator(PERM).first().waitFor({ timeout: 25000 });
   await b.locator(PERM).first().waitFor({ timeout: 25000 });
+  await a.waitForTimeout(GUARD + 100);
   await a.locator(`${PERM} [data-option="allow_once"]`).first().click();
   await b.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 20000 });
   assert.deepEqual([a.__errors, b.__errors], [[], []]);
@@ -7584,12 +7838,12 @@ What B3 (and the controller's re-application on the newest base) can use, and wh
 |---|---|---|
 | Menu model and node | `islandMenuModel({ screen, mode, aim, commentsOn, commentTool, team, teamCount, entry })` → `{ show, id, label, items, icon, dot }`; `createCmtMenu({ doc, mount, onPick })` → `{ sync, bind, close, node }`; the node is `#isl-cmt-menu` | 1 |
 | Entry of the team's list | `CMT_ENTRY`, `teamItem`, `clickPlan` in `app/cmt-entry.js`; `BAR_ACTIONS.cmtaim`; the item is `data-cmt="team"` | 2 |
-| Live door to the team's comments | `tests/live/_comments-entry.mjs`: `openTeamComments`, `closeTeamComments`, `teamCommentsOpen`, `teamCommentsCount`, `toggleTeamComments`, `teamCommentsBadge`, `teamEntryPresent`, `CMT_AIM_BTN`, `TEAM_ITEM`; the menu helpers in `_island-pill.mjs` (`CMT_TRIGGER`, `CMT_MENU`, `cmtItem`, `openCmtMenu`, `closeCmtMenu`, `modeStates`, `freezeState`, `pickMode`, `toggleFreeze`) | 1, 2 |
-| Cards | `islandCards`, `cardsHTML`, `clickGuard`, `scopeOf`, `MAX_CARDS`, `GUARD_MS`; the node `#isl-cards`; `paintIslandCards()` (returns the model); the pill model option `wait`; `agent.wait` in the DS | 3 |
+| Live door to the team's comments | `tests/live/_comments-entry.mjs`: `openTeamComments`, `closeTeamComments`, `teamCommentsOpen`, `teamCommentsCount`, `teamCommentsNewCount`, `teamCommentsEntryState`, `teamCommentsEntryEnabled`, `toggleTeamComments`, `teamCommentsBadge`, `teamEntryPresent`, `TEAM_COMMENTS_ENTRY`, `CMT_AIM_BTN`, `TEAM_ITEM`; the menu helpers in `_island-pill.mjs` (`CMT_TRIGGER`, `CMT_MENU`, `cmtItem`, `openCmtMenu`, `closeCmtMenu`, `modeStates`, `freezeState`, `pickMode`, `toggleFreeze`) | 1, 2 |
+| Cards | `islandCards({ rows, chatVisible, allowed, scope, prev })`, `shownIds`, `holdAfter`, `stampShown`, `cardsHTML`, `clickGuard` (with `shownAt`), `answerGate`, `cardFocusKey`, `cardRefocus`, `scopeOf`, `MAX_CARDS`, `GUARD_MS`; the nodes `#isl-cards` and `#isl-cards-live`; `paintIslandCards()` (returns the model); the pill model option `wait`; `agent.wait` in the DS | 3 |
 | Pin tones | `pinTones({ pending, turns })`; `setPinState({ fresh, ask, selected, batch, work, done })`; `<style data-cl-tones>` | 4 |
 | Narrow island | `narrowOf`, `liftOf`, `BASE_LIFT`, `watchIsland`; `data-narrow`; `--island-lift`, `--island-top-h` | 5 |
 
-**For the controller who re-applies B2a and B2b on the newest base.** The code branch gets the aim follow-up (`app/aim-request.js` as a pure scheduler, `window.__dcAimTimers`, `flowKeysEnabled` reading `!aimShown().aim`, `toggleAim` acting on what the button shows) and LT-1 (`tests/live/_comments-entry.mjs`) before B2 code. What moves because of them: (a) Task 2's `BAR_ACTIONS.cmtaim` calls `toggleAim()` and reads `aimShown()`; both stay, and the follow-up only makes the no-layer branch act on what the button shows, which is what the button of this plan assumes; (b) Task 1's `cmtToolWanted()` reads `cmtAim`, not the pending request, on purpose (the tool can be read only from a layer); (c) the file `_comments-entry.mjs` of this plan replaces the LT-1 file and keeps its four exports; the other live files call it, not the button. Re-check every table with the Appendix B checker after the rebase and fix only what moved.
+**For the controller who re-applies B2a and B2b on the newest base.** The code branch gets the aim follow-up (`app/aim-request.js` as a pure scheduler, `window.__dcAimTimers`, `flowKeysEnabled` reading `!aimShown().aim`, `toggleAim` acting on what the button shows) and LT-1 (`tests/live/_comments-entry.mjs`) before B2 code. What moves because of them: (a) Task 2's `BAR_ACTIONS.cmtaim` calls `toggleAim()` and reads `aimShown()`; both stay, and the follow-up only makes the no-layer branch act on what the button shows, which is what the button of this plan assumes; (b) Task 1's `cmtToolWanted()` reads `cmtAim`, not the pending request, on purpose (the tool can be read only from a layer); (c) on the newest base (LT-1 `bd081771`, the B1 CHANGELOG `3ab35406`, LT-1b `b869253d`) Task 2's `Create tests/live/_comments-entry.mjs` is a set of Edit blocks on LT-1's file and every export of LT-1 stays (`startServerWithTeamChannel` included); the other live files call the helper, not the button. Re-check every table with the Appendix B checker after the rebase and fix only what moved.
 
 **What is left for B3** (the release unit): the place of «pick» in the bar, the plan-limit note in `composerNoteHTML`, the CHANGELOG, and the live and gallery checks that this plan could not run.
 
@@ -7597,13 +7851,13 @@ What B3 (and the controller's re-application on the newest base) can use, and wh
 
 1. **5a or 5b is not chosen by the owner.** This plan builds 5a (a menu item under a divider, with the number) and keeps the switch to 5b to ONE constant (Appendix C lists what else changes). Recommendation: ship 5a, ask the owner once with the screen in hand at CHECK GO.
 2. **The brief's task order is changed in one place** (the group and the lasting menu first, the click and the team item second), so that every commit is green. Recommendation: keep.
-3. **`tests/live/_comments-entry.mjs` is a stand-in.** The controller's LT-1 commit lands first; this plan's Task 2 Creates the whole file (the four LT-1 exports and a few more) and would overwrite it. Recommendation: when LT-1 lands, diff the two, keep LT-1's four signatures, and re-run the anchor check before Task 2.
+3. **`tests/live/_comments-entry.mjs` is a stand-in in this tree.** On the newest base the file of LT-1 exists and Task 2 edits it (Edit blocks, no Create). Recommendation: keep every LT-1 export; the anchor check of Appendix B is the proof.
 4. **`partial` counts as «done» for the tone of a pin.** The brief says the done tone belongs to the last FINISHED turn; a `partial` turn finished and has some pins with the result `done`, so those pins get the check. Recommendation: keep; if the owner wants only whole turns, delete `"partial"` from `SHOWN_DONE` in `app/pin-tones.js` (one row of Appendix A, `tones-done-cancelled`, covers the neighbours).
 5. **The amber dot is drawn when cards are shown, not when «Чекає» comes from a flow decision.** C8 speaks of one dot slot; the word «Чекає» for a flow that waits for the designer has no dot here. Recommendation: ask the owner; if yes, pass `wait: cards.show || sum.awaiting > 0` in `paintIslandAgent` (one line and one row).
 6. **The cards' width is `35rem`.** The lint of `agent-mode.css` forbids a px literal and the DS has no width token; 35rem is 560 px at the default font size, the same as the composer's `--_top-w`. Recommendation: add a DS width token for the island's top section and use it in both places (a DS change, not this plan).
-7. **The 500 ms hold after an answer also delays the answer to the NEXT card** (a designer who answers two permission cards in a row waits half a second). That is the price of the guarantee that a click that lands on the card that took the place of the answered one is refused. Recommendation: keep; tune `GUARD_MS` at CHECK GO.
+7. **The 500 ms hold also delays the answer to the NEXT card, and to any card that appears** (a designer who answers two permission cards in a row waits half a second; a card younger than half a second refuses a click). That is the price of the guarantee that a card is never answered blind. Recommendation: keep; tune `GUARD_MS` at CHECK GO.
 8. **The look is unverified without a browser:** the check mark and the green dot of the tones (pseudo-elements and positions in `TONE_CSS`), the column of cards above the island, the folded idle word, the lift of toasts. All are in live tests and in the gallery. Recommendation: the controller looks at the five new live files' screenshots at CHECK GO.
-9. **Screen reader and the live region.** `#isl-cards` is `aria-live="polite"` and its content is replaced with `innerHTML` when the markup changes; some screen readers do not speak a replaced child of a live region. The pill names «Чекає» in words on its own, so the state is not lost. Recommendation: listen with VoiceOver at CHECK GO; if the card is not spoken, speak a short sentence through the existing toast live region instead (one call, no new caption).
+9. **Screen reader.** The group of cards is no longer a live region (its content is replaced when the markup changes); a separate status region, created once, speaks only NEW requests with the strings of the old toast, and the pill names «Чекає» in words on its own. Recommendation: listen with VoiceOver at CHECK GO.
 10. **The breakpoint of the narrow island (640 px on, 664 px off) is chosen by this plan;** the spec gives none (rule 7 only says which word folds first). It is measured on the host of the island, not on the window, so a docked panel counts. Recommendation: confirm at 420, 760 and 1280.
 11. **Dead CSS is left in `styles.css`** (`.isl-modes`, `.isl-freeze*`). Recommendation: a separate cleanup commit (the ratchet allows counts to fall).
 12. **Where the number of open team comments is shown in 5a.** It is in the menu item; the button keeps only the amber number of NEW ones (and its accessible name still says how many are open). A designer who liked the plain number on the button loses it in 5a. Recommendation: ask together with point 1.
@@ -7611,12 +7865,15 @@ What B3 (and the controller's re-application on the newest base) can use, and wh
 14. **In 5b, does Esc also close the panel that the click opened?** The board says «a second click or Esc drops the aim». Recommendation: Esc drops the aim only (the code of Esc stays); the panel closes with its ×, with the second click or with the team item.
 15. **The cards rely on the controller receiving chat events while the panel is closed.** `agmEnsure()` builds the controller on every `paintAgent`, so it does; this is read from the code and not yet seen in a browser (live `island-cards` 1). Recommendation: it is the first live check at CHECK GO.
 16. **The commenter build uses the pinned esbuild.** The replay built the bundle offline with esbuild 0.25.12 and reproduced the committed bundle byte for byte before the change. Recommendation: nothing to do unless the stamp test fails on another machine.
-17. **Retired rows** (`cmtmode-title`, `freeze-title`, `comments-flag-dropped` of B1): the buttons and the freeze toggle they guarded are menu rows now; the same facts are guarded by the rows named in Appendix A. Recommendation: keep.
-18. **The «eight states» of the end-to-end test are this plan's own list** (Task 6); the brief names the number and not the states. Recommendation: the controller confirms the list or sends the one it meant; the live file changes by one table row per state.
+17. **Retired rows** (`cmtmode-title`, `freeze-title`, `comments-flag-dropped` of B1): the buttons and the freeze toggle they guarded are menu rows now. The facts and their replacements are named in Appendix A (each row lists the test that guards the same fact now; the DS-tooltip fact of the old titles, that a tip is a `data-tip` and never a `title`, is guarded by the tip rows of `island-cmt-group` and by the `tipattrs-no-help` row of B1, repointed in Task 1). Recommendation: keep.
+18. **Cards: the order of the stack departs from the board.** The board draws the cards in the order of the requests, the first on top; here the newest is on top, so a new card never moves one already shown (the guarantee of the blocker B-1). Recommendation: keep; show the owner the stack once.
+19. **A request id reused across turns is pre-existing.** The controller keys rows by `kind:request`; if the agent reuses an id in a later turn the row is the same. Not changed here (the guard checks the CURRENT row and the age of the card). Recommendation: backlog item for the controller of stage A.
+20. **5a: picking the team item turns an aim that is on OFF.** Recommended default: the list is for reading; the button or C arms the aim again. Tell the owner; flip: remove one call in the menu's `onPick` (row `team-pick-keeps-aim`).
+21. **Row 8 of the end-to-end test lacks the amber pin** (see Task 6); `pin-tones` A2 guards the precedence. Recommendation: add a seeded agent reply when a live seed for it exists.
 
 ## Appendix A: Mutation script and table
 
-Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with this plan applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 146 node rows (all of them: this plan's rows are unit rows; the live files of this plan are judged by the controller's CHECK GO run); a name runs one row.
+Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with this plan applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 194 node rows; the other 7 rows (names starting `here-`, `tone-done-dot-live`, `fit-overflow-not-measured-live`, `cards-after-island-order`, `entry-module-no-item-click`) kill a LIVE test and are run by the controller at CHECK GO (they start a browser: never run them here); a name runs one row.
 
 ````python
 """Мутаційний прогін плану B2b (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B2b). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -7658,7 +7915,6 @@ _ROWS = [
     ('group-separator-always', 'app/island.js', 'if (group && mode === "layout") parts.push(', 'if (group) parts.push(', U('island-cmt-group', 'island')),
     ('menu-item-help-dropped', 'app/island.js', '${help ? ` aria-description="${esc(help)}"` : ""}` };', '` };', U('island-cmt-group')),
     ('menu-node-rebuilt-every-sync', 'app/island-cmt-menu.js', 'else if (shapeOf(model) !== shape) {', 'else if (true) {', U('island-cmt-menu')),
-    ('menu-open-not-closed-before-rebuild', 'app/island-cmt-menu.js', '        if (open()) el.hidePopover();\n        el.setAttribute("aria-label", model.label);', '        el.setAttribute("aria-label", model.label);', U('island-cmt-menu')),
     ('menu-checked-not-synced', 'app/island-cmt-menu.js', 'rows[n].setAttribute("aria-checked", String(!!i.checked));', 'void 0;', U('island-cmt-menu')),
     ('menu-hidden-stays-open', 'app/island-cmt-menu.js', 'if (!model.show) { if (open()) el.hidePopover(); return; }', 'if (!model.show) return;', U('island-cmt-menu')),
     ('menu-rebind-same-trigger', 'app/island-cmt-menu.js', '      if (next === trigger) return;\n', '', U('island-cmt-menu')),
@@ -7676,6 +7932,9 @@ _ROWS = [
     ('keys-guard-single-key', 'tests/shell-palette.test.mjs', 'for (const part of k.kbd.split(" ")) out.push({ from: `довідка «${t(k.labelKey)}»`, ...parseHint(part) });', 'out.push({ from: `довідка «${t(k.labelKey)}»`, ...parseHint(k.kbd) });', U('shell-palette')),
     ('i18n-menu-hint-en-dropped', 'app/i18n.js', "  islNotFrozen: 'the page is not frozen',\n", '', U('i18n')),
     # ---- Task 2: click = key C, the team list is a menu item (5a), one switch for 5a/5b
+    ('menu-reshape-closes-open-menu', 'app/island-cmt-menu.js', '        const wasOpen = open();\n', '        const wasOpen = open();\n        if (wasOpen) el.hidePopover();\n', U('island-cmt-menu')),
+    ('menu-reshape-focus-lost', 'app/island-cmt-menu.js', '        if (wasOpen) { const rs = [...el.querySelectorAll(ITEM)]; (rs.find((r) => keep && keyOf(r) === keep) ?? rs[0])?.focus(); }\n', '', U('island-cmt-menu')),
+    ('menu-reshape-focus-first-only', 'app/island-cmt-menu.js', '(rs.find((r) => keep && keyOf(r) === keep) ?? rs[0])?.focus()', 'rs[0]?.focus()', U('island-cmt-menu')),
     ('entry-default-5b', 'app/cmt-entry.js', 'export const CMT_ENTRY = "menu";', 'export const CMT_ENTRY = "click";', U('island-cmt-entry')),
     ('entry-team-item-without-channel', 'app/cmt-entry.js', 'if (variant !== "menu" || team === false) return null;', 'if (variant !== "menu") return null;', U('island-cmt-entry')),
     ('entry-team-item-in-5b', 'app/cmt-entry.js', 'if (variant !== "menu" || team === false) return null;', 'if (team === false) return null;', U('island-cmt-entry')),
@@ -7694,17 +7953,39 @@ _ROWS = [
     ('cmtaim-plan-after-toggle', 'app/app.js', "    const plan = clickPlan({ variant: CMT_ENTRY, aimOn: aimShown().aim, panelOpen: cmtOpen, team: !noTeamComments() });\n    toggleAim();", "    toggleAim();\n    const plan = clickPlan({ variant: CMT_ENTRY, aimOn: aimShown().aim, panelOpen: cmtOpen, team: !noTeamComments() });", U('island-cmt-wiring')),
     ('cmtaim-reads-raw-aim', 'app/app.js', 'aimOn: aimShown().aim, panelOpen: cmtOpen', 'aimOn: cmtAim, panelOpen: cmtOpen', U('island-cmt-wiring')),
     ('cmtaim-ignores-home', 'app/app.js', "  cmtaim: () => {\n    if (homeOpen || cleanView) return;", "  cmtaim: () => {", U('island-cmt-wiring')),
-    ('team-pick-arms-aim', 'app/app.js', "else if (kind === 'team') BAR_ACTIONS.comments();", "else if (kind === 'team') BAR_ACTIONS.cmtaim();", U('island-cmt-wiring')),
+    ('entry-module-no-item-click', 'tests/live/_comments-entry.mjs', '  await page.click(TEAM_ITEM);\n  await release(page, armed);', '  await release(page, armed);', L('flow-comments', '2: ')),
+    ('team-pick-arms-aim', 'app/app.js', "else if (kind === 'team') { BAR_ACTIONS.comments(); if (aimShown().aim) aimOff(); }", "else if (kind === 'team') { BAR_ACTIONS.comments(); BAR_ACTIONS.cmtaim(); }", U('island-cmt-wiring')),
+    ('team-pick-keeps-aim', 'app/app.js', "else if (kind === 'team') { BAR_ACTIONS.comments(); if (aimShown().aim) aimOff(); }", "else if (kind === 'team') { BAR_ACTIONS.comments(); }", U('island-cmt-wiring')),
     ('entry-not-passed-to-island', 'app/app.js', 'aim: aimShown().aim, entry: CMT_ENTRY,', 'aim: aimShown().aim,', U('island-cmt-wiring')),
     ('i18n-team-en-dropped', 'app/i18n.js', "  islMenuTeam: 'Team comments',\n", '', U('i18n')),
     # ---- Task 3: request cards above the island
-    ('cards-in-panel-too', 'app/island-cards.js', 'if (panelOpen || !allowed || !scope || !open.length)', 'if (!allowed || !scope || !open.length)', U('island-cards')),
-    ('cards-outside-agent', 'app/island-cards.js', 'if (panelOpen || !allowed || !scope || !open.length)', 'if (panelOpen || !scope || !open.length)', U('island-cards')),
-    ('cards-without-scope', 'app/island-cards.js', 'if (panelOpen || !allowed || !scope || !open.length)', 'if (panelOpen || !allowed || !open.length)', U('island-cards')),
+    ('cards-outside-agent', 'app/island-cards.js', 'if (chatVisible || !allowed || !scope || !open.length)', 'if (chatVisible || !scope || !open.length)', U('island-cards')),
+    ('cards-in-chat-too', 'app/island-cards.js', 'if (chatVisible || !allowed || !scope || !open.length)', 'if (!allowed || !scope || !open.length)', U('island-cards')),
+    ('cards-unbounded', 'app/island-cards.js', 'const fresh = ids.filter((id) => !kept.includes(id)).slice(0, Math.max(0, max - kept.length));', 'const fresh = ids.filter((id) => !kept.includes(id));', U('island-cards')),
+    ('cards-kept-not-first', 'app/island-cards.js', 'return [...fresh.reverse(), ...kept];', 'return [...kept, ...fresh.reverse()];', U('island-cards')),
+    ('cards-newest-not-on-top', 'app/island-cards.js', 'return [...fresh.reverse(), ...kept];', 'return [...fresh, ...kept];', U('island-cards')),
+    ('cards-kept-forgotten', 'app/island-cards.js', 'const kept = (Array.isArray(prev) ? prev : []).filter(', 'const kept = ([]).filter(', U('island-cards')),
+    ('cards-kept-closed-stays', 'app/island-cards.js', 'filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i)', 'filter((id, i, a) => a.indexOf(id) === i)', U('island-cards')),
+    ('cards-kept-duplicated', 'app/island-cards.js', 'filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i)', 'filter((id) => ids.includes(id))', U('island-cards')),
+    ('hold-not-on-set-change', 'app/island-cards.js', 'ids.length && prev.join("\\n") !== ids.join("\\n") ? Math.max(until, at + GUARD_MS) : until', 'ids.length && prev.length === 0 ? Math.max(until, at + GUARD_MS) : until', U('island-cards')),
+    ('hold-on-same-set', 'app/island-cards.js', 'ids.length && prev.join("\\n") !== ids.join("\\n") ? Math.max(until, at + GUARD_MS) : until', 'ids.length ? Math.max(until, at + GUARD_MS) : until', U('island-cards')),
+    ('hold-shortened', 'app/island-cards.js', 'Math.max(until, at + GUARD_MS) : until', 'at + GUARD_MS : until', U('island-cards')),
+    ('hold-on-order-only-blind', 'app/island-cards.js', 'prev.join("\\n") !== ids.join("\\n")', '[...prev].sort().join("\\n") !== [...ids].sort().join("\\n")', U('island-cards')),
+    ('stamp-forgets-known', 'app/island-cards.js', 'out.set(id, prev?.has?.(id) ? prev.get(id) : at)', 'out.set(id, at)', U('island-cards')),
+    ('stamp-keeps-gone', 'app/island-cards.js', 'const out = new Map();\n  for (const id of ids)', 'const out = new Map(prev ?? []);\n  for (const id of ids)', U('island-cards')),
+    ('guard-young-accepted', 'app/island-cards.js', 'if (!Number.isFinite(shownAt) || at - shownAt < GUARD_MS) return { ok: false, why: "young" };', '', U('island-cards')),
+    ('guard-unknown-age-accepted', 'app/island-cards.js', 'if (!Number.isFinite(shownAt) || at - shownAt < GUARD_MS)', 'if (at - shownAt < GUARD_MS)', U('island-cards')),
+    ('guard-young-off-by-one', 'app/island-cards.js', 'at - shownAt < GUARD_MS', 'at - shownAt <= GUARD_MS', U('island-cards')),
+    ('guard-held-ignored', 'app/island-cards.js', '  if (at < until) return { ok: false, why: "held" };\n', '', U('island-cards')),
+    ('gate-incomplete-passes', 'app/island-cards.js', 'act !== "ask-accept" || answersComplete(row?.questions, answers) ?', 'true ?', U('island-cards')),
+    ('gate-all-acts', 'app/island-cards.js', 'act !== "ask-accept" || answersComplete', 'answersComplete', U('island-cards')),
+    ('focus-key-radio-lost', 'app/island-cards.js', 'if (el.type === "radio" || el.type === "checkbox") return', 'if (false) return', U('island-cards')),
+    ('focus-key-custom-lost', 'app/island-cards.js', 'if (el.classList?.contains("agc-custom")) return', 'if (false) return', U('island-cards')),
+    ('refocus-other-request', 'app/island-cards.js', '.find((c) => c.dataset?.request === k.request)', '.find(Boolean)', U('island-cards')),
+    ('refocus-value-ignored', 'app/island-cards.js', 'el.name === k.name && el.value === k.value', 'el.name === k.name', U('island-cards')),
+    ('cards-without-scope', 'app/island-cards.js', 'if (chatVisible || !allowed || !scope || !open.length)', 'if (chatVisible || !allowed || !open.length)', U('island-cards')),
     ('cards-answered-still-shown', 'app/island-cards.js', 'r.answered === null && typeof r.request === "string"', 'typeof r.request === "string"', U('island-cards')),
     ('cards-request-less-shown', 'app/island-cards.js', 'r.answered === null && typeof r.request === "string"', 'r.answered === null', U('island-cards')),
-    ('cards-unbounded', 'app/island-cards.js', 'rows: open.slice(0, MAX_CARDS)', 'rows: open', U('island-cards')),
-    ('cards-more-lost', 'app/island-cards.js', 'more: Math.max(0, open.length - MAX_CARDS)', 'more: 0', U('island-cards')),
     ('cards-scope-unescaped', 'app/island-cards.js', 'data-scope="${esc(model.scope)}"', 'data-scope="${model.scope}"', U('island-cards')),
     ('guard-any-act', 'app/island-cards.js', '  if (!Object.hasOwn(KIND_OF, act)) return { ok: false, why: "act" };\n', '', U('island-cards')),
     ('guard-proto-act', 'app/island-cards.js', 'if (!Object.hasOwn(KIND_OF, act))', 'if (!(act in KIND_OF))', U('island-cards')),
@@ -7715,22 +7996,44 @@ _ROWS = [
     ('guard-answered-ignored', 'app/island-cards.js', 'if (row.answered !== null) return { ok: false, why: "answered" };', '', U('island-cards')),
     ('guard-hold-ignored', 'app/island-cards.js', 'if (at < until) return { ok: false, why: "held" };', '', U('island-cards')),
     ('guard-hold-off-by-one', 'app/island-cards.js', 'if (at < until) return', 'if (at <= until) return', U('island-cards')),
-    ('cards-click-unguarded', 'app/app.js', '  if (!g.ok) return;\n  islCardsGuardUntil', '  islCardsGuardUntil', U('island-cards-wiring')),
-    ('cards-guard-set-after-dispatch', 'app/app.js', '  islCardsGuardUntil = Date.now() + GUARD_MS;\n  agmDispatch(el);', '  agmDispatch(el);\n  islCardsGuardUntil = Date.now() + GUARD_MS;', U('island-cards-wiring')),
-    ('cards-click-direct-act', 'app/app.js', '  islCardsGuardUntil = Date.now() + GUARD_MS;\n  agmDispatch(el);', '  islCardsGuardUntil = Date.now() + GUARD_MS;\n  agm.act(el.dataset.agmAct, { ...el.dataset });', U('island-cards-wiring')),
-    ('cards-scope-from-card-only', 'app/app.js', 'now: scopeOf({ task: currentTaskId, chat: agm.state.chatId }),\n    row:', 'now: list?.dataset.scope,\n    row:', U('island-cards-wiring')),
-    ('cards-shown-over-open-panel', 'app/app.js', 'panelOpen: agentOpen, allowed: inside, scope })', 'panelOpen: false, allowed: inside, scope })', U('island-cards-wiring')),
+    ('cards-click-unguarded', 'app/app.js', '  if (!g.ok) return;\n  const gate', '  const gate', U('island-cards-wiring')),
+    ('cards-click-age-unknown', 'app/app.js', 'row, at: Date.now(), shownAt: islCardsAt.get(`${kind}:${request}`), until: islCardsGuardUntil', 'row, at: Date.now(), shownAt: Infinity, until: islCardsGuardUntil', U('island-cards-wiring')),
+    ('cards-hold-before-gate', 'app/app.js', '  const gate = answerGate(', '  islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS);\n  const gate = answerGate(', U('island-cards-wiring')),
+    ('cards-gate-silent', 'app/app.js', "    card.insertAdjacentHTML('beforeend', errorLineHTML('answer-incomplete'));\n", '', U('island-cards-wiring')),
+    ('cards-gate-skipped', 'app/app.js', '  const gate = answerGate({ act: el.dataset.agmAct, row, answers: readAnswers(card) });', '  const gate = { ok: true };', U('island-cards-wiring')),
+    ('cards-hold-after-dispatch', 'app/app.js', '  islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS);   // утримання лише тут, коли запит справді йде\n  agmDispatch(el);', '  agmDispatch(el);\n  islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS);', U('island-cards-wiring')),
+    ('cards-click-direct-act', 'app/app.js', '  agmDispatch(el);\n});', "  agm.act(el.dataset.agmAct, { ...el.dataset });\n});", U('island-cards-wiring')),
+    ('cards-set-change-no-hold', 'app/app.js', '  islCardsGuardUntil = holdAfter({ prev: islCardsIds, ids: model.ids, at: now, until: islCardsGuardUntil });', '', U('island-cards-wiring')),
+    ('cards-age-not-stamped', 'app/app.js', '  islCardsAt = stampShown(islCardsAt, model.ids, now);\n', '', U('island-cards-wiring')),
+    ('cards-order-not-remembered', 'app/app.js', '  islCardsIds = model.ids;\n', '', U('island-cards-wiring')),
+    ('cards-scope-change-keeps-state', 'app/app.js', "if (scope !== islCardsScope) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsSaid = new Set(); }", "if (scope !== islCardsScope) { islCardsScope = scope; }", U('island-cards-wiring')),
+    ('cards-form-not-saved', 'app/app.js', '    const picked = snapshotAsks(islCards);', '    const picked = {};', U('island-cards-wiring')),
+    ('cards-form-not-restored', 'app/app.js', '    restoreAsks(islCards, picked);\n', '', U('island-cards-wiring')),
+    ('cards-form-restored-before-rewrite', 'app/app.js', '    islCards.innerHTML = html;\n    if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);\n    restoreAsks(islCards, picked);', '    restoreAsks(islCards, picked);\n    islCards.innerHTML = html;\n    if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);', U('island-cards-wiring')),
+    ('cards-focus-restore-off', 'app/app.js', '    if (fk) {\n', '    if (false) {\n', U('island-cards-wiring')),
+    ('cards-focus-falls-to-body', 'app/app.js', "?? islandEl.querySelector('[data-island=\"agent\"][data-act=\"agent\"]'))?.focus", ")?.focus", U('island-cards-wiring')),
+    ('cards-focus-taken-after-repaint', 'app/app.js', "    const fk = cardFocusKey(document.activeElement, islCards);", "    const fk = null;", U('island-cards-wiring')),
+    ('cards-input-focus-ignored', 'app/app.js', "      const same = cardRefocus(islCards, fk);\n", "      const same = null;\n", U('island-cards-wiring')),
+    ('cards-selection-not-restored', 'app/app.js', "      if (same && fk.custom && fk.start !== null) same.setSelectionRange?.(fk.start, fk.end);\n", '', U('island-cards-wiring')),
+    ('cards-live-attr-on-group', 'app/app.js', "islCards.id = 'isl-cards'; islCards.className = 'isl-cards';", "islCards.id = 'isl-cards'; islCards.className = 'isl-cards'; islCards.setAttribute('aria-live', 'polite');", U('island-cards-wiring')),
+    ('cards-live-region-not-status', 'app/app.js', "islCardsLive.setAttribute('role', 'status');", "", U('island-cards-wiring')),
+    ('cards-live-region-not-mounted', 'app/app.js', "\nislandEl.append(islCardsLive);", "", U('island-cards-wiring')),
+    ('cards-live-repeats-old', 'app/app.js', "  islCardsSaid = new Set(model.ids);\n", "", U('island-cards-wiring')),
+    ('cards-live-never-cleared', 'app/app.js', "if (!model.show) { if (islCardsLive.textContent) islCardsLive.textContent = ''; return; }", "if (!model.show) return;", U('island-cards-wiring')),
+    ('cards-live-lost-on-language-change', 'app/island-host.js', '  if (live) host.append(live);\n', '', U('island-cards-wiring')),
+    ('cards-hidden-whenever-panel-open', 'app/app.js', "const chatVisible = agentOpen && agm?.tab() === 'chat';", "const chatVisible = agentOpen;", U('island-cards-wiring')),
+    ('cards-tab-change-no-repaint', 'app/app.js', " || (agentOpen && agm?.tab() === 'chat') !== islCardsSeenChat) paintIslandAgent();", ") paintIslandAgent();", U('island-cards-wiring')),
+    ('cards-open-no-repaint', 'app/app.js', "  paintAgent(true);\n  paintIslandAgent();", "  paintAgent(true);", U('island-cards-wiring')),
+    ('cards-close-no-repaint', 'app/app.js', "  paintIsland();\n  paintIslandAgent();", "  paintIsland();", U('island-cards-wiring')),
+    ('cards-after-island-order', 'app/app.js', 'if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);', 'if (html && islCards.parentNode !== islandEl) islandEl.prepend(islCards);', L('island-cards', '7:')),
+    ('cards-lost-on-language-change', 'app/island-host.js', '  if (cards) host.append(cards);\n', '', U('island-cards-wiring')),
+    ('cards-scope-from-card-only', 'app/app.js', 'now: scopeOf({ task: currentTaskId, chat: agm.state.chatId }),\n    row, at', 'now: list?.dataset.scope,\n    row, at', U('island-cards-wiring')),
     ('cards-outside-inside-way', 'app/app.js', "const inside = !!agm && !homeOpen && agmAllowed() && agm.way() === 'inside';\n  const scope", "const inside = !!agm && !homeOpen;\n  const scope", U('island-cards-wiring')),
     ('cards-node-rewritten-always', 'app/app.js', '  if (html !== islCardsHtml) {', '  if (true) {', U('island-cards-wiring')),
     ('pill-stopped-overwritten', 'app/app.js', "const state = cards.show && state0 !== 'stopped' ? 'waiting' : state0;", "const state = cards.show ? 'waiting' : state0;", U('island-cards-wiring')),
     ('pill-wait-dot-off', 'app/app.js', 'alert: sum.redDot, wait: cards.show, chips });', 'alert: sum.redDot, chips });', U('island-cards-wiring')),
     ('cards-events-not-painted', 'app/app.js', "  if (ps.has('chat')) paintIslandAgent();   // картки", "  if (false) paintIslandAgent();   // картки", U('island-cards-wiring')),
     ('cards-toast-still-shown', 'app/app.js', 'function agmCardVisible() { return (agentOpen || islCardsOn) &&', 'function agmCardVisible() { return (agentOpen) &&', U('island-cards-wiring')),
-    ('cards-focus-restore-off', 'app/app.js', '    if (held) {\n', '    if (false) {\n', U('island-cards-wiring')),
-    ('cards-focus-falls-to-body', 'app/app.js', "?? islandEl.querySelector('[data-island=\"agent\"][data-act=\"agent\"]'))?.focus", ")?.focus", U('island-cards-wiring')),
-    ('cards-focus-taken-after-repaint', 'app/app.js', "    const was = document.activeElement;\n    const held = islCards.contains(was) && was.dataset ? { ...was.dataset } : null;", "    const held = null;", U('island-cards-wiring')),
-    ('cards-lost-on-language-change', 'app/island-host.js', '  if (cards) host.append(cards);\n', '', U('island-cards-wiring')),
-    ('cards-live-region-dropped', 'app/app.js', "islCards.className = 'isl-cards'; islCards.setAttribute('aria-live', 'polite');", "islCards.className = 'isl-cards';", U('island-cards-wiring')),
     ('ds-wait-beats-alert', 'app/ds-island.js', "const alertHTML = (agent) => (agent.alert ? '<span class=\"ds-island__alert\" aria-hidden=\"true\"></span>'\n  : agent.wait ?", "const alertHTML = (agent) => (agent.wait ? '<span class=\"ds-island__alert\" aria-hidden=\"true\"></span>'\n  : agent.alert ?", U('island-cards-wiring')),
     ('ds-wait-dot-not-updated', 'app/ds-island.js', '  const dot = alertHTML(agent);\n  if (dot) pill.insertAdjacentHTML("beforeend", dot);', '  if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent));', U('island-cards-wiring')),
     ('ds-wait-dot-danger', 'app/ds.css', '.ds-island__alert--wait{background:var(--ds-warn)}', '.ds-island__alert--wait{background:var(--ds-danger)}', U('island-cards-wiring')),
@@ -7749,6 +8052,9 @@ _ROWS = [
     ('tones-done-over-batch', 'app/pin-tones.js', '&& !work.has(id) && !batch.has(id)) done.add(id);', ') done.add(id);', U('pin-tones')),
     ('tones-garbage-throws', 'app/pin-tones.js', 'const list = arr(turns).filter((t) => t && typeof t === "object");', 'const list = turns.filter((t) => t && typeof t === "object");', U('pin-tones')),
     ('tones-work-wrong-state', 'app/pin-tones.js', 'const LIVE_WORK = "running";', 'const LIVE_WORK = "queued";', U('pin-tones')),
+    ('tone-done-dot', 'commenter/src/comment-layer.js', '    .pin.work::after{content:"";position:absolute;top:-2px;', '    .pin.work::after,.pin.done::after{content:"";position:absolute;top:-2px;', U('pin-tones-wiring')),
+    ('tone-dot-size', 'commenter/src/comment-layer.js', 'top:-2px;right:-2px;width:7px;height:7px;', 'top:-3px;right:-3px;width:9px;height:9px;', U('pin-tones-wiring')),
+    ('tone-done-dot-live', 'commenter/src/comment-layer.js', '    .pin.work::after{content:"";position:absolute;top:-2px;', '    .pin.work::after,.pin.done::after{content:"";position:absolute;top:-2px;', L('pin-tones', 'А3')),
     ('layer-work-over-ask', 'commenter/src/comment-layer.js', 'const work = !p._off && !ask && has(', 'const work = !p._off && has(', U('pin-tones-wiring')),
     ('layer-batch-over-work', 'commenter/src/comment-layer.js', 'const batch = !p._off && !ask && !work && has(', 'const batch = !p._off && !ask && has(', U('pin-tones-wiring')),
     ('layer-done-over-batch', 'commenter/src/comment-layer.js', 'const done = !p._off && !ask && !work && !batch && has(', 'const done = !p._off && !ask && has(', U('pin-tones-wiring')),
@@ -7774,6 +8080,9 @@ _ROWS = [
     ('fit-lift-base', 'app/island-fit.js', 'export const BASE_LIFT = 50;', 'export const BASE_LIFT = 56;', U('island-fit')),
     ('fit-lift-negative', 'app/island-fit.js', 'return Math.max(0, Math.round(v - top - base));', 'return Math.round(v - top - base);', U('island-fit')),
     ('fit-lift-hidden-island', 'app/island-fit.js', ' || !(Number(islandHeight) > 0)) return 0;', ') return 0;', U('island-fit')),
+    ('fit-overflow-not-measured', 'app/island-host.js', 'shown = narrow || isl.scrollWidth > isl.clientWidth;', 'shown = narrow;', U('island-fit')),
+    ('fit-overflow-sticky', 'app/island-host.js', '      if (isl.hasAttribute("data-narrow")) isl.removeAttribute("data-narrow");\n', '', U('island-fit')),
+    ('fit-overflow-not-measured-live', 'app/island-host.js', 'shown = narrow || isl.scrollWidth > isl.clientWidth;', 'shown = narrow;', L('flow-comments', '10:')),
     ('fit-lift-cards-ignored', 'app/island-fit.js', 'Math.min(t, Number(cardsTop))', 't', U('island-fit')),
     ('fit-lift-cards-over-composer', 'app/island-fit.js', 'Math.min(t, Number(cardsTop))', 'Number(cardsTop)', U('island-fit')),
     ('fit-watch-no-hysteresis', 'app/island-host.js', 'narrow = narrowOf(width, narrow);', 'narrow = narrowOf(width, false);', U('island-fit')),
@@ -7792,6 +8101,10 @@ _ROWS = [
     ('fit-chips-lift-dropped', 'app/styles.css', 'html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px))}', 'html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:calc(64px + var(--ds-h-island-chips))}', U('island-fit')),
     ('fit-cards-height-unbounded', 'app/agent-mode.css', 'max-height:calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px));overflow:auto', 'overflow:auto', U('island-fit')),
     ('fit-not-watched', 'app/app.js', "watchIsland(islandEl, { cards: islCards });", "void 0;", U('island-fit')),
+    # ---- Task 6: «Тут» end to end (live rows; the live files are judged at CHECK GO)
+    ('here-queued-cap-primary', 'app/island-agent.js', 'return { show: true, kind: "default", pressed: true, n: m, icon: "clock",', 'return { show: true, kind: "primary", pressed: true, n: m, icon: "clock",', L('island-here', '1:')),
+    ('here-next-batch-cap-not-pressed-false', 'app/island-agent.js', 'kind: "primary", pressed: false, n, icon: "up", label: t("islSendNextLabel", n)', 'kind: "primary", pressed: null, n, icon: "up", label: t("islSendNextLabel", n)', L('island-here', '1:')),
+    ('here-pins-without-tones', 'app/app.js', 'L.setPinState({ fresh: [...fresh], ask, selected: cmtSel, ...tones })', 'L.setPinState({ fresh: [...fresh], ask, selected: cmtSel })', L('island-here', '1:')),
 ]
 
 MUTATIONS = {n: (f, o, nw, c) for n, f, o, nw, c in _ROWS}
@@ -7912,11 +8225,12 @@ if __name__ == '__main__':
 | `cmtmode-title` | B1 | T1 | retired | the mode buttons are menu rows; `menu-item-help-dropped` |
 | `freeze-title` | B1 | T1 | retired | the freeze is a menu row; `menu-freeze-without-capability` |
 | `comments-flag-dropped` | B1 | T2 | retired | `aim-btn-tip-without-key` |
+| `entry-module-no-click` | LT-1 (table outside the repository; no plan file to edit) | T2 | `tests/live/_comments-entry.mjs` | `flow-comments` 2; replaced by the row `entry-module-no-item-click` of this plan, which guards the same fact: the helper really clicks its entry (now the menu item) |
 | `wiring-card-visible-ignores-panel` | A4 | T3 | `app/app.js` | `agent-update-busy.test.mjs` |
 | `wiring-card-visible-ignores-home` | A4 | T3 | `app/app.js` | `agent-update-busy.test.mjs` |
 | `app-ask-card-visible-ignores-panel` | A4 | T3 | `app/app.js` | `agent-flows.test.mjs (live test 8)` |
 
-The older rows of A3, A5, B2a and the aim table are not broken by this plan (their anchors stand: Appendix B).
+The older rows of A3, A5, B2a, the aim table and the 15 other rows of LT-1 are not broken by this plan (their anchors stand: Appendix B).
 
 ## Appendix B: Anchor check of every table
 
@@ -7952,11 +8266,12 @@ a4.py: rows 158, bad 0
 a5.py: rows 236, bad 0
 b1.py: rows 285, bad 0
 b2a.py: rows 212, bad 0
-aim.py: rows 70, bad 0
-b2b.py: rows 146, bad 0
+aim.py: rows 101, bad 0
+lt1.py: rows 16, bad 1  ['entry-module-no-click']
+b2b.py: rows 201, bad 0
 ```
 
-The first six tables have the same number of rows as before, less the three rows retired from B1, and 0 bad anchors; the last one is Appendix A of this plan.
+The first seven tables have the same number of rows as before (the aim table 101 after B2a, LT-1 16, B1 285 after the three retired rows), and 0 bad anchors, except the LT-1 table (1 bad: `entry-module-no-click`, replaced in Task 2 by `entry-module-no-item-click`; listed in Appendix A); the last one is Appendix A of this plan.
 
 ## Appendix C: if the owner chooses 5b (one task, written down now)
 
@@ -7976,6 +8291,7 @@ and at the call: `commentsCount, plain: entry === "click" && team !== false })`.
 4. `tests/live/_comments-entry.mjs`: `openTeamComments`, `closeTeamComments`, `teamCommentsOpen` click `CMT_AIM_BTN` (the click opens the panel together with the aim, a second click closes both) and release the aim only when it was not armed before; `teamCommentsCount` reads the number from the button's `.isl-count`; `teamEntryPresent` returns `false`. No other live file changes (this is why the helper is the only door).
 5. `tests/live/island-cmt.test.mjs` 9 becomes «click opens the list with the aim; a second click closes both» and 10 stays.
 6. Esc stays as it is (open point 14).
+7. Key C parity: in 5b the key C keeps only the aim and does not open the list (the click opens both). This is the owner's trade-off: the button and the key are no longer the same action; the other choice is to make C open the list too (one more call in `toggleAim`'s caller, and the helper's open does not need the aim released).
 
 The cost is one task of about this size; no other file of this plan changes.
 
@@ -7993,10 +8309,13 @@ The cost is one task of about this size; no other file of this plan changes.
 | Where the team's list opens: 5a built, the switch to 5b written down | 2, Appendix C | `island-cmt-entry` (both variants); live `island-cmt` 9 |
 | LT-1 helper is the only door; `comments-panel` and `flow-comments` unchanged in meaning | 2 | live (retargeted), not run |
 | Cards above the island; same cards and acts; one place at a time; the pill «Чекає» with the amber dot (R3c, C8) | 3 | `island-cards`, `island-cards-wiring`; live `island-cards` 1, 2, 8 |
-| A card never answers another task, chat or turn; a double click; a late answer; a card leaving under the pointer; two tabs; speech and focus | 3 | `island-cards` (guard table), `island-cards-wiring` (focus); live `island-cards` 3 to 7 |
+| A card never answers blind: another task, chat or turn; a double click; a late answer; a card that appeared or slid under the pointer (also after an answer in another tab); an empty answer; the form and focus across a repaint; speech; keyboard route; chat visibility by tab | 3 | `island-cards` (guard, age, hold, order, gate, focus tables), `island-cards-wiring`; live `island-cards` 1 to 10 |
 | Pins in four tones; the layer rebuilt with no host output change; the numbers the same everywhere | 4 | `pin-tones`, `pin-tones-wiring`; live `pin-tones` A1 to A4, B1 |
 | The narrow island: what folds first; toasts above the composer and cards; widths 420, 760, 1280, beside the panel, a short window | 5 | `island-fit`; live `island-narrow` |
-| End to end: eight states, uk and en, names for a screen reader, keyboard only, reduced motion, reload, two tabs | 6 | live `island-here` |
+| End to end: the eight rows of the decision table, uk and en, names for a screen reader, keyboard only, reduced motion, reload, two tabs | 6 | live `island-here` |
+| Pins: only work has the dot, 7 px | 4 | `pin-tones-wiring`; live `pin-tones` А3 |
+| The idle word also folds on overflow | 5 | `island-fit`; live `flow-comments` 10 |
+| Live files reach the team's comments only through the helper | 2 | Task 2 list of exceptions |
 | Every older anchor this plan takes away is repointed in the plan file of its stage and killed again, or retired with its replacement | 1, 2, 3 | Appendix A, Appendix B |
 
 No gap found. One item of the brief is deliberately only half-done here and says so: the owner's choice between 5a and 5b is not made, 5b is described and priced (Appendix C), not built.
