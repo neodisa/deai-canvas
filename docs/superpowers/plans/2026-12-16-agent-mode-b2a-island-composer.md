@@ -6615,7 +6615,7 @@ test("legacyTarget: елемент усередині .island чи композ�
 - [ ] **Step 2: Run them and see them fail**
 
 ```bash
-node --test tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
 Expected (measured on the replay of this plan): `# fail 37` (`# pass 66`). A new test file that cannot import its module counts as one failure.
@@ -9236,23 +9236,10 @@ Replace with:
 | `mode-late-runtime-no-stream` | `app/agent-mode.js` | `st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); chan…` | `agent-mode.test.mjs` |
 ```
 
-
 - [ ] **Step 4: Run them and see them pass**
 
 ```bash
-node --test tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/click-lock.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
-```
-
-Expected (measured on the replay of this plan): `# tests 187`, `# pass 187`, `# fail 0`.
-
-- [ ] **Step 5: The live test of the old counter in `agent-mode`**
-
-These are static edits of live files; they run in Task 6. Here they only have to parse:
-
-- [ ] **Step 4: Run them and see them pass**
-
-```bash
-node --test tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+node --test tests/agent-drafts-flow.test.mjs tests/agent-drafts-fuzz.test.mjs tests/agent-drafts.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/comment-aim-wiring.test.mjs tests/composer-host.test.mjs tests/composer-one-node.test.mjs tests/ds-composer.test.mjs tests/ds-css.test.mjs tests/ds-island-put.test.mjs tests/ds-tooltip.test.mjs tests/island-b1-same.test.mjs tests/island-b1-wiring.test.mjs tests/island-host-top.test.mjs tests/tooltip.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
 Expected (measured on the replay of this plan): `# tests 294`, `# pass 294`, `# fail 0`.
@@ -9901,6 +9888,18 @@ export function createClickLock(ms = CLICK_LOCK_MS, now = () => performance.now(
   };
 }
 ```
+
+- [ ] **Step 4: Run them and see them pass**
+
+```bash
+node --test tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/click-lock.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
+```
+
+Expected (measured on the replay of this plan): `# tests 187`, `# pass 187`, `# fail 0`.
+
+- [ ] **Step 5: The live test of the old counter in `agent-mode`**
+
+These are static edits of live files; they run in Task 6. Here they only have to parse:
 
 **Edit 238: `tests/live/agent-mode.test.mjs`**
 
