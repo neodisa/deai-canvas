@@ -42,9 +42,8 @@ const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const ICON = '#bar button[data-dd="export"]';
 const ITEM = (k) => `#bar [data-act="export"][data-val="${k}"]`;
 const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
-const BTN_ASK = '#hud [data-act="askagent"]';
-/* 0.42: `BTN_ASK` — пігулка «Агент» (приціл на один коментар, aria-pressed = приціл); `PILL` — окрема кнопка-лічильник поруч (панель «Агент», aria-pressed = панель). */
-const PILL = '#hud [data-island="count"][data-act="agent"]';
+/* B2a: `PILL` — пілюля «Агент» (панель «Агент», aria-pressed = панель відкрита); приціл на один коментар — клавіші C / G, а пілюлю він не натискає. */
+const PILL = '#hud [data-island="agent"][data-act="agent"]';
 const WALK = ".fv-walk:not([hidden])";
 const WALKBTN = "#flow-head #walkbtn";
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
@@ -117,18 +116,17 @@ test("1: виключність (0.42): C — приціл без панелі �
   await page.keyboard.press("c");                                          // C — приціл на ОДИН коментар; панелей не відкриває
   await page.waitForSelector("#flow-root .fv-lock-comment");
   assert.equal(await aim(page), true);
-  assert.equal(await pressed(page, BTN_ASK), "true", "пігулка «Агент» натиснута, поки приціл");
+  assert.equal(await pressed(page, PILL), "false", "приціл пілюлю не натискає (вона — агент)");
   assert.equal(await panelOpen(page, "#cmt-panel"), false, "C «Коментарі» не відкриває");
   assert.equal(await pressed(page, BTN_COMMENTS), "false");
   await startWalk(page);                                                   // «Пройти» знімає приціл
   assert.equal(await aim(page), false, "приціл знято");
-  assert.equal(await pressed(page, BTN_ASK), "false");
   assert.equal(await lock(page), "walk");
   await page.keyboard.press("Escape");                                     // вихід із проходу
   await walkGone(page);
   await page.keyboard.press("c");
   await page.waitForSelector("#flow-root .fv-lock-comment");
-  await page.click(PILL);                                                  // лічильник відкриває «Агент»; приціл лишається (панелі від нього не залежать)
+  await page.click(PILL);                                                  // пілюля відкриває «Агент»; приціл лишається (панелі від нього не залежать)
   await agentUp(page);
   assert.equal(await panelOpen(page, "#cmt-panel"), false);
   assert.equal(await aim(page), true, "панель «Агент» приціл не знімає");

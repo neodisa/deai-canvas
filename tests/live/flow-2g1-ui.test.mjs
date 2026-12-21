@@ -455,15 +455,13 @@ test("14 (іконки): рядок «Поза флоу» — колір тек�
   await page.close();
 });
 
-test("15 (UI-09/лічильник/порт): острівець непрозорий, «+» нема (0.42), лічильник агента — кнопка без рамки, обвідка порту 1,7 px", async () => {
+test("15 (UI-09/лічильник/порт): острівець непрозорий, «+» нема (0.42), окремого лічильника агента нема, обвідка порту 1,7 px", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
   const bg = await page.locator(".ds-island").first().evaluate((e) => getComputedStyle(e).backgroundColor);
   assert.ok(bg !== "transparent" && !/rgba\([^)]*,\s*0(\.\d+)?\)/.test(bg) && !/\/\s*[\d.%]+\s*\)/.test(bg), `фон острівця прозорий або з альфою: ${bg}`);
   assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, "«+» прибрано з острівця (0.42)");
-  const cnt = await page.locator('#hud [data-island="count"]').evaluate((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, bt: getComputedStyle(e).borderTopWidth }; });
-  assert.equal(cnt.bt, "0px", `лічильник без рамки: ${JSON.stringify(cnt)}`);
-  assert.ok(cnt.w >= 20 && cnt.h >= 20, `лічильник — кнопка не менше 20 px: ${JSON.stringify(cnt)}`);
+  assert.equal(await page.locator('#hud [data-island="count"], #hud .ds-island__counter').count(), 0, "окремого лічильника агента нема (B2a): число — торець «↑ N» капсули, коли є пачка");
   const free = await freeNode(page);
   await page.locator(`.fv-node[data-node="${free}"]`).hover();
   await page.waitForSelector(".fv-port");

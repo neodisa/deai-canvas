@@ -259,7 +259,7 @@ test("9: пін, залишений у «Тут», сам лягає в пачк
   assert.match((await chips.first().textContent()), /Перша правка/);
   assert.match((await page.locator(`${P} [data-agm-act="send"]`).getAttribute("aria-label")), /2$/, "число пачки всередині кнопки");
   assert.equal((await page.locator(`${P} [data-agm-act="send"] .ds-btn__label`).textContent()).trim(), "2");
-  const counter = (want, timeout = 10000) => page.waitForFunction(([sel, w]) => document.querySelector(sel)?.textContent.trim() === w, [`${COUNTER} .ds-badge`, want], { timeout });
+  const counter = (want, timeout = 10000) => page.waitForFunction(([sel, w]) => (document.querySelector(sel)?.textContent.trim() ?? "0") === w, [`${COUNTER} .ds-island__tally`, want], { timeout });   // нуль не малюється: нема числа = «0"
   await counter("0", 3000);                                      // піни в пачці не рахуються «очікує агента»
   await chips.first().click();                                   // × на першому чипі
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 1);

@@ -60,25 +60,25 @@ test("1: C у «Флоу» (приціл) → клік по кнопці на к
   await page.close();
 });
 
-test("2: замок полотна = приціл (0.42): C і пігулка «Агент» озброюють/знімають без панелі, Esc знімає; кнопка «Коментарі» відкриває лише панель", async () => {
+test("2: замок полотна = приціл (0.42): C і G озброюють/знімають без панелі, Esc знімає; кнопка «Коментарі» відкриває лише панель", async () => {
   const page = await openFlowWithTeam(FLOW);                           // LT-1: вхід до «Коментарів» є лише в просторі з командним каналом (DВ4) — тест про нього, тож сервер із командою
-  const pill = page.locator('#hud [data-act="askagent"]');
+  const pill = page.locator('#hud [data-island="agent"][data-act="agent"]');
   await flowLayerReady(page);
   assert.equal(await page.locator(LOCK).count(), 0, "до C замка нема");
   assert.equal(await teamCommentsEntryEnabled(page), true, "кнопка острівця в «Флоу» жива");
   await page.keyboard.press("c");
   await page.waitForSelector(LOCK);
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), true);
-  assert.equal(await pill.getAttribute("aria-pressed"), "true", "пігулка «Агент» натиснута, поки приціл");
+  assert.equal(await pill.getAttribute("aria-pressed"), "false", "приціл пілюлю «Агент» не натискає (B2a)");
   assert.equal(await teamCommentsEntryState(page), "idle", "кнопка «Коментарі» від прицілу не натискається");
   assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "C панелі не відкриває");
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false, "озброєно шар «Флоу», а не «Огляду»");
   await page.keyboard.press("c");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
   assert.equal(await pill.getAttribute("aria-pressed"), "false");
-  await pill.click();                                                 // пігулка діє так само, як клавіша
+  await page.keyboard.press("g");                                     // G діє так само, як C (пілюля прицілу більше не несе)
   await page.waitForSelector(LOCK);
-  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "пігулка панелі не відкриває");
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "G панелі не відкриває");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);

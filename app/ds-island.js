@@ -62,12 +62,11 @@ function checkAgent(agent) {
   if (!agent.name) throw new Error("island agent needs a name");
   if (!agent.live) throw new Error("island agent needs a live text");
   if (agent.send) {
-    if (agent.add || agent.counter || agent.count) throw new Error("island send carries the count itself: no add, counter or count");
+    if (agent.add || agent.count) throw new Error("island send carries the count itself: no add or count");
     sendOf(agent.send);
   }
   if (agent.count?.cap) {
     if (!agent.count.label) throw new Error("island count cap needs a label (it joins the accessible name of the pill)");
-    if (agent.counter) throw new Error("island count cap lives in the pill: no separate counter");
   }
 }
 
@@ -138,13 +137,6 @@ function chipsHTML(chips, chipsLabel) {
     + chips.map((c) => chipHTML({ label: c.label, icon: c.icon ?? "page", attrs: c.attrs ?? "" })).join("") + "</div>";
 }
 
-/** Лічильник окремою кнопкою (`agent.counter`, Deai 0.42): бейдж поруч із пігулкою, а не в ній; `label` — доступна назва й підказка. */
-function counterHTML(agent) {
-  const c = agent.counter;
-  return `<button type="button" class="ds-island__counter" data-island="count"${extra(c.attrs)} aria-pressed="${!!c.pressed}"`
-    + ` aria-label="${esc(c.label)}" data-tip="${esc(c.label)}">${countHTML(agent.count)}</button>`;
-}
-
 /** Торець капсули (`agent.send`, рішення 07.12 «Зрощена»): правий край капсули цілком — кнопка «↑ N». `pressed`: нема — звичайна дія,
  *  `false` — її можна поставити в чергу, `true` — стоїть у черзі (порожній торець). Підказка (`tip`) — коротка фраза, назва (`label`) — повна. */
 function sendHTML(send) {
@@ -163,8 +155,8 @@ function agentHTML(agent) {
     + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
     + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
     + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w${busyOf(agent) ? " ds-island__w--busy" : ""}">${esc(wordOf(agent))}</span></span>`
-    + `${agent.counter ? "" : `<span class="ds-island__count">${countHTML(agent.count)}</span>`}${alertHTML(agent.alert)}</button>`
-    + `${agent.counter ? counterHTML(agent) : ""}${add}${agent.send ? sendHTML(agent.send) : ""}</div>`;
+    + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent.alert)}</button>`
+    + `${add}${agent.send ? sendHTML(agent.send) : ""}</div>`;
 }
 
 /**
@@ -176,9 +168,9 @@ function agentHTML(agent) {
  * `{ label, kbd, pressed, attrs }` внутрішнього «+»; `tip` і `description` — підказка пігулки (`data-tip`, типово `name`) і її довгий опис
  * (`aria-description`; без нього атрибута нема): обидва `setIslandAgent` міняє на місці; `count.cap` — число нейтральним торцем у самій пігулці (`{ text, cap: true, label }`: `label` —
  * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
- * край: «↑ N»; без `add`, `counter` і `count` — число несе сам торець); `counter` — `{ label, pressed, attrs }`: бейдж `count` окремою кнопкою поруч
- * із пігулкою, а не в ній (Deai 0.42; тоді «+» викликач не дає); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`),
- * «+» (`agent.add.attrs`) і лічильнику (`agent.counter.attrs`), сталі: `setIslandAgent` їх не міняє. `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
+ * край: «↑ N»; без `add` і `count` — число несе сам торець); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`), у «+»
+ * (`agent.add.attrs`) і в торці (`agent.send.attrs`), сталі: `setIslandAgent` їх не міняє. Окремої кнопки-лічильника (`agent.counter`, 0.42) більше нема:
+ * число живе лише в торці («Тут») або в нейтральному торці пігулки («Зовні»). `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
  * підписом `chipsLabel`. `topHTML` — верхня секція (композер над островком): острівець у повному розмірі, ряд по центру під нею; далі її
  * відкриває й закриває `setIslandTop`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
  */
@@ -259,9 +251,7 @@ export function setIslandAgent(island, agent, env) {
   pill.setAttribute("aria-pressed", String(!!agent.pressed));
   pill.setAttribute("data-tip", agent.tip ?? agent.name);
   if (agent.description) pill.setAttribute("aria-description", agent.description); else pill.removeAttribute("aria-description");
-  const counter = island.querySelector('[data-island="count"]');
-  if (counter) { counter.innerHTML = countHTML(agent.count); counter.setAttribute("aria-pressed", String(!!agent.counter?.pressed)); }
-  else syncCount(pill.querySelector(".ds-island__count"), agent.count);
+  syncCount(pill.querySelector(".ds-island__count"), agent.count);
   pill.querySelector(".ds-island__alert")?.remove();
   if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent.alert));
   const add = island.querySelector('[data-island="add"]');

@@ -17,6 +17,7 @@ import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { VIEW, stop, waitBarReady } from "./_spaces-kit.mjs";
+import { seedPanelPlace } from "./_island-pill.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
 
 /* Своя смуга (`tests/live-ports.test.mjs` стереже, що бази не збігаються). */
@@ -99,6 +100,7 @@ async function boot(t, { enable = true, beforeGoto = null } = {}) {
   if (enable) await trustAndEnable(server.url);
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
+  await seedPanelPlace(context);
   const host = new URL(server.url).host;
   await context.route((u) => u.host !== host && !["data:", "blob:", "about:"].includes(u.protocol), (r) => r.abort("blockedbyclient"));
   const page = await context.newPage();
@@ -191,7 +193,7 @@ test("B+C: панель-пісочниця, міст, права панель о
   }
 
   // «Агент»: права панель одна — він витісняє інструмент, `J` повертає його, а «Агент» закриває. 0.42: C більше не відкриває «Агент» (у просторі без команди це теж лише приціл) — панель відкриває кнопка-лічильник поруч із пігулкою.
-  await page.click('#hud [data-island="count"][data-act="agent"]');
+  await page.click('#hud [data-island="agent"][data-act="agent"]');
   await page.waitForFunction(() => document.getElementById("mod-panel").hidden);
   assert.equal(await page.locator("#agent-panel").isVisible(), true);
   assert.equal(await page.locator("#mod-panel iframe").count(), 0, "рамку закритої панелі не знято з розмітки");

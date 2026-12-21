@@ -13,7 +13,7 @@
  *   5 маршрут за адресатом         — `DualStore` за `_aud`: «Коментарі» → рядки панелі, «Агент» → картка `pin:<id>`.
  *   6 простір без команди          — `noTeamComments()` → одна аудиторія, перемикача нема.
  *   7 превʼю                       — `PREVIEW_HOST_ARG` без `live` і без `audiences`: нічого не змінилось.
- *   8 острівець                    — лічильник окремою кнопкою (`agent.counter`), «+» нема, пігулка — приціл (`aria-pressed` = приціл).
+ *   8 острівець                    — пілюля одна й відкриває агента (`aria-pressed` = агент відкрито), «+» і лічильника нема, приціл — клавіші C / G.
  *   9–10 ⌥ всюди (власник 04.12)   — «Флоу» й «Огляд»: `commentsHost().gesture` → `cmtGestureOk(вид)`, `_altAim` на полотні — `anchors.hit`;
  *                                    охорона ⌥-натискань (вибору й «відкрити кадр» нема); у проході «Флоу» ⌥ не діє (`!walk`).
  */
@@ -31,6 +31,7 @@ import { freePort } from "./_port.mjs";
 import { startServer } from "./fixture.mjs";
 import { t45Task } from "./_t45-fixture.mjs";
 import { VIEW, postJson, sleep, stop } from "./_spaces-kit.mjs";
+import { seedPanelPlace } from "./_island-pill.mjs";
 import {
   elementPoint, flowLayerReady, openFlowSolo, openFlowWithTeam, readLocalComments as readLocal, readTeamComments as readTeam, resetComments, settleFlow,
   setupFlowFixture, teardownFlowFixture, waitComment,
@@ -52,7 +53,7 @@ const DRAFT = "[data-comment-layer] .pin.draft";
 const PIN = "[data-comment-layer] .pin:not(.draft)";
 const SUB = "[data-testid=subscribe]";           // інтерактивний елемент прототипу: кнопка, що на клік міняє свій стан (див. `wireProto`)
 const PILL = ".ds-island__pill";
-const COUNTER = ".ds-island__counter";
+const COUNTER = '#hud [data-island="agent"][data-act="agent"]';
 
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
 const agentShown = (page) => page.locator("#agent-panel").isVisible();
@@ -216,7 +217,7 @@ test("0.42: C і G озброюють приціл на ОДИН комента�
     await focusShell(page);
     await page.keyboard.press(key);
     await waitAim(page, true);
-    await pressed(page, PILL, true);
+    await pressed(page, PILL, false);                                // B2a: приціл пілюлю не натискає
     assert.equal(await agentShown(page), false, `${key.toUpperCase()} відкрив «Агент»`);
     assert.equal(await cmtShown(page), false, `${key.toUpperCase()} відкрив «Коментарі»`);
     assert.equal(await frameLayer(page), true, "шар рамки не озброєно");
@@ -410,6 +411,7 @@ test("0.42: опубліковане превʼю: у формі нема пер
   await ctx.route((u) => !isLocal(u.href), (route) => (new URL(route.request().url()).hostname === CDN
     ? route.fulfill({ status: 200, contentType: "application/javascript", body: "" }) : route.abort("blockedbyclient")));
   await ctx.addInitScript(([k, v]) => { try { localStorage.setItem(k, v); } catch { /* пісочниця */ } }, [USER_KEY, "Рецензент"]);   // імʼя відоме: без діалогу імені
+  await seedPanelPlace(ctx);                       // B2a: цей файл перевіряє панель; композер над острівцем — у `agent-island-composer`
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message ?? e)));
@@ -438,35 +440,33 @@ test("0.42: опубліковане превʼю: у формі нема пер
 
 /* ═══════════ 8: острівець ═══════════ */
 
-test("0.42: острівець: «+» нема; лічильник — окрема кнопка панелі «Агент»; пігулка не відкриває панель, а озброює приціл", async () => {
+test("B2a: острівець: «+» й окремого лічильника нема; пілюля «Агент» відкриває й закриває агента, приціл лише на C / G / ⌘K і пілюлю не натискає", async () => {
   const { page } = await openTeam();
   await page.waitForSelector(COUNTER);
   assert.equal(await page.locator('[data-island="add"]').count(), 0, "кнопка «+» лишилась");
-  const counter = page.locator(COUNTER).first(), pill = page.locator(PILL).first();
-  assert.equal(await counter.getAttribute("data-act"), "agent");
-  assert.equal(await counter.getAttribute("aria-label"), await T(page, "agPanel"));
-  assert.equal(await pill.getAttribute("data-act"), "askagent");
-  assert.equal(await counter.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator(".ds-island__counter, #hud [data-island=\"count\"]").count(), 0, "окремий лічильник лишився");
+  const pill = page.locator(COUNTER).first();
+  assert.equal(await pill.getAttribute("data-act"), "agent");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').count(), 0, "приціл на пілюлі лишився");
+  assert.equal(await pill.getAttribute("aria-pressed"), "false");
   assert.equal(await agentShown(page), false);
-  /* Лічильник відкриває й закриває панель «Агент», приціл не чіпає. */
-  await counter.click();
+  /* Пілюля відкриває й закриває агента (місце — панель, засіяне набором), приціл не чіпає. */
+  await pill.click();
   await page.waitForSelector("#agent-panel:not([hidden])");
   await pressed(page, COUNTER, true);
-  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "лічильник озброїв приціл");
-  assert.equal(await pill.getAttribute("aria-pressed"), "false", "пігулка притиснута панеллю (а не прицілом)");
-  await counter.click();
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "пілюля озброїла приціл");
+  await pill.click();
   await pressed(page, COUNTER, false);
-  assert.equal(await agentShown(page), false, "другий клік по лічильнику не закрив панель");
-  /* Пігулка: панель не відкриває, озброює приціл; повторний клік знімає. */
-  await pill.click();
+  assert.equal(await agentShown(page), false, "другий клік по пілюлі не закрив агента");
+  /* Приціл: G озброює без панелей, пілюля лишається не натиснутою; повторне G знімає. */
+  await focusShell(page);
+  await page.keyboard.press("g");
   await waitAim(page, true);
-  await pressed(page, PILL, true);
-  assert.equal(await agentShown(page), false, "пігулка відкрила панель «Агент»");
-  assert.equal(await counter.getAttribute("aria-pressed"), "false");
+  await pressed(page, COUNTER, false);
+  assert.equal(await agentShown(page), false, "приціл відкрив агента");
   assert.equal(await frameLayer(page), true);
-  await pill.click();
+  await page.keyboard.press("g");
   await waitAim(page, false);
-  await pressed(page, PILL, false);
   assert.equal(await agentShown(page), false);
   assert.deepEqual(page.__errors, []);
   await page.close();

@@ -287,8 +287,6 @@ function islandCases() {
     { component: "island", variant: "shimmer", state: "waiting", html: isl("shimmer-waiting", "waiting", SHIMMER) },
     /* «Зовні»: число — нейтральний торець самої пігулки, не кнопка; вся капсула — одна кнопка */
     ...["rest", "hover", "focus"].map((state) => ({ component: "island", variant: "tally", state, html: pillAt(isl(`tally-${state}`, "working", { add: undefined, count: TALLY }), state) })),
-    /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */
-    { component: "island", variant: "counter", state: "open", html: isl("counter", "idle", { add: undefined, pressed: true, count: { text: 3, tone: "warn" }, counter: { label: "Agent panel", pressed: true } }) },
   ];
 }
 

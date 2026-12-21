@@ -45,10 +45,10 @@ test("вид default — без primary; без числа — лише ікон
   assert.match(raw, /aria-label="&lt;b&gt;" data-tip="&lt;t&gt;">.*&lt;3&gt;/);
 });
 
-test("перевірки входу: невідомий вид, нема назви, торець разом із «+», лічильником чи бейджем — помилка (число несе сам торець)", () => {
+test("перевірки входу: невідомий вид, нема назви, торець разом із «+» чи бейджем — помилка (число несе сам торець)", () => {
   assert.throws(() => islandHTML({ agent: agent("idle", { send: { ...SEND, kind: "ghost" } }) }), RangeError);
   assert.throws(() => islandHTML({ agent: agent("idle", { send: { text: 1 } }) }), /label/);
-  for (const other of [{ add: { label: "Ask" } }, { counter: { label: "Panel" } }, { count: { text: 1 } }]) {
+  for (const other of [{ add: { label: "Ask" } }, { count: { text: 1 } }]) {
     assert.throws(() => islandHTML({ agent: agent("idle", { send: SEND, ...other }) }), /count itself/, Object.keys(other)[0]);
   }
 });

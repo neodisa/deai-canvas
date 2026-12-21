@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { VIEW, stop, waitBarReady, quietAgentsOffer } from "./_spaces-kit.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { seedPanelPlace } from "./_island-pill.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 /**
@@ -23,7 +24,7 @@ export function FAKE(scenario) {
   return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, scenario], { encoding: "utf8" }).trim();
 }
 export const MOCKUP = (p) => `<!doctype html><html><body><h1>${p}</h1></body></html>`;
-export const COUNTER = ".ds-island__counter";
+export const COUNTER = '#hud [data-island="agent"][data-act="agent"]';
 export const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 export const P = "#agent-panel";
 
@@ -38,6 +39,7 @@ export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env
   assert.ok(path.resolve(server.deaiHome).startsWith(path.resolve(tmpdir())) || path.resolve(server.deaiHome).startsWith("/private" + path.resolve(tmpdir())), "DEAI_HOME ізольований у тимчасовій теці");
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
+  await seedPanelPlace(context);                    // B2a: старі сценарії відкривають панель (композер над острівцем — окремі тести)
   if (quiet) await quietAgentsOffer(context);       // `quiet: false` — як відкривають сторінку старі тести (тест 14)
   const page = await context.newPage();
   page.__errors = [];

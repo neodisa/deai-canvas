@@ -26,9 +26,11 @@ import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { armAim } from "./_island-pill.mjs";
 
 import { chromium } from "playwright";
 
+import { seedPanelPlace } from "./_island-pill.mjs";
 import { startServer } from "./fixture.mjs";
 import { startMemo } from "./_memo.mjs";
 import { ANCHOR, t45Task } from "./_t45-fixture.mjs";
@@ -99,6 +101,7 @@ async function boot(t, { tasks = ["fixture"], enable = true, twoIt = false } = {
   }
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
+  await seedPanelPlace(context);
   const outside = [];
   context.on("request", (r) => { if (!isLocal(r.url()) && new URL(r.url()).hostname !== CDN) outside.push(r.url()); });
   await context.route((u) => !isLocal(u.href), (route) => (new URL(route.request().url()).hostname === CDN
@@ -120,7 +123,7 @@ const SHADOW = "document.querySelector('[data-comment-layer]').shadowRoot";
 /** Оболонку відкрито, рамка підняла шар коментатора (і він готовий до режиму хоста). */
 async function openShell(env, { team = true } = {}) {
   await env.page.goto(`${env.url}/app/`);
-  await env.page.waitForSelector(team ? '#hud [data-act="comments"]' : '#hud [data-act="askagent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
+  await env.page.waitForSelector(team ? '#hud [data-act="comments"]' : '#hud [data-island="agent"][data-act="agent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
   const frame = await frameOf(env.page);
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   return frame;
@@ -239,7 +242,7 @@ test("1 (0.42): C — одноразовий приціл без панелі; �
   assert.equal(await aim(), false, "після надсилання приціл не повернувся сам");
 
   /* Пігулка «Агент» (G) — новий приціл; вибір «Коментарі» не памʼятається: форма знову «Агент». */
-  await page.click('#hud [data-act="askagent"]');
+  await armAim(page);
   await until(aim, "пігулка озброїла приціл");
   assert.equal(await page.evaluate(() => document.getElementById("agent-panel").hidden), true, "пігулка відкрила панель «Агент»");
   await frame.click(".card:nth-child(2) h2");
@@ -735,7 +738,7 @@ test("15: БЕЗ команди (модуль не заведений) відп�
   assert.deepEqual(await keysOf(page, "dc-seen:"), [], "відкриття панелі створило головний маркер без команди");
 
   await page.reload();
-  await page.waitForSelector('#hud [data-act="askagent"]');
+  await page.waitForSelector('#hud [data-island="agent"][data-act="agent"]');
   await until(async () => (await agentKeys(page)).includes("pin:loc-1"), "знімок після перезавантаження оброблено (пін агента в «Агенті»)");
   assert.equal(await noticeN(), 0, "тост про вже бачену відповідь");
   const again = localList(env);

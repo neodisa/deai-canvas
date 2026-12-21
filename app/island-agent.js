@@ -72,24 +72,28 @@ export function freshRecent(recent, at, now, windowMs = RECENT_FRESH_MS) {
 }
 
 /**
- * Модель `agent` для `islandHTML` / `setIslandAgent` (0.42, коментар без режиму): пігулка — приціл на один коментар агенту
- * (`askagent`; натиснута, поки `aim`), лічильник поруч — окрема кнопка панелі «Агент» (`agent`; натиснута, поки `panel`). «+» нема.
- * Лічильник: бурштиновий — чекають відповіді, інакше нейтральний — відкриті; нічого — «0» (кнопка лишається, панель відкривається завжди).
- * Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки. `attrs` — дії делегації `#hud`: їх ставить ДС.
+ * Модель `agent` для `islandHTML` / `setIslandAgent` (рішення 07.12, правило 4): пігулка відкриває й закриває АГЕНТА там, де він відкривався востаннє
+ * (`data-act="agent"`; натиснута, поки він відкритий — і в панелі, і композером над острівцем). Підказка називає місце, її ж текст — `aria-description`:
+ * «Відкрити агента над острівцем» / «… в панелі» / «Закрити агента». Окремої кнопки-лічильника й прицілу на пігулці більше нема (приціл — C, G, ⌘K).
+ * Число живе в одному місці: торець «↑ N» (`send`, лише «Тут» — його дає `capOf(islandSendModel(...))`) або, де торця нема, нейтральне число в самій пігулці
+ * (`count`, мітка «чекають: N» іде в назву пігулки; нуль — нічого). Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки.
  * Чипи лише в `done`. Жива область: у спокої — назва, інакше «назва: слово».
  */
-export function islandAgentModel({ state, t, intro = false, aim = false, panel = false, awaiting = 0, open = 0, alert = false, chips = [] }) {
+export function islandAgentModel({ state, t, intro = false, open = false, place = "panel", send = null, count = 0, alert = false, chips = [] }) {
   const words = islandWords(t);
   const name = t("agTitle");
-  return {
+  const tip = open ? t("islAgentClose") : place === "island" ? t("islAgentOpenAbove") : t("islAgentOpenPanel");
+  const n = Math.max(0, Math.trunc(Number(count)) || 0);
+  const out = {
     state, words, name,
     live: state === "idle" ? name : `${name}: ${words[state]}`,
-    key: "island", intro: !!intro, pressed: !!aim, attrs: 'data-act="askagent" data-val="local"',
-    count: awaiting > 0 ? { text: awaiting, tone: "warn" } : { text: open > 0 ? open : 0, tone: "neutral" },
-    counter: { label: t("agPanel"), pressed: !!panel, attrs: 'data-act="agent"' },
+    key: "island", intro: !!intro, pressed: !!open, attrs: 'data-act="agent"', tip, description: tip,
     alert: alert ? t("agNoticed") : null,
     chips: state === "done" ? chips : [], chipsLabel: t("islChanged"),
   };
+  if (send) out.send = send;
+  else if (n > 0) out.count = { text: n, cap: true, label: t("islCountWaiting", n) };
+  return out;
 }
 
 /**

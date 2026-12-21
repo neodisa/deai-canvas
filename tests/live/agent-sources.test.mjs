@@ -25,8 +25,8 @@ const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
   { id: "b", page: "poshuk", pos: { col: 2, row: 0 } }, { id: "e", kind: "end", pos: { col: 3, row: 0 } }],
   edges: [{ from: "s", to: "a" }, { from: "a", to: "b", label: "Пошук" }, { from: "b", to: "e" }], path: ["s", "a", "b", "e"] }] };
 
-/* 0.42: панель «Агент» відкриває окрема кнопка-лічильник поруч із пігулкою (`data-act="agent"`; пігулка `askagent` — приціл). Число — просто бейдж усередині. */
-const PILL = '#hud [data-island="count"][data-act="agent"]';
+/* B2a: панель «Агент» відкриває пілюля острівця (`data-act="agent"`; пігулка `askagent` — приціл). Число — просто бейдж усередині. */
+const PILL = '#hud [data-island="agent"][data-act="agent"]';
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const SEED = (text = "Підписка") => ({ page: "holovna", target: "[data-testid=subscribe]", text });
@@ -63,8 +63,8 @@ test("1: пін, поставлений у «Макеті» (G — приціл)
   const c = await waitComment(page, /Кнопка мала/);
   assert.equal(c._aud ?? "local", "local", "канал фікстури локальний: пін агента");
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1);
-  assert.equal((await page.locator(`${PILL} .ds-badge:not(.ds-badge--warn)`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
-  await pillClick(page);                                                  // 0.42: панель відкриває лічильник
+  assert.equal((await page.locator(`${PILL} .ds-island__tally`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
+  await pillClick(page);                                                  // 0.42: панель відкриває пілюля
   const card = page.locator('#agent-panel .ag-it[data-src="pin"]');
   assert.equal(await card.count(), 1);
   assert.match(await card.first().innerText(), /Кнопка мала/);
@@ -119,8 +119,8 @@ test("3: відповідь агента на пін → картка awaiting, 
   await writeLocal(rows);
   await page.reload();
   await page.waitForSelector("#flow-root .fv-node");
-  await page.waitForSelector(`${PILL} .ds-badge--warn`);
-  assert.equal((await page.locator(`${PILL} .ds-badge--warn`).textContent()).trim(), "1");
+  await page.waitForSelector(`${PILL} .ds-island__tally`);
+  assert.equal((await page.locator(`${PILL} .ds-island__tally`).textContent()).trim(), "1");
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
   assert.equal(await card.count(), 1);
@@ -243,7 +243,7 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   const s = await srcs(page);
   const total = s.flow + s.pin + s.team + s.tuner;
   assert.ok(total >= 2, JSON.stringify(s));
-  assert.equal(Number((await page.locator(`${PILL} .ds-badge:not(.ds-badge--warn), ${PILL} .ds-badge--warn`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
+  assert.equal(Number((await page.locator(`${PILL} .ds-island__tally`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
   await pillClick(page);
   assert.equal(await page.locator("#agent-panel .ag-it").count(), total);
   await post("/api/tuner", { action: "clear" });
@@ -251,7 +251,7 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   await page.close();
 });
 
-test("10: G у «Макеті»: пін, поставлений після G (приціл «Запитати агента»), зʼявляється карткою pin у #agent-panel (панель відкриває лічильник; «Коментарі» не відкриваються)", async () => {
+test("10: G у «Макеті»: пін, поставлений після G (приціл «Запитати агента»), зʼявляється карткою pin у #agent-panel (панель відкриває пілюля; «Коментарі» не відкриваються)", async () => {
   resetComments();
   const { page } = await openMockupMode();
   await page.keyboard.press("g");

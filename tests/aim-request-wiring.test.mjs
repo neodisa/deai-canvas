@@ -111,9 +111,9 @@ test("M-1: «живий» запит — це запит свого ключа: 
   assert.match(sh, /aimReq && !aimReqLive\(\)/, "запит чужого ключа скидається при перемальовці");
 });
 
-test("M-1: острівець, пігулка агента й «+» малюються з aimShown(), а не з голого cmtAim", () => {
+test("M-1: острівець і «+» малюються з aimShown(), а не з голого cmtAim; пігулка прицілу не несе (B2a)", () => {
   assert.match(fn("paintIsland"), /aim: aimShown\(\)\.aim,/);
-  assert.match(fn("paintIslandAgent"), /aim: aimShown\(\)\.aim,/);
+  assert.doesNotMatch(fn("paintIslandAgent"), /aim: (?:aimShown|cmtAim)/, "B2a: пігулка відкриває агента й прицілу не показує; приціл показують острівець, «+» і Esc");
   assert.match(fn("paintCmtAdd"), /addPressed\(aimShown\(\)\)/);
   assert.match(fn("paintComments"), /addPressed\(aimShown\(\)\)/);
   assert.match(fn("paintComments"), /cmtTool = cmtAim && !homeOpen/, "режими коментатора — лише коли шар справді озброєний");

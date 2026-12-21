@@ -28,7 +28,7 @@ test("1: перезавантаження під контролем service work
   await page.reload();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 });   // після першого перезавантаження worker уже керує сторінкою
   await page.reload();
-  await page.waitForSelector(".ds-island__counter", { timeout: 15000 });
+  await page.waitForSelector('#hud [data-island="agent"][data-act="agent"]', { timeout: 15000 });
   assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true, "навігацію веде worker");
   assert.deepEqual(await probe(page), { meta: true, status: 200 }, "перезавантаження під worker");
   const viaFetch = await page.evaluate(async () => (await (await fetch("/app/", { cache: "no-store" })).text()).includes('name="deai-ui"'));

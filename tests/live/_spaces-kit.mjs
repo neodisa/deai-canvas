@@ -29,6 +29,8 @@ export const quietAgentsOffer = (target) => {
   return (target.context ? target.context() : target).addInitScript((v) => {
     const get = Storage.prototype.getItem;
     Storage.prototype.getItem = function (k) { return String(k).startsWith("dc-agents-offer:") ? v : get.call(this, k); };
+    /* B2a: перше відкриття агента — композер над острівцем; старі сценарії відкривають панель, тож місце «в панелі» лежить у сховищі, поки тест його сам не змінить. */
+    try { if (get.call(localStorage, "dc-agent-place") === null) localStorage.setItem("dc-agent-place", "panel"); } catch { /* пісочниця */ }
   }, version);
 };
 

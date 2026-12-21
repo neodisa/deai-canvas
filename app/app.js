@@ -203,6 +203,8 @@ histEl.setAttribute('aria-label', t('iterHistoryPal'));
    «побитий ≠ порожній»: помилка читання лишається в `editsError`, а не стає порожнім списком. */
 const agentEl = document.getElementById('agent-panel');
 let agentOpen = false;
+/** Де агент відкривається (B2a, задача 3): композера над острівцем ще нема, тож завжди панель; задача 5 читає місце зі сховища (`agent-place.js`). */
+const agentPlaceNow = () => 'panel';
 const agentUi = newUiState();
 /* Панель «Агент» — колонка з двох ПОСТІЙНИХ дітей (створені в `index.html`, їх ніхто не перебудовує): `.ag-cards` — єдина ціль `renderAgentPanel`,
    `bindAgentPanel` і `disposeAgentPanel` (вони переписують `innerHTML`); `.agc-host` — чат і композер режиму «Тут». */
@@ -1552,8 +1554,9 @@ function paintIslandAgent() {
   islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
-  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, aim: aimShown().aim, panel: agentOpen,
-    awaiting: sum.awaiting, open: sum.open, alert: sum.redDot, chips });
+  /* Число — один раз, у пілюлі (правило 2): відкриті елементи агента, ті, що чекають відповіді, — першими (як рахував лічильник до B2a). Торець «↑ N» над пачкою додає задача 6. */
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen, place: agentPlaceNow(),
+    count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, chips });
   const key = JSON.stringify(agent);
   if (key === islandAgentKey) return;
   islandAgentKey = key;
@@ -4605,7 +4608,7 @@ const BAR_ACTIONS = {
     setCommentsOpen(!cmtOpen);
   },
   /* 0.42: C, G, пігулка «Агент» острівця, ⌘K — приціл на один коментар (адресат — у полі). */
-  askagent: (v) => { toggleAim(v === 'local' ? 'local' : undefined); },   // пігулка «Агент» шле `data-val="local"`; C/G/⌘K — без аргументу
+  askagent: (v) => { toggleAim(v === 'local' ? 'local' : undefined); },   // B2a: пілюля «Агент» прицілу не несе (`data-act="agent"`); C/G/⌘K — без аргументу, `local` лишився для сумісності
   cmtadd: () => { toggleAim('project'); },                                   // «+» у шапці панелі «Коментарі»: приціл на один коментар для команди
   /* flow-2c: П Т-В11 — «▶ Пройти» (кнопка заголовка й ⌘K). */
   walk: () => { walkStart(); },

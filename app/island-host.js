@@ -1,7 +1,7 @@
 /**
  * Острівець застосунку: DOM-обгортка над `islandHTML` / `setIslandAgent` (спека компонентів 8.1). Будується РАЗ при старті;
  * далі міняється лише на місці — жива область не перестворюється, інакше оголошувалась би щоразу. Інструменти (`island.js`)
- * живуть у `#isl-tools` усередині `.ds-island__tools`. Дії делегації `#hud` (`data-act="agent"` / `"askagent"`) ставить сама
+ * живуть у `#isl-tools` усередині `.ds-island__tools`. Дії делегації `#hud` (`data-act="agent"` / `"agentcap"`) ставить сама
  * ДС з моделі (`agent.attrs`, `agent.add.attrs`, острівець 2c).
  */
 import { attachIsland, islandHTML, setIslandAgent } from "./ds-island.js";
@@ -18,7 +18,7 @@ export function mountIsland(host, agent) {
 }
 
 /** Ключ статичних частин капсули: їх `setIslandAgent` не оновлює (резерв ширини, назва групи, підказки, «+», назва лічильника), тож зміна мови вимагає перебудови. */
-export const staticKey = (agent) => JSON.stringify([agent.name, agent.add?.label ?? null, agent.counter?.label ?? null, Object.values(agent.words), !!agent.shimmer]);
+export const staticKey = (agent) => JSON.stringify([agent.name, agent.add?.label ?? null, Object.values(agent.words), !!agent.shimmer]);
 
 /** Перебудувати острівець, якщо змінилась мова (статичні частини застаріли). Вузол інструментів лишається ТИМ САМИМ, лише
  *  переїжджає в нову розмітку: на нього тримає посилання `app.js`. Повертає `true`, якщо перебудовано. */

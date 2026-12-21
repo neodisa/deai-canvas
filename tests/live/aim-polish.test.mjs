@@ -29,7 +29,7 @@ const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const COMPOSE = "[data-comment-layer] .compose";
 const SUB = "[data-testid=subscribe]";
-const PILL = ".ds-island__pill";
+import { aimOn } from "./_island-pill.mjs";
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
 const waitAim = (page, want) => page.waitForFunction((w) => window.__dcCmtAim() === w, want, { timeout: 8000 });
 const pickOf = (frame) => frame.locator(`${COMPOSE} .caud .caud-b[aria-pressed="true"]`).getAttribute("data-pick");
@@ -147,7 +147,7 @@ test("4: «+» у панелі — приціл команди на один к�
   await page.close();
 });
 
-test("5: стартовий адресат — C/G/⌥ за панеллю, пігулка — агент, «+» перемикає, а не знімає", async () => {
+test("5: стартовий адресат — C/G/⌥ за панеллю", async () => {
   const { page, frame } = await openTeam();
   // панель закрита → агент
   await openForm(page, frame, "c");
@@ -170,22 +170,8 @@ test("5: стартовий адресат — C/G/⌥ за панеллю, пі
   assert.equal(await pickOf(frame), "project", "⌥-клік при відкритій панелі — команда");
   await frame.locator(`${COMPOSE} textarea`).press("Escape");
   await frame.locator(COMPOSE).waitFor({ state: "detached" });
-  // пігулка «Агент» — агент, навіть при відкритій панелі
-  await page.click(PILL);
-  await waitAim(page, true);
-  await frame.locator(SUB).click();
-  await frame.locator(COMPOSE).waitFor({ timeout: 8000 });
-  assert.equal(await pickOf(frame), "local", "пігулка — агент");
-  await frame.locator(`${COMPOSE} textarea`).press("Escape");
-  await frame.locator(COMPOSE).waitFor({ state: "detached" });
-  // «+» при ввімкненому прицілі агента — перемикає на команду
-  await page.click(PILL); await waitAim(page, true);
-  await page.click('#cmt-panel [data-act="cmtadd"]');
-  await waitAim(page, true);
-  assert.equal(await page.locator('#cmt-panel [data-act="cmtadd"]').getAttribute("aria-pressed"), "true");
-  await frame.locator(SUB).click();
-  await frame.locator(COMPOSE).waitFor({ timeout: 8000 });
-  assert.equal(await pickOf(frame), "project");
+  /* B2a: пігулка прицілу більше не несе (вона відкриває агента), тож двох кроків — «пігулка — агент при відкритій панелі» та «+ при прицілі агента перемикає на команду» — тут більше нема:
+     агентський приціл над відкритою панеллю повертається з групою «Коментарі» (B2b), а правило «інший адресат замінює» тримають юніт-тести `aim-request` і живий тест 9 нижче. */
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -248,7 +234,9 @@ const holdConfig = async (page) => {
   return release;
 };
 const pending = (page) => page.evaluate(() => window.__dcAimPending());
-const pillOn = (page) => page.locator(PILL).getAttribute("aria-pressed");
+/* Показаний приціл (запит, що чекає шар, або справжній): пілюлю, що його малювала, B2a забрала (`aimShown()` читають острівець, «+» й Esc); тесту потрібне те саме читання. */
+const pillOn = async (page) => String((await pending(page)) !== null || (await aimOn(page)));
+const aimShownOff = (page, timeout) => page.waitForFunction(() => window.__dcAimPending() === null && window.__dcCmtAim() === false, null, { timeout });
 /** Таймер і опитування очікування (AR-1): обидва стоять, поки запит чекає, і обидва знято, коли він кінчився (взято, скасовано, прострочено, чужий вид/задача). */
 const timersOf = (page) => page.evaluate(() => window.__dcAimTimers());
 const timersOn = async (page, msg) => { const t = await timersOf(page); assert.ok(t.timer > 0 && t.watch > 0, `${msg}: ${JSON.stringify(t)}`); };
@@ -312,13 +300,15 @@ test("8: те саме натискання вдруге скасовує зап
 
 test("9: інший адресат замінює запит: C, потім «+» — приціл команди, а не нічого", async () => {
   const { page } = await openTeam();
-  await page.click('[data-act="comments"]');
-  await page.locator("#cmt-panel").waitFor();
   const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("c");                                    // панель закрита — агент
+  assert.deepEqual(await pending(page), { aim: true, aud: "local" });
+  await page.click('[data-act="comments"]');                         // панель не залежить від прицілу й запиту не скасовує
+  await page.locator("#cmt-panel").waitFor();
   const add = page.locator('#cmt-panel .cmt-top [data-act="cmtadd"]');
-  await page.click(PILL);
   assert.equal(await pillOn(page), "true");
-  assert.equal(await add.getAttribute("aria-pressed"), "false");
+  assert.equal(await add.getAttribute("aria-pressed"), "false", "«+» адресата-агента не тисне");
   await add.click();
   assert.deepEqual(await pending(page), { aim: true, aud: "project" });
   assert.equal(await add.getAttribute("aria-pressed"), "true", "«+» натиснута одразу");
@@ -373,7 +363,7 @@ test("11: запит належить задачі: зміна задачі йо
   await page.waitForSelector(`${tab("tb")}[aria-current="page"]`, { timeout: 15000 });
   await page.waitForFunction(() => { const t = window.__dcAimTimers(); return t.timer === 0 && t.watch === 0; }, null, { timeout: 8000 });   // опитування саме скинуло запит чужої задачі й зняло обидва
   assert.equal(await pending(page), null);
-  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "false", PILL, { timeout: 8000 });
+  await aimShownOff(page, 8000);
   assert.equal(await pillOn(page), "false", "приціл не переходить у нову задачу, навіть очікуваний");
   release();
   await page.waitForTimeout(800);
@@ -390,7 +380,7 @@ test("12: шар так і не прийшов — кнопка повертає
   assert.equal(await pillOn(page), "true");
   await timersOn(page, "до кінця строку таймер і опитування стоять");
   await page.waitForFunction(() => { const t = window.__dcAimTimers(); return t.timer === 0 && t.watch === 0; }, null, { timeout: 4000 });   // їх знімає сам кінець очікування
-  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "false", PILL, { timeout: 4000 });
+  await aimShownOff(page, 4000);
   assert.equal(await pending(page), null);
   assert.equal(await pillOn(page), "false", "кнопку повернув таймер, а не ready");
   release();

@@ -29,10 +29,10 @@ const act = (key) => {
   return src.slice(i, src.indexOf("\n  /*", i));
 };
 
-test("0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()", () => {
+test("0.42: toggleAim і aimOff є; C/G/⌘K — `BAR_ACTIONS.askagent` → toggleAim()", () => {
   assert.match(src, /^function toggleAim\(aud, \{ fromReady = false \} = \{\}\) \{/m);
   assert.match(src, /^function aimOff\(\) \{/m);
-  assert.match(act("askagent"), /askagent: \(v\) => \{ toggleAim\(v === 'local' \? 'local' : undefined\); \},/, "пігулка шле data-val=local, решта — без адресата");
+  assert.match(act("askagent"), /askagent: \(v\) => \{ toggleAim\(v === 'local' \? 'local' : undefined\); \},/, "`data-val=local` лишився для сумісності, решта — без адресата");
   assert.match(act("cmtadd"), /cmtadd: \(\) => \{ toggleAim\('project'\); \},/, "«+» у панелі — приціл команди");
   const t = fn("toggleAim");
   assert.match(t, /L\.setCommentMode\(on, on \? want : undefined\)/);
@@ -81,9 +81,10 @@ test("0.42: приціл знімається на екрані «Задачі»
   assert.match(fn("cmtViewSwitch"), /cmtAim = false; cmtAimAud = null; cmtTool = null;/, "перемикання виду — теж");
 });
 
-test("0.42: острівець: пігулка — приціл (aim), лічильник — панель «Агент» (panel); режими — за cmtAim; «+» нема", () => {
+test("B2a: острівець: пігулка — агент (open), приціл лише C, G, ⌘K; режими — за cmtAim; «+» нема", () => {
   const pa = fn("paintIslandAgent");
-  assert.match(pa, /aim: aimShown\(\)\.aim, panel: agentOpen,/);
+  assert.match(pa, /open: agentOpen, place: agentPlaceNow\(\),/);
+  assert.doesNotMatch(pa, /aim: (?:cmtAim|aimShown)|panel: agentOpen/, "пігулка більше не знає про приціл");
   assert.doesNotMatch(pa, /addPressed|gArmed/);
   assert.match(fn("paintIsland"), /aim: aimShown\(\)\.aim,/);
   assert.match(fn("paintComments"), /cmtTool = cmtAim && !homeOpen \? readTool\(cmtLayer\(\)\) : null;/);

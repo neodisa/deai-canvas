@@ -1,5 +1,5 @@
 /* Острівець, етап B1: число «Зовні» — нейтральний торець ПІГУЛКИ (`agent.count.cap`): розмітка, назва з числом, перевірки входу, CSS, вітрина.
-   Бейдж і окремий лічильник (`agent.counter`, 0.42) лишаються як були — їх прибирає B2. */
+   Бейдж у пігулці без `cap` лишається; окремого лічильника (`agent.counter`, 0.42) після B2a нема. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -30,9 +30,8 @@ test("назва пігулки несе число: «Агент: Працює,
   assert.equal(label(agent("working", { count: { text: 2, tone: "warn" } })), "Agent: Working", "бейдж без `cap` у назву, як і було, не йде");
 });
 
-test("перевірки входу: торець-число без назви чи разом із окремим лічильником — помилка; текст екранується", () => {
+test("перевірки входу: торець-число без назви — помилка; текст екранується", () => {
   assert.throws(() => islandHTML({ agent: agent("idle", { count: { text: 1, cap: true } }) }), /label/);
-  assert.throws(() => islandHTML({ agent: agent("idle", { count: CAP, counter: { label: "Panel" } }) }), /no separate counter/);
   assert.doesNotMatch(islandHTML({ agent: agent("idle", { count: { text: "<b>", cap: true, label: "<i>" } }) }), /<(b|i)>/);
 });
 

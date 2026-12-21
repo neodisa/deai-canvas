@@ -47,7 +47,7 @@ const BTN = "#flow-head #walkbtn";
 const WALK = ".fv-walk";
 const LOCK_WALK = "#flow-root .fv-lock-walk";
 const aim = (page) => page.evaluate(() => window.__dcCmtAim());   // 0.42: приціл коментування (раніше `__dcPinAud`)
-const COUNTER = '#hud [data-island="count"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
+const COUNTER = '#hud [data-island="agent"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
 const sel = (page) => page.evaluate(() => window.__dcFvSelection());
 const bar = (page) => page.locator(WALK).textContent();
 const walkGone = (page) => page.waitForFunction(() => !document.querySelector(".fv-walk") && !document.querySelector("#flow-root .fv-lock-walk"));

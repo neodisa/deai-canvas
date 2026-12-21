@@ -2950,8 +2950,8 @@ Expected: `# tests 143`, `# pass 143`, `# fail 0`, and no `not ok`.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b1-mut"
-python3 -B "$MUT/mutate.py" --anchors tally-not-rendered tally-label-not-in-name tally-label-optional tally-with-counter-allowed tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding sync-count-always-rewrites sync-count-text-not-updated
-python3 -B "$MUT/mutate.py" tally-not-rendered tally-label-not-in-name tally-label-optional tally-with-counter-allowed tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding sync-count-always-rewrites sync-count-text-not-updated
+python3 -B "$MUT/mutate.py" --anchors tally-not-rendered tally-label-not-in-name tally-label-optional tally-count-box-lost tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding sync-count-always-rewrites sync-count-text-not-updated
+python3 -B "$MUT/mutate.py" tally-not-rendered tally-label-not-in-name tally-label-optional tally-count-box-lost tally-rebuilt-on-update tally-sync-bypassed css-tally-colour css-tally-no-stretch css-tally-pill-padding sync-count-always-rewrites sync-count-text-not-updated
 ```
 
 Expected: `rows: 11, bad anchors: 0`, then every line `killed` and `rows: 11, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an investigation, not a kill.
@@ -6716,7 +6716,7 @@ _ROWS = [
     ('send-tip-default-lost', 'app/ds-island.js', 'tip: send.tip ?? send.label', 'tip: send.tip ?? ""', U('ds-island-send')),
     ('send-icon-default-wrong', 'app/ds-island.js', 'icon: send.icon ?? "up"', 'icon: send.icon ?? "plus"', U('ds-island-send')),
     ('send-pressed-always', 'app/ds-island.js', 'pressed: send.pressed == null ? null : !!send.pressed', 'pressed: !!send.pressed', U('ds-island-send')),
-    ('send-allows-add-or-count', 'app/ds-island.js', 'if (agent.add || agent.counter || agent.count) throw new Error("island send carries the count itself: no add, counter or count");', '', U('ds-island-send')),
+    ('send-allows-add-or-count', 'app/ds-island.js', 'if (agent.add || agent.count) throw new Error("island send carries the count itself: no add or count");', '', U('ds-island-send')),
     ('send-cap-attr-lost', 'app/ds-island.js', '${agent.send ? \' data-cap="send"\' : ""}', '', U('ds-island-send')),
     ('send-sync-not-called', 'app/ds-island.js', '  syncSend(island, agent);\n', '', U('ds-island-send')),
     ('send-focus-lost-on-removal', 'app/ds-island.js', 'if (cur.contains(cur.ownerDocument.activeElement)) group.querySelector(".ds-island__pill").focus({ preventScroll: true });', '', U('ds-island-send', 'ds-island-review')),
@@ -6760,9 +6760,9 @@ _ROWS = [
     ('tally-not-rendered', 'app/ds-island.js', 'count.cap ? `<span class="ds-island__tally">', 'false ? `<span class="ds-island__tally">', U('ds-island-tally')),
     ('tally-label-not-in-name', 'app/ds-island.js', '(agent.count?.cap ? `, ${agent.count.label}` : "")', '""', U('ds-island-tally')),
     ('tally-label-optional', 'app/ds-island.js', 'if (!agent.count.label) throw new Error("island count cap needs a label (it joins the accessible name of the pill)");', '', U('ds-island-tally')),
-    ('tally-with-counter-allowed', 'app/ds-island.js', 'if (agent.counter) throw new Error("island count cap lives in the pill: no separate counter");', '', U('ds-island-tally')),
+    ('tally-count-box-lost', 'app/ds-island.js', '<span class="ds-island__count">${countHTML(agent.count)}</span>', '', U('ds-island-tally')),
     ('tally-rebuilt-on-update', 'app/ds-island.js', 'if (count?.cap && tally) { if (tally.textContent !== String(count.text)) tally.textContent = String(count.text); return; }', '', U('ds-island-tally')),
-    ('tally-sync-bypassed', 'app/ds-island.js', 'else syncCount(pill.querySelector(".ds-island__count"), agent.count);', 'else pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);', U('ds-island-tally', 'ds-island')),
+    ('tally-sync-bypassed', 'app/ds-island.js', 'syncCount(pill.querySelector(".ds-island__count"), agent.count);', 'pill.querySelector(".ds-island__count").innerHTML = countHTML(agent.count);', U('ds-island-tally', 'ds-island')),
     ('css-tally-colour', 'app/ds.css', 'background:var(--ds-press);box-shadow:inset 1px 0 0 var(--ds-line-2);font-variant-numeric:tabular-nums}', 'background:var(--ds-accent);box-shadow:inset 1px 0 0 var(--ds-line-2);font-variant-numeric:tabular-nums}', U('ds-island-tally')),
     ('css-tally-no-stretch', 'app/ds.css', 'align-self:stretch;margin-left', 'margin-left', U('ds-island-tally')),
     ('css-tally-pill-padding', 'app/ds.css', '.ds-island__pill:has(>.ds-island__count>.ds-island__tally){padding-right:0}', '.ds-island__pill:has(>.ds-island__count>.ds-island__tally){padding-right:var(--ds-g-3)}', U('ds-island-tally')),
@@ -7128,7 +7128,7 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `send-tip-default-lost` | `app/ds-island.js` | `tip: send.tip ?? send.label` | `ds-island-send.test.mjs` |
 | `send-icon-default-wrong` | `app/ds-island.js` | `icon: send.icon ?? "up"` | `ds-island-send.test.mjs` |
 | `send-pressed-always` | `app/ds-island.js` | `pressed: send.pressed == null ? null : !!send.pressed` | `ds-island-send.test.mjs` |
-| `send-allows-add-or-count` | `app/ds-island.js` | `if (agent.add ¦¦ agent.counter ¦¦ agent.count) throw new Error("isl...` | `ds-island-send.test.mjs` |
+| `send-allows-add-or-count` | `app/ds-island.js` | `if (agent.add \|\| agent.count) throw new Error("island send carrie...` | `ds-island-send.test.mjs` |
 | `send-cap-attr-lost` | `app/ds-island.js` | `${agent.send ? ' data-cap="send"' : ""}` | `ds-island-send.test.mjs` |
 | `send-sync-not-called` | `app/ds-island.js` | `  syncSend(island, agent);⏎` | `ds-island-send.test.mjs` |
 | `send-focus-lost-on-removal` | `app/ds-island.js` | `if (cur.contains(cur.ownerDocument.activeElement)) group.querySelec...` | `ds-island-send.test.mjs`, `ds-island-review.test.mjs` |
@@ -7171,9 +7171,9 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `tally-not-rendered` | `app/ds-island.js` | `count.cap ? '<span class="ds-island__tally">` | `ds-island-tally.test.mjs` |
 | `tally-label-not-in-name` | `app/ds-island.js` | `(agent.count?.cap ? ', ${agent.count.label}' : "")` | `ds-island-tally.test.mjs` |
 | `tally-label-optional` | `app/ds-island.js` | `if (!agent.count.label) throw new Error("island count cap needs a l...` | `ds-island-tally.test.mjs` |
-| `tally-with-counter-allowed` | `app/ds-island.js` | `if (agent.counter) throw new Error("island count cap lives in the p...` | `ds-island-tally.test.mjs` |
+| `tally-count-box-lost` | `app/ds-island.js` | `<span class="ds-island__count">${countHTML(agent.count)}</span>` | `ds-island-tally.test.mjs` |
 | `tally-rebuilt-on-update` | `app/ds-island.js` | `if (count?.cap && tally) { if (tally.textContent !== String(count.t...` | `ds-island-tally.test.mjs` |
-| `tally-sync-bypassed` | `app/ds-island.js` | `else syncCount(pill.querySelector(".ds-island__count"), agent.count);` | `ds-island-tally.test.mjs`, `ds-island.test.mjs` |
+| `tally-sync-bypassed` | `app/ds-island.js` | `syncCount(pill.querySelector(".ds-island__count"), agent.count);` | `ds-island-tally.test.mjs`, `ds-island.test.mjs` |
 | `css-tally-colour` | `app/ds.css` | `background:var(--ds-press);box-shadow:inset 1px 0 0 var(--ds-line-2...` | `ds-island-tally.test.mjs` |
 | `css-tally-no-stretch` | `app/ds.css` | `align-self:stretch;margin-left` | `ds-island-tally.test.mjs` |
 | `css-tally-pill-padding` | `app/ds.css` | `.ds-island__pill:has(>.ds-island__count>.ds-island__tally){padding-...` | `ds-island-tally.test.mjs` |
