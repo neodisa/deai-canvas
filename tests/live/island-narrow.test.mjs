@@ -25,6 +25,8 @@ const boot = (t, scenario) => bootKit(browser, t, PORT_BASE, scenario, ["t1"], {
 const FIELD = '[data-agm="composer"] .ds-reply__ta';
 const TOP = "#hud .ds-island__top";
 const PERM = "#hud #isl-cards .agc-card--perm";
+/** F-14: після `setViewportSize` чекаємо, поки вікно справді має таку ширину, і ще один кадр (спостерігач розміру спрацьовує в кадрі), а не читаємо стан одразу. */
+const resized = (page, w) => page.waitForFunction((x) => new Promise((done) => (window.innerWidth === x ? requestAnimationFrame(() => requestAnimationFrame(() => done(true))) : done(false))), w, { timeout: 5000 });
 const box = (page, sel) => page.locator(sel).first().boundingBox();
 const within = (b, w, h) => b.x >= -0.5 && b.y >= -0.5 && b.x + b.width <= w + 0.5 && b.y + b.height <= h + 0.5;
 
@@ -48,6 +50,7 @@ test("1: спокій на 1280, 760 і 420 — `data-narrow` лише на 420;
   await page.waitForSelector("#hud .ds-island__pill", { timeout: 15000 });
   for (const [w, narrow] of [[1280, false], [760, false], [420, true]]) {
     await page.setViewportSize({ width: w, height: 800 });
+    await resized(page, w);
     await page.waitForFunction((n) => document.querySelector("#hud .ds-island").hasAttribute("data-narrow") === n, narrow, { timeout: 5000 });
     assert.equal(await narrowAttr(page), narrow, `${w}: data-narrow`);
     const word = await pillWord(page);
@@ -56,7 +59,12 @@ test("1: спокій на 1280, 760 і 420 — `data-narrow` лише на 420;
     assert.ok(within(await box(page, "#hud .ds-island"), w, 800), `${w}: острівець виліз за вікно`);
   }
   await page.setViewportSize({ width: 660, height: 800 });
+  await resized(page, 660);
   assert.equal(await narrowAttr(page), true, "420 → 660: гістерезис, ще вузький");
+  await page.setViewportSize({ width: 664, height: 800 });
+  await resized(page, 664);
+  await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.equal(await narrowAttr(page), false, "660 → 664 (NARROW_OFF): вихід із вузького");
   assert.deepEqual(page.__errors, []);
 });
 

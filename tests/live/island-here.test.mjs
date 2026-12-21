@@ -3,10 +3,10 @@
  * «Вісім станів» — вісім рядків таблиці в `refs/deai-island-send-variants-2026-12-07/decision.md` (пілюля · торець · група «Коментарі» · піни): 1 пачка порожня, агент вільний · 2 пачка 3 («↑ 3» primary, меню режимів, 3 пустих піни) · 3 пачка 3 і відкритий композер (пілюля натиснута, торця нема, чипи #1–#3) · 4 щойно відправлено («Працює…», 3 залиті піни) · 5 працює, збирається пачка 2 («↑ 2», 3 у роботі + 2 пустих) · 6 наступна пачка в черзі (полий «⏲ 2») · 7 «Готово» (3 приглушених піни з галочкою) · 8 «Чекає» (бурштинова крапка, картка, 2 піни в роботі й 1 бурштиновий: відповідь агента в гілці піна). Слова пілюлі — справжні (з ходу підробного `claude`), без підміни відповіді.
  *   1 рядки 1–6 українською (один хід `hold_release`), 1б рядок 7, 1в рядок 8
  *   2 ті самі рядки англійською: слова зі словника `en`, назви без українських літер (2б, 2в — рядки 7 і 8)
- *   3 назви для читача екрана: кожна кнопка острівця має назву; група, меню й картки названі; пілюля називає стан словом, не лише кольором
- *   4 лише клавіатурою: відправка → відповідь на картку → режим з меню коментарів; жодного кліку мишею
- *   5 менше руху: крапка «чекає» не пульсує, слово без переливу
- *   6 перезавантаження: картка запиту на місці, приціл знято
+ *   3 (3б англійською) назви для читача екрана: спокій і «Чекає» з карткою запиту; кнопки, група, меню й група карток названі; пілюля «Агент: Чекає» називає стан словом
+ *   4 лише клавіатурою: відправка → відповідь на картку → РЕЖИМ (другий пункт меню, точний); жодного кліку мишею
+ *   5 менше руху: у крапці «чекає» жодної живої анімації, слово без переливу
+ *   6 перезавантаження: приціл озброєно ДО нього; після — картка запиту на місці, приціл знято
  *   7 два вікна: пачка в обох; відповідь у одному закриває картку в другому; число на торці однакове
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
@@ -56,6 +56,25 @@ async function pinsOnTitle(page, texts, from = 0) {
 }
 const SH = "document.querySelector('#frame').contentDocument.querySelector('[data-comment-layer]').shadowRoot";
 const GUARD = 500;   // `GUARD_MS` карток запитів
+/** F-14: чекаємо, поки картка перестала їхати: прямокутник незмінний два кадри поспіль (а не сліпий `GUARD*2`); охорону `GUARD_MS` від останнього зсуву тримає оболонка, тож клік після цього ще й витримує її. */
+async function cardSettled(page, sel) {
+  await page.waitForFunction((q) => new Promise((done) => {
+    const r = () => { const b = document.querySelector(q)?.getBoundingClientRect(); return b ? `${b.x},${b.y},${b.width},${b.height}` : null; };
+    const a = r();
+    requestAnimationFrame(() => { const b = r(); requestAnimationFrame(() => done(a !== null && a === b && b === r())); });
+  }), sel, { timeout: 15000, polling: 100 });
+}
+/** Відповідь на картку: охорона `GUARD_MS` відхиляє дію в перші `GUARD_MS` після зсуву (це відхилення — не помилка, а нічого не робить), тож відповідаємо ПОВТОРАМИ, поки картка не зникне, — без сліпого сну. */
+async function answerWhenReady(page, how) {
+  const until = Date.now() + 15000;
+  while (await page.locator(PERM).count() > 0 && Date.now() < until) {
+    const btn = page.locator(`${PERM} [data-option="allow_once"]`).first();
+    if (how === "keyboard") { await btn.focus().catch(() => {}); await page.keyboard.press("Enter"); }
+    else await btn.click({ timeout: 1000 }).catch(() => {});
+    await page.waitForTimeout(150);
+  }
+  assert.equal(await page.locator(PERM).count(), 0, "картка запиту закрилась у межах часу");
+}
 /** Тони пінів шару зверху вниз за номером: `batch` (пустий) / `work` (залитий із зеленою точкою) / `done` (приглушений із галочкою) / `ask` (бурштин). */
 const tones = async (page) => {
   await page.waitForFunction(`!!document.querySelector('#frame')?.contentDocument?.querySelector('[data-comment-layer]')?.shadowRoot`, null, { timeout: 20000 });   // після перезавантаження (мова) шар ще вантажиться
@@ -71,14 +90,20 @@ const wordIs = (page, w) => page.waitForFunction((x) => document.querySelector("
 async function row(page, n, dict, spec) {
   const at = `стан ${n}`;
   await wordIs(page, spec.word);
-  assert.match(await label(page), new RegExp(`^${dict.agTitle}: ${spec.word}|^${dict.agTitle}$`), `${at}: назва пілюлі`);
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /* F-14: назва пілюлі — із СЛОВА стану: «Агент: Працює» тощо; голе «Агент» лише коли слово — сама назва (спокій). Раніше `^Агент: слово|^Агент$` пускало голу назву в усіх станах. */
+  const nameRe = spec.word === dict.agTitle ? new RegExp(`^${esc(dict.agTitle)}$`) : new RegExp(`^${esc(dict.agTitle)}: ${esc(spec.word)}`);
+  assert.match(await label(page), nameRe, `${at}: назва пілюлі ${nameRe}`);
   if (dict === DICT.en) assert.doesNotMatch(await label(page), /[А-Яа-яІіЇїЄє]/, `${at}: англійською назва без українських літер`);
   const c = await cap(page);
   if (spec.cap === null) assert.equal(c, null, `${at}: торця нема`);
   else { assert.ok(c, `${at}: торець є`); assert.equal(c.text, spec.cap.text, `${at}: число на торці`); assert.equal(c.primary, spec.cap.primary, `${at}: primary`); assert.equal(c.pressed, spec.cap.pressed ?? null, `${at}: aria-pressed (полий = true)`); }
   assert.equal(await menuOn(page), spec.menu, `${at}: меню режимів ${spec.menu ? "є" : "нема"}`);
   const t = await tones(page);
-  for (const [tone, n2] of Object.entries(spec.pins)) assert.equal(count(t, tone), n2, `${at}: пінів «${tone}»: ${JSON.stringify(t)}`);
+  /* F-14: ВЕСЬ список тонів — нулі теж: зайвий тон (ask там, де його нема; піни без тону) ловиться, а не лише відсутній названий. */
+  const whole = Object.fromEntries(["batch", "work", "done", "ask", "plain"].map((k) => [k, count(t, k)]));
+  assert.deepEqual(whole, { batch: 0, work: 0, done: 0, ask: 0, plain: 0, ...spec.pins }, `${at}: усі тони пінів: ${JSON.stringify(t)}`);
+  assert.equal(t.length, Object.values(spec.pins).reduce((a, b) => a + b, 0), `${at}: усього пінів`);
   if (spec.pill) assert.equal(await page.getAttribute(PILL, "aria-pressed"), spec.pill, `${at}: пілюля ${spec.pill === "true" ? "натиснута" : "відпущена"}`);
   if (spec.chips !== undefined) assert.equal(await page.locator('#hud [role="group"][aria-label]:has(.ds-chip)').count() > 0, spec.chips, `${at}: «Змінені сторінки»`);
 }
@@ -124,6 +149,7 @@ async function doneState(t, dict, lang) {
   await page.locator(CAP).click();                                         // «↑ 3» на торці: відправка
   const until = Date.now() + 20000;
   while (count(await tones(page), "work") < 3 && Date.now() < until) await page.waitForTimeout(150);
+  assert.equal(count(await tones(page), "work"), 3, "стан 7: перед закриттям усі три піни в роботі (цикл не мовчки вийшов за часом)");
   const ids = (await pinsOf(page)).filter((c) => /Правка [123]/.test(String(c.text))).map((c) => String(c.id).slice(0, 8));
   assert.equal(ids.length, 3);
   const r = mcpCall(server, "comment_resolve", { ids, reason: "готово" });
@@ -182,21 +208,39 @@ test("2: те саме англійською — слова зі словник
 test("2б: «Готово» англійською — рядок 7", async (t) => { await doneState(t, DICT.en, "en"); });
 test("2в: «Чекає» англійською — рядок 8", async (t) => { await waitingState(t, DICT.en, "en"); });
 
-test("3: назви для читача екрана — кожна кнопка острівця названа; група, меню й картки названі; пілюля називає стан словом", async (t) => {
+/** 3: назви для читача екрана. Спокій — як було; потім ВІДПРАВКА: з'являється картка запиту, і названі група карток, її кнопки та пілюля «Агент: Чекає» (F-14: раніше нічого не відправлялось, тож «картки названі» не перевірялось). */
+async function namesState(t, dict, lang) {
   const { page } = await boot(t, "perm_write");
+  if (lang !== "uk") await setLangTo(page, lang);
   await chooseInside(page);
   await page.locator('#hud [data-act="cmtaim"]').click();
   await page.waitForSelector('#hud [data-act="cmtmenu"]');
-  const unnamed = await page.evaluate(() => [...document.querySelectorAll("#hud .island button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent.trim())).map((b) => b.outerHTML.slice(0, 80)));
-  assert.deepEqual(unnamed, [], "кнопки без назви");
+  const unnamed = () => page.evaluate(() => [...document.querySelectorAll("#hud .island button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent.trim())).map((b) => b.outerHTML.slice(0, 80)));
+  assert.deepEqual(await unnamed(), [], "кнопки без назви");
   assert.equal(await page.getAttribute("#hud .isl-group", "role"), "group");
   assert.ok(await page.getAttribute("#hud .isl-group", "aria-label"));
   assert.equal(await page.getAttribute('#hud [data-act="cmtmenu"]', "aria-haspopup"), "menu");
   assert.equal(await page.getAttribute("#isl-cmt-menu", "role"), "menu");
   assert.ok(await page.getAttribute("#isl-cmt-menu", "aria-label"));
-  assert.match(await label(page), new RegExp(`^${DICT.uk.agTitle}`));
+  assert.match(await label(page), new RegExp(`^${dict.agTitle}$`), "спокій: пілюля названа лише назвою");
+  await page.locator('#hud [data-act="cmtaim"]').click();                  // приціл знято: композер далі працює з пілюлі
+  await page.locator(COUNTER).click();
+  const field = page.locator(`${TOP} ${FIELD}`);
+  await field.waitFor({ timeout: 10000 });
+  await field.fill("пиши");
+  await field.press("Enter");
+  await page.locator(COUNTER).click();
+  await page.locator(PERM).first().waitFor({ timeout: 25000 });
+  await wordIs(page, dict.islWordWaiting);
+  assert.match(await label(page), new RegExp(`^${dict.agTitle}: ${dict.islWordWaiting}`), "пілюля називає стан СЛОВОМ, не лише кольором");
+  const group = page.locator('#hud #isl-cards [role="group"]');
+  assert.equal(await group.count(), 1, "група карток одна");
+  assert.equal(await group.getAttribute("aria-label"), dict.islCardsLabel, "група карток названа");
+  assert.deepEqual(await unnamed(), [], "кнопки (і картки) без назви після відправки");
   assert.deepEqual(page.__errors, []);
-});
+}
+test("3: назви для читача екрана — спокій і «Чекає» з карткою запиту (українською)", async (t) => { await namesState(t, DICT.uk, "uk"); });
+test("3б: назви для читача екрана — те саме англійською", async (t) => { await namesState(t, DICT.en, "en"); });
 
 test("4: лише клавіатурою — відправка, відповідь на картку, режим з меню коментарів; жодного кліку мишею", async (t) => {
   const { page } = await boot(t, "perm_write");
@@ -210,9 +254,8 @@ test("4: лише клавіатурою — відправка, відпові�
   await page.keyboard.press("Enter");                       // Enter у полі шле
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
   await page.locator(`${PERM} [data-option="allow_once"]`).first().focus();
-  await page.waitForTimeout(GUARD * 2);                     // картка доросла до кліку: охорона `GUARD_MS` рахує від першої розмальовки й від останнього зсуву карток (острівець піднімається), тож з запасом
-  await page.keyboard.press("Enter");                       // відповідь на картку
-  await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
+  await cardSettled(page, PERM);                            // картка доросла до кліку: нерухома два кадри
+  await answerWhenReady(page, "keyboard");                  // відповідь на картку (Enter; повтор, поки охорона `GUARD_MS` не мине)
   await page.keyboard.press("Escape");                      // закрити композер
   await page.focus('#hud [data-act="cmtaim"]');
   await page.keyboard.press("Enter");                       // кнопка групи = клавіша C
@@ -224,12 +267,14 @@ test("4: лише клавіатурою — відправка, відпові�
   await page.keyboard.press("Enter");                       // другий пункт меню — інший режим шару
   const frame = await (await page.waitForSelector("#frame")).contentFrame();
   const mode = () => frame.evaluate(() => window.CommentLayer.tool().mode);
-  assert.notEqual(await mode(), "element", "режим змінено з клавіатури");
+  const modes = await frame.evaluate(() => window.CommentLayer.tool().modes);
+  assert.equal(modes[0], "element", "перший режим — «елемент» (на ньому стоїть фокус меню)");
+  assert.equal(await mode(), modes[1], `режим змінено з клавіатури на ДРУГИЙ пункт меню (${modes[1]}), а не просто «не element»`);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-act")), "cmtmenu", "фокус повернувся на тригер");
   assert.deepEqual(page.__errors, []);
 });
 
-test("5: менше руху — крапка «чекає» не пульсує (слово «працює» в оболонці не переливається взагалі: `shimmer` ставить лише галерея ДС)", async (t) => {
+test("5: менше руху — ніщо не анімує крапку «чекає» (жодної живої анімації в ній і її псевдоелементах), слово «працює» без переливу (`shimmer` ставить лише галерея ДС)", async (t) => {
   const { page } = await boot(t, "perm_write");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
@@ -242,7 +287,9 @@ test("5: менше руху — крапка «чекає» не пульсує
   await field.press("Enter");
   await page.locator(COUNTER).click();
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#hud .ds-island__alert--wait")).animationName), "none", "крапка «чекає» не рухається");
+  const dot = await page.evaluate(() => { const d = document.querySelector("#hud .ds-island__alert--wait"); return { n: getComputedStyle(d).animationName, live: d.getAnimations({ subtree: true }).map((a) => a.animationName ?? a.constructor.name) }; });
+  assert.equal(dot.n, "none", "крапка «чекає» не рухається");
+  assert.deepEqual(dot.live, [], "і жодної живої анімації в крапці (з її псевдоелементами): така перевірка мусить падати, коли їй хтось додасть рух");
   assert.equal(await page.locator("#hud .ds-island__w--busy").count(), 0, "слово стану в оболонці без переливу");
   assert.deepEqual(page.__errors, []);
 });
@@ -258,6 +305,9 @@ test("6: перезавантаження — картка запиту на м�
   await page.locator(COUNTER).click();
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
   const request = await page.locator(PERM).first().getAttribute("data-request");
+  await armAim(page);                                                       // F-14: приціл ОЗБРОЄНО перед перезавантаженням (інакше «знято» було б правдою й так)
+  await page.waitForFunction(() => window.__dcCmtAim() === true, null, { timeout: 5000 });
+  assert.equal(await page.getAttribute('#hud [data-act="cmtaim"]', "aria-pressed"), "true", "перед перезавантаженням приціл озброєно");
   await page.reload();
   await waitBarReady(page, 15000);
   await page.locator(`#hud #isl-cards [data-request="${request}"]`).first().waitFor({ timeout: 25000 });
@@ -291,8 +341,9 @@ test("7: два вікна — пачка в обох, число на торц�
   await b.reload();                                                         // друге вікно відкривають уже коли запит є (як `island-cards` 6): стрічку запитів воно бере при завантаженні
   await waitBarReady(b, 15000);
   await b.locator(PERM).first().waitFor({ timeout: 25000 });
-  await a.waitForTimeout(GUARD * 2);
-  await a.locator(`${PERM} [data-option="allow_once"]`).first().click();
+  await cardSettled(a, PERM);
+  const until = Date.now() + 15000;                                         // клік повторюємо, поки охорона `GUARD_MS` не мине (відхилений клік нічого не робить)
+  while (await a.locator(PERM).count() > 0 && Date.now() < until) { await a.locator(`${PERM} [data-option="allow_once"]`).first().click({ timeout: 1000 }).catch(() => {}); await a.waitForTimeout(150); }
   await b.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 20000 });
   assert.deepEqual([a.__errors, b.__errors], [[], []]);
 });
