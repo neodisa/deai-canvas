@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { VIEW, stop, waitBarReady, quietAgentsOffer } from "./_spaces-kit.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
-import { seedPanelPlace } from "./_island-pill.mjs";
+import { seedPlace } from "./_island-pill.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 /**
@@ -29,7 +29,7 @@ export const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 export const P = "#agent-panel";
 
 /** `scenario` — назва сценарію підробного `claude` (`SCENARIOS`); `null` — без шва команди (стан рантайму тоді задає `env.DEAI_AGENT_RUNTIME_FAKE`). `env` дописується до оточення сервера. */
-export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env = {}, { quiet = true } = {}) {
+export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env = {}, { quiet = true, place = "panel" } = {}) {
   const tasks = Object.fromEntries(taskIds.map((id) => [id, { dir: taskFixture({ html: MOCKUP }).dir, title: `Задача ${id}` }]));
   const server = await startServer(null, {
     portBase, env: { ...(scenario ? { DEAI_AGENT_CLAUDE_CMD: FAKE(scenario) } : {}), ...env },
@@ -39,8 +39,8 @@ export async function boot(browser, t, portBase, scenario, taskIds = ["t1"], env
   assert.ok(path.resolve(server.deaiHome).startsWith(path.resolve(tmpdir())) || path.resolve(server.deaiHome).startsWith("/private" + path.resolve(tmpdir())), "DEAI_HOME ізольований у тимчасовій теці");
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
-  await seedPanelPlace(context);                    // B2a: старі сценарії відкривають панель (композер над острівцем — окремі тести)
-  if (quiet) await quietAgentsOffer(context);       // `quiet: false` — як відкривають сторінку старі тести (тест 14)
+  if (quiet) await quietAgentsOffer(context, { place });       // `quiet: false` — як відкривають сторінку старі тести (тест 14); `place` (B2a): місце агента, `null` — не сіяти
+  else await seedPlace(context, place);
   const page = await context.newPage();
   page.__errors = [];
   page.__warns = [];                               // `console.warn` сторінки: шов `DEAI_AGENT_CLAUDE_CMD` пише одне попередження, а на картці тексту не має

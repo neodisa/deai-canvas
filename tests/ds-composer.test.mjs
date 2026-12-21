@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { COMPOSER_PARTS, composerChipsHTML, composerNoteHTML, composerShellHTML, NOTE_TONES, paintComposerParts, syncComposerValue } from "../app/ds-composer.js";
+import { COMPOSER_PARTS, composerChipsHTML, composerNoteHTML, composerShellHTML, NOTE_TONES, paintComposerParts, relabelComposer, syncComposerValue } from "../app/ds-composer.js";
 import { itemChipHTML } from "../app/ds-tag.js";
 import { CASES } from "../app/ds-gallery.js";
 
@@ -39,11 +39,11 @@ function fakeRoot() {
   const ta = { value: "" };
   return { slots, ta, touched: [], querySelector(sel) { const m = /^\[data-cp="(\w+)"\]$/.exec(sel); if (m) return slots[m[1]]; if (sel === ".ds-reply__ta") return ta; this.touched.push(sel); return null; } };
 }
-const PARTS = { chips: "<c/>", top: "<t/>", note: "", left: "", right: "<r/>" };
+const PARTS = { queue: "", chips: "<c/>", top: "<t/>", note: "", left: "", right: "<r/>" };
 
 test("малювання шматків: лише змінені слоти; ті самі шматки удруге не пишуть нічого; відсутній ключ — слот не чіпаємо", () => {
   const r = fakeRoot();
-  assert.deepEqual(paintComposerParts(r, PARTS), [...COMPOSER_PARTS], "перше малювання пише всі п’ять слотів");
+  assert.deepEqual(paintComposerParts(r, PARTS), [...COMPOSER_PARTS], "перше малювання пише всі слоти");
   const w0 = COMPOSER_PARTS.map((n) => r.slots[n].writes);
   assert.deepEqual(paintComposerParts(r, PARTS), [], "нічого не змінилось — нічого не записано");
   assert.deepEqual(COMPOSER_PARTS.map((n) => r.slots[n].writes), w0);
@@ -102,4 +102,37 @@ test("правила: поле без рамки (і на hover, і на фок�
   assert.match(rule(".ds-composer__notes:empty,.ds-composer__l:empty"), /display:none/, "порожні слоти примітки й лівої частини смуги не займають місця");
   assert.match(rule('.ds-composer__note[data-tone="warn"]::before'), /background:var\(--ds-warn\)/);
   assert.match(rule(".ds-composer__chips"), /max-height:calc\(var\(--ds-h-2\)\*var\(--_rows\)\);overflow:auto/);
+});
+
+test("перша побудова вже поклала розмітку: paintComposerParts з `prime` лише запамʼятовує, нічого не пише; далі пише тільки змінене", () => {
+  const r = fakeRoot();
+  assert.deepEqual(paintComposerParts(r, PARTS, { prime: true }), [], "запису нема");
+  assert.deepEqual(COMPOSER_PARTS.map((n) => r.slots[n].writes), COMPOSER_PARTS.map(() => 0));
+  assert.deepEqual(paintComposerParts(r, PARTS), [], "ті самі шматки — нічого");
+  assert.deepEqual(paintComposerParts(r, { ...PARTS, right: "<r2/>" }), ["right"]);
+});
+
+test("каретка тримає місце З КІНЦЯ тексту, коли програма пише значення (відправлений початок зник, дописане лишилось)", () => {
+  const ta = { _v: "abc xyz", selectionStart: 7, selectionEnd: 7, calls: [], get value() { return this._v; }, set value(v) { this._v = v; this.selectionStart = this.selectionEnd = v.length; }, setSelectionRange(a, b) { this.calls.push([a, b]); this.selectionStart = a; this.selectionEnd = b; } };
+  const root = { querySelector: (sel) => (sel === ".ds-reply__ta" ? ta : null) };
+  ta.selectionStart = 5; ta.selectionEnd = 6;           // каретка в «xyz» після «x»... (позиція 5 з 7: два знаки до кінця)
+  assert.equal(syncComposerValue(root, "xyz"), true);
+  assert.deepEqual(ta.calls.at(-1), [1, 2], "від кінця: було 2 і 1 знак до кінця, лишилось так само");
+  ta.selectionStart = 0; ta.selectionEnd = 0;
+  syncComposerValue(root, "xyz and more");
+  assert.deepEqual(ta.calls.at(-1), [Math.max(0, 12 - 3), Math.max(0, 12 - 3)], "каретка на початку лишається на тому ж відступі від кінця, не вище нуля");
+  const bare = { value: "a" };                          // без виділення — просто значення
+  assert.equal(syncComposerValue({ querySelector: () => bare }, "b"), true); assert.equal(bare.value, "b");
+});
+
+test("мова: назви групи й поля міняються на місці, без нового вузла; порожня назва нічого не міняє", () => {
+  const attrs = { g: { "aria-label": "Композер агента" }, t: { "aria-label": "Повідомлення" } };
+  const el = (a) => ({ setAttribute(k, v) { a[k] = v; } });
+  const g = el(attrs.g), t = el(attrs.t);
+  const root = { querySelector: (sel) => (sel === '.ds-composer[role="group"]' ? g : sel === ".ds-reply__ta" ? t : null) };
+  relabelComposer(root, { label: "Agent composer", fieldLabel: "Message" });
+  assert.equal(attrs.g["aria-label"], "Agent composer"); assert.equal(attrs.t["aria-label"], "Message");
+  relabelComposer(root, { label: "", fieldLabel: "" });
+  assert.equal(attrs.g["aria-label"], "Agent composer");
+  relabelComposer({ querySelector: () => null }, { label: "x", fieldLabel: "y" });   // нічого не падає
 });

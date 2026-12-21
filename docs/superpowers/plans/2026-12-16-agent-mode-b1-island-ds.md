@@ -6643,10 +6643,10 @@ _ROWS = [
     ('tipside-own-element-only', 'app/ds-tooltip.js', 'el?.closest?.("[data-tip-side]")?.getAttribute("data-tip-side")', 'el?.getAttribute?.("data-tip-side")', U('ds-tooltip')),
     ('tipside-unknown-passes', 'app/ds-tooltip.js', 'return v === "above" || v === "below" ? v : undefined;', 'return v ?? undefined;', U('ds-tooltip')),
     ('tipside-not-passed-to-place', 'app/ds-tooltip.js', '{ align: "center", side: tipSide(el) }', '{ align: "center" }', U('ds-tooltip')),
-    ('legacy-takes-island', 'app/tooltip.js', 'return el && !el.closest?.(".island") ? el : null;', 'return el ?? null;', U('tooltip')),
+    ('legacy-takes-island', 'app/tooltip.js', 'return el && !el.closest?.(".island, .agc-cmp") ? el : null;', 'return el ?? null;', U('tooltip')),
     ('legacy-target-unused', 'app/tooltip.js', 'const el = legacyTarget(ev.target.closest?.(TIP_SELECTOR));', 'const el = ev.target.closest?.(TIP_SELECTOR);', U('tooltip', 'island-b1-wiring')),
-    ('app-ds-tips-not-mounted', 'app/app.js', 'mountTooltips(islandEl);', '', U('island-b1-wiring')),
-    ('app-ds-tips-on-document', 'app/app.js', 'mountTooltips(islandEl);', 'mountTooltips(document);', U('island-b1-wiring')),
+    ('app-ds-tips-not-mounted', 'app/app.js', "mountTooltips(islandEl, { skip: '.agc-cmp' });", '', U('island-b1-wiring')),
+    ('app-ds-tips-on-document', 'app/app.js', "mountTooltips(islandEl, { skip: '.agc-cmp' });", "mountTooltips(document, { skip: '.agc-cmp' });", U('island-b1-wiring')),
     ('app-ds-tips-not-imported', 'app/app.js', "import { mountTooltips } from './ds-tooltip.js';", '', U('island-b1-wiring')),
     ('island-root-no-side', 'app/ds-island.js', '<div class="ds-island" data-tip-side="above"', '<div class="ds-island"', U('ds-island', 'island-b1-wiring')),
     ('split-kbd-unbounded', 'app/island.js', '(.+?) · (\\S{1,3})', '(.+?) · (\\S{1,30})', U('island')),
@@ -6915,8 +6915,8 @@ _ROWS = [
     ('top-animations-not-cancelled-live', 'app/ds-island.js', '    cancelLater(timer);\n    for (const a of anims) { try { a.cancel(); } catch { /* уже скасована */ } }\n', '    cancelLater(timer);\n', L('island-b1', 'верхня секція, звичайний рух')),
     ('top-stale-settle-runs-live', 'app/ds-island.js', 'if (!superseded && run.gen !== gen) return;', '', L('island-b1', 'перервано: відкрити')),
     ('chip-x-zone-lost-live', 'app/ds.css', '.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}', '.ds-chip__x::before{content:"";position:absolute;inset:0}', L('ds-gallery', 'B1 · чип-елемент: «×»')),
-    ('live-shell-legacy-tip-leaks', 'app/tooltip.js', 'return el && !el.closest?.(".island") ? el : null;', 'return el ?? null;', L('island-b1', 'оболонка: кнопка інструмента')),
-    ('live-shell-ds-tips-not-mounted', 'app/app.js', 'mountTooltips(islandEl);', '', L('island-b1', 'оболонка: кнопка інструмента')),
+    ('live-shell-legacy-tip-leaks', 'app/tooltip.js', 'return el && !el.closest?.(".island, .agc-cmp") ? el : null;', 'return el ?? null;', L('island-b1', 'оболонка: кнопка інструмента')),
+    ('live-shell-ds-tips-not-mounted', 'app/app.js', "mountTooltips(islandEl, { skip: '.agc-cmp' });", '', L('island-b1', 'оболонка: кнопка інструмента')),
     ('live-tip-not-above', 'app/ds-tooltip.js', '{ align: "center", side: tipSide(el) }', '{ align: "center" }', L('island-b1', 'підказка кнопки острівця')),
     ('live-menu-side-not-placed', 'app/ds-menu.js', 'placeEl(menu, trigger, { side: menu.getAttribute("data-side") ?? undefined });', 'placeEl(menu, trigger);', L('island-b1', 'меню radio')),
     ('live-menu-radio-not-an-item', 'app/ds-menu.js', ',[role="menuitemradio"]\';', "';", L('island-b1', 'меню radio')),
@@ -7056,10 +7056,10 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `tipside-own-element-only` | `app/ds-tooltip.js` | `el?.closest?.("[data-tip-side]")?.getAttribute("data-tip-side")` | `ds-tooltip.test.mjs` |
 | `tipside-unknown-passes` | `app/ds-tooltip.js` | `return v === "above" ¦¦ v === "below" ? v : undefined;` | `ds-tooltip.test.mjs` |
 | `tipside-not-passed-to-place` | `app/ds-tooltip.js` | `{ align: "center", side: tipSide(el) }` | `ds-tooltip.test.mjs` |
-| `legacy-takes-island` | `app/tooltip.js` | `return el && !el.closest?.(".island") ? el : null;` | `tooltip.test.mjs` |
+| `legacy-takes-island` | `app/tooltip.js` | `return el && !el.closest?.(".island, .agc-cmp") ? el : null;` | `tooltip.test.mjs` |
 | `legacy-target-unused` | `app/tooltip.js` | `const el = legacyTarget(ev.target.closest?.(TIP_SELECTOR));` | `tooltip.test.mjs`, `island-b1-wiring.test.mjs` |
-| `app-ds-tips-not-mounted` | `app/app.js` | `mountTooltips(islandEl);` | `island-b1-wiring.test.mjs` |
-| `app-ds-tips-on-document` | `app/app.js` | `mountTooltips(islandEl);` | `island-b1-wiring.test.mjs` |
+| `app-ds-tips-not-mounted` | `app/app.js` | `mountTooltips(islandEl, { skip: '.agc-cmp' });` | `island-b1-wiring.test.mjs` |
+| `app-ds-tips-on-document` | `app/app.js` | `mountTooltips(islandEl, { skip: '.agc-cmp' });` | `island-b1-wiring.test.mjs` |
 | `app-ds-tips-not-imported` | `app/app.js` | `import { mountTooltips } from './ds-tooltip.js';` | `island-b1-wiring.test.mjs` |
 | `island-root-no-side` | `app/ds-island.js` | `<div class="ds-island" data-tip-side="above"` | `ds-island.test.mjs`, `island-b1-wiring.test.mjs` |
 | `split-kbd-unbounded` | `app/island.js` | `(.+?) · (\S{1,3})` | `island.test.mjs` |
@@ -7321,8 +7321,8 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `top-animations-not-cancelled-live` | `app/ds-island.js` | `    cancelLater(timer);⏎    for (const a of anims) { try { a.cancel...` | live `island-b1`: «верхня секція, звичайний рух» |
 | `top-stale-settle-runs-live` | `app/ds-island.js` | `if (!superseded && run.gen !== gen) return;` | live `island-b1`: «перервано: відкрити» |
 | `chip-x-zone-lost-live` | `app/ds.css` | `.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}` | live `ds-gallery`: «B1 · чип-елемент: «×»» |
-| `live-shell-legacy-tip-leaks` | `app/tooltip.js` | `return el && !el.closest?.(".island") ? el : null;` | live `island-b1`: «оболонка: кнопка інструмента» |
-| `live-shell-ds-tips-not-mounted` | `app/app.js` | `mountTooltips(islandEl);` | live `island-b1`: «оболонка: кнопка інструмента» |
+| `live-shell-legacy-tip-leaks` | `app/tooltip.js` | `return el && !el.closest?.(".island, .agc-cmp") ? el : null;` | live `island-b1`: «оболонка: кнопка інструмента» |
+| `live-shell-ds-tips-not-mounted` | `app/app.js` | `mountTooltips(islandEl, { skip: '.agc-cmp' });` | live `island-b1`: «оболонка: кнопка інструмента» |
 | `live-tip-not-above` | `app/ds-tooltip.js` | `{ align: "center", side: tipSide(el) }` | live `island-b1`: «підказка кнопки острівця» |
 | `live-menu-side-not-placed` | `app/ds-menu.js` | `placeEl(menu, trigger, { side: menu.getAttribute("data-side") ?? un...` | live `island-b1`: «меню radio» |
 | `live-menu-radio-not-an-item` | `app/ds-menu.js` | `,[role="menuitemradio"]';` | live `island-b1`: «меню radio» |

@@ -5,14 +5,14 @@ import { readFileSync } from "node:fs";
 
 const read = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), "utf8");
 
-test("app.js: ДС-підказки монтуються на острівці (не на документі), після загальної; імпорт один", () => {
+test("app.js: ДС-підказки монтуються на острівці й на композері (не на документі), після загальної; імпорт один; острівцева композер пропускає", () => {
   const src = read("app.js");
   assert.equal((src.match(/^import \{ mountTooltips \} from '\.\/ds-tooltip\.js';$/gm) ?? []).length, 1);
-  assert.equal((src.match(/mountTooltips\(/g) ?? []).length, 1, "один виклик");
-  assert.match(src, /mountTooltip\(document\);\nmountTooltips\(islandEl\);/, "загальна — на документі, ДС — лише на острівці");
+  assert.equal((src.match(/mountTooltips\(/g) ?? []).length, 2, "два виклики: острівець і композер агента (B2a)");
+  assert.match(src, /mountTooltip\(document\);\nmountTooltips\(islandEl, \{ skip: '\.agc-cmp' \}\);/, "загальна — на документі, ДС — на острівці (без композера)");
 });
 
-test("tooltip.js: загальна підказка пропускає все всередині .island, тож дві підказки разом не бувають", () => {
+test("tooltip.js: загальна підказка пропускає все всередині .island і композер агента, тож дві підказки разом не бувають", () => {
   const src = read("tooltip.js");
   assert.match(src, /export function legacyTarget\(el\) \{/);
   assert.match(src, /const el = legacyTarget\(ev\.target\.closest\?\.\(TIP_SELECTOR\)\);/);

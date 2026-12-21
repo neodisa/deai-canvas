@@ -21,13 +21,16 @@ export function mountIsland(host, agent) {
 export const staticKey = (agent) => JSON.stringify([agent.name, agent.add?.label ?? null, Object.values(agent.words), !!agent.shimmer]);
 
 /** Перебудувати острівець, якщо змінилась мова (статичні частини застаріли). Вузол інструментів лишається ТИМ САМИМ, лише
- *  переїжджає в нову розмітку: на нього тримає посилання `app.js`. Повертає `true`, якщо перебудовано. */
+ *  переїжджає в нову розмітку: на нього тримає посилання `app.js` (так само відкрита секція над острівцем зі своїм вмістом: композер не губить фокус і чернетку). Повертає `true`, якщо перебудовано. */
 export function remountIfLangChanged(host, agent) {
   const key = staticKey(agent);
   if (host.__islandKey === undefined || host.__islandKey === key) { host.__islandKey = key; return false; }
   const tools = host.querySelector("#isl-tools");
+  const isl0 = host.querySelector(".ds-island");
+  const top = isl0?.querySelector(":scope > .ds-island__top"), topOpen = !!top && isl0.getAttribute("data-top") === "open";   // секція над острівцем (композер) переживає зміну мови, лише коли стоїть відкритою
   mountIsland(host, { ...agent, intro: false });
   if (tools) host.querySelector("#isl-tools")?.replaceWith(tools);
+  if (topOpen) { const isl = host.querySelector(".ds-island"); isl?.prepend(top); isl?.setAttribute("data-top", "open"); }
   return true;
 }
 

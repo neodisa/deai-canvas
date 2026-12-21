@@ -55,3 +55,10 @@ test("mountTooltips: плашку ставить `placeEl(tip, el, { align: \"ce
   assert.match(src, /placeEl\(tip, el, \{ align: "center", side: tipSide\(el\) \}\);/);
   assert.equal((src.match(/placeEl\(/g) ?? []).length, 1, "єдиний виклик");
 });
+
+test("mountTooltips: `env.skip` — піддерево, яке веде ІНША плашка (композер агента), цей монтаж не чіпає; без `skip` — як було", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../app/ds-tooltip.js", import.meta.url), "utf8");
+  assert.match(src, /return el && \(root === doc \|\| root\.contains\(el\)\) && !\(env\.skip && el\.closest\(env\.skip\)\) \? el : null;/);
+  assert.equal((src.match(/env\.skip/g) ?? []).length, 3, "умова й дві згадки в докстрінгу/коментарі");
+});

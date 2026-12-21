@@ -339,6 +339,11 @@ export function setIslandTop(island, content, env) {
       run.html = content;
     } else {
       if (top.childNodes.length === 1 && top.firstChild === content) return;
+      /* Вузол, що вже стоїть в іншому місці сторінки (композер із панелі), переносимо `moveBefore`, де він є: фокус, виділення й відкрите меню лишаються; без нього — звичайна вставка. */
+      if (content.isConnected && content.parentNode && top.isConnected && typeof top.moveBefore === "function") {
+        for (const k of [...top.childNodes]) if (k !== content) k.remove();
+        try { top.moveBefore(content, null); run.html = null; return; } catch { /* вставка нижче */ }
+      }
       top.replaceChildren(content);
       run.html = null;
     }

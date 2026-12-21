@@ -10,5 +10,6 @@ export async function armAim(page) {
   await page.keyboard.press("g");
 }
 export const aimOn = (page) => page.evaluate(() => window.__dcCmtAim());
-/** Місце агента «в панелі»: старі сценарії відкривають панель, а не композер над острівцем (перше відкриття за замовчуванням — острівець). */
-export const seedPanelPlace = (ctx) => ctx.addInitScript(() => { try { localStorage.setItem("dc-agent-place", "panel"); } catch { /* пісочниця */ } });
+/** Місце агента в сховищі, якщо тест його ще не обрав (перше відкриття за замовчуванням — острівець; старі сценарії відкривають панель). `place: null` — не сіяти зовсім. */
+export const seedPlace = (ctx, place = "panel") => (place ? ctx.addInitScript((p) => { try { if (localStorage.getItem("dc-agent-place") === null) localStorage.setItem("dc-agent-place", p); } catch { /* пісочниця */ } }, place) : Promise.resolve());
+export const seedPanelPlace = (ctx) => seedPlace(ctx, "panel");

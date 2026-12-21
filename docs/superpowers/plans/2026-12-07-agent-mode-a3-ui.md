@@ -7483,9 +7483,9 @@ MUTATIONS = {
     'css-not-linked': ('app/index.html', '<link rel="stylesheet" href="agent-mode.css">', '', U('agent-mode-css')),
     'css-motion-literal': ('app/agent-mode.css', 'animation:agc-shimmer calc(var(--ds-d-4)*5) linear infinite', 'animation:agc-shimmer 2s linear infinite', U('agent-mode-css')),
     'mode-streams-while-not-ready': ('app/agent-mode.js', 'st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening) openStream(fresh); }', 'st.way === "inside" && st.chatId && !st.stop && !st.opening) openStream(fresh); }', U('agent-mode')),
-    'mode-send-skips-chat-create': ('app/agent-mode.js', '        await ensureChat();\n        if (!st.stop) await openStream();', '        if (!st.stop) await openStream();', U('agent-mode')),
+    'mode-send-skips-chat-create': ('app/agent-mode.js', '          await ensureChat();\n          if (!st.stop) await openStream();', '          if (!st.stop) await openStream();', U('agent-mode')),
     'mode-chat-id-is-the-row': ('app/agent-mode.js', 'st.chatId = r.chat.id;', 'st.chatId = r.chat;', U('agent-mode')),
-    'mode-text-not-cleared': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', '', U('agent-mode')),
+    'mode-text-not-cleared': ('app/agent-mode.js', 'st.text = withoutSent(st.text, text);', 'void 0;', U('agent-mode')),
     'mode-error-swallowed': ('app/agent-mode.js', 'st.error = (e && e.code) || "error";', 'st.error = null;', U('agent-mode')),
     'mode-way-keeps-stream': ('app/agent-mode.js', 'else closeStream();', 'else {}', U('agent-mode')),
     'mode-turn-no-reload': ('app/agent-mode.js', 'new Set(["turn", "reset", "history"])', 'new Set(["reset", "history"])', U('agent-mode')),
@@ -7527,12 +7527,12 @@ MUTATIONS = {
     'views-gone-no-delete': ('app/agent-views.js', '${row.errKind === "gone" && !row.replay ?', '${false ?', U('agent-views')),
     'views-user-rows-text-missing': ('app/agent-views.js', '<span class="agc-ubr__t">${esc(p.text || "")}</span>', '', U('agent-views')),
     'views-external-tip-missing': ('app/island-agent.js', 'tip: n > 0 ? warn || label : label,', 'tip: label,', U('island-send-model')),
-    'mode-send-failure-loses-text': ('app/agent-mode.js', 'await client.taskPost(task, "send", { text, chat: st.chatId });\n        if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'st.text = "";\n        await client.taskPost(task, "send", { text, chat: st.chatId });', U('agent-mode')),
+    'mode-send-failure-loses-text': ('app/agent-mode.js', '          await client.taskPost(task, "send", { text, chat: st.chatId });', '          st.text = ""; await client.taskPost(task, "send", { text, chat: st.chatId });', U('agent-mode')),
     'mode-double-send': ('app/agent-mode.js', '        if (st.sending || st.waying || st.way !== "inside") return;   //', '        //', U('agent-mode')),
     'mode-queue-back-ignored': ('app/agent-mode.js', 'if (back && typeof back.text === "string" && back.text.trim())', 'if (false)', U('agent-mode')),
     'mode-config-held-ignored': ('app/agent-mode.js', 'if (r && r.held === true && st.chat.config) {', 'if (false) {', U('agent-mode')),
     'mode-poll-unthrottled': ('app/agent-mode.js', ' || now() - st.polledAt < POLL_MIN_MS) return;', ') return;', U('agent-mode')),
-    'mode-external-flag-ignored': ('app/agent-mode.js', 'else if (st.batch.external !== ext) changed(["composer"]);', '', U('agent-mode')),
+    'mode-external-flag-ignored': ('app/agent-mode.js', 'else if (st.batch.external !== ext) changed(["head", "composer"]);', '', U('agent-mode')),
     'mode-reconcile-readds-removed': ('app/agent-mode.js', '      st.known = new Set(ids);\n      if (fresh.length)', '      if (fresh.length)', U('agent-mode')),
     'mode-reconcile-null-snapshot': ('app/agent-mode.js', '      if (!Array.isArray(ids)) return;', '      if (!Array.isArray(ids)) { st.known = new Set(); return; }', U('agent-mode')),
     'mode-reconcile-adds-in-outside': ('app/agent-mode.js', 'if (dead || disposed || st.way !== "inside" || !st.loaded) return;\n      const ids', 'if (dead || disposed || !st.loaded) return;\n      const ids', U('agent-mode')),
@@ -7588,12 +7588,12 @@ MUTATIONS = {
     'segment-badge-never': ('app/ds-segment.js', '(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")', '""', U('ds-segment')),
     'mode-key-ignored': ('app/agent-mode.js', '!!ctl && ctl.key !== key', '!!ctl && false', U('agent-mode')),
     'mode-load-serial': ('app/agent-mode.js', 'const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);', 'const chats = (await Promise.allSettled([client.taskGet(task, "chats")]))[0];\n    const batch = (await Promise.allSettled([client.taskGet(task, "batch")]))[0];', U('agent-mode')),
-    'mode-clears-text-typed-meanwhile': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send") st.text = "";', U('agent-mode')),
+    'mode-clears-text-typed-meanwhile': ('app/agent-mode.js', 'st.text = withoutSent(st.text, text);', 'st.text = "";', U('agent-mode')),
     'mode-init-no-retry': ('app/agent-mode.js', 'for (let i = 0; i < INIT_TRIES && !disposed; i++) {', 'for (let i = 0; i < 1 && !disposed; i++) {', U('agent-mode')),
     'mode-load-failure-not-flagged': ('app/agent-mode.js', '          st.loadFailed = true;\n          changed();', '          changed();', U('agent-mode')),
     'mode-recheck-no-reload': ('app/agent-mode.js', 'if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed = !(await load(false)); } finally { st.loading = false; } }', '', U('agent-mode')),
     'mode-body-chat-when-not-ready': ('app/agent-mode.js', '      if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;\n', '', U('agent-mode')),
-    'mode-composer-when-not-ready': ('app/agent-mode.js', 'if (st.way !== "inside" || !usable()) return "";', 'if (st.way !== "inside") return "";', U('agent-mode')),
+    'mode-composer-when-not-ready': ('app/agent-mode.js', 'if (st.way !== "inside" || !usable()) return null;', 'if (st.way !== "inside") return null;', U('agent-mode')),
     'mode-load-failed-hidden': ('app/agent-mode.js', '      if (!st.loaded && st.loadFailed) return loadFailedHTML();', '', U('agent-mode')),
     'mode-stale-ignored': ('app/agent-mode.js', 'if (ev.type === "stale") {', 'if (false) {', U('agent-mode')),
     'mode-stale-keeps-stream': ('app/agent-mode.js', '        dead = true; st.error = "ui-token"; closeStream(); changed(["chat"]);', '        dead = true; st.error = "ui-token"; changed(["chat"]);', U('agent-mode')),
@@ -7618,7 +7618,7 @@ MUTATIONS = {
     'model-pre-turn-error-twice': ('app/agent-chat-model.js', 'const dup = !!(err && !had && last && last.kind === "error" && last.errKind === err.errKind);', 'const dup = false;', U('agent-views')),
     'views-dup-row-rendered': ('app/agent-views.js', 'case "turnEnd": return row.dup ? "" : turnEndHTML(row, ctx.userRow);', 'case "turnEnd": return turnEndHTML(row, ctx.userRow);', U('agent-views')),
     'views-null-mode-invented': ('app/agent-views.js', 'const shown = mode.value == null ? null : UI_MODES.includes(mode.value) ? mode.value : "manual";', 'const shown = UI_MODES.includes(mode.value) ? mode.value : "manual";', U('agent-views')),
-    'views-updating-unmapped': ('app/agent-views.js', 'busy: "agmErrBusy", updating: "agmErrUpdating", limit:', 'busy: "agmErrBusy", limit:', U('agent-views')),
+    'views-updating-unmapped': ('app/agent-views.js', 'updating: "agmErrUpdating", limit:', 'limit:', U('agent-views')),
     'rt-card-prints-raw-warning': ('app/agent-views.js', '${detail}${busy}<span class="agc-rt__acts">', '${detail}${busy}${esc(String(s.warning || ""))}<span class="agc-rt__acts">', U('agent-views')),
     'mode-config-not-seeded-from-row': ('app/agent-mode.js', 'if (!st.chat.config) st.chat.config = {', 'if (false) st.chat.config = {', U('agent-mode')),
     'mode-menu-open-posts-twice': ('app/agent-mode.js', '(creating ||= (async () => {', '(creating = (async () => {', U('agent-mode')),
@@ -7635,18 +7635,18 @@ MUTATIONS = {
     'fixture-legacy-real-deai-home': ('tests/live/fixture.mjs', '} : { DEAI_HOME: legacyHome }),', '} : {}),', L('15')),
     'app-delete-ask-ctl-unbound': ('app/app.js', "if (ok && agm === ctl && ctl.state.chatId === id) agm.act('chat-delete')", "if (ok && ctl.state.chatId === id) agm.act('chat-delete')", L('17')),
     'app-delete-ask-chat-unbound': ('app/app.js', "if (ok && agm === ctl && ctl.state.chatId === id) agm.act('chat-delete')", "if (ok && agm === ctl) agm.act('chat-delete')", L('34')),
-    'app-draft-saved-while-sending': ('app/app.js', "agm.state.text && !agm.state.sending) agmDrafts.set", "agm.state.text) agmDrafts.set", L('32')),
-    'app-draft-kept-after-task-delete': ('app/app.js', "if (spaceId) agmDrafts.delete(`${spaceId}|${id}`);", "", L('33')),
+    'app-draft-saved-while-sending': ('app/agent-drafts.js', '      settle(key);                                   // зі сховища', '      pending.delete(key);                           // зі сховища', U('agent-drafts')),
+    'app-draft-kept-after-task-delete': ('app/app.js', 'agmDraftStore.drop(`${spaceId}|${id}`);', '', U('agent-island-wiring')),
     'live-shift-enter-sends': ('app/ds-reply.js', 'return enterSends && !e.shiftKey && !e.altKey ? "send" : null;', 'return enterSends && !e.altKey ? "send" : null;', L('24')),
     'live-send-guard-no-sending': ('app/agent-mode.js', 'if (st.sending || st.waying || st.way !== "inside") return;   // подвійний клік', 'if (st.waying || st.way !== "inside") return;   // подвійний клік', L('25')),
     'live-poll-in-outside': ('app/agent-mode.js', 'if (disposed || dead || st.way !== "inside" || !st.loaded || now() - st.polledAt', 'if (disposed || dead || !st.loaded || now() - st.polledAt', L('26')),
     'app-gate-implicit-space': ('app/app.js', "return !!currentTaskId && !!sp && !!sp.path && mode3() === 'layout';", "return !!currentTaskId && mode3() === 'layout';", L('28')),
-    'app-draft-not-restored': ('app/app.js', "  if (draft !== undefined) { agm.setText(draft); agmDrafts.delete(key); }\n", "", L('18')),
-    'app-draft-not-saved': ('app/app.js', "  if (agm && agm.state.text && !agm.state.sending) agmDrafts.set(agm.key, agm.state.text);", "", L('18')),
+    'app-draft-not-restored': ('app/agent-mode.js', 'text: key ? drafts.get(key) : "",', 'text: "",', U('agent-mode')),
+    'app-draft-not-saved': ('app/agent-mode.js', 'st.text = String(v || ""); if (key) drafts.set(key, st.text, flying);', 'st.text = String(v || "");', U('agent-mode')),
     'app-focus-head-not-restored': ('app/app.js', "  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }\n  agmRefocus(fk);\n", "  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }\n", L('19')),
-    'app-focus-menu-not-restored': ('app/app.js', "  }\n  agmRefocus(fk);\n}\n/** Клавіатурний фокус", "  }\n}\n/** Клавіатурний фокус", L('20')),
+    'app-focus-menu-not-restored': ('app/app.js', '  agmRefocus(fk);\n}\n/** Клавіатурний фокус переживає', '}\n/** Клавіатурний фокус переживає', U('agent-island-wiring')),
     'app-composing-not-reset-on-drop': ('app/app.js', "  agmComposing = false;\n  if (agm) agm.dispose();", "  if (agm) agm.dispose();", U('agent-mode-drop')),
-    'app-composing-not-reset-on-host-replace': ('app/app.js', "agentHost.replaceChildren(); agmComposing = false; return; }", "agentHost.replaceChildren(); return; }", L('30')),
+    'app-composing-not-reset-on-host-replace': ('app/app.js', 'composerEl.remove(); agmComposing = false;', 'composerEl.remove();', U('agent-island-wiring')),
     'app-fail-flag-load-failed-only': ('app/app.js', "if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail = '1';", "if (agm?.loadFailed()) agentEl.dataset.agcFail = '1';", L('23')),
     'app-menu-open-not-wired': ('app/app.js', "trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });", '', L('1')),
     'model-pre-turn-process-error-twice': ('app/agent-views.js', '    if (b === absorbed) return "";\n', '', U('agent-views')),
@@ -7664,7 +7664,7 @@ MUTATIONS = {
     'mode-way-batch-fail-keeps-stream': ('app/agent-mode.js', '        await loadBatch().catch(swallow);\n        if (st.way === "inside") baseline();', '        await loadBatch();\n        if (st.way === "inside") baseline();', U('agent-mode')),
     'mode-restart-twice': ('app/agent-mode.js', 'if (!id || opening.has(id)) break;', 'if (!id) break;', U('agent-mode')),
     'mode-restart-fail-marks-opened': ('app/agent-mode.js', '        opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', '        openedChats.add(id); opening.add(id);\n        try { await client.taskPost(task, "chat", { action: "open", chat: id });', U('agent-mode')),
-    'mode-send-keeps-sent-prefix': ('app/agent-mode.js', 'if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'if (name === "send" && st.text === text) st.text = "";', U('agent-mode')),
+    'mode-send-keeps-sent-prefix': ('app/agent-mode.js', 'st.text = withoutSent(st.text, text);', 'st.text = st.text === text ? "" : st.text;', U('agent-mode')),
     'mode-load-waits-for-runtime': ('app/agent-mode.js', 'if (withRuntime) startRuntime();', 'if (withRuntime) await client.machineGet("runtime").then((v) => { if (v) st.runtime = v; }, () => {});', U('agent-mode')),
     'mode-lead-before-load': ('app/agent-mode.js', 'leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),', 'leadHTML: () => (true ? waysHTML({ way: st.way }) : ""),', U('agent-mode')),
     'mode-late-runtime-no-stream': ('app/agent-mode.js', 'st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); changed();', 'st.runtime = v; noteSeam(); reopenIfClosed(); changed();', U('agent-mode')),
@@ -7732,7 +7732,7 @@ MUTATIONS = {
     'views-bridge-denied-no-turn-reset': ('app/agent-views.js', 'if (b.kind === "user") { userRow = b; deniedShown = false; }', 'if (b.kind === "user") { userRow = b; }', U('agent-views')),
     'views-bridge-denied-any-status': ('app/agent-chat-model.js', 'row.kind === "tool" && row.status === "failed" && String(row.tail', 'row.kind === "tool" && String(row.tail', U('agent-views')),
     'css-statusbar-items-default-padding': ('app/agent-mode.css', '.agc-statusbar .ds-seg__item{padding:0 var(--ds-g-2);gap:var(--ds-g-2)}', '', L('36')),
-    'app-composer-repaint-closes-menu': ('app/app.js', "if (agmComposing || slot.querySelector('.ds-menu:popover-open')) {", "if (agmComposing) {", L('35')),
+    'app-composer-repaint-closes-menu': ('app/app.js', "delete parts.right; agmParts.add('composer');", '', U('agent-island-wiring')),
     'app-menu-close-no-flush': ('app/app.js', "if (e.newState === 'closed' && e.target.matches?.('.ds-menu') && agmParts.size) agmSchedule([]);", "", L('35')),
     'app-bar-repaint-drops-focus': ('app/app.js', "if (barFocus && (!document.activeElement ||", "if (false && barFocus && (!document.activeElement ||", IL),
     'app-bar-refocus-steals': ('app/app.js', ["const barFocus = a0 && a0 !== document.body && bar.contains(a0) ? barFocusSelector(a0) : null;", "if (barFocus && (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected)) bar.querySelector(barFocus)"], ["const barFocus = a0 && a0 !== document.body ? barFocusSelector(a0) : null;", "if (barFocus) bar.querySelector(barFocus)"], IL),
@@ -7882,9 +7882,9 @@ sys.exit(1 if bad else 0)
 | `css-not-linked` | `app/index.html` | `<link rel="stylesheet" href="agent-mode.css">` | `agent-mode-css.test.mjs` |
 | `css-motion-literal` | `app/agent-mode.css` | `animation:agc-shimmer calc(var(--ds-d-4)*5) linear infinite` | `agent-mode-css.test.mjs` |
 | `mode-streams-while-not-ready` | `app/agent-mode.js` | `st.way === "inside" && ready() && st.chatId && !st.stop && !st.opening)…` | `agent-mode.test.mjs` |
-| `mode-send-skips-chat-create` | `app/agent-mode.js` | `        await ensureChat();         if (!st.stop) await openStream();` | `agent-mode.test.mjs` |
+| `mode-send-skips-chat-create` | `app/agent-mode.js` | `          await ensureChat();           if (!st.stop) await openStr...` | `agent-mode.test.mjs` |
 | `mode-chat-id-is-the-row` | `app/agent-mode.js` | `st.chatId = r.chat.id;` | `agent-mode.test.mjs` |
-| `mode-text-not-cleared` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
+| `mode-text-not-cleared` | `app/agent-mode.js` | `st.text = withoutSent(st.text, text);` | `agent-mode.test.mjs` |
 | `mode-error-swallowed` | `app/agent-mode.js` | `st.error = (e && e.code) //// "error";` | `agent-mode.test.mjs` |
 | `mode-way-keeps-stream` | `app/agent-mode.js` | `else closeStream();` | `agent-mode.test.mjs` |
 | `mode-turn-no-reload` | `app/agent-mode.js` | `new Set(["turn", "reset", "history"])` | `agent-mode.test.mjs` |
@@ -7926,12 +7926,12 @@ sys.exit(1 if bad else 0)
 | `views-gone-no-delete` | `app/agent-views.js` | `${row.errKind === "gone" && !row.replay ?` | `agent-views.test.mjs` |
 | `views-user-rows-text-missing` | `app/agent-views.js` | `<span class="agc-ubr__t">${esc(p.text //// "")}</span>` | `agent-views.test.mjs` |
 | `views-external-tip-missing` | `app/island-agent.js` | `tip: n > 0 ? warn \|\| label : label,` | `island-send-model.test.mjs` |
-| `mode-send-failure-loses-text` | `app/agent-mode.js` | `await client.taskPost(task, "send", { text, chat: st.chatId });        …` | `agent-mode.test.mjs` |
+| `mode-send-failure-loses-text` | `app/agent-mode.js` | `          await client.taskPost(task, "send", { text, chat: st.chat...` | `agent-mode.test.mjs` |
 | `mode-double-send` | `app/agent-mode.js` | `        if (st.sending //// st.waying //// st.way !== "inside") return;…` | `agent-mode.test.mjs` |
 | `mode-queue-back-ignored` | `app/agent-mode.js` | `if (back && typeof back.text === "string" && back.text.trim())` | `agent-mode.test.mjs` |
 | `mode-config-held-ignored` | `app/agent-mode.js` | `if (r && r.held === true && st.chat.config) {` | `agent-mode.test.mjs` |
 | `mode-poll-unthrottled` | `app/agent-mode.js` | ` //// now() - st.polledAt < POLL_MIN_MS) return;` | `agent-mode.test.mjs` |
-| `mode-external-flag-ignored` | `app/agent-mode.js` | `else if (st.batch.external !== ext) changed(["composer"]);` | `agent-mode.test.mjs` |
+| `mode-external-flag-ignored` | `app/agent-mode.js` | `else if (st.batch.external !== ext) changed(["head", "composer"]);` | `agent-mode.test.mjs` |
 | `mode-reconcile-readds-removed` | `app/agent-mode.js` | `      st.known = new Set(ids);       if (fresh.length)` | `agent-mode.test.mjs` |
 | `mode-reconcile-null-snapshot` | `app/agent-mode.js` | `      if (!Array.isArray(ids)) return;` | `agent-mode.test.mjs` |
 | `mode-reconcile-adds-in-outside` | `app/agent-mode.js` | `if (dead //// disposed //// st.way !== "inside" //// !st.loaded) return…` | `agent-mode.test.mjs` |
@@ -7987,12 +7987,12 @@ sys.exit(1 if bad else 0)
 | `segment-badge-never` | `app/ds-segment.js` | `(it.badge ? badgeHTML({ text: String(it.badge), size: "sm" }) : "")` | `ds-segment.test.mjs` |
 | `mode-key-ignored` | `app/agent-mode.js` | `!!ctl && ctl.key !== key` | `agent-mode.test.mjs` |
 | `mode-load-serial` | `app/agent-mode.js` | `const [chats, batch] = await Promise.allSettled([client.taskGet(task, "…` | `agent-mode.test.mjs` |
-| `mode-clears-text-typed-meanwhile` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
+| `mode-clears-text-typed-meanwhile` | `app/agent-mode.js` | `st.text = withoutSent(st.text, text);` | `agent-mode.test.mjs` |
 | `mode-init-no-retry` | `app/agent-mode.js` | `for (let i = 0; i < INIT_TRIES && !disposed; i++) {` | `agent-mode.test.mjs` |
 | `mode-load-failure-not-flagged` | `app/agent-mode.js` | `          st.loadFailed = true;           changed();` | `agent-mode.test.mjs` |
 | `mode-recheck-no-reload` | `app/agent-mode.js` | `if (!st.loaded && !st.loading) { st.loading = true; try { st.loadFailed…` | `agent-mode.test.mjs` |
 | `mode-body-chat-when-not-ready` | `app/agent-mode.js` | `      if (!ready()) return (st.runtime //// st.loaded ? runtimeRowHTML(…` | `agent-mode.test.mjs` |
-| `mode-composer-when-not-ready` | `app/agent-mode.js` | `if (st.way !== "inside" //// !usable()) return "";` | `agent-mode.test.mjs` |
+| `mode-composer-when-not-ready` | `app/agent-mode.js` | `if (st.way !== "inside" \|\| !usable()) return null;` | `agent-mode.test.mjs` |
 | `mode-load-failed-hidden` | `app/agent-mode.js` | `      if (!st.loaded && st.loadFailed) return loadFailedHTML();` | `agent-mode.test.mjs` |
 | `mode-stale-ignored` | `app/agent-mode.js` | `if (ev.type === "stale") {` | `agent-mode.test.mjs` |
 | `mode-stale-keeps-stream` | `app/agent-mode.js` | `        dead = true; st.error = "ui-token"; closeStream(); changed(["ch…` | `agent-mode.test.mjs` |
@@ -8017,7 +8017,7 @@ sys.exit(1 if bad else 0)
 | `model-pre-turn-error-twice` | `app/agent-chat-model.js` | `const dup = !!(err && !had && last && last.kind === "error" && last.err…` | `agent-views.test.mjs` |
 | `views-dup-row-rendered` | `app/agent-views.js` | `case "turnEnd": return row.dup ? "" : turnEndHTML(row, ctx.userRow);` | `agent-views.test.mjs` |
 | `views-null-mode-invented` | `app/agent-views.js` | `const shown = mode.value == null ? null : UI_MODES.includes(mode.value)…` | `agent-views.test.mjs` |
-| `views-updating-unmapped` | `app/agent-views.js` | `busy: "agmErrBusy", updating: "agmErrUpdating", limit:` | `agent-views.test.mjs` |
+| `views-updating-unmapped` | `app/agent-views.js` | `updating: "agmErrUpdating", limit:` | `agent-views.test.mjs` |
 | `rt-card-prints-raw-warning` | `app/agent-views.js` | `${detail}${busy}<span class="agc-rt__acts">` | `agent-views.test.mjs` |
 | `mode-config-not-seeded-from-row` | `app/agent-mode.js` | `if (!st.chat.config) st.chat.config = {` | `agent-mode.test.mjs` |
 | `mode-menu-open-posts-twice` | `app/agent-mode.js` | `(creating ////= (async () => {` | `agent-mode.test.mjs` |
@@ -8034,18 +8034,18 @@ sys.exit(1 if bad else 0)
 | `fixture-legacy-real-deai-home` | `tests/live/fixture.mjs` | `} : { DEAI_HOME: legacyHome }),` | live `agent-mode.test.mjs` (`^15:`) |
 | `app-delete-ask-ctl-unbound` | `app/app.js` | `if (ok && agm === ctl && ctl.state.chatId === id) agm.act('chat-delete')` | live `agent-mode.test.mjs` (`^17:`) |
 | `app-delete-ask-chat-unbound` | `app/app.js` | `if (ok && agm === ctl && ctl.state.chatId === id) agm.act('chat-delete')` | live `agent-mode.test.mjs` (`^34:`) |
-| `app-draft-saved-while-sending` | `app/app.js` | `agm.state.text && !agm.state.sending) agmDrafts.set` | live `agent-mode.test.mjs` (`^32:`) |
-| `app-draft-kept-after-task-delete` | `app/app.js` | `if (spaceId) agmDrafts.delete(`${spaceId}//${id}`);` | live `agent-mode.test.mjs` (`^33:`) |
+| `app-draft-saved-while-sending` | `app/agent-drafts.js` | `      settle(key);                                   // зі сховища` | `agent-drafts.test.mjs` |
+| `app-draft-kept-after-task-delete` | `app/app.js` | `agmDraftStore.drop(`${spaceId}\|${id}`);` | `agent-island-wiring.test.mjs` |
 | `live-shift-enter-sends` | `app/ds-reply.js` | `return enterSends && !e.shiftKey && !e.altKey ? "send" : null;` | live `agent-mode.test.mjs` (`^24:`) |
 | `live-send-guard-no-sending` | `app/agent-mode.js` | `if (st.sending //// st.waying //// st.way !== "inside") return;   // по…` | live `agent-mode.test.mjs` (`^25:`) |
 | `live-poll-in-outside` | `app/agent-mode.js` | `if (disposed //// dead //// st.way !== "inside" //// !st.loaded //// no…` | live `agent-mode.test.mjs` (`^26:`) |
 | `app-gate-implicit-space` | `app/app.js` | `return !!currentTaskId && !!sp && !!sp.path && mode3() === 'layout';` | live `agent-mode.test.mjs` (`^28:`) |
-| `app-draft-not-restored` | `app/app.js` | `  if (draft !== undefined) { agm.setText(draft); agmDrafts.delete(key);…` | live `agent-mode.test.mjs` (`^18:`) |
-| `app-draft-not-saved` | `app/app.js` | `  if (agm && agm.state.text && !agm.state.sending) agmDrafts.set(agm.ke…` | live `agent-mode.test.mjs` (`^18:`) |
+| `app-draft-not-restored` | `app/agent-mode.js` | `text: key ? drafts.get(key) : "",` | `agent-mode.test.mjs` |
+| `app-draft-not-saved` | `app/agent-mode.js` | `st.text = String(v \|\| ""); if (key) drafts.set(key, st.text, fl...` | `agent-mode.test.mjs` |
 | `app-focus-head-not-restored` | `app/app.js` | `  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }   agmRefo…` | live `agent-mode.test.mjs` (`^19:`) |
-| `app-focus-menu-not-restored` | `app/app.js` | `  }   agmRefocus(fk); } /** Клавіатурний фокус` | live `agent-mode.test.mjs` (`^20:`) |
+| `app-focus-menu-not-restored` | `app/app.js` | `  agmRefocus(fk); } /** Клавіатурний фокус переживає` | `agent-island-wiring.test.mjs` |
 | `app-composing-not-reset-on-drop` | `app/app.js` | `  agmComposing = false;   if (agm) agm.dispose();` | `agent-mode-drop.test.mjs` (a node test, no browser: the live test 21 depends on time when only this guard is removed) |
-| `app-composing-not-reset-on-host-replace` | `app/app.js` | `agentHost.replaceChildren(); agmComposing = false; return; }` | live `agent-mode.test.mjs` (`^30:`) |
+| `app-composing-not-reset-on-host-replace` | `app/app.js` | `composerEl.remove(); agmComposing = false;` | `agent-island-wiring.test.mjs` |
 | `app-fail-flag-load-failed-only` | `app/app.js` | `if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail =…` | live `agent-mode.test.mjs` (`^23:`) |
 | `app-menu-open-not-wired` | `app/app.js` | `trg.addEventListener('click', () => { if (agm) agm.act('menu-open'); });` | live `agent-mode.test.mjs` (`^1:`) |
 | `model-pre-turn-process-error-twice` | `app/agent-views.js` | `    if (b === absorbed) return ""; ` | `agent-views.test.mjs` |
@@ -8063,7 +8063,7 @@ sys.exit(1 if bad else 0)
 | `mode-way-batch-fail-keeps-stream` | `app/agent-mode.js` | `        await loadBatch().catch(swallow);         if (st.way === "insid…` | `agent-mode.test.mjs` |
 | `mode-restart-twice` | `app/agent-mode.js` | `if (!id //// opening.has(id)) break;` | `agent-mode.test.mjs` |
 | `mode-restart-fail-marks-opened` | `app/agent-mode.js` | `        opening.add(id);         try { await client.taskPost(task, "cha…` | `agent-mode.test.mjs` |
-| `mode-send-keeps-sent-prefix` | `app/agent-mode.js` | `if (name === "send" && st.text.startsWith(text)) st.text = st.text.slic…` | `agent-mode.test.mjs` |
+| `mode-send-keeps-sent-prefix` | `app/agent-mode.js` | `st.text = withoutSent(st.text, text);` | `agent-mode.test.mjs` |
 | `mode-load-waits-for-runtime` | `app/agent-mode.js` | `if (withRuntime) startRuntime();` | `agent-mode.test.mjs` |
 | `mode-lead-before-load` | `app/agent-mode.js` | `leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),` | `agent-mode.test.mjs` |
 | `mode-late-runtime-no-stream` | `app/agent-mode.js` | `st.runtime = v; noteSeam(); ensureStream(false); reopenIfClosed(); chan…` | `agent-mode.test.mjs` |
@@ -8131,7 +8131,7 @@ sys.exit(1 if bad else 0)
 | `views-bridge-denied-no-turn-reset` | `app/agent-views.js` | `if (b.kind === "user") { userRow = b; deniedShown = false; }` | `agent-views.test.mjs` |
 | `views-bridge-denied-any-status` | `app/agent-chat-model.js` | `row.kind === "tool" && row.status === "failed" && String(row.tail` | `agent-views.test.mjs` |
 | `css-statusbar-items-default-padding` | `app/agent-mode.css` | `.agc-statusbar .ds-seg__item{padding:0 var(--ds-g-2);gap:var(--ds-g-2)}` | live `agent-mode.test.mjs` (`^36:`) |
-| `app-composer-repaint-closes-menu` | `app/app.js` | `if (agmComposing //// slot.querySelector('.ds-menu:popover-open')) {` | live `agent-mode.test.mjs` (`^35:`) |
+| `app-composer-repaint-closes-menu` | `app/app.js` | `delete parts.right; agmParts.add('composer');` | `agent-island-wiring.test.mjs` |
 | `app-menu-close-no-flush` | `app/app.js` | `if (e.newState === 'closed' && e.target.matches?.('.ds-menu') && agmPar…` | live `agent-mode.test.mjs` (`^35:`) |
 | `app-bar-repaint-drops-focus` | `app/app.js` | `if (barFocus && (!document.activeElement ////` | live `iterations-list.test.mjs` (whole file, `il_guard.py`) |
 | `app-bar-refocus-steals` | `app/app.js` | `const barFocus = a0 && a0 !== document.body && bar.contains(a0) ? barFo…` | live `iterations-list.test.mjs` (whole file, `il_guard.py`) |

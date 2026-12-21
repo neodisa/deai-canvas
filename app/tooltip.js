@@ -20,10 +20,10 @@ export function tipText(el) {
   return el.matches(".row-name") && isTruncated(el) ? (el.textContent || "").trim() : "";
 }
 
-/** Ціль загальної підказки: усе всередині `.island` веде DS-підказка (`mountTooltips` на острівці, `ds-tooltip.js`) — тут нічого,
- *  щоб дві плашки не показувались разом. */
+/** Ціль загальної підказки: усе всередині `.island` і композер агента (`.agc-cmp`, він переїжджає між панеллю й острівцем) веде DS-підказка
+ *  (`mountTooltips`, `ds-tooltip.js`) — тут нічого, щоб дві плашки не показувались разом. */
 export function legacyTarget(el) {
-  return el && !el.closest?.(".island") ? el : null;
+  return el && !el.closest?.(".island, .agc-cmp") ? el : null;
 }
 
 /** Позиція плашки: під елементом, притиснута до меж вікна; біля низу — над елементом. */

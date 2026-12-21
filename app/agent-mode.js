@@ -5,7 +5,8 @@
 // Синк після ходу (AI-коміт, GitLab, дашборд) робить СЕРВЕР для задачі ходу: тут його не викликаємо, інакше він пройшов би двічі.
 import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
 import { answersComplete } from "./agent-answers.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, chatHTML, errorLineHTML } from "./agent-views.js";
+import { createDrafts, withoutSent } from "./agent-drafts.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -24,14 +25,15 @@ const arr = (x) => (Array.isArray(x) ? x : []);
 export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 
 export function createAgentMode({
-  client, task, space = "", key = "", onChange = () => {}, pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
+  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
   sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
-    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] }, text: "", error: null, stop: null,
+    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
     tab: "chat", counts: {}, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
   let disposed = false;
+  let flying = "";   // текст ЦІЄЇ відправки в дорозі (контролер шле одну за раз; відправки знятого контролера тієї ж задачі — не його)
   let dead = false;   // токен застарів: новий дає лише перезавантаження сторінки, тож контролер більше нічого не просить і рядок «оновіть сторінку» не зникає
   /* Знімок коментарів ОБОЛОНКИ на мить створення контролера міг бути ще від попередньої задачі (він скидається лише коли рамка перезавантажилась): перелік відкритих
      пінів вважаємо живим, лише коли знімок із того часу змінився. Без `snapMark` (тести) — завжди живий. */
@@ -40,6 +42,13 @@ export function createAgentMode({
   const ready = () => !!(st.runtime && st.runtime.ready);
   const usable = () => ready() && st.loaded;
   const queued = () => st.batch.turns.findLast((t) => t.state === "queued") || null;
+  /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
+  const composerOptsOf = ({ place = "panel", canIsland = false } = {}) => {
+    if (st.way !== "inside" || !usable()) return null;
+    const q = queued();
+    return { config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, error: st.sendError || "" };
+  };
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };
   /** Збій читання, який ми свідомо ковтаємо (пачку оновить наступний опит), — крім застарілого токена: тоді контролер «мертвий», як після події `stale`. */
@@ -210,10 +219,12 @@ export function createAgentMode({
       const parts = partsFor(ev.type);
       if (parts.length) changed(parts);
     },
-    dispose() { disposed = true; closeStream(); },
+    dispose() { disposed = true; closeStream(); drafts.flush(); },   // відкладені записи чернеток — у сховище, поки сторінка жива
     way: () => st.way,
     /** Хост (чат і композер) потрібен у «Тут» і поки перше читання не вдалось: тоді в ньому рядок помилки з «Перевірити знову». */
     hostWanted: () => st.way === "inside" || (!st.loaded && (st.loadFailed || dead)),
+    /** Композер можна показати (спосіб «Тут» і середовище готове): ним умикається композер над острівцем і торець капсули. */
+    canCompose: () => st.way === "inside" && usable(),
     loadFailed: () => !st.loaded && st.loadFailed,
     running: () => st.chat.turnOpen,
     pendingCount: () => st.batch.pending.length,
@@ -223,12 +234,14 @@ export function createAgentMode({
     canSendNow: () => st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() }),
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
-    setText(v) { st.text = String(v || ""); },
+    /** Текст поля. Нова правка знімає помилку відправки з рядка-примітки композера (вона жила до наступної правки чи відправки). */
+    setText(v) { st.text = String(v || ""); if (key) drafts.set(key, st.text, flying); if (st.sendError) { st.sendError = null; changed(["composer"]); } },
     /** Текст, що повернувся з зупиненої черги («Зупинити й оновити»): лягає в поле ПЕРЕД тим, що вже набрано. */
     prefill(text) {
       const s = String(text || "");
       if (!s.trim()) return;
       st.text = st.text.trim() ? `${s}\n${st.text}` : s;
+      if (key) drafts.set(key, st.text, flying);
       changed(["composer"]);
     },
     setCounts(c) { st.counts = c || {}; },
@@ -246,7 +259,7 @@ export function createAgentMode({
       const before = sigOf(st.batch), ext = st.batch.external;
       try { await loadBatch(); } catch (e) { swallow(e); return; }
       if (sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
-      else if (st.batch.external !== ext) changed(["composer"]);
+      else if (st.batch.external !== ext) changed(["head", "composer"]);   // чужий агент з'явився чи зник: підказка торця капсули (рядок голови) і композера міняються разом
     },
     /**
      * Піни, що з'явилися в задачі ПІСЛЯ перемикання на «Тут» (дизайнер залишив ще пін агента), лягають у пачку — один раз кожен. `openPins()` — id усіх
@@ -275,12 +288,10 @@ export function createAgentMode({
       if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;
       return chatHTML(st.chat, { edited: st.batch.edited }) + line;
     },
-    composerHTML() {
-      if (st.way !== "inside" || !usable()) return "";
-      const q = queued();
-      return composerHTML({ config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
-        queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external });
-    },
+    /** `place` — де композер зараз (`island`|`panel`), `canIsland` — чи є куди з панелі піти (кнопки місця в шапці). Перша побудова; далі — `composerParts`. */
+    composerHTML(o) { const x = composerOptsOf(o); return x ? composerHTML(x) : ""; },
+    /** Шматки для окремого малювання (поле серед них немає). */
+    composerParts(o) { const x = composerOptsOf(o); return x ? composerParts(x) : null; },
 
     /** Дія кнопки (`data-agm-act`) → запит. `data` — `dataset` елемента плюс зібрані відповіді форми питання. */
     async act(name, data = {}) {
@@ -294,6 +305,7 @@ export function createAgentMode({
         if (st.sending || st.waying || st.way !== "inside") return;   // подвійний клік, перемикання в дорозі чи «Зовні»: відправка не йде
         if (name === "send" && !canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() })) return;
         if (name === "retry" && !usable()) return;
+        st.sendError = null;
         st.sending = true;
       }
       /* Картка дозволу чи питання закривається ОДРАЗУ (кнопки зникають, повторний клік другого запиту не шле); невдалий запит повертає її. */
@@ -321,7 +333,10 @@ export function createAgentMode({
           }
         });
       } finally { if (sends) st.sending = false; if (name === "way") st.waying = false; }
+      const sendFail = sends && failed && st.error ? st.error : null;
+      if (sendFail) { st.sendError = sendFail; try { onSendError(sendFail); } catch { /* сповіщення не валить контролер */ } }   // збій відправки видно в композері й, коли композера нема на екрані, тостом (рішення викликача)
       if (st.error === "no-chat" || (st.error === "not-found" && CHAT_ACTS.has(name))) await lostChat();
+      if (sendFail && !dead) st.error = null;   // K-2: помилка відправки стоїть В ОДНОМУ місці — у примітці композера; рядка в чаті (стадія A) вона більше не дає
       if (card && failed) markAnswering(st.chat, card, data.request, false);
       changed();
     },
@@ -341,10 +356,20 @@ export function createAgentMode({
       case "send": case "retry": {
         if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });
         const text = name === "send" ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
-        await ensureChat();
-        if (!st.stop) await openStream();
-        await client.taskPost(task, "send", { text, chat: st.chatId });
-        if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\s+/, "");   // відправлене зникає з поля; дописане за час запиту лишається (без провідних пробілів)
+        if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
+        try {
+          await ensureChat();
+          if (!st.stop) await openStream();
+          await client.taskPost(task, "send", { text, chat: st.chatId });
+        } catch (e) {
+          if (text.trim() === "") throw e;
+          if (key) { drafts.abort(key, text); flying = ""; }                                  // «у дорозі» знімається ДО зливання: інакше чернетка зрізала б текст, що вертається (F-1)
+          if (disposed) { try { onLostText(text); } catch { /* не валить контролер */ } }   // задачу змінили, поки відправка йшла: текст зливає хазяїн (у живий контролер тієї ж задачі чи в чернетку), тут його не пишемо
+          else if (key) { drafts.set(key, st.text); }                              // контролер живий: поле й так має весь текст
+          throw e;
+        }
+        if (name === "send") st.text = withoutSent(st.text, text);   // відправлене зникає з поля; дописане за час запиту лишається (без провідних пробілів)
+        if (key && text.trim() !== "") { drafts.sent(key, text); flying = ""; if (!disposed) drafts.set(key, st.text); }
         await loadBatch().catch(swallow);   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
         break;
       }
@@ -352,7 +377,7 @@ export function createAgentMode({
       case "queue-cancel": {
         const r = await client.taskPost(task, "queue", { cancel: true });
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
-        if (back && typeof back.text === "string" && back.text.trim()) st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text;
+        if (back && typeof back.text === "string" && back.text.trim()) { st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text; if (key) drafts.set(key, st.text); }
         await loadBatch().catch(swallow);
         break;
       }

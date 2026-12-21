@@ -8,7 +8,7 @@ import { buttonHTML } from "./ds-button.js";
 import { menuHTML } from "./ds-menu.js";
 import { segmentHTML } from "./ds-segment.js";
 import { itemChipHTML } from "./ds-tag.js";
-import { composerShellHTML } from "./ds-composer.js";
+import { composerChipsHTML, composerNoteHTML, composerShellHTML } from "./ds-composer.js";
 import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
@@ -39,7 +39,7 @@ const RAW_TITLE = /^mcp__|^\w+(?:[.-]\w+)+$/;
 const rawTitle = (t) => RAW_TITLE.test(String(t || "").trim());
 /** Коди відмов маршрутів A2 → ключі рядків (сирий код дизайнерові не показуємо). Решта кодів (`bad-*`, `foreign-origin`, `body-too-large`) — «Не вдалося виконати дію». */
 const ROUTE_ERRORS = Object.freeze({
-  busy: "agmErrBusy", updating: "agmErrUpdating", limit: "agmErrSlots", empty: "agmErrEmpty", "no-chat": "agmErrNoChat", "not-found": "agmErrNoChat", "runtime-not-ready": "agmErrNotReady",
+  busy: "agmErrBusy", cancelled: "agmErrCancelled", updating: "agmErrUpdating", limit: "agmErrSlots", empty: "agmErrEmpty", "no-chat": "agmErrNoChat", "not-found": "agmErrNoChat", "runtime-not-ready": "agmErrNotReady",
   process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
   "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
 });
@@ -169,7 +169,19 @@ export function chipsHTML(pins) {
  * пачку в чергу. Блок черги стоїть над полем, зростаючи з ним в одну форму. Підказок у полі нема: лише `aria-label` (`replyFieldHTML` вимагає непорожній
  * `placeholder`, тож атрибут знімається після побудови).
  */
-export function composerHTML({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false } = {}) {
+/** Кнопки місця в шапці композера (дошка, екран 2): над острівцем — «У панель» і «Згорнути», в панелі — «В острівець» (лише там, де острівцевий композер можливий). */
+export function placeButtonsHTML({ place = "panel", canIsland = false } = {}) {
+  const b = (label, icon, attrs) => buttonHTML({ label, icon, kind: "ghost", size: "sm", attrs });
+  if (place === "island") return b(tr("agmToPanel"), "dockpanel", 'data-agm-act="place" data-place="panel"') + b(tr("agmCollapse"), "chevdown", 'data-agm-act="collapse"');
+  return canIsland ? b(tr("agmToIsland"), "dockisland", 'data-agm-act="place" data-place="island"') : "";
+}
+
+/**
+ * Шматки композера (B2a): кожен малюється окремо (`paintComposerParts`), поле — лише при першій побудові (воно НЕ шматок). `error` — код збою відправки:
+ * він живе в рядку-примітці композера (в обох місцях), а не лише в чаті панелі, якого над острівцем не видно; сирий код не показується ніколи.
+ * → `{ queue, chipsHTML, chips, top, note, left, right, field, text }` (`chips` — група з назвою, `chipsHTML` — чипи без групи для будівника).
+ */
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "" } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
@@ -180,8 +192,19 @@ export function composerHTML({ config = null, pins = [], text = "", ready = fals
   const send = n > 0
     ? buttonHTML({ label: String(n), icon: m.icon, kind: m.kind, size: "sm", disabled: m.disabled, attrs: `data-agm-act="send" aria-label="${esc(m.label)}" data-tip="${esc(m.tip)}"` })
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
-  return `<div class="agc-cwrap">${queueRowHTML(queued, queuedPins)}`
-    + composerShellHTML({ chipsHTML: chipsHTML(pins), chipsLabel: tr("agmChipsLabel"), fieldHTML: field, rightHTML: menus + stop + send, attrs: 'data-agm="composer"' }) + "</div>";
+  const chips = chipsHTML(pins);
+  return { queue: queueRowHTML(queued, queuedPins), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
+    note: error ? composerNoteHTML({ text: errorText(error), tone: "warn", alert: true }) : "", left: "", right: menus + stop + send, field, text };
+}
+
+/** Назви композера й поля зараз: група — `agmComposerLabel`, поле — `agmInputLabel` (мова змінилась — `relabelComposer` ставить їх на місці). */
+export const composerLabels = () => ({ label: tr("agmComposerLabel"), fieldLabel: tr("agmInputLabel") });
+/** Композер повністю (перша побудова): ті самі шматки, що далі малюються по одному. */
+export function composerHTML(opts = {}) {
+  const p = composerParts(opts);
+  return `<div class="agc-cwrap"><div class="agc-queue-slot" data-cp="queue">${p.queue}</div>`
+    + composerShellHTML({ chipsHTML: p.chipsHTML, chipsLabel: tr("agmChipsLabel"), headHTML: p.top, noteHTML: p.note, fieldHTML: p.field, leftHTML: p.left, rightHTML: p.right,
+      label: tr("agmComposerLabel"), attrs: 'data-agm="composer"' }) + "</div>";
 }
 
 /**

@@ -46,7 +46,7 @@ export function tipDelay({ now, visible = false, warmUntil = -Infinity, delay = 
 
 /**
  * Змонтувати тултіпи на `root` (документ або елемент): одна плашка в `body`, слухачі — на `root`. `env` — годинник
- * і таймери (`now`, `setTimeout`, `clearTimeout`); без них — вікна документа. Повертає `{ el, hide, destroy }`.
+ * і таймери (`now`, `setTimeout`, `clearTimeout`); без них — вікна документа. `env.skip` — селектор піддерева, яке цей монтаж не веде. Повертає `{ el, hide, destroy }`.
  */
 export function mountTooltips(root, env = {}) {
   const doc = root.nodeType === 9 ? root : root.ownerDocument;
@@ -105,7 +105,7 @@ export function mountTooltips(root, env = {}) {
   };
   const near = (t) => {
     const el = t?.closest?.(TIP_SELECTOR);
-    return el && (root === doc || root.contains(el)) ? el : null;
+    return el && (root === doc || root.contains(el)) && !(env.skip && el.closest(env.skip)) ? el : null;   // `skip` — частина піддерева, яку веде ІНША плашка (композер, що переїздить між панеллю й острівцем): дві плашки разом не показуються
   };
   const onOver = (e) => {
     const el = near(e.target);

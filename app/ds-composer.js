@@ -15,8 +15,8 @@ import { esc } from "./esc.js";
 const extra = (attrs) => (attrs ? ` ${attrs}` : "");
 /** Тони примітки: `warn` — бурштинова крапка («ліміт вичерпано»), `quiet` — тихіший колір («ліміт майже вичерпано»); без тону — звичайний. */
 export const NOTE_TONES = Object.freeze(["warn", "quiet"]);
-/** Слоти, що перемальовуються окремо. Поля тут НЕМА навмисно: його не малює ніхто, крім першої побудови. */
-export const COMPOSER_PARTS = Object.freeze(["chips", "top", "note", "left", "right"]);
+/** Слоти, що перемальовуються окремо (`queue` — над композером, його будує викликач у своїй обгортці). Поля тут НЕМА навмисно: його не малює ніхто, крім першої побудови. */
+export const COMPOSER_PARTS = Object.freeze(["queue", "chips", "top", "note", "left", "right"]);
 
 /** Рядок-примітка під шапкою: `tone` — лише з `NOTE_TONES` або порожній; `alert` — помилка, яку читач екрана має проказати. Текст екранується. Порожній текст — порожній рядок (нічого). */
 export function composerNoteHTML({ text = "", tone = "", alert = false } = {}) {
@@ -46,16 +46,17 @@ export function composerShellHTML({ chipsHTML = "", chipsLabel = "", headHTML = 
 
 const painted = new WeakMap();   // слот → остання розмітка, яку ми в нього поклали (порівнюємо з нею, а не з `innerHTML`, який браузер нормалізує)
 /**
- * Перемальовує лише ті слоти, чия розмітка змінилась; повертає імена переписаних. `parts` — `{ chips, top, note, left, right }` (рядки розмітки;
+ * Перемальовує лише ті слоти, чия розмітка змінилась; повертає імена переписаних. `parts` — `{ queue, chips, top, note, left, right }` (рядки розмітки;
  * відсутній ключ — слот не чіпаємо). Поле й слоти без змін не торкаються взагалі: фокус і виділення в них переживають кожну перемальовку.
  */
-export function paintComposerParts(root, parts) {
+export function paintComposerParts(root, parts, { prime = false } = {}) {
   const done = [];
   for (const name of COMPOSER_PARTS) {
     if (!Object.hasOwn(parts, name)) continue;
     const el = root.querySelector(`[data-cp="${name}"]`);
     const html = String(parts[name] ?? "");
     if (!el || painted.get(el) === html) continue;
+    if (prime) { painted.set(el, html); continue; }   // перша побудова вже поклала цю розмітку: лише запамʼятати, не писати вдруге
     el.innerHTML = html;
     painted.set(el, html);
     done.push(name);
@@ -65,12 +66,24 @@ export function paintComposerParts(root, parts) {
 
 /**
  * Значення поля з стану: пишемо лише коли воно відрізняється й не йде IME (чернетка, набрана людиною, вже в стані, тож під час набору запису нема).
- * → `true`, коли записано. Каретку після запису ставимо в кінець: відрізнятися значення може лише від зовнішньої зміни (відправлене зникло, текст знятого ходу повернувся).
+ * → `true`, коли записано. Каретка після запису лишається на місці, лічено З КІНЦЯ тексту (див. нижче).
  */
 export function syncComposerValue(root, value, { composing = false } = {}) {
   const ta = root.querySelector(".ds-reply__ta");
   const v = String(value ?? "");
   if (!ta || composing || ta.value === v) return false;
+  /* Каретка тримає місце, лічене З КІНЦЯ тексту: відправлене зникає з початку, а дописане за час запиту лишається там, де людина його набирала. */
+  const had = typeof ta.selectionStart === "number" && typeof ta.selectionEnd === "number" && typeof ta.setSelectionRange === "function";
+  const fromEnd = had ? [ta.value.length - ta.selectionStart, ta.value.length - ta.selectionEnd] : null;
   ta.value = v;
+  if (fromEnd) { try { ta.setSelectionRange(Math.max(0, v.length - fromEnd[0]), Math.max(0, v.length - fromEnd[1])); } catch { /* поле без виділення */ } }
   return true;
+}
+
+/** Мова змінилась: назви композера (група) і поля міняються НА МІСЦІ, вузол поля той самий (текст, каретка, фокус, історія скасування лишаються). */
+export function relabelComposer(root, { label = "", fieldLabel = "" } = {}) {
+  const group = root.querySelector('.ds-composer[role="group"]');
+  if (group && label) group.setAttribute("aria-label", label);
+  const ta = root.querySelector(".ds-reply__ta");
+  if (ta && fieldLabel) ta.setAttribute("aria-label", fieldLabel);
 }

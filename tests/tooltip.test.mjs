@@ -48,7 +48,7 @@ test("mountTooltip: підказку елемента всередині .island
   const mk = (island) => {
     const el = { isConnected: true, getAttribute: () => "Агент", matches: () => false, contains: () => false,
       getBoundingClientRect: () => ({ left: 100, right: 200, top: 500, bottom: 536 }) };
-    el.closest = (sel) => (sel === ".island" ? (island ? {} : null) : el);
+    el.closest = (sel) => (sel === ".island, .agc-cmp" ? (island ? {} : null) : el);
     return el;
   };
   const api = mountTooltip(doc, { delay: 0 });
@@ -59,8 +59,8 @@ test("mountTooltip: підказку елемента всередині .island
   } finally { api.hide(); }
 });
 
-test("legacyTarget: елемент усередині .island — не ціль загальної підказки; решта — як є; без елемента — null", () => {
-  const inside = { closest: (sel) => (sel === ".island" ? {} : null) };
+test("legacyTarget: елемент усередині .island чи композера агента (.agc-cmp) — не ціль загальної підказки; решта — як є; без елемента — null", () => {
+  const inside = { closest: (sel) => (sel === ".island, .agc-cmp" ? {} : null) };
   const outside = { closest: () => null };
   assert.equal(legacyTarget(inside), null);
   assert.equal(legacyTarget(outside), outside);

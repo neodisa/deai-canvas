@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setLang } from "../app/i18n.js";
 import {
-  UI_MODES, MODELS, EFFORTS, LOGIN_CMD, errorText, errorLineHTML, runtimeRowHTML, loadFailedHTML, waysHTML, statusHTML, modelMenuHTML, modeMenuHTML, chipsHTML, composerHTML, queueRowHTML,
+  UI_MODES, MODELS, EFFORTS, LOGIN_CMD, errorText, errorLineHTML, runtimeRowHTML, loadFailedHTML, waysHTML, statusHTML, modelMenuHTML, modeMenuHTML, chipsHTML, composerHTML, composerParts, placeButtonsHTML, queueRowHTML,
   permissionCardHTML, askCardHTML, workingHTML, detailsHTML, turnEndHTML, silentCardHTML, crashCardHTML, messageHTML, chatHTML,
 } from "../app/agent-views.js";
 import { newChat, applyEvent } from "../app/agent-chat-model.js";
@@ -222,7 +222,7 @@ test("чип пінa, якого знімок ще не знає (без ном�
 
 test("композер ДС: група чипів із назвою, поле, смуга; «Стоп» перед кнопкою відправки; без пачки шапки нема; дії лишились `data-agm-act`", () => {
   const h = composerHTML({ pins: [{ id: "p1", n: 1, text: "A" }], text: "", ready: true, running: true });
-  assert.match(h, /^<div class="agc-cwrap"><div class="ds-composer" data-agm="composer"><div class="ds-composer__head"><div class="ds-composer__lead" data-cp="chips"><div class="ds-composer__chips" role="group" aria-label="Pin batch">/);
+  assert.match(h, /^<div class="agc-cwrap"><div class="agc-queue-slot" data-cp="queue"><\/div><div class="ds-composer" role="group" aria-label="Agent composer" data-agm="composer"><div class="ds-composer__head"><div class="ds-composer__lead" data-cp="chips"><div class="ds-composer__chips" role="group" aria-label="Pin batch">/);
   assert.ok(h.indexOf('data-agm-act="cancel"') < h.indexOf('data-agm-act="send"'), "«Стоп» стоїть перед відправкою");
   assert.match(h, /<div class="ds-composer__bar"><div class="ds-composer__l" data-cp="left"><\/div><div class="ds-composer__r" data-cp="right">/, "лівий слот порожній: місце вибору не резервується");
   assert.doesNotMatch(composerHTML({ pins: [], ready: true }), /ds-composer__chips/, "без пачки групи чипів нема (слот порожній)");
@@ -535,8 +535,8 @@ test("блок черги над композером: заголовок «На
   assert.ok(h.indexOf("agc-queue") < h.indexOf('data-agm="composer"'), "блок черги стоїть над полем");
   assert.match(h, /<span class="agc-queue__n">Next batch · 2<\/span>/); assert.match(h, /data-agm-act="queue-cancel"/);
   assert.equal((h.match(/class="agc-q-row"/g) || []).length, 2); assert.match(h, /agc-q-row__t">One &lt;img/);
-  assert.doesNotMatch(composerHTML({ ready: true, queued: null }), /agc-queue/);
-  assert.doesNotMatch(composerHTML({ ready: true, queued: { state: "running" } }), /agc-queue/);
+  assert.doesNotMatch(composerHTML({ ready: true, queued: null }), /agc-queue"/, "слот черги порожній, самого блоку нема");
+  assert.doesNotMatch(composerHTML({ ready: true, queued: { state: "running" } }), /agc-queue"/);
 });
 
 test("помилка «розмови вже не відкрити» (gone): без тексту адаптера, з «Видалити», без «Перезапустити»", () => {
@@ -575,4 +575,49 @@ test("результати пінів: бульбашка з номером, т�
   const h = turnEndHTML({ kind: "turnEnd", results: { a: "done", b: "back", c: "question" } }, user);
   assert.equal((h.match(/class="ds-bubble /g) || []).length, 3);
   assert.match(h, /ds-bubble--ask[^]*Three/); assert.match(h, /ds-bubble__n">1</); assert.doesNotMatch(h, /ds-bubble__n">undefined|ds-bubble__n">null/);
+});
+
+test("кнопки місця в шапці композера: над острівцем — «У панель» і «Згорнути»; в панелі — «В острівець» лише де острівцевий композер можливий; дії — оболонки", () => {
+  const isl = placeButtonsHTML({ place: "island" });
+  assert.match(isl, /data-agm-act="place" data-place="panel"/); assert.match(isl, /To the panel/);
+  assert.match(isl, /data-agm-act="collapse"/); assert.match(isl, /Collapse/);
+  assert.ok(isl.indexOf('data-place="panel"') < isl.indexOf("collapse"), "«У панель» перед «Згорнути» (дошка, екран 2)");
+  const pan = placeButtonsHTML({ place: "panel", canIsland: true });
+  assert.match(pan, /data-agm-act="place" data-place="island"/); assert.match(pan, /To the island/);
+  assert.equal(placeButtonsHTML({ place: "panel", canIsland: false }), "", "острівцевого композера нема — кнопки теж");
+  assert.equal(placeButtonsHTML(), "", "типово — панель без острівця");
+});
+
+test("композер: шапка з кнопками місця є й БЕЗ чипів; без них і без пачки — композер як був (жодної шапки)", () => {
+  const withBtn = composerHTML({ ready: true, place: "island", pins: [] });
+  assert.match(withBtn, /data-cp="top"><button/); assert.doesNotMatch(withBtn, /ds-composer__chips/, "порожня група чипів не оголошується читачеві");
+  assert.match(composerHTML({ ready: true }), /data-cp="top"><\/div>/, "панель без острівця: слот кнопок порожній (у CSS шапка тоді прихована)");
+  assert.match(composerHTML({ ready: true, canIsland: true }), /data-place="island"/);
+});
+
+test("відправка композера — та сама модель, що й торець: з пачкою «Send: N», без пачки без тексту вимкнена, хід у черзі сам по собі її не вмикає", () => {
+  const c = (o) => composerHTML({ ready: true, ...o });
+  assert.match(c({ pins: [{ id: "a", n: 1, text: "x" }] }), /data-agm-act="send" aria-label="Send: 1"/);
+  assert.match(c({}), DISABLED_SEND);
+  assert.match(c({ queued: { state: "queued", pins: [] } }), DISABLED_SEND, "хід у черзі сам по собі: нічого нового слати");
+  assert.doesNotMatch(c({ queued: { state: "queued", pins: [] }, text: "hi" }), DISABLED_SEND, "з текстом — жива");
+});
+
+test("шматки композера (B2a): ті самі, з яких складено перше малювання; помилка відправки — у примітці з реченням, без сирого коду; поле — не шматок", () => {
+  const o = { ready: true, pins: [{ id: "a", n: 1, text: "x" }], queued: null, error: "busy" };
+  const p = composerParts(o), h = composerHTML(o);
+  for (const k of ["queue", "chips", "top", "note", "right", "field"]) assert.ok(k in p, k);
+  assert.ok(h.includes(p.field) && h.includes(p.right) && h.includes(p.chips) && h.includes(p.note));
+  assert.match(p.note, /role="alert"/); assert.match(p.note, /already working/); assert.doesNotMatch(p.note, />busy</);
+  assert.equal(composerParts({ ready: true }).note, "", "без помилки примітки нема");
+  assert.match(h, /^<div class="agc-cwrap"><div class="agc-queue-slot" data-cp="queue"><\/div><div class="ds-composer" role="group" aria-label="Agent composer"/);
+});
+
+test("кожен код, яким сервер відмовляє у відправці (і мережевий збій без коду), має речення; сирого коду дизайнер не бачить ніколи", () => {
+  for (const code of ["cancelled", "no-chat", "not-found", "task-missing", "limit", "empty", "busy", "updating", "runtime-not-ready", "bad-way", "bad-option", "bad-config", "bad-answer", "error", undefined, null]) {
+    const x = errorText(code);
+    assert.ok(typeof x === "string" && x.length > 5, String(code));
+    if (code) assert.ok(x !== code && !/[a-z]+-[a-z]+/.test(x), `сирий код «${code}» у «${x}»`);
+  }
+  assert.match(errorText("cancelled"), /cancelled/);
 });

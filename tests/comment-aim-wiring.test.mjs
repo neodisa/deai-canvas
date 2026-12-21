@@ -83,7 +83,7 @@ test("0.42: приціл знімається на екрані «Задачі»
 
 test("B2a: острівець: пігулка — агент (open), приціл лише C, G, ⌘K; режими — за cmtAim; «+» нема", () => {
   const pa = fn("paintIslandAgent");
-  assert.match(pa, /open: agentOpen, place: agentPlaceNow\(\),/);
+  assert.match(pa, /open: agentOpen \|\| islandCmpOpen, place: agentPlaceNow\(\),/);
   assert.doesNotMatch(pa, /aim: (?:cmtAim|aimShown)|panel: agentOpen/, "пігулка більше не знає про приціл");
   assert.doesNotMatch(pa, /addPressed|gArmed/);
   assert.match(fn("paintIsland"), /aim: aimShown\(\)\.aim,/);

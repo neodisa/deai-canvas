@@ -86,3 +86,4 @@
 .agc-res--done .agc-res__s{color:var(--ds-ok)}
 .agc-res--question .agc-res__s{color:var(--ds-fg-1)}
 .agc-res--back .agc-res__s,.agc-res--deleted .agc-res__s{color:var(--ds-fg-3)}
+.agc-queue-slot:empty{display:none}

@@ -3576,7 +3576,7 @@ MUTATIONS = {
     'views-settings-defaults-added': ('app/agent-views.js', 'return row(state, runtimeRowHTML(snap));', 'return row(state, runtimeRowHTML(snap) + \'<span data-agm-menu="model">Opus</span>\');', U(SET)),
     'views-settings-no-prefix-state': ('app/connections-view.js', 'if (sec === "agent") return wrap(agentSectionHTML(v));', 'if (sec === "agent") return wrap(agentSectionHTML({ ...v, runtime: null }));', U(SET)),
     'wiring-settings-click-not-wired': ('app/app.js', 'if (rt && connOpen()) { agmRtAction(rt.dataset.agmAct); return; }', 'if (false) { agmRtAction(rt.dataset.agmAct); return; }', U('connections-wiring')),
-    'wiring-settings-csec-no-load': ('app/app.js', "if (connSec === 'agent') agmRtLoad(true); ", '', U('connections-wiring')),
+    'wiring-settings-csec-no-load': ('app/app.js', "if (connSec === 'agent') { agmRtLoad(true); agbLoad(); } ", "if (connSec === 'agent') { agbLoad(); } ", U('connections-wiring')),
     'wiring-settings-own-clipboard': ('app/app.js', "  if (act === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }", "  if (act === 'rt-copy') { navigator.clipboard.writeText(LOGIN_CMD); return; }", U('connections-wiring')),
     'wiring-settings-probe-any-section': ('app/app.js', "  if (connSec === 'agent') agmRtLoad(true);\n", "  agmRtLoad(true);\n", U('connections-wiring')),
     'settings-rtsig-ignores-warning': ('app/app.js', "d.claude?.tested, d.warning, d.busy", "d.busy", U('connections-wiring')),
@@ -3607,7 +3607,7 @@ MUTATIONS = {
     'model-back-empty-kept': ('app/agent-chat-model.js', 'if (!b || typeof b.text !== "string" || !b.text.trim()) continue;', 'if (!b || typeof b.text !== "string") continue;', U(ASK)),
     'model-back-not-joined': ('app/agent-chat-model.js', 'if (at) at.text = `${at.text}\\n${b.text}`;', 'if (at) at.text = b.text;', U(ASK)),
     'mode-prefill-after-typed': ('app/agent-mode.js', 'st.text = st.text.trim() ? `${s}\\n${st.text}` : s;', 'st.text = st.text.trim() ? `${st.text}\\n${s}` : s;', U('agent-mode')),
-    'mode-prefill-no-repaint': ('app/agent-mode.js', '`${s}\\n${st.text}` : s;\n      changed(["composer"]);', '`${s}\\n${st.text}` : s;', U('agent-mode')),
+    'mode-prefill-no-repaint': ('app/agent-mode.js', '      if (key) drafts.set(key, st.text, flying);\n      changed(["composer"]);', '      if (key) drafts.set(key, st.text, flying);', U('agent-mode')),
     'status-badge-asks-ignored': ('app/claude-status.js', '  if (Number.isInteger(asks) && asks > 0) return asks;', '', U('claude-status')),
     'status-badge-asks-lose-to-beat': ('app/claude-status.js', ['  if (Number.isInteger(asks) && asks > 0) return asks;', '  if (st === "waiting" || st === "blocked") return "one";'], ['', '  if (st === "waiting" || st === "blocked") return "one";\n  if (asks > 0) return asks;'], U('claude-status')),
     'status-badge-asks-not-integer': ('app/claude-status.js', 'if (Number.isInteger(asks) && asks > 0) return asks;', 'if (asks > 0) return asks;', U('claude-status')),
@@ -3846,7 +3846,7 @@ if __name__ == '__main__':
 | `views-settings-defaults-added` | `app/agent-views.js` | `return row(state, runtimeRowHTML(snap));` | `agent-settings.test.mjs` |
 | `views-settings-no-prefix-state` | `app/connections-view.js` | `if (sec === "agent") return wrap(agentSectionHTML(v));` | `agent-settings.test.mjs` |
 | `wiring-settings-click-not-wired` | `app/app.js` | `if (rt && connOpen()) { agmRtAction(rt.dataset.agmAct); return; }` | `connections-wiring.test.mjs` |
-| `wiring-settings-csec-no-load` | `app/app.js` | `if (connSec === 'agent') agmRtLoad(true);` | `connections-wiring.test.mjs` |
+| `wiring-settings-csec-no-load` | `app/app.js` | `if (connSec === 'agent') { agmRtLoad(true); agbLoad(); }` | `connections-wiring.test.mjs` |
 | `wiring-settings-own-clipboard` | `app/app.js` | `if (act === 'rt-copy') { frCopy(LOGIN_CMD, 'upCopied'); return; }` | `connections-wiring.test.mjs` |
 | `wiring-settings-probe-any-section` | `app/app.js` | `if (connSec === 'agent') agmRtLoad(true);` | `connections-wiring.test.mjs` |
 | `settings-rtsig-ignores-warning` | `app/app.js` | `d.claude?.tested, d.warning, d.busy` | `connections-wiring.test.mjs` |
@@ -3876,7 +3876,7 @@ if __name__ == '__main__':
 | `model-back-empty-kept` | `app/agent-chat-model.js` | `if (!b \|\| typeof b.text !== "string" \|\| !b.text.trim()) continue;` | `agent-asks-back.test.mjs` |
 | `model-back-not-joined` | `app/agent-chat-model.js` | `if (at) at.text = '${at.text}\n${b.text}';` | `agent-asks-back.test.mjs` |
 | `mode-prefill-after-typed` | `app/agent-mode.js` | `st.text = st.text.trim() ? '${s}\n${st.text}' : s;` | `agent-mode.test.mjs` |
-| `mode-prefill-no-repaint` | `app/agent-mode.js` | `'${s}\n${st.text}' : s; changed(["composer"]);` | `agent-mode.test.mjs` |
+| `mode-prefill-no-repaint` | `app/agent-mode.js` | `if (key) drafts.set(key, st.text, flying); changed(["composer"]);` | `agent-mode.test.mjs` |
 | `status-badge-asks-ignored` | `app/claude-status.js` | `if (Number.isInteger(asks) && asks > 0) return asks;` | `claude-status.test.mjs` |
 | `status-badge-asks-lose-to-beat` | `app/claude-status.js` | `if (Number.isInteger(asks) && asks > 0) return asks;` + `if (st === "waiting" \|\| st === "blocked") return "one";` | `claude-status.test.mjs` |
 | `status-badge-asks-not-integer` | `app/claude-status.js` | `if (Number.isInteger(asks) && asks > 0) return asks;` | `claude-status.test.mjs` |

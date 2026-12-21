@@ -3,15 +3,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setLang } from "../app/i18n.js";
 import { errorLineHTML } from "../app/agent-views.js";
+import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
 import { createAgentMode, isStale, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
 
 setLang("en");
 
 // Підробний клієнт у формі справжніх відповідей A2: `chat {action:new}` → `{chat:<рядок індексу>}`, `runtime` → знімок A1.
-function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", current = "c1", chats = [], batch = { pending: ["p1"], turns: [] }, failOn = null, failCode = "busy", replies = {}, runtimeFails = false, chatsFail = 0 } = {}) {
+function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", current = "c1", chats = [], batch = { pending: ["p1"], turns: [] }, failOn = null, failCode = "busy", failTimes = Infinity, replies = {}, runtimeFails = false, chatsFail = 0 } = {}) {
   const calls = [];
   const rt = [...runtime];
   let streamCb = null, stopped = 0, chatsLeft = chatsFail;
+  let failLeft = failTimes;
   const client = {
     machineGet: async (p) => { calls.push(["mget", p]); if (runtimeFails) throw new Error("probe"); return rt.length > 1 ? rt.shift() : rt[0]; },
     machinePost: async (p, b) => { calls.push(["mpost", p, b]); return p === "way" ? { way: b.way } : p in replies ? replies[p] : {}; },
@@ -22,7 +24,7 @@ function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", cur
     },
     taskPost: async (t, p, b) => {
       calls.push(["post", p, b]);
-      if (failOn === p) { const e = new Error("x"); e.code = failCode; throw e; }
+      if (failOn === p && failLeft > 0) { failLeft -= 1; const e = new Error("x"); e.code = failCode; throw e; }
       return p in replies ? replies[p] : p === "chat" ? { chat: { id: "c9" } } : {};
     },
     stream: (t, c, cb) => { calls.push(["stream", c]); streamCb = cb; return () => { stopped += 1; }; },
@@ -103,6 +105,15 @@ test("send: гілки canSend — порожньо без пачки, не го
   const queuedOnly = fake({ batch: { pending: [], turns: [{ state: "queued", pins: [] }] } });
   const d = mk(queuedOnly); await d.init(); await d.act("send");
   assert.equal(queuedOnly.count("post", "send"), 1, "хід у черзі можна «розбудити» відправкою");
+});
+
+test("`canCompose`: лише «Тут» І середовище готове — від нього залежать композер над острівцем і торець капсули", async () => {
+  const ready = mk(fake()); await ready.init();
+  assert.equal(ready.canCompose(), true);
+  const notReady = mk(fake({ runtime: [{ state: "no-claude", ready: false }] })); await notReady.init();
+  assert.equal(notReady.canCompose(), false, "середовище не готове");
+  const outside = mk(fake({ way: "outside" })); await outside.init();
+  assert.equal(outside.canCompose(), false, "«Зовні»");
 });
 
 test("під час ходу відправка не заблокована (ставить наступну пачку в чергу), «Стоп» іде в cancel", async () => {
@@ -218,10 +229,14 @@ test("помилка сервера лишає код і текст з i18n (с�
   await c.init();
   c.setText("x");
   await c.act("send");
-  assert.equal(c.state.error, "busy");
-  assert.match(c.bodyHTML(), /already working/); assert.doesNotMatch(c.bodyHTML(), />busy</);
-  await c.act("cancel");
-  assert.equal(c.state.error, null, "успішна дія знімає помилку");
+  assert.equal(c.state.error, null, "K-2: помилка відправки стоїть в одному місці — не в рядку чату");
+  assert.doesNotMatch(c.bodyHTML(), /already working/);
+  assert.match(c.composerParts({}).note, /already working/); assert.doesNotMatch(c.composerParts({}).note, />busy</);
+  const g = fake({ failOn: "cancel" }); const d = mk(g);
+  await d.init(); await d.act("cancel");
+  assert.equal(d.state.error, "busy", "інша помилка (зупинка) лишається в рядку чату");
+  assert.match(d.bodyHTML(), /already working/);
+  assert.equal(d.composerParts({}).note, "", "…і не дублюється в примітці");
 });
 
 // ── середовище: знімок A1 + `busy` A2; шов `seam` — лише `console.warn`; встановлення й опитування нема (carry-over 3, 4, 10 застаріли) ──
@@ -393,14 +408,14 @@ test("чужий агент у вікні дизайнера: прапорець
   f.batch.external = true;
   parts.length = 0;
   await c.poll();
-  assert.deepEqual(parts, ["composer"]);
+  assert.deepEqual(parts, ["head+composer"]);   // S3: з прапорцем змінюється й підказка торця капсули (рядок голови)
   assert.equal(c.external(), true);
   const gets = f.count("get", "batch");
   await c.poll();
   assert.equal(f.count("get", "batch"), gets, "частіше, ніж раз на POLL_MIN_MS, сервер не опитуємо");
   clock += POLL_MIN_MS;
   await c.poll();
-  assert.deepEqual(parts, ["composer"], "нічого не змінилось — нічого не малюємо");
+  assert.deepEqual(parts, ["head+composer"], "нічого не змінилось — нічого не малюємо (лишився лише перший виклик)");
   f.batch.pending = ["p9"];                                      // пачку змінили в іншому вікні
   clock += POLL_MIN_MS;
   await c.poll();
@@ -700,8 +715,8 @@ test("відправка під час оновлення канвасу (`409 u
   await c.act("send");
   assert.equal(c.state.text, "keep me", "текст не втрачено");
   assert.equal(c.state.chat.rows.length, rows, "в історію нічого не додано");
-  assert.equal(c.state.error, "updating");
-  assert.match(c.bodyHTML(), /canvas is updating/); assert.doesNotMatch(c.bodyHTML(), />updating</);
+  assert.equal(c.state.error, null, "K-2: у рядку чату цього речення вже нема");
+  assert.match(c.composerParts({}).note, /canvas is updating/); assert.doesNotMatch(c.composerParts({}).note, />updating</);
   assert.equal(c.state.chatId, "c1", "чат на місці: це не `no-chat`");
 });
 
@@ -1378,4 +1393,151 @@ test("з двома ходами `queued` рядок черги показує �
   await c.init();
   assert.match(c.composerHTML(), /still working in the chat “Fix the header”/);
   assert.doesNotMatch(c.composerHTML(), /free slot/);
+});
+
+test("відправка після збою: примітка знята вже з початку нової відправки й не повертається, коли вона вдалась", async () => {
+  const f = fake({ failOn: "send", failCode: "busy", failTimes: 1 });
+  const c = mk(f);
+  await c.init();
+  c.setText("again");
+  await c.act("send");
+  assert.match(c.composerParts({}).note, /already working/);
+  const p = c.act("send");                                         // нова відправка: примітка зникає одразу, а не з відповіддю
+  assert.equal(c.composerParts({}).note, "");
+  await p;
+  assert.equal(c.composerParts({}).note, "", "вдала відправка: помилки нема");
+});
+
+test("помилка відправки живе в примітці композера (обидва місця) до наступної правки чи відправки; про неї сповіщено викликача; текст у полі лишається (B2a)", async () => {
+  const f = fake({ failOn: "send", failCode: "runtime-not-ready" });
+  const seen = [];
+  const c = mk(f, { onSendError: (code) => seen.push(code) });
+  await c.init();
+  c.setText("keep me");
+  await c.act("send");
+  assert.deepEqual(seen, ["runtime-not-ready"]);
+  assert.equal(c.state.text, "keep me", "невдала відправка текст не забирає");
+  assert.match(c.composerParts({}).note, /not ready/); assert.match(c.composerHTML({ place: "island" }), /role="alert"[^>]*>The agent is not ready/);
+  c.setText("keep me!");                                              // нова правка: речення зникає
+  assert.equal(c.composerParts({}).note, "");
+  await c.act("send");
+  assert.match(c.composerParts({}).note, /not ready/);
+});
+
+test("успішна відправка й відправка без помилки: примітки нема; помилка не пов'язаного з відправкою запиту в примітку не йде", async () => {
+  const f = fake();
+  const seen = [];
+  const c = mk(f, { onSendError: (code) => seen.push(code) });
+  await c.init();
+  c.setText("hi"); await c.act("send");
+  assert.deepEqual(seen, []); assert.equal(c.composerParts({}).note, "");
+  const g = fake({ failOn: "chat", failCode: "busy" }); const d = mk(g, { onSendError: (code) => seen.push(code) });
+  await d.init(); await d.act("chat-delete");
+  assert.deepEqual(seen, [], "видалення чату — не відправка"); assert.equal(d.composerParts({}).note, "");
+  /* K-6 (охоронець A3 `mode-send-ok-batch-fail-errors`): запит прийнято, а перечитування пачки впало — це не помилка відправки: ні примітки в композері, ні сповіщення викликача.
+     Раніше це тримала лише рівність `state.error === null` (F5), яку тепер завжди дає зняття помилки відправки (K-2): без цього рядка мутація `loadBatch()` без `catch(swallow)` вижила б. */
+  const h = gated(fake()); const hc = mk(h, { onSendError: (code) => seen.push(code) });
+  await hc.init(); hc.setText("go"); h.fail("get:batch"); await hc.act("send");
+  assert.equal(h.count("post", "send"), 1);
+  assert.deepEqual(seen, [], "прийнята відправка помилки відправки не дає"); assert.equal(hc.composerParts({}).note, ""); assert.equal(hc.state.sendError, null);
+});
+
+test("композер без «Тут» чи без готового середовища — `null` (показувати нічого), а шматки й перша побудова — одне й те саме джерело", async () => {
+  const off = fake({ way: "outside" }); const a = mk(off); await a.init();
+  assert.equal(a.composerParts({}), null); assert.equal(a.composerHTML({}), "");
+  const nr = fake({ runtime: [{ state: "no-claude", ready: false }] }); const b = mk(nr); await b.init();
+  assert.equal(b.composerParts({}), null);
+  const ok = fake(); const c = mk(ok); await c.init(); c.setText("draft");
+  const p = c.composerParts({ place: "island", canIsland: true });
+  assert.ok(c.composerHTML({ place: "island", canIsland: true }).includes(p.right));
+  assert.equal(p.text, "draft");
+});
+
+test("S4: задачу змінили (контролер знято), поки відправка йшла, і вона не вдалась — текст повертається викликачу, а не пропадає", async () => {
+  const f = fake({ failOn: "send", failCode: "busy" });
+  const lost = [];
+  const c = mk(f, { onLostText: (t) => lost.push(t) });
+  await c.init();
+  c.setText("do not lose");
+  const p = c.act("send");
+  c.dispose();                                                     // `agmDrop` під час запиту
+  await p;
+  assert.deepEqual(lost, ["do not lose"]);
+  const g = fake({ failOn: "send" }); const lost2 = []; const d = mk(g, { onLostText: (t) => lost2.push(t) });
+  await d.init(); d.setText("x"); await d.act("send");
+  assert.deepEqual(lost2, [], "контролер живий — текст у його полі, чернетка не потрібна");
+});
+
+// ── чернетки: власник — контролер (`drafts`), не малювальник; той самий текст не йде двічі
+const mkStore = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } }; };
+
+test("чернетки: набране пишеться в чернетку контролером (без кадру й малювальника); новий контролер тієї ж задачі підхоплює її", async () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const c = mk(fake(), { key: "S|a", drafts });
+  c.setText("hello"); drafts.flush();
+  assert.equal(store.m.get(DRAFT_PREFIX + "S|a"), "hello");
+  const d = mk(fake(), { key: "S|a", drafts });
+  assert.equal(d.state.text, "hello", "контролер бере чернетку сам");
+});
+
+test("чернетки: відправка прибирає текст зі сховища ДО запиту; перезавантаження посеред відправки текст не повертає", async () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const f = fake(); let seenAtRequest = "unset";
+  const post = f.client.taskPost;
+  f.client.taskPost = async (t, p, b) => { if (p === "send") seenAtRequest = store.m.get(DRAFT_PREFIX + "S|a") ?? ""; return post(t, p, b); };
+  const c = mk(f, { key: "S|a", drafts });
+  await c.init();
+  c.setText("abc"); drafts.flush();
+  await c.act("send");
+  assert.equal(seenAtRequest, "", "у мить запиту у сховищі чернетки вже нема");
+  assert.equal(createDrafts({ storage: store }).get("S|a"), "", "після успіху теж");
+});
+
+test("чернетки: контролер знято посеред відправки (зміна задачі), і вона вдалась — надісланий текст не повертається", async () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const c = mk(fake(), { key: "S|a", drafts });
+  await c.init();
+  c.setText("abc"); drafts.flush();
+  const p = c.act("send");
+  c.dispose();
+  await p; drafts.flush();
+  assert.equal(drafts.get("S|a"), ""); assert.equal(store.m.has(DRAFT_PREFIX + "S|a"), false);
+});
+
+test("чернетки: відправка не вдалась, контролер живий — чернетка = поле (весь текст); дописане не губиться", async () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const f = fake({ failOn: "send", failTimes: 1 });
+  const c = mk(f, { key: "S|a", drafts });
+  await c.init();
+  c.setText("abc");
+  await c.act("send");
+  assert.equal(c.state.text, "abc"); assert.equal(drafts.get("S|a"), "abc");
+  c.setText("abc xyz");
+  assert.equal(drafts.get("S|a"), "abc xyz");
+});
+
+test("чернетки: пізня невдача зі зміненою задачею зливається, а не пише поверх (abc падає, поки в новому контролері набрано xyz)", async () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const f = fake({ failOn: "send" }); const lost = [];
+  const c = mk(f, { key: "S|a", drafts, onLostText: (t) => lost.push(t) });
+  await c.init();
+  c.setText("abc");
+  const p = c.act("send");
+  c.dispose();                                    // задачу змінили
+  const n = mk(fake(), { key: "S|a", drafts });   // та сама задача відкрита знову: чернетка порожня (abc пішло), набрано нове
+  n.setText("xyz");
+  await p;
+  assert.deepEqual(lost, ["abc"], "хазяїн отримав втрачений текст");
+  assert.equal(drafts.sendFailed("S|a", lost[0]), "abc\nxyz", "злито: втрачений ПЕРШИМ, набране за ним");
+});
+
+test("чернетки: `dispose` дописує відкладене в сховище; текст, що повернувся з черги (`prefill`), теж чернетка", () => {
+  const store = mkStore(); const drafts = createDrafts({ storage: store });
+  const c = mk(fake(), { key: "S|a", drafts });
+  c.setText("typed");
+  c.dispose();
+  assert.equal(store.m.get(DRAFT_PREFIX + "S|a"), "typed", "без жодного кадру й без flush ззовні");
+  const d = mk(fake(), { key: "S|b", drafts });
+  d.prefill("back");
+  assert.equal(drafts.get("S|b"), "back");
 });
