@@ -3719,9 +3719,9 @@ python3 -B "$MUT/c1-mutate.py" --anchors      # rows: 82, bad anchors: 0
 python3 -B "$MUT/c1-mutate.py" unit           # 78 rows, all killed, orphans: 0
 ```
 
-The older tables (A1, A2, A3, A4, A5, B1, B2a, B2b, B3a) were anchor-checked before and after this plan. Twelve rows lose their anchor BECAUSE OF THIS
+The older tables (A1, A2, A3, A4, A5, B1, B2a, B2b, B3a, B3b) were anchor-checked before and after this plan. All 187 rows of B3b keep their anchors. Twelve rows lose their anchor BECAUSE OF THIS
 PLAN. One is retired; the other eleven were repointed, and each repointed row was run with the unit test named and is `killed`. Rows that already had bad
-anchors on the reference tree are not listed. Older rows that keep their anchors were not run again, and the table of B3b was not checked (it is not built).
+anchors on the reference tree are not listed. Older rows that keep their anchors were not run again.
 
 | Table | Row | New fragment (file: old → mutant) | Test |
 |---|---|---|---|
