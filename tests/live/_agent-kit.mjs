@@ -75,12 +75,12 @@ export async function goTask(page, id) {
 }
 
 /** Пін агента з прицілу `G`: клік по рамці, текст, Enter. Рамка коментатора токена UI не має: у пачку пін кладе оболонка (`reconcile`). */
-export async function addPin(page, text, y) {
+export async function addPin(page, text, y, x = 120) {
   await page.evaluate(() => document.activeElement?.blur?.());
   await page.keyboard.press("g");
   await page.waitForFunction(() => window.__dcCmtAim() === true);
   const b = await page.locator("#frame").boundingBox();
-  await page.mouse.move(b.x + 120, b.y + y); await page.mouse.down(); await page.mouse.up();
+  await page.mouse.move(b.x + x, b.y + y); await page.mouse.down(); await page.mouse.up();
   const ta = page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose textarea");
   await ta.fill(text);
   await ta.press("Enter");

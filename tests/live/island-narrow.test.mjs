@@ -1,0 +1,147 @@
+/**
+ * Острівець у тісному вікні (B2b, Task 5) наживо проти ПІДРОБНОГО `claude` (`_agent-kit.mjs`), порти 48400+.
+ *   1 спокій на 1280, 760 і 420: `data-narrow` лише на 420; слово «Агент» згортається першим (марка лишається), острівець повністю в межах вікна
+ *   2 «Чекає» на 420: слово не згортається, картка запиту над острівцем у межах вікна, торець/кнопки не обрізані
+ *   3 тост, плашка й тост ДС над композером і картками: їхній низ не нижче верху найвищої з частин (острівця, композера, карток)
+ *   4 поруч з відкритою панеллю (агент праворуч, шари ліворуч) на 1280: острівець по центру вікна, не вузький, у межах вікна
+ *   5 коротке вікно 1280×420 з композером і карткою: картки в межах вікна й гортаються, верх композера не вилазить за вікно
+ *   6 вміст острівця не вміщається при широкому вікні (900): слово згортається за ПЕРЕПОВНЕННЯМ, а не за шириною вікна; вмістилось — повертається
+ * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chromium } from "playwright";
+import { guardRealDeai } from "./_spaces-kit.mjs";
+import { COUNTER, P, boot as bootKit } from "./_agent-kit.mjs";
+
+const PORT_BASE = 48400;
+let browser;
+test.before(async () => { browser = await chromium.launch(); });
+test.after(async () => { await browser.close(); });
+const boot = (t, scenario) => bootKit(browser, t, PORT_BASE, scenario, ["t1"], {}, { place: null });
+
+const FIELD = '[data-agm="composer"] .ds-reply__ta';
+const TOP = "#hud .ds-island__top";
+const PERM = "#hud #isl-cards .agc-card--perm";
+const box = (page, sel) => page.locator(sel).first().boundingBox();
+const within = (b, w, h) => b.x >= -0.5 && b.y >= -0.5 && b.x + b.width <= w + 0.5 && b.y + b.height <= h + 0.5;
+
+async function chooseInside(page) {
+  await page.waitForSelector(COUNTER, { timeout: 15000 });
+  await page.waitForFunction(() => window.__dcAgm?.()?.way === "inside", null, { timeout: 15000 });
+}
+async function permShown(page) {
+  await page.locator(COUNTER).click();
+  const field = page.locator(`${TOP} ${FIELD}`);
+  await field.waitFor({ timeout: 10000 });
+  await field.fill("пиши");
+  await field.press("Enter");
+  await page.locator(PERM).first().waitFor({ timeout: 25000 });
+}
+const pillWord = (page) => page.evaluate(() => { const w = document.querySelector("#hud .ds-island__w:not([data-reserve]):not([data-leaving])"); return w ? { display: getComputedStyle(w.closest(".ds-island__word")).display, text: w.textContent.trim() } : null; });
+const narrowAttr = (page) => page.evaluate(() => document.querySelector("#hud .ds-island").hasAttribute("data-narrow"));
+
+test("1: спокій на 1280, 760 і 420 — `data-narrow` лише на 420; слово «Агент» згортається першим, марка лишається; острівець у межах вікна", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await page.waitForSelector("#hud .ds-island__pill", { timeout: 15000 });
+  for (const [w, narrow] of [[1280, false], [760, false], [420, true]]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.waitForFunction((n) => document.querySelector("#hud .ds-island").hasAttribute("data-narrow") === n, narrow, { timeout: 5000 });
+    assert.equal(await narrowAttr(page), narrow, `${w}: data-narrow`);
+    const word = await pillWord(page);
+    assert.equal(word.display === "none", narrow, `${w}: слово ${JSON.stringify(word)}`);
+    assert.ok((await box(page, "#hud .ds-island__mark")).width > 0, `${w}: марка видна`);
+    assert.ok(within(await box(page, "#hud .ds-island"), w, 800), `${w}: острівець виліз за вікно`);
+  }
+  await page.setViewportSize({ width: 660, height: 800 });
+  assert.equal(await narrowAttr(page), true, "420 → 660: гістерезис, ще вузький");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("2: «Чекає» на 420 — слово не згортається, картка запиту над острівцем у межах вікна, кнопки картки не обрізані", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await chooseInside(page);
+  await page.setViewportSize({ width: 420, height: 800 });
+  await permShown(page);
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island").getAttribute("data-state") === "waiting");
+  const word = await pillWord(page);
+  assert.notEqual(word.display, "none", "слово стану не згортається");
+  assert.equal(word.text, "Чекає");
+  assert.equal(await narrowAttr(page), true);
+  assert.ok(within(await box(page, "#hud #isl-cards"), 420, 800), "картки в межах вікна");
+  for (const b of await page.locator(`${PERM} [data-agm-act]`).all()) assert.ok(within(await b.boundingBox(), 420, 800), "кнопка картки в межах вікна");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("3: тост, плашка й тост ДС над композером і картками — їхній низ не нижче верху найвищої з частин", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await chooseInside(page);
+  await permShown(page);                                                 // композер над острівцем лишається відкритим після відправки: картки стоять над ним
+  await page.locator(`${TOP} ${FIELD}`).waitFor();
+  await page.evaluate(() => {
+    for (const cls of ["cv-toast show", "cv-notice", "ds-toasts"]) { const d = document.createElement("div"); d.className = cls; d.dataset.probe = cls.split(" ")[0]; d.textContent = "x"; d.style.visibility = "hidden"; document.body.append(d); }
+  });
+  const r = await page.evaluate(() => {
+    const top = Math.min(document.querySelector("#hud .ds-island").getBoundingClientRect().top, document.querySelector("#hud #isl-cards").getBoundingClientRect().top);
+    const lift = getComputedStyle(document.documentElement).getPropertyValue("--island-lift");
+    return { top, lift, probes: [...document.querySelectorAll("[data-probe]")].map((p) => [p.dataset.probe, p.getBoundingClientRect().bottom]) };
+  });
+  assert.ok(parseFloat(r.lift) > 0, `--island-lift не виставлено: ${r.lift}`);
+  for (const [name, bottom] of r.probes) assert.ok(bottom <= r.top + 0.5, `${name}: низ ${bottom} нижче верху острівця з картками ${r.top}`);
+  await page.locator(COUNTER).click();                                    // композер закрито: картки опускаються, а клік у межах утримання (500 мс) після зсуву відхиляється
+  await page.waitForSelector(TOP, { state: "hidden" });
+  await page.waitForTimeout(700);
+  await page.locator(PERM).first().locator('[data-option="allow_once"]').click();
+  await page.waitForFunction(() => !document.querySelector("#hud #isl-cards .agc-card"), null, { timeout: 15000 });
+  await page.waitForFunction(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-lift")) < 100);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("4: поруч з відкритою панеллю на 1280 — острівець по центру вікна, не вузький, у межах вікна", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForSelector("#hud .ds-island__pill");
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));   // місце «в панелі»: пілюля відкриває панель
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(`${P}:not([hidden])`);
+  const b = await box(page, "#hud .ds-island");
+  assert.ok(within(b, 1280, 800));
+  assert.ok(Math.abs(b.x + b.width / 2 - 640) <= 2, `острівець зсунуто від центру вікна: ${b.x + b.width / 2}`);
+  assert.equal(await narrowAttr(page), false);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("5: коротке вікно 1280×420 з композером і карткою — картки в межах вікна й гортаються, верх композера не вилазить за вікно", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await chooseInside(page);
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await permShown(page);
+  await page.locator(`${TOP} ${FIELD}`).waitFor();
+  const cards = await box(page, "#hud #isl-cards"), top = await box(page, TOP);
+  assert.ok(cards.y >= -0.5, `картки вилізли за верх вікна: ${cards.y}`);
+  assert.ok(top.y >= -0.5, `композер вилазить за вікно: ${top.y}`);
+  assert.ok(cards.y + cards.height <= top.y + 0.5, "картки не перекривають композер");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#hud #isl-cards")).overflowY), "auto");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("6: вміст острівця не вміщається при широкому вікні — слово згортається за ПЕРЕПОВНЕННЯМ, а не за шириною вікна; вмістилось знов — слово повертається", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await page.waitForSelector("#hud .ds-island__pill", { timeout: 15000 });
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.equal((await pillWord(page)).display === "none", false, "900: слово видно, вікно не вузьке");
+  const measure = () => page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.evaluate(() => { const st = document.createElement("style"); st.id = "t-wide"; st.textContent = "#hud .ds-island__word { min-width: 1600px !important; }"; document.head.append(st); });   // слово таке широке, що острівець не вміщає свій вміст
+  await measure();
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.equal((await pillWord(page)).display, "none", "переповнення: слово згорнулось, хоч вікно 900 не вузьке");
+  assert.ok(within(await box(page, "#hud .ds-island"), 900, 800), "острівець у межах вікна");
+  await page.evaluate(() => document.getElementById("t-wide").remove());
+  await measure();
+  await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.notEqual((await pillWord(page)).display, "none", "вмістилось — слово повернулось");
+  assert.deepEqual(page.__errors, []);
+});
+
+guardRealDeai();

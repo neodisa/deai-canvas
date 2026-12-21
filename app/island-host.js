@@ -6,6 +6,7 @@
  */
 import { attachIsland, islandHTML, setIslandAgent } from "./ds-island.js";
 import { mountMarks } from "./agent-mark.js";
+import { liftOf, narrowOf } from "./island-fit.js";
 
 const TOOLS = '<div id="isl-tools" class="isl-tools"></div>';
 
@@ -15,6 +16,7 @@ export function mountIsland(host, agent) {
   mountMarks(host);
   attachIsland(host.querySelector(".ds-island"));
   host.__islandKey = staticKey(agent);
+  host.__fit?.measure();   // `.ds-island` новий — `data-narrow` на ньому треба поставити знову
 }
 
 /** Ключ статичних частин капсули: їх `setIslandAgent` не оновлює (резерв ширини, назва групи, підказки, «+», назва лічильника), тож зміна мови вимагає перебудови. */
@@ -43,5 +45,49 @@ export function remountIfLangChanged(host, agent) {
 /** Змінити стан на місці. Повертає масив анімацій `setIslandAgent`. */
 export function updateIsland(host, agent, env) {
   if (remountIfLangChanged(host, agent)) return [];
-  return setIslandAgent(host.querySelector(".ds-island"), agent, env);
+  const out = setIslandAgent(host.querySelector(".ds-island"), agent, env);
+  host.__fit?.measure();   // слово стану й торець міняють ширину й висоту: підйом тостів і вузькість — за новими розмірами
+  return out;
+}
+
+/**
+ * Стежить за розмірами острівця (B2b, Task 5): ставить `data-narrow` на `.ds-island` (слово спокою згортається першим), `--island-lift` на `<html>` (на скільки тости й плашки
+ * піднято над картками й відкритим композером) і `--island-top-h` (висота верхньої секції — у короткому вікні нею обмежується висота карток). Усе середовище (`win`, `doc`, `observe`)
+ * приходить параметрами: у Node перевіряється на підробках, у застосунку — справжні. Повертає `{ measure, stop }`; `host.__fit` читають `mountIsland` і `updateIsland`.
+ */
+export function watchIsland(host, { cards = null, onShift = null, win = globalThis.window, doc = globalThis.document, observe = globalThis.ResizeObserver } = {}) {
+  let narrow = false, lift = -1, topH = -1, cardsTop = null;
+  const measure = () => {
+    const isl = host.querySelector?.(".ds-island");
+    const width = host.parentElement?.clientWidth || win.innerWidth;
+    narrow = narrowOf(width, narrow);   // вузькість за шириною вікна — з гістерезисом
+    /* Слово спокою згортається ще й коли вміст острівця не вміщається (довга назва групи, інструмент модуля на 700 px): міряємо із ПОКАЗАНИМ словом (атрибут знято), далі ставимо остаточний стан тим самим синхронним кроком — між знімком і постановкою кадру нема, миготіння нема. Стану за переповненням не тримаємо: щоразу виміряно наново. */
+    let shown = narrow;
+    if (isl) {
+      if (isl.hasAttribute("data-narrow")) isl.removeAttribute("data-narrow");
+      shown = narrow || isl.scrollWidth > isl.clientWidth;
+      if (shown) isl.setAttribute("data-narrow", "");
+    }
+    const r = host.getBoundingClientRect();
+    const c = cards && cards.childElementCount > 0 ? cards.getBoundingClientRect() : null;
+    /* Картки зсунулись без зміни набору (Esc закрив композер під курсором, зміна вікна, згортання слова): картка, що прийшла під нерухомий курсор, не клікається, поки триває утримання (`onShift` ставить його в оболонці). Поява й зникнення карток сюди не належать: їх тримає зміна набору. */
+    const ct = c && c.height > 0 ? Math.round(c.top) : null;
+    if (ct !== null && cardsTop !== null && ct !== cardsTop && typeof onShift === "function") onShift();
+    cardsTop = ct;
+    const chipsEl = isl?.querySelector?.(":scope > .ds-island__chips");
+    const chipsH = chipsEl ? Math.round(chipsEl.getBoundingClientRect().height) : 0;   // рядок чипів тост піднімає сам (`--ds-h-island-chips` у styles.css): тут його не рахуємо вдруге
+    const next = liftOf({ vh: win.innerHeight, islandTop: r.top + chipsH, islandHeight: r.height, cardsTop: c && c.height > 0 ? c.top : null });
+    if (next !== lift) { lift = next; doc.documentElement.style.setProperty("--island-lift", `${next}px`); }
+    const top = isl?.querySelector?.(":scope > .ds-island__top");
+    const h = top ? Math.round(top.getBoundingClientRect().height) : 0;
+    if (h !== topH) { topH = h; doc.documentElement.style.setProperty("--island-top-h", `${h}px`); }
+  };
+  const ro = typeof observe === "function" ? new observe(measure) : null;
+  for (const el of [host, host.parentElement, cards]) if (el && ro) ro.observe(el);
+  win.addEventListener("resize", measure);
+  /** Нова база зсуву БЕЗ утримання: рядок «Дайте відповідь…» додається чи знімається всередині картки й міняє її висоту; це не зсув під курсор, і «вибрав варіант → Відповісти» протягом півсекунди не мусить тихо губитись. */
+  const rebase = () => { const c = cards?.childElementCount > 0 ? cards.getBoundingClientRect() : null; cardsTop = c && c.height > 0 ? Math.round(c.top) : null; };
+  host.__fit = { measure, rebase, stop() { ro?.disconnect(); win.removeEventListener("resize", measure); delete host.__fit; } };
+  measure();
+  return host.__fit;
 }

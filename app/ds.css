@@ -338,6 +338,9 @@
 .ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
   border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
 .ds-island__alert--wait{background:var(--ds-warn)}
+/* тісне вікно (B2b, Task 5; `data-narrow` ставить `watchIsland`): слово спокою «Агент» згортається ПЕРШИМ — лишається марка; слова «працює», «чекає» й торець відправки не згортаються ніколи */
+.ds-island[data-narrow][data-state="idle"] .ds-island__word{display:none}
+.ds-island[data-narrow][data-state="idle"] .ds-island__pill{padding:0 var(--ds-g-3)}
 /* жива область стану: прихована, але читається */
 .ds-island__live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .ds-island__tools{display:flex;align-items:center;gap:var(--ds-g-1);flex:none}

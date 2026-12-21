@@ -751,3 +751,25 @@ test("без командного каналу клавіша C у «Флоу» 
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
+
+test("10: «Флоу» + інструмент модуля на 700 px — слово спокою «Агент» згортається, коли вміст острівця не вміщається; нічого не обрізано, слово повертається на просторому вікні", async () => {
+  const page = await openFlowWithTeam(FLOW, { viewport: { width: 700, height: 800 } });
+  await flowLayerReady(page);
+  const fit = () => page.evaluate(() => {
+    const isl = document.querySelector("#hud .ds-island");
+    const had = isl.hasAttribute("data-narrow");
+    isl.removeAttribute("data-narrow");
+    const overflowShown = isl.scrollWidth > isl.clientWidth;   // із показаним словом
+    if (had) isl.setAttribute("data-narrow", "");
+    return { had, overflowShown, clipped: isl.scrollWidth > isl.clientWidth, word: getComputedStyle(document.querySelector("#hud .ds-island__word") ?? isl).display };
+  });
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island__pill"), null, { timeout: 10000 });
+  const a = await fit();
+  assert.equal(a.had, a.overflowShown, `згортання йде за переповненням: ${JSON.stringify(a)}`);
+  assert.equal(a.clipped, false, "вміст острівця не обрізано");
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.notEqual((await fit()).word, "none", "на просторому вікні слово повернулось");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});

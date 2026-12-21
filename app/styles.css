@@ -254,6 +254,14 @@ html:not(.cv-clean) .cv-notice{bottom:106px}
 /* Тости ДС (`.ds-toasts`, 0.44, нотатка a675964c): у галереї ДС вони внизу вікна (24px), а в оболонці там острівець (14px + висота) —
    піднімаємо на ту саму висоту, що `.cv-toast`; з рядком чипів — вище на його висоту. Галерея (`ds.html`) styles.css не вантажить. */
 html:not(.cv-clean) .ds-toasts{bottom:64px}
+/* B2b, Task 5: картки запитів і композер над острівцем піднімають тост і плашку ще вище (`--island-lift`, його міряє `watchIsland`; без нього — 0, тож усе як було). Правила вище не чіпаємо:
+   ці — пізніші й накривають їх. */
+html:not(.cv-clean) .cv-toast{bottom:calc(64px + var(--island-lift,0px))}
+html:not(.cv-clean) .cv-notice{bottom:calc(106px + var(--island-lift,0px))}
+html:not(.cv-clean) .ds-toasts{bottom:calc(64px + var(--island-lift,0px))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-notice{bottom:calc(106px + var(--ds-h-island-chips) + var(--island-lift,0px))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .ds-toasts{bottom:calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px))}
 /* «Змінено щойно» в рядках панелі. */
 .row-recent-dot{width:6px;height:6px;border-radius:50%;background:var(--sel);flex:none;margin-left:4px}
 .cv-ctx{position:fixed;z-index:200;background:var(--s1);border:1px solid var(--line2);
