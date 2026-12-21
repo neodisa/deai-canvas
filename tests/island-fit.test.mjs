@@ -194,8 +194,13 @@ test("тости й плашки: нові правила з `--island-lift` П�
 test("картки в короткому вікні: висота обмежена вікном і верхньою секцією, гортаються", () => {
   const r = rulesOf("app/agent-mode.css").find((x) => x.sel === ".island>.isl-cards" && /max-height/.test(x.body));
   assert.ok(r);
-  assert.match(r.body, /max-height:calc\(100vh - var\(--ds-g-8\) \* 4 - var\(--island-top-h,0px\)\)/);
+  assert.match(r.body, /max-height:calc\(100vh - var\(--ds-g-8\) \* 4 - var\(--island-top-h,0px\) - var\(--ds-h-head\)\)/, "F-11: у висоті карток лишається місце для одного тосту над ними (висота тосту 40 px + проміжок = `--ds-h-head`)");
   assert.match(r.body, /overflow:auto/);
+  const c = rulesOf("app/agent-mode.css").find((x) => /:has\(body:not\(\.home-open\) \.ds-island__chips\) \.island>\.isl-cards$/.test(x.sel) && /max-height/.test(x.body));
+  assert.ok(c, "F-11: з рядком чипів місце для тосту ще й над ним (тост стоїть вище на висоту чипів)");
+  assert.match(c.body, /max-height:calc\(100vh - var\(--ds-g-8\) \* 4 - var\(--island-top-h,0px\) - var\(--ds-h-head\) - var\(--ds-h-island-chips\)\)/);
+  const css = strip(read("app/agent-mode.css"));
+  assert.ok(css.indexOf(c.sel) > css.indexOf(".island>.isl-cards{max-height"), "правило з чипами — пізніше за основне (перемагає за порядком)");
 });
 
 test("проводка: острівець стежить за собою й картками; `islandInsetOver` враховує верх карток; mount/update просять нове вимірювання", () => {

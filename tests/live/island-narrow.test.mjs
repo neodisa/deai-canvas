@@ -6,6 +6,7 @@
  *   4 поруч з відкритою панеллю (агент праворуч, шари ліворуч) на 1280: острівець по центру вікна, не вузький, у межах вікна
  *   5 коротке вікно 1280×420 з композером і карткою: картки в межах вікна й гортаються, верх композера не вилазить за вікно
  *   6 вміст острівця не вміщається при широкому вікні (900): слово згортається за ПЕРЕПОВНЕННЯМ, а не за шириною вікна; вмістилось — повертається
+ *   7 коротке вікно 1280×340 з композером і карткою: плашка тосту цілком у вікні й не перекриває картку (F-11)
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -141,6 +142,20 @@ test("6: вміст острівця не вміщається при широк
   await measure();
   await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
   assert.notEqual((await pillWord(page)).display, "none", "вмістилось — слово повернулось");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("7: F-11 — коротке вікно 1280×340, композер і картка відкриті: плашка (найвища з тостів) ЦІЛКОМ у вікні й не перекриває картку", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await chooseInside(page);
+  await page.setViewportSize({ width: 1280, height: 340 });
+  await permShown(page);
+  await page.locator(`${TOP} ${FIELD}`).waitFor();
+  await page.evaluate(() => { const d = document.createElement("div"); d.className = "cv-notice"; d.dataset.probe = "cv-notice"; d.textContent = "x"; d.style.visibility = "hidden"; document.body.append(d); });
+  const r = await page.evaluate(() => ({ n: document.querySelector("[data-probe]").getBoundingClientRect().toJSON(), c: document.querySelector("#hud #isl-cards").getBoundingClientRect().toJSON() }));
+  assert.ok(r.n.height > 0, "плашка має висоту");
+  assert.ok(r.n.top >= 0, `плашка вилізла за верх вікна: top ${r.n.top}`);
+  assert.ok(r.n.bottom <= r.c.top + 0.5, `плашка перекриває картки: низ ${r.n.bottom} > верх карток ${r.c.top}`);
   assert.deepEqual(page.__errors, []);
 });
 

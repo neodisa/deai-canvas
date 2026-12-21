@@ -8756,7 +8756,7 @@ _ROWS = [
     ('fit-notice-lift-dropped', 'app/styles.css', 'html:not(.cv-clean) .cv-notice{bottom:calc(106px + var(--island-lift,0px))}', 'html:not(.cv-clean) .cv-notice{bottom:106px}', U('island-fit')),
     ('fit-ds-toast-lift-dropped', 'app/styles.css', 'html:not(.cv-clean) .ds-toasts{bottom:calc(64px + var(--island-lift,0px))}', 'html:not(.cv-clean) .ds-toasts{bottom:64px}', U('island-fit')),
     ('fit-chips-lift-dropped', 'app/styles.css', 'html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px))}', 'html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:calc(64px + var(--ds-h-island-chips))}', U('island-fit')),
-    ('fit-cards-height-unbounded', 'app/agent-mode.css', 'max-height:calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px));overflow:auto', 'overflow:auto', U('island-fit')),
+    ('fit-cards-height-unbounded', 'app/agent-mode.css', 'max-height:calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px) - var(--ds-h-head));overflow:auto', 'overflow:auto', U('island-fit')),
     ('fit-not-watched', 'app/app.js', "watchIsland(islandEl, { cards: islCards, onShift: () => { islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS); } });", "void 0;", U('island-fit')),
     # ---- Task 6: «Тут» end to end (live rows; the live files are judged at CHECK GO)
     ('here-queued-cap-primary', 'app/island-agent.js', 'return { show: true, kind: "default", pressed: true, n: m, icon: "clock",', 'return { show: true, kind: "primary", pressed: true, n: m, icon: "clock",', L('island-here', '1:')),

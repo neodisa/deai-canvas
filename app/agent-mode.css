@@ -90,6 +90,7 @@
 /* картки запитів агента над острівцем (B2b): ті самі `.agc-card`, що в чаті, але без відступів чату; стоять над усім острівцем (також над відкритим композером) */
 .island>.isl-cards{position:absolute;left:50%;bottom:calc(100% + var(--ds-g-3));transform:translateX(-50%);box-sizing:border-box;width:min(35rem,calc(100vw - var(--ds-g-8)));pointer-events:auto}
 .island>.isl-cards:empty{display:none}
-.island>.isl-cards{max-height:calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px));overflow:auto}   /* короткі вікна: картки не вилазять над верх вікна, а гортаються */
+.island>.isl-cards{max-height:calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px) - var(--ds-h-head));overflow:auto}   /* короткі вікна: картки не вилазять над верх вікна, а гортаються; місце над ними лишається для одного тосту (F-11) */
+html:has(body:not(.home-open) .ds-island__chips) .island>.isl-cards{max-height:calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px) - var(--ds-h-head) - var(--ds-h-island-chips))}   /* тост стоїть вище на висоту рядка чипів: місця над картками більше */
 .isl-cards__list{display:flex;flex-direction:column;gap:var(--ds-g-3)}
 .isl-cards .agc-card{margin:0}
