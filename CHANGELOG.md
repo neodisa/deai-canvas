@@ -66,6 +66,10 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   «Сховати інтерфейс», the walk of «Флоу» and the «Задачі» screen drop the waiting press. If the view is not ready within 12 seconds the button goes back by itself.
 - **A waiting press is read as «on» everywhere.** While a press waits for the view, the letter keys of «Флоу» (V, H, S, D, A) stay silent, as under a real aim. And when the
   frame is reloading and the button still shows the aim as on, a press of C or G now turns it off instead of arming it again after the reload.
+- **The «Агент» pill opens the agent where you left it.** One click opens and closes the agent: above the island, in a composer (the first time, in the «Тут» way with a ready
+  environment), or in the right panel; «У панель» and «В острівець» move the same composer, with its draft and cursor, between the two, and the place is remembered on this machine. A draft you did
+  not send survives a reload of the tab. The separate counter button next to the pill is gone: the number sits in the pill, and in «Тут», while no composer is open, the «↑ N» end-cap of the capsule sends the batch
+  (never a text you cannot see; when a batch is queued the cap is hollow, and a click takes it back). A failed send says why in the composer. The pill no longer arms a comment: C, G and ⌘K do.
 
 ## [0.43.1] — 07.12.2026
 
