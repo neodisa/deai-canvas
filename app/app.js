@@ -2620,9 +2620,9 @@ function cmtLayer() {
   if (!frameCmtReady) return null;
   try { return frame.contentWindow?.CommentLayer || null; } catch (e) { return null; }
 }
+function cmtToolWanted() { return (cmtAim || cmtOpen) && !homeOpen; }   // C4
 /** Інструмент коментатора поточного виду (`CommentLayer.tool()`, поправка 19) або `null`. Читаємо в `paintComments`, куди
  *  сходяться `ready`/`mode`/`change`, перемикання виду, відкриття панелі й втрата шару, — тож він ніколи не застаріває. */
-function cmtToolWanted() { return (cmtAim || cmtOpen) && !homeOpen; }   // C4
 function readTool(L) {
   try {
     const v = L && typeof L.tool === 'function' ? L.tool() : null;
@@ -4960,9 +4960,10 @@ const BAR_ACTIONS = {
     const L = cmtLayer();
     if (!L || typeof L.setMode !== 'function') return;
     if (!cmtAim) toggleAim();   // F-3 (C4: меню є й при відкритій панелі без прицілу): вибір режиму озброює шар сам, повз оболонку; ввімкнути приціл — рівно як C (проход і інспектор зупинено, адресат за правилом C)
-    if (L.setMode(m)) { cmtTool = readTool(L); paintIsland(); }
+    if (L.setMode(m)) cmtTool = readTool(L);
+    paintIsland();   // і коли шар відмовив: меню лишається зі станом шару, а не з тим, що людина вибрала
   },
-  cmtfreeze: () => { const L = cmtLayer(); if (cmtTool && L && typeof L.setFreeze === 'function' && L.setFreeze(!cmtTool.freeze)) { cmtTool = readTool(L); paintIsland(); } },
+  cmtfreeze: () => { const L = cmtLayer(); if (cmtTool && L && typeof L.setFreeze === 'function') { if (L.setFreeze(!cmtTool.freeze)) cmtTool = readTool(L); paintIsland(); } },
 
   inspector: () => {
     const api = inspectorApi();

@@ -7,10 +7,13 @@
  */
 export const CMT_ENTRY = "menu";
 
+/** Число відкритих командних для меню: ціле, скінченне, не менше нуля (дробове, `Infinity`, сміття й від'ємне — нуль або відкинуте дробове). */
+const countOf = (count) => { const n = Number(count); return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0; };
+
 /** Пункт меню «Коментарі команди» (лише 5a і лише з командним каналом); `count` — відкриті командні, рядком у `kbd` ДС. */
 export function teamItem({ variant = CMT_ENTRY, team = true, count = 0, label = "" } = {}) {
   if (variant !== "menu" || team === false) return null;
-  return { type: "item", icon: "comment", label, kbd: String(Math.max(0, Number(count) || 0)), attrs: 'data-cmt="team"' };
+  return { type: "item", icon: "comment", label, kbd: String(countOf(count)), attrs: 'data-cmt="team"' };
 }
 
 /**

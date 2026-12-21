@@ -50,7 +50,7 @@ test("підказка піна (спека пінів 2.7) — картка Д�
   assert.match(SRC, /\.pinpop \.bub\{flex:none;display:inline-flex;[^}]*min-width:20px;height:20px;padding:0 3px;\s*border-radius:999px 999px 999px 2px;/, "кругла — як .ds-bubble");
   assert.ok(SRC.includes(`justify-content:center;height:${Math.round(LOGO_BODY_Y * 20 / 283 * 100) / 100}px}`), "номер силуету — у тілі логотипа (20 px)");
   const pop = SRC.slice(SRC.indexOf("_showPinPop(pin, c) {"), SRC.indexOf("_hidePinPop() {"));
-  assert.match(pop, /pin\.classList\.contains\('ask'\) \? ' ask' : pin\.classList\.contains\('fresh'\) \|\| pin\.classList\.contains\('agent'\) \? ' ink' : ''/, "тон — з класів піна");
+  assert.match(pop, /pin\.classList\.contains\('ask'\) \? ' ask' : pin\.classList\.contains\('fresh'\) \|\| pin\.classList\.contains\('agent'\) \|\| pin\.classList\.contains\('work'\) \? ' ink' : ''/, "тон — з класів піна");
   assert.match(pop, /pin\.classList\.contains\('lg'\) \? `<span class="bub lg\$\{tone\}">\$\{bubbleSVG\(n\)\}/, "форма — з піна: силует у агента");
   assert.doesNotMatch(pop, /badge|'open'|>open<|resolved|class="seq"/, "бейджа стану й старого номера нема");
 });

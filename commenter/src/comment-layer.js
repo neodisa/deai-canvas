@@ -1782,7 +1782,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     _showPinPop(pin, c) {
       const pop = this._pinpop; if (!pop) return;
       const n = String(this._seqOf(c));
-      const tone = pin.classList.contains('ask') ? ' ask' : pin.classList.contains('fresh') || pin.classList.contains('agent') ? ' ink' : '';
+      const tone = pin.classList.contains('ask') ? ' ask' : pin.classList.contains('fresh') || pin.classList.contains('agent') || pin.classList.contains('work') ? ' ink' : '';
       const bub = pin.classList.contains('lg') ? `<span class="bub lg${tone}">${bubbleSVG(n)}<span>${n}</span></span>` : `<span class="bub${tone}">${n}</span>`;
       pop.innerHTML = `<div class="pptop">${bub}<span class="who">${esc(c.author)}</span></div><div class="ppbody">${esc(c.text)}</div>`;
       pop.classList.add('show');

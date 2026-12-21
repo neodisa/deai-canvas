@@ -162,6 +162,19 @@ async function addPinFar(page, text, y) {
 const frameTones = (page) => page.locator("#frame").contentFrame().locator("[data-comment-layer] .pin")
   .evaluateAll((pins) => pins.map((p) => [p.textContent.trim(), ["batch", "work", "done", "ask"].filter((k) => p.classList.contains(k)).join("+")]));
 
+test("А6 (tidy): бульбашка підказки при наведенні на пін у роботі — чорнильна (`ink`), як і сам пін; на піні пачки — ні", async () => {
+  const page = await layer();
+  await set(page, { batch: ["a"], work: ["b"] });
+  await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 3`);
+  const bub = async (n) => {
+    await page.evaluate(`(() => { const p = [...${SH}.querySelectorAll('.cp .pin')].find((x) => x.textContent.trim() === '${n}'); p.onmouseenter(); })()`);
+    return page.evaluate(`${SH}.querySelector('.pinpop .bub')?.className ?? null`);
+  };
+  assert.match(await bub(8), /\bink\b/, "у роботі — чорнильна бульбашка");
+  assert.doesNotMatch(await bub(7), /\bink\b/, "пачка (контур) — бульбашка без чорнила: `agent` лишається єдиною причиною для `a`");
+  await page.close();
+});
+
 test("Б1: пачка (контур) → хід іде (чорнило і крапка) → агент закрив пін → хід завершився (галочка) → наступна відправка галочку знімає", async (t) => {
   const fake = fakeWithLog("hold_release");
   const { server, page } = await bootKit(browser, t, PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });

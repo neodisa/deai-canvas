@@ -52,8 +52,16 @@ test("інструмент коментатора читається, поки �
 });
 
 test("дії режиму й заморозки лишились і читають інструмент: заморозка — з поточного `cmtTool`", () => {
-  assert.match(src, /cmtmode: \(m\) => \{\n    const L = cmtLayer\(\);\n    if \(!L \|\| typeof L\.setMode !== 'function'\) return;\n[\s\S]*?if \(L\.setMode\(m\)\) \{ cmtTool = readTool\(L\); paintIsland\(\); \}\n  \},/);
-  assert.match(src, /cmtfreeze: \(\) => \{ const L = cmtLayer\(\); if \(cmtTool && L && typeof L\.setFreeze === 'function' && L\.setFreeze\(!cmtTool\.freeze\)\) \{ cmtTool = readTool\(L\); paintIsland\(\); \} \},/);
+  assert.match(src, /cmtmode: \(m\) => \{\n    const L = cmtLayer\(\);\n    if \(!L \|\| typeof L\.setMode !== 'function'\) return;\n[\s\S]*?if \(L\.setMode\(m\)\) cmtTool = readTool\(L\);\n    paintIsland\(\);[^\n]*\n  \},/);
+  assert.match(src, /cmtfreeze: \(\) => \{ const L = cmtLayer\(\); if \(cmtTool && L && typeof L\.setFreeze === 'function'\) \{ if \(L\.setFreeze\(!cmtTool\.freeze\)\) cmtTool = readTool\(L\); paintIsland\(\); \} \},/);
+});
+
+test("tidy: режим і заморозка перемальовують острівець і коли шар ВІДМОВИВ (пункт меню лишається з тим станом, що був, а не з тим, що людина вибрала)", () => {
+  const mode = /\n  cmtmode: \(m\) => \{([\s\S]*?)\n  \},/.exec(src)?.[1] ?? "";
+  assert.ok(mode.lastIndexOf("paintIsland()") > mode.indexOf("L.setMode(m)"), "cmtmode: paintIsland після спроби, не лише в гілці успіху");
+  assert.doesNotMatch(mode, /\{ cmtTool = readTool\(L\); paintIsland\(\); \}/, "cmtmode: paintIsland не лише всередині `if`");
+  const frz = /\n  cmtfreeze: \(\) => \{([^\n]*)\},\n/.exec(src)?.[1] ?? "";
+  assert.match(frz, /if \(L\.setFreeze\(!cmtTool\.freeze\)\) cmtTool = readTool\(L\); paintIsland\(\);/, "cmtfreeze: paintIsland поза гілкою успіху");
 });
 
 test("перебудова острівця (зміна мови) переносить і вузол меню разом із рядком інструментів", () => {
@@ -91,4 +99,12 @@ test("F-3: вибір режиму при вимкненому прицілі в
   assert.match(m[1], /if \(!cmtAim\) toggleAim\(\);/, "лише коли приціл вимкнено, і тим самим входом, що C");
   assert.equal((m[1].match(/toggleAim\(/g) ?? []).length, 1);
   assert.ok(m[1].indexOf("toggleAim()") < m[1].indexOf("L.setMode(m)"), "приціл — ДО режиму: `setMode` сам озброїв би шар повз оболонку");
+});
+
+test("tidy: JSDoc `readTool` стоїть ПРЯМО над `readTool` (а `cmtToolWanted` — окремо над ним, не між докою й функцією)", () => {
+  const i = src.indexOf("function readTool(L)");
+  assert.ok(i > 0);
+  const before = src.slice(0, i);
+  assert.match(before.slice(before.lastIndexOf("/**")), /^\/\*\* Інструмент коментатора поточного виду[\s\S]*?\*\/\n$/, "доку `readTool` завершує `*/` одразу перед функцією");
+  assert.ok(src.indexOf("function cmtToolWanted()") < before.lastIndexOf("/** Інструмент коментатора поточного виду"), "cmtToolWanted — до доки readTool");
 });

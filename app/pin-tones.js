@@ -12,7 +12,8 @@ const LIVE_WAIT = "queued";
 const SHOWN_DONE = new Set(["done", "partial"]);
 
 /** `pending` — id пінів пачки, ще не відправлених; `turns` — ходи пачки (`{ state, pins, results }`), старі перші (від сервера приходять лише живі, у черзі й що йдуть); `last` — останній завершений хід (від сервера він окремо). Повертає `{ batch, work, done }` — масиви id без повторів. */
-export function pinTones({ pending = [], turns = [], last: lastDone = null } = {}) {
+export function pinTones(input) {
+  const { pending = [], turns = [], last: lastDone = null } = input && typeof input === "object" ? input : {};   // пачка ще не прийшла (`null`) — порожній результат
   const list = arr(turns).filter((t) => t && typeof t === "object");
   const work = new Set(list.filter((t) => t.state === LIVE_WORK).flatMap((t) => ids(t.pins)));
   const batch = new Set([...ids(pending), ...list.filter((t) => t.state === LIVE_WAIT).flatMap((t) => ids(t.pins))]);

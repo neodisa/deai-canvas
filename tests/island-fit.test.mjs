@@ -34,6 +34,13 @@ test("підйом тостів: острівець у базовому стан
   assert.equal(liftOf({ vh, islandTop: 0, islandHeight: 0 }), 0, "острівця не видно (display:none) — підйому нема");
   for (const bad of [{}, { vh: NaN, islandTop: 1 }, { vh: 900, islandTop: "x" }, undefined]) assert.equal(liftOf(bad), 0);
   assert.equal(liftOf({ vh, islandTop: vh - BASE_LIFT - 50, cardsTop: NaN }), 50, "сміття замість верху карток ігнорується");
+  /* tidy: рахуються лише справжні скінченні ЧИСЛА (`Number("")` = 0, `Number(true)` = 1, `Number(null)` = 0 дали б вигаданий підйом) */
+  const near = vh - BASE_LIFT - 50;
+  for (const junk of ["", "100", true, false, [], {}, Infinity, -Infinity, undefined]) assert.equal(liftOf({ vh, islandTop: near, cardsTop: junk }), 50, `верх карток ${JSON.stringify(junk)} ігнорується`);
+  for (const junk of ["900", "", null, true, [], Infinity, undefined]) assert.equal(liftOf({ vh: junk, islandTop: near }), 0, `висота вікна ${JSON.stringify(junk)}`);
+  for (const junk of ["850", "", null, true, [], Infinity]) assert.equal(liftOf({ vh, islandTop: junk }), 0, `верх острівця ${JSON.stringify(junk)}`);
+  for (const junk of ["44", "", null, true, Infinity, 0, -1]) assert.equal(liftOf({ vh, islandTop: near, islandHeight: junk }), 0, `висота острівця ${JSON.stringify(junk)}`);
+  assert.equal(liftOf({ vh, islandTop: near, cardsTop: 0 }), vh - BASE_LIFT, "нуль — справжнє число: картки при самому верху вікна");
 });
 
 /** Підробне середовище: хост з вікном, документ зі стилем `<html>`, спостерігач, що викликається вручну. */
@@ -46,7 +53,7 @@ function env({ w = 1280, h = 900, islandTop = 850, islandH = 44, cards = 0, card
   const host = { __fit: null, parentElement: { clientWidth: w }, querySelector: (s) => (s === ".ds-island" ? isl : null), getBoundingClientRect: () => ({ top: islandTop, height: islandH }) };
   const cardsEl = { childElementCount: cards, getBoundingClientRect: () => ({ top: cardsTop, height: 200 }) };   // вузол без карток теж має висоту: рахувати його чи ні вирішує лише число дітей
   const win = { innerWidth: w, innerHeight: h, addEventListener: (n, f) => listeners.push([n, f]), removeEventListener: (n, f) => { const i = listeners.findIndex((x) => x[0] === n && x[1] === f); if (i >= 0) listeners.splice(i, 1); } };
-  const doc = { documentElement: { style: { setProperty: (k, v) => { vars[k] = v; } } } };
+  const doc = { documentElement: { style: { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } } } };
   let cb = null;
   const observe = class { constructor(f) { cb = f; } observe(el) { observed.push(el); } disconnect() { observed.length = 0; } };
   return { host, cardsEl, win, doc, observe, attrs, vars, sizes, listeners, observed, fire: () => cb(), set: (o) => { Object.assign(host.parentElement, o.w ? { clientWidth: o.w } : {}); if (o.islandTop !== undefined) host.getBoundingClientRect = () => ({ top: o.islandTop, height: islandH }); if (o.cardsTop !== undefined) cardsEl.getBoundingClientRect = () => ({ top: o.cardsTop, height: 200 }); if (o.cards !== undefined) cardsEl.childElementCount = o.cards; } };
@@ -266,4 +273,37 @@ test("F-12: картки Й чипи разом — рядок чипів не �
   const noCards = env({ h: 900, islandTop: 850 - 40 - 120, islandH: 204, chipsH: 40, cards: 0, cardsTop: 100 });
   watchIsland(noCards.host, { cards: noCards.cardsEl, win: noCards.win, doc: noCards.doc, observe: noCards.observe });
   assert.equal(noCards.vars["--island-lift"], `${900 - BASE_LIFT - (850 - 40 - 120 + 40)}px`, "без карток — верх острівця (чипи окремо), без змін");
+});
+
+test("tidy: другий `watchIsland` на тому ж хості зупиняє перший (не лишає двох спостерігачів і двох слухачів)", () => {
+  const e = env();
+  const first = watchIsland(e.host, { cards: e.cardsEl, win: e.win, doc: e.doc, observe: e.observe });
+  const second = watchIsland(e.host, { cards: e.cardsEl, win: e.win, doc: e.doc, observe: e.observe });
+  assert.notEqual(first, second);
+  assert.equal(e.host.__fit, second);
+  assert.deepEqual([e.observed.length, e.listeners.length], [3, 1], "лише один набір спостерігачів і один слухач resize");
+});
+
+test("tidy: `stop()` прибирає `--island-lift` і `--island-top-h` з <html> (острівця нема — підйому нема)", () => {
+  const e = env({ islandTop: 700, cards: 1, cardsTop: 300, topH: 80 });
+  watchIsland(e.host, { cards: e.cardsEl, win: e.win, doc: e.doc, observe: e.observe });
+  assert.ok("--island-lift" in e.vars && "--island-top-h" in e.vars, "поки стежить — змінні є");
+  e.host.__fit.stop();
+  assert.deepEqual(Object.keys(e.vars), [], "після stop змінних нема");
+});
+
+test("tidy: `data-narrow` пишеться лише коли змінюється (вузьке вікно й вільне вікно на повторних вимірах — жодного запису в атрибут)", () => {
+  for (const [w, narrow] of [[420, true], [1280, false]]) {
+    const e = env({ w });
+    let writes = 0;
+    const isl = e.host.querySelector(".ds-island");
+    const sa = isl.setAttribute, ra = isl.removeAttribute;
+    isl.setAttribute = (...a) => { writes++; sa(...a); };
+    isl.removeAttribute = (...a) => { writes++; ra(...a); };
+    const fit = watchIsland(e.host, { cards: e.cardsEl, win: e.win, doc: e.doc, observe: e.observe });
+    const first = writes;
+    assert.equal(e.attrs.has("data-narrow"), narrow);
+    fit.measure(); fit.measure(); e.fire();
+    assert.equal(writes, first, `${w}: розміри ті самі — атрибут не чіпаємо (було ${first} записів на старті)`);
+  }
 });

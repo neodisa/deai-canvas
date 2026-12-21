@@ -57,6 +57,7 @@ export function updateIsland(host, agent, env) {
  * приходить параметрами: у Node перевіряється на підробках, у застосунку — справжні. Повертає `{ measure, stop }`; `host.__fit` читають `mountIsland` і `updateIsland`.
  */
 export function watchIsland(host, { cards = null, onShift = null, win = globalThis.window, doc = globalThis.document, observe = globalThis.ResizeObserver } = {}) {
+  host.__fit?.stop();   // другий виклик на тому ж хості: перший стежник зупиняється (інакше лишились би два спостерігачі й два слухачі)
   let narrow = false, lift = -1, topH = -1, cardsTop = null;
   const measure = () => {
     const isl = host.querySelector?.(".ds-island");
@@ -65,9 +66,14 @@ export function watchIsland(host, { cards = null, onShift = null, win = globalTh
     /* Слово спокою згортається ще й коли вміст острівця не вміщається (довга назва групи, інструмент модуля на 700 px): міряємо із ПОКАЗАНИМ словом (атрибут знято), далі ставимо остаточний стан тим самим синхронним кроком — між знімком і постановкою кадру нема, миготіння нема. Стану за переповненням не тримаємо: щоразу виміряно наново. */
     let shown = narrow;
     if (isl) {
-      if (isl.hasAttribute("data-narrow")) isl.removeAttribute("data-narrow");
-      shown = narrow || isl.scrollWidth > isl.clientWidth;
-      if (shown) isl.setAttribute("data-narrow", "");
+      /* Атрибут пишемо лише коли він справді міняється: вузьке за шириною вікна — вмістом не міряємо (слово й так згорнуте), вільне й без переповнення — не чіпаємо. Знімаємо для виміру лише коли він стояв ЧЕРЕЗ переповнення. */
+      const has = isl.hasAttribute("data-narrow");
+      if (narrow) { if (!has) isl.setAttribute("data-narrow", ""); }
+      else {
+        if (has) isl.removeAttribute("data-narrow");
+        shown = isl.scrollWidth > isl.clientWidth;
+        if (shown) isl.setAttribute("data-narrow", "");
+      }
     }
     const r = host.getBoundingClientRect();
     const c = cards && cards.childElementCount > 0 ? cards.getBoundingClientRect() : null;
@@ -88,7 +94,12 @@ export function watchIsland(host, { cards = null, onShift = null, win = globalTh
   win.addEventListener("resize", measure);
   /** Нова база зсуву БЕЗ утримання: рядок «Дайте відповідь…» додається чи знімається всередині картки й міняє її висоту; це не зсув під курсор, і «вибрав варіант → Відповісти» протягом півсекунди не мусить тихо губитись. */
   const rebase = () => { const c = cards?.childElementCount > 0 ? cards.getBoundingClientRect() : null; cardsTop = c && c.height > 0 ? Math.round(c.top) : null; };
-  host.__fit = { measure, rebase, stop() { ro?.disconnect(); win.removeEventListener("resize", measure); delete host.__fit; } };
+  host.__fit = { measure, rebase, stop() {
+    ro?.disconnect(); win.removeEventListener("resize", measure);
+    for (const v of ["--island-lift", "--island-top-h"]) doc.documentElement.style.removeProperty?.(v);   // острівця не стежимо — підйому й висоти верхньої секції нема
+    if (host.__fit === fit) delete host.__fit;
+  } };
+  const fit = host.__fit;
   measure();
   return host.__fit;
 }

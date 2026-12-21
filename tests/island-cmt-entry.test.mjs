@@ -20,6 +20,7 @@ test("пункт «Коментарі команди»: лише в 5a і лиш
   assert.equal(teamItem({ variant: "menu", team: false, count: 3 }), null, "без каналу списку нема");
   assert.equal(teamItem({ variant: "click", team: true, count: 3 }), null, "5b: пункту в меню нема");
   assert.equal(teamItem({ variant: "menu", count: -4 }).kbd, "0");
+  for (const [c, want] of [[2.7, "2"], [Infinity, "0"], [-Infinity, "0"], [NaN, "0"], ["5", "5"], ["x", "0"], [null, "0"], [undefined, "0"], [-0.5, "0"], [1e3, "1000"]]) assert.equal(teamItem({ variant: "menu", count: c }).kbd, want, `число в меню: ${String(c)}`);   // F tidy: ціле, скінченне, не менше нуля
   assert.equal(teamItem({ variant: "menu", count: "x" }).kbd, "0");
   assert.equal(teamItem({ variant: "menu", count: 0 }).kbd, "0", "нуль показуємо: список порожній, але шлях до нього є");
 });

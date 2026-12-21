@@ -18,7 +18,9 @@ import { CMT_TRIGGER, closeCmtMenu, cmtItem, openCmtMenu } from "./_island-pill.
 
 /** Кнопка групи «Коментарі» (= клавіша C). */
 export const CMT_AIM_BTN = '#hud [data-act="cmtaim"]';
-/** Вхід у командні коментарі для тих, кому треба лише дочекатись або сфокусувати його: той самий вузол, що `CMT_AIM_BTN`; змінюється в одному місці (5a → 5b). */
+/** Вхід у командні коментарі для тих, кому треба лише дочекатись або сфокусувати його: той самий вузол, що `CMT_AIM_BTN`; змінюється в одному місці (5a → 5b).
+ *  Що це за вузол ЗАРАЗ (5a): кнопка прицілу, а не списку — `aria-pressed="true"` означає «приціл озброєно», НЕ «список відкрито». Саме списку (пункт меню «Коментарі команди») ця кнопка не відкриває.
+ *  Що зміниться в 5b: клік по ній відкриватиме й список (`clickPlan`: `panel` стане `open`/`close`), тоді `pressed` читатиметься як «список відкрито», а `teamCommentsEntryState` — як стан списку. */
 export const TEAM_COMMENTS_ENTRY = CMT_AIM_BTN;
 /** Пункт меню «Коментарі команди». */
 export const TEAM_ITEM = cmtItem("team");
@@ -95,7 +97,7 @@ const badge = (page, sel) => page.evaluate(([entry, s]) => document.querySelecto
 export const teamCommentsNewCount = (page) => badge(page, ".isl-count--new");
 /** Вхід на екрані є й не вимкнений (кнопка «жива»). */
 export const teamCommentsEntryEnabled = (page) => page.evaluate((entry) => { const b = document.querySelector(entry); return !!b && !b.disabled; }, TEAM_COMMENTS_ENTRY);
-/** `"pressed"` — список відкрито, `"idle"` — закрито, `null` — входу на екрані нема. */
+/** `"pressed"` / `"idle"` — `aria-pressed` входу, `null` — входу на екрані нема. 5a: це стан ПРИЦІЛУ (`pressed` = приціл озброєно; відкритість списку дивись у `PANEL`); 5b: стан самого списку. */
 export async function teamCommentsEntryState(page) {
   const v = await page.evaluate((entry) => document.querySelector(entry)?.getAttribute("aria-pressed") ?? null, TEAM_COMMENTS_ENTRY);
   return v === null ? null : v === "true" ? "pressed" : "idle";

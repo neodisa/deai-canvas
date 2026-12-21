@@ -77,3 +77,10 @@ test("форма відповіді сервера: `turns` — лише жив�
   for (const state of ["cancelled", "failed"]) assert.deepEqual(pinTones({ turns: [], last: T(state, ["a"], { a: "done" }) }).done, [], state);
   for (const junk of [null, "x", 3, []]) assert.deepEqual(pinTones({ turns: [], last: junk }), { batch: [], work: [], done: [] }, `сміття в last: ${JSON.stringify(junk)}`);
 });
+
+test("tidy: `pinTones` не падає на `null` (пачка ще не прийшла): порожній результат", () => {
+  assert.deepEqual(pinTones(null), { batch: [], work: [], done: [] });
+  assert.deepEqual(pinTones(undefined), { batch: [], work: [], done: [] });
+  assert.deepEqual(pinTones(), { batch: [], work: [], done: [] });
+  assert.deepEqual(pinTones("x"), { batch: [], work: [], done: [] });
+});

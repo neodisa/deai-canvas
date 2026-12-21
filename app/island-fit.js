@@ -21,8 +21,8 @@ export function narrowOf(width, was = false) {
  * острівець, якого не видно (`height` 0, верх 0), підйому не дає.
  */
 export function liftOf({ vh, islandTop, islandHeight = 1, cardsTop = null, base = BASE_LIFT } = {}) {
-  const v = Number(vh), t = Number(islandTop);
-  if (!Number.isFinite(v) || !Number.isFinite(t) || !(Number(islandHeight) > 0)) return 0;
-  const top = Number.isFinite(Number(cardsTop)) && cardsTop !== null ? Math.min(t, Number(cardsTop)) : t;
-  return Math.max(0, Math.round(v - top - base));
+  const real = (x) => typeof x === "number" && Number.isFinite(x);   // лише справжні числа: `Number("")` = 0, `Number(true)` = 1, `Number(null)` = 0 дали б вигаданий підйом
+  if (!real(vh) || !real(islandTop) || !real(islandHeight) || !(islandHeight > 0)) return 0;
+  const top = real(cardsTop) ? Math.min(islandTop, cardsTop) : islandTop;
+  return Math.max(0, Math.round(vh - top - base));
 }
