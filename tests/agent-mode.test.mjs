@@ -107,6 +107,38 @@ test("send: гілки canSend — порожньо без пачки, не го
   assert.equal(queuedOnly.count("post", "send"), 1, "хід у черзі можна «розбудити» відправкою");
 });
 
+test("send з `noText` (торець капсули, C7): шле лише пачку, чернетка лишається в полі й не йде в запит; без пачки не шле, навіть коли є текст чи хід у черзі", async () => {
+  const f = fake();
+  const c = mk(f);
+  await c.init();
+  c.setText("  draft that nobody sees  ");
+  await c.act("send", { noText: true });
+  assert.deepEqual(f.body("send"), { text: "", chat: "c1" }, "у запиті тексту нема");
+  assert.equal(c.state.text, "  draft that nobody sees  ", "чернетка не зникла й не обрізана");
+  const none = fake({ batch: { pending: [], turns: [] } });
+  const d = mk(none); await d.init(); d.setText("typed"); await d.act("send", { noText: true });
+  assert.equal(none.count("post", "send"), 0, "текст без пачки торець не відправляє");
+  const q = fake({ batch: { pending: [], turns: [{ state: "queued", pins: [] }] } });
+  const e = mk(q); await e.init(); await e.act("send", { noText: true });
+  assert.equal(q.count("post", "send"), 0, "хід у черзі торець знімає, а не «будить» відправкою");
+  const flag = fake({ batch: { pending: [], turns: [] } }); const g = mk(flag); await g.init(); g.setText("typed"); await g.act("send", { noText: "true" });
+  assert.equal(flag.body("send").text, "typed", "лише булевий `true`: рядок із dataset не вмикає обхід (без пачки текст іде як звичайний)");
+  const qt = fake({ batch: { pending: [], turns: [{ state: "queued", pins: ["p9"], reason: "slot" }] } }); const h = mk(qt); await h.init();
+  assert.deepEqual([h.queuedTurn()?.reason, h.queuedTurn()?.pins], ["slot", ["p9"]], "`queuedTurn` віддає хід у черзі для торця");
+  const noq = fake(); const k = mk(noq); await k.init();
+  assert.equal(k.queuedTurn(), null, "черги нема — `null`");
+});
+
+test("send з `noText` двічі підряд: другий клік, поки перший у дорозі, запиту не шле (`sending`)", async () => {
+  const f = fake();
+  const c = mk(f);
+  await c.init();
+  const first = c.act("send", { noText: true });
+  await c.act("send", { noText: true });
+  await first;
+  assert.equal(f.count("post", "send"), 1);
+});
+
 test("`canCompose`: лише «Тут» І середовище готове — від нього залежать композер над острівцем і торець капсули", async () => {
   const ready = mk(fake()); await ready.init();
   assert.equal(ready.canCompose(), true);

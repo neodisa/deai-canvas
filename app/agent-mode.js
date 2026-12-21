@@ -228,6 +228,8 @@ export function createAgentMode({
     loadFailed: () => !st.loaded && st.loadFailed,
     running: () => st.chat.turnOpen,
     pendingCount: () => st.batch.pending.length,
+    /** Хід у черзі (`{ pins, reason, waitingFor }`) чи `null`: торець капсули й підказка читають причину звідси. */
+    queuedTurn: () => queued(),
     /** Підпис пачки й ходів: ключ мемо моделі панелі (піни в пачці не рахуються «очікує агента»). Прапорець `external` сюди не входить. */
     batchSig: () => sigOf(st.batch),
     /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
@@ -303,7 +305,7 @@ export function createAgentMode({
       const sends = name === "send" || name === "retry";
       if (sends) {
         if (st.sending || st.waying || st.way !== "inside") return;   // подвійний клік, перемикання в дорозі чи «Зовні»: відправка не йде
-        if (name === "send" && !canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() })) return;
+        if (name === "send" && !canSend({ pending: st.batch.pending.length, text: data.noText === true ? "" : st.text, ready: usable(), queuedTurn: data.noText === true ? false : !!queued() })) return;   // торець капсули шле лише пачку (`noText`): чернетку, якої дизайнер не бачить, він не відправляє (C7), а хід у черзі знімає «queue-cancel»
         if (name === "retry" && !usable()) return;
         st.sendError = null;
         st.sending = true;
@@ -355,7 +357,7 @@ export function createAgentMode({
       }
       case "send": case "retry": {
         if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });
-        const text = name === "send" ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
+        const text = name === "send" && data.noText !== true ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
         if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         try {
           await ensureChat();

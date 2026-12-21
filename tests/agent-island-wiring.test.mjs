@@ -115,7 +115,6 @@ test("пілюля: відкрито де завгодно — закрити й
   assert.match(t, /else openAgentAtPlace\(\);/);
   assert.match(fn("openAgentAtPlace"), /if \(agentPlaceNow\(\) === 'island'\) openIslandComposer\(\); else openAgent\(\);/);
   assert.match(src, /const focusPill = \(\) => islandEl\.querySelector\('\[data-island="agent"\]'\)\?\.focus/);
-  assert.match(act("agent"), /agent: \(\) => \{ toggleAgent\(\); \},/);
 });
 
 test("місце: збережене на машині, але панель — де «Тут» не пропонується чи середовище не готове; читання не пише у сховище", () => {
@@ -171,6 +170,39 @@ test("«У панель»: секція закривається, панель �
 test("середовище перестало бути готовим, поки композер був над острівцем: перехід у панель (текст лишається), а не мовчазна зупинка", () => {
   assert.match(fn("agmPaintParts"), /if \(islandCmpOpen && !agm\.canCompose\(\)\) \{ agmFallToPanel\(\); return; \}/);
   assert.match(fn("agmFallToPanel"), /islandCmpOpen = false;\n  paintIslandTop\(\);\n  openAgent\(\);/);
+});
+
+/* ── Задача 6: торець ── */
+test("торець: шле лише пачку (`noText`), порожній торець у черзі — скасувати чергу (текст, що вернувся, відкриває композер), агент не готовий — відкрити, а не слати; стан читається на кліку; замок 500 мс", () => {
+  const a = act("agentcap");
+  assert.match(a, /agentcap: async \(\) => \{\n    if \(capLock\.held\(\)\) return;\n    const m = agmCapModel\(\);/, "замок — до читання стану");
+  assert.match(a, /if \(!m \|\| !m\.show \|\| !agm\) return;\n    capLock\.hold\(\);/, "замок ставиться лише на справжню дію");
+  assert.match(a, /m\.action === 'queue-cancel'\) \{\n      const had = agm\.state\.text;\n      await agm\.act\('queue-cancel'\);/);
+  assert.match(a, /agm\.state\.text !== had && agm\.state\.text\.trim\(\)\) openAgentAtPlace\(\);/, "текст, що вернувся, мусить бути видно");
+  assert.match(a, /m\.action === 'open'\) \{ if \(!composerVisible\(\)\) openAgentAtPlace\(\); \}/);
+  assert.match(a, /m\.action === 'send'\) agm\.act\('send', \{ noText: true \}\)/);
+  assert.doesNotMatch(a, /setText|\.value\b/, "текст полем не читається й не пишеться (лише порівняння того, що вернулося)");
+  assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; toggleAgent\(\); \},/, "пілюля теж чекає замка");
+  assert.match(src, /const capLock = createClickLock\(\);/);
+});
+
+test("модель торця: лише «Тут» і лише коли композера не видно (ні над острівцем, ні в панелі під «Чат»); чернетку модель не бачить", () => {
+  const m = fn("agmCapModel");
+  assert.match(m, /if \(!agm \|\| !agmAllowed\(\) \|\| agm\.way\(\) !== 'inside' \|\| composerVisible\(\)\) return null;/);
+  assert.doesNotMatch(m, /draft|state\.text/);
+  assert.match(m, /pending: agm\.pendingCount\(\)/); assert.match(m, /queued: q/);
+  assert.match(m, /const q = agm\.queuedTurn\(\);/, "хід у черзі береться з контролера");
+});
+
+test("торець у капсулі: `send` з моделі, число пілюлі лише без нього; кадр капсули не міняється без змін моделі", () => {
+  const p = fn("paintIslandAgent");
+  assert.match(p, /const cap = capOf\(agmCapModel\(\)\);/);
+  assert.match(p, /send: cap, count: sum\.awaiting > 0 \? sum\.awaiting : sum\.open/);
+  assert.match(p, /if \(key !== islandAgentKey\) \{\n    islandAgentKey = key;\n    updateIsland\(islandEl, agent, islandEnv\);\n  \}/);
+});
+
+test("чернетка торця не стосується: набір тексту не перемальовує капсулу (торець не читає поля), `onDraft` лише веде текст у контролер і кнопку відправки", () => {
+  assert.match(src, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); const b = composerEl\.querySelector\('\[data-agm-act="send"\]'\); if \(b && agm\) b\.disabled = !agm\.canSendNow\(\); \},/);
 });
 
 /* ── Перемальовка ряду інструментів не губить фокус (договір B1 → B2a) ── */

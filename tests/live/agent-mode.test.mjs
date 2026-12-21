@@ -256,17 +256,18 @@ test("9: пін, залишений у «Тут», сам лягає в пачк
   await addPin(page, "Друга правка", 160);
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 2, null, { timeout: 15000 });
   assert.equal((await batchOf(page)).length, 2, "сервер тримає обидва піни в пачці");
-  assert.match((await chips.first().textContent()), /Перша правка/);
+  assert.match((await chips.first().getAttribute("aria-label")), /Перша правка/);   // B2a: × — окрема кнопка чипа (номер-бульбашка, початок тексту й ×), текст чипа в її назві
   assert.match((await page.locator(`${P} [data-agm-act="send"]`).getAttribute("aria-label")), /2$/, "число пачки всередині кнопки");
   assert.equal((await page.locator(`${P} [data-agm-act="send"] .ds-btn__label`).textContent()).trim(), "2");
-  const counter = (want, timeout = 10000) => page.waitForFunction(([sel, w]) => (document.querySelector(sel)?.textContent.trim() ?? "0") === w, [`${COUNTER} .ds-island__tally`, want], { timeout });   // нуль не малюється: нема числа = «0"
-  await counter("0", 3000);                                      // піни в пачці не рахуються «очікує агента»
+  /* B2a: у «Тут» число пачки — торець «↑ N» капсули, але лише коли композера не видно; поки видно (панель, вкладка «Чат») число в кнопці композера, торця й числа пілюлі нема. */
+  const counter = (want, timeout = 10000) => page.waitForFunction(([sel, w]) => document.querySelector(sel)?.textContent.trim() === w, ['#hud [data-island="send"] .ds-island__send-n', want], { timeout });
+  assert.equal(await page.locator('#hud [data-island="send"]').count(), 0, "композер у панелі видно: торця нема, число в його кнопці");
   await chips.first().click();                                   // × на першому чипі
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 1);
   assert.equal((await batchOf(page)).length, 1);
   await page.click(`${P} [data-agm="tabs"] [data-value="open"]`);
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel .ag-it[data-src="pin"]').length === 2);
-  await counter("1");                                            // знятий з пачки пін знову «чекає агента»
+  await counter("1");                                            // пін знято з пачки: торець лічить те, що лишилось у пачці
   await page.waitForTimeout(1500);
   assert.equal((await batchOf(page)).length, 1, "× не відміняється наступним знімком коментарів");
   await persisted(page, "Друга правка");
@@ -459,8 +460,9 @@ test("18: непослана чернетка переживає «Огляд» 
   await goTask(page, "t2");
   await goTask(page, "t1");
   assert.equal(await field(page).inputValue(), "чернетка, яку не послано", "після перемикання задачі туди й назад");
-  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-  assert.equal(stored.includes("чернетка"), false, "у сховище браузера чернетка не пишеться");
+  /* B2a (S5): чернетка живе в памʼяті сторінки та в `sessionStorage` вкладки (ключ `dc-agm-draft:`; перезавантаження її повертає, а надісланий текст — ні); у постійне сховище (`localStorage`) вона не потрапляє. */
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+  assert.equal(stored.includes("чернетка"), false, "у постійне сховище браузера чернетка не пишеться");
   assert.deepEqual(page.__errors, []);
 });
 

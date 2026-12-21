@@ -101,13 +101,14 @@ import { addPressed, startAudience } from './aim-model.js';
 import { AIM_WAIT_MS, alive, createAimScheduler, pendingView, press, pressKind, requestKey, shownAim, take, takeBlocked } from './aim-request.js';
 import { islandToolsHTML } from './island.js';
 import { browserEnv } from './motion.js';
-import { INTRO_MS, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandStateOf } from './island-agent.js';
+import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandSendModel, islandStateOf } from './island-agent.js';
 import { mountIsland, updateIsland } from './island-host.js';
 import { setIslandTop } from './ds-island.js';
 import { PLACES, isPlaceEvent, placeOf, readPlace, writePlace } from './agent-place.js';
 import { composerVisibleOf, isShellAct, moveInto } from './composer-host.js';
 import { paintComposerParts, relabelComposer, syncComposerValue } from './ds-composer.js';
 import { createDrafts } from './agent-drafts.js';
+import { createClickLock } from './click-lock.js';
 import { flowCtxItems } from './flow-ctx.js';
 import { cmtLabelsPins, cmtTheme } from './cmt-form.js';
 import { commentsPanelHTML } from './comments-view.js';
@@ -223,6 +224,8 @@ const agmMenuBound = new WeakSet();
 /** Композер стоїть там, де його видно (чи може бути видно): над острівцем або під чатом у панелі. */
 const composerPlaced = () => islandCmpOpen || composerEl.parentNode === agentHost;
 /** Одна відповідь на «агента видно і де» (N1): `'island'` | `'panel'` | `null`. */
+/** Після дії торця капсули і торець, і пілюля 500 мс не чують кліків (I1): другий клік подвійного натискання не мусить потрапити в те, що виросло з першого. */
+const capLock = createClickLock();
 const agentAt = () => (islandCmpOpen ? 'island' : agentOpen ? 'panel' : null);
 /** Композер видно на екрані (над острівцем або в відкритій панелі, не схований). */
 const composerVisible = () => composerVisibleOf({ hidden: composerEl.hidden, islandOpen: islandCmpOpen, panelOpen: agentOpen, inPanel: composerEl.parentNode === agentHost, tab: agm?.tab() });   // у панелі композер під вкладкою «Чат»: на вкладках карток (правки, відкриті, готово) хост сховано
@@ -1572,9 +1575,10 @@ function paintIslandAgent() {
   islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
-  /* Число — нейтральне число в пілюлі (відкриті елементи агента, ті, що чекають відповіді, — першими); торець «↑ N» над пачкою додає наступна задача плану. */
+  /* Число — в одному місці (правило 2): «Тут» — торець «↑ N» над пачкою (`agmCapModel`), інакше нейтральне число в пілюлі (відкриті елементи агента, ті, що чекають відповіді, — першими). */
+  const cap = capOf(agmCapModel());
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen, place: agentPlaceNow(),
-    count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, chips });
+    send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
     islandAgentKey = key;
@@ -3807,6 +3811,13 @@ function paintIslandTop() {
   const want = islandCmpOpen && agmAllowed() && !homeOpen && !cleanView && !!agm && agm.canCompose();   // нема «Тут» на цій сторінці (Флоу, Огляд, Дім): секції нема, хоч би прапорець ще стояв
   setIslandTop(isl, want ? composerEl : null, islandEnv);
 }
+/** Модель торця капсули (задача 6): «Тут», композер закритий чи в панелі — інакше торця нема (відкритий острівцевий композер має власну кругу відправку). */
+function agmCapModel() {
+  if (!agm || !agmAllowed() || agm.way() !== 'inside' || composerVisible()) return null;   // одна відправка за раз, в обох місцях: відкритий композер має свою круглу «↑», що бере чернетку й піни
+  const q = agm.queuedTurn();
+  return islandSendModel({ where: 'cap', inside: agm.way() === 'inside' && agm.loaded(), ready: agm.canCompose(), running: agm.running(), pending: agm.pendingCount(),
+    queued: q, external: agm.state.batch.external === true, t });
+}
 function openIslandComposer() {
   if (homeOpen || cleanView || islandCmpOpen) return;
   agmEnsure();
@@ -4739,7 +4750,21 @@ const BAR_ACTIONS = {
   export: (kind) => { if (kind) flowExportRun(kind); else flowExportMenu(); },
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
-  agent: () => { toggleAgent(); },
+  agent: () => { if (capLock.held()) return; toggleAgent(); },
+  /* Торець капсули «↑ N» (B2a): шле ЛИШЕ пачку (`noText` — чернетку, якої дизайнер не бачить, не відправляємо, C7); порожній торець у черзі — скасувати чергу; агент не готовий — відкрити
+     його, де видно причину. Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер (`sending`). */
+  agentcap: async () => {
+    if (capLock.held()) return;
+    const m = agmCapModel();
+    if (!m || !m.show || !agm) return;
+    capLock.hold();
+    if (m.action === 'queue-cancel') {
+      const had = agm.state.text;
+      await agm.act('queue-cancel');
+      if (agm && agm.state.text !== had && agm.state.text.trim()) openAgentAtPlace();   // скасування повернуло текст у поле, якого не видно: відкриваємо композер там, де він відкривається, щоб текст було видно (I4)
+    } else if (m.action === 'open') { if (!composerVisible()) openAgentAtPlace(); }
+    else if (m.action === 'send') agm.act('send', { noText: true });
+  },
   /* Хвиля 4: чип «Змінені сторінки» в острівці (`data-act="page"`) — та сама дія, що в рядка панелі (`PANEL_ACTIONS.page`; делегація `#hud` знає лише `BAR_ACTIONS`). */
   page: (val, el, ev) => { PANEL_ACTIONS.page(val, el, ev); },
   /* flow-2b: Т-Б17a — острівець «Флоу»: інструменти V S D A (↶ ↷ з острівця прибрано в Г1 — вони в меню полотна й на ⌘Z) (`setTool`; `aria-pressed` повертає подія `tool` полотна). */
