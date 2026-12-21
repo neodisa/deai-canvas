@@ -254,3 +254,15 @@ test("F-10: перебудова за мовою вимірює ОДИН раз 
   assert.equal(remountIfLangChanged(same.host, model("uk")), false);
   assert.deepEqual(same.log, [], "та сама мова — нічого й не міряємо");
 });
+
+test("F-12: картки Й чипи разом — рядок чипів не рахується двічі: картки стоять над ВСІМ хостом (чипи в ньому), а CSS тостів додає чипи сам; верх карток береться на висоту чипів нижче", () => {
+  const e = env({ h: 900, islandTop: 850 - 40, islandH: 84, chipsH: 40, cards: 1, cardsTop: 500 });
+  watchIsland(e.host, { cards: e.cardsEl, win: e.win, doc: e.doc, observe: e.observe });
+  assert.equal(e.vars["--island-lift"], `${900 - BASE_LIFT - (500 + 40)}px`, "верх карток + чипи, як і верх острівця + чипи");
+  const same = env({ h: 900, islandTop: 850 - 40, islandH: 84, chipsH: 0, cards: 1, cardsTop: 500 });
+  watchIsland(same.host, { cards: same.cardsEl, win: same.win, doc: same.doc, observe: same.observe });
+  assert.equal(same.vars["--island-lift"], `${900 - BASE_LIFT - 500}px`, "без чипів — як було");
+  const noCards = env({ h: 900, islandTop: 850 - 40 - 120, islandH: 204, chipsH: 40, cards: 0, cardsTop: 100 });
+  watchIsland(noCards.host, { cards: noCards.cardsEl, win: noCards.win, doc: noCards.doc, observe: noCards.observe });
+  assert.equal(noCards.vars["--island-lift"], `${900 - BASE_LIFT - (850 - 40 - 120 + 40)}px`, "без карток — верх острівця (чипи окремо), без змін");
+});

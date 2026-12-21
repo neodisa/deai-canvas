@@ -77,7 +77,7 @@ export function watchIsland(host, { cards = null, onShift = null, win = globalTh
     cardsTop = ct;
     const chipsEl = isl?.querySelector?.(":scope > .ds-island__chips");
     const chipsH = chipsEl ? Math.round(chipsEl.getBoundingClientRect().height) : 0;   // рядок чипів тост піднімає сам (`--ds-h-island-chips` у styles.css): тут його не рахуємо вдруге
-    const next = liftOf({ vh: win.innerHeight, islandTop: r.top + chipsH, islandHeight: r.height, cardsTop: c && c.height > 0 ? c.top : null });
+    const next = liftOf({ vh: win.innerHeight, islandTop: r.top + chipsH, islandHeight: r.height, cardsTop: c && c.height > 0 ? c.top + chipsH : null });   // F-12: картки над ВСІМ хостом, чипи вже в ньому; CSS тостів додає чипи сам — тут їх нема вдруге
     if (next !== lift) { lift = next; doc.documentElement.style.setProperty("--island-lift", `${next}px`); }
     const top = isl?.querySelector?.(":scope > .ds-island__top");
     const h = top ? Math.round(top.getBoundingClientRect().height) : 0;
