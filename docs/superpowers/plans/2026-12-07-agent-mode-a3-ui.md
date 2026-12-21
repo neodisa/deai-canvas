@@ -7526,7 +7526,7 @@ MUTATIONS = {
     'views-error-codes-unmapped': ('app/agent-views.js', 'own(ROUTE_ERRORS, code, "agmErrGeneric")', '(ROUTE_ERRORS[code] ?? code)', U('agent-views')),
     'views-gone-no-delete': ('app/agent-views.js', '${row.errKind === "gone" && !row.replay ?', '${false ?', U('agent-views')),
     'views-user-rows-text-missing': ('app/agent-views.js', '<span class="agc-ubr__t">${esc(p.text || "")}</span>', '', U('agent-views')),
-    'views-external-tip-missing': ('app/agent-views.js', 'data-tip="${esc(warn || sendLabel)}"', 'data-tip="${esc(sendLabel)}"', U('agent-views')),
+    'views-external-tip-missing': ('app/island-agent.js', 'tip: n > 0 ? warn || label : label,', 'tip: label,', U('island-send-model')),
     'mode-send-failure-loses-text': ('app/agent-mode.js', 'await client.taskPost(task, "send", { text, chat: st.chatId });\n        if (name === "send" && st.text.startsWith(text)) st.text = st.text.slice(text.length).replace(/^\\s+/, "");', 'st.text = "";\n        await client.taskPost(task, "send", { text, chat: st.chatId });', U('agent-mode')),
     'mode-double-send': ('app/agent-mode.js', '        if (st.sending || st.waying || st.way !== "inside") return;   //', '        //', U('agent-mode')),
     'mode-queue-back-ignored': ('app/agent-mode.js', 'if (back && typeof back.text === "string" && back.text.trim())', 'if (false)', U('agent-mode')),
@@ -7568,7 +7568,7 @@ MUTATIONS = {
     'views-radio-name-shared': ('app/agent-views.js', 'name="agc-q-${esc(row.request)}-${i}"', 'name="agc-q-${i}"', U('agent-views')),
     'views-perm-pending-keeps-buttons': ('app/agent-views.js', 'const buttons = row.answered === "pending" ? ""', 'const buttons = false ? ""', U('agent-views')),
     'views-ask-pending-keeps-buttons': ('app/agent-views.js', 'const acts = row.answered === "pending" ? "" : row.answered ?', 'const acts = false ? "" : row.answered ?', U('agent-views')),
-    'views-queue-waitingfor-ignored': ('app/agent-views.js', 'key === "agmQueueTask" && wf ?', 'false ?', U('agent-views')),
+    'views-queue-waitingfor-ignored': ('app/agent-chat-model.js', 'key === "agmQueueTask" && wf ?', 'false ?', U('agent-views')),
     'views-chip-text-uncapped': ('app/agent-views.js', 'const text = short(p.text, 24) || "\\u2026";', 'const text = p.text || "\\u2026";', U('agent-views')),
     'views-auto-marker-missing': ('app/agent-views.js', '`data-agm-mode="${esc(shown ?? "")}" aria-label=', '`aria-label=', U('agent-views')),
     'views-held-marker-missing': ('app/agent-views.js', 'label: later ? `${label} · ${tr("agmAfterTurn")}` : label,', 'label,', U('agent-views')),
@@ -7925,7 +7925,7 @@ sys.exit(1 if bad else 0)
 | `views-error-codes-unmapped` | `app/agent-views.js` | `own(ROUTE_ERRORS, code, "agmErrGeneric")` | `agent-views.test.mjs` |
 | `views-gone-no-delete` | `app/agent-views.js` | `${row.errKind === "gone" && !row.replay ?` | `agent-views.test.mjs` |
 | `views-user-rows-text-missing` | `app/agent-views.js` | `<span class="agc-ubr__t">${esc(p.text //// "")}</span>` | `agent-views.test.mjs` |
-| `views-external-tip-missing` | `app/agent-views.js` | `data-tip="${esc(warn //// sendLabel)}"` | `agent-views.test.mjs` |
+| `views-external-tip-missing` | `app/island-agent.js` | `tip: n > 0 ? warn \|\| label : label,` | `island-send-model.test.mjs` |
 | `mode-send-failure-loses-text` | `app/agent-mode.js` | `await client.taskPost(task, "send", { text, chat: st.chatId });        …` | `agent-mode.test.mjs` |
 | `mode-double-send` | `app/agent-mode.js` | `        if (st.sending //// st.waying //// st.way !== "inside") return;…` | `agent-mode.test.mjs` |
 | `mode-queue-back-ignored` | `app/agent-mode.js` | `if (back && typeof back.text === "string" && back.text.trim())` | `agent-mode.test.mjs` |
@@ -7967,7 +7967,7 @@ sys.exit(1 if bad else 0)
 | `views-radio-name-shared` | `app/agent-views.js` | `name="agc-q-${esc(row.request)}-${i}"` | `agent-views.test.mjs` |
 | `views-perm-pending-keeps-buttons` | `app/agent-views.js` | `const buttons = row.answered === "pending" ? ""` | `agent-views.test.mjs` |
 | `views-ask-pending-keeps-buttons` | `app/agent-views.js` | `const acts = row.answered === "pending" ? "" : row.answered ?` | `agent-views.test.mjs` |
-| `views-queue-waitingfor-ignored` | `app/agent-views.js` | `key === "agmQueueTask" && wf ?` | `agent-views.test.mjs` |
+| `views-queue-waitingfor-ignored` | `app/agent-chat-model.js` | `key === "agmQueueTask" && wf ?` | `agent-views.test.mjs` |
 | `views-chip-text-uncapped` | `app/agent-views.js` | `const text = short(p.text, 24) \|\| "\u2026";` | `agent-views.test.mjs` |
 | `views-auto-marker-missing` | `app/agent-views.js` | ``data-agm-mode="${esc(shown ?? "")}" aria-label=` | `agent-views.test.mjs` |
 | `views-held-marker-missing` | `app/agent-views.js` | `label: later ? `${label} · ${tr("agmAfterTurn")}` : label,` | `agent-views.test.mjs` |

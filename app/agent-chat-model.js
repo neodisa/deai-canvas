@@ -113,6 +113,16 @@ export const openAsks = (chat) => chat.rows.filter((r) => (r.kind === "permissio
 /** Ключ підпису рядка черги: чому хід ще не стартував. */
 export const queueKey = (turn) => (!turn || turn.state !== "queued" ? null : turn.reason === "task" ? "agmQueueTask" : "agmQueueSlot");
 
+/** Назва чату в підписі черги: не довша за 40 знаків, без зайвих пробілів. */
+const shortTitle = (s) => { const x = String(s || "").replace(/\s+/g, " ").trim(); return x.length > 40 ? `${x.slice(0, 39)}…` : x; };
+/** Текст причини, чому хід ще не стартував (`t` — словник): місце, задача або «в чаті X агент ще працює»; без ходу в черзі — `""`. Один для рядка черги й підказки торця. */
+export function queueWhy(turn, t) {
+  const key = queueKey(turn);
+  if (!key) return "";
+  const wf = turn.waitingFor && typeof turn.waitingFor === "object" ? turn.waitingFor : null;
+  return key === "agmQueueTask" && wf ? t("agmQueueTaskChat", shortTitle(wf.title) || t("agmTabChat")) : t(key);
+}
+
 /** Ключ підпису результату піна (`done|question|back|deleted`). */
 const RESULT_KEYS = Object.freeze({ done: "agmResDone", question: "agmResQuestion", back: "agmResBack", deleted: "agmResDeleted" });
 export const resultKey = (r) => (Object.hasOwn(RESULT_KEYS, r) ? RESULT_KEYS[r] : null);        // `constructor` і подібні — не результат (прототип не годиться)

@@ -6,6 +6,7 @@
  */
 import { esc } from "./esc.js";
 import { ISLAND_INTRO_MS } from "./ds-island.js";
+import { canSend, queueWhy } from "./agent-chat-model.js";
 
 /** Довжина `appear` марки: `intro` на початку сесії, мс (спека 8.1) — стала острівця ДС. */
 export const INTRO_MS = ISLAND_INTRO_MS;
@@ -89,4 +90,47 @@ export function islandAgentModel({ state, t, intro = false, aim = false, panel =
     alert: alert ? t("agNoticed") : null,
     chips: state === "done" ? chips : [], chipsLabel: t("islChanged"),
   };
+}
+
+/**
+ * Що кажуть і що роблять кнопки відправки — одна чиста функція на всі стани (рішення 07.12, правила 1 і 5; C5–C7). Три вигляди одного
+ * й того ж: торець капсули (`where: "cap"`, композер закритий), кругла «↑ N» у відкритому композері (`"round"`) і рядок черги над ним.
+ *
+ * Вхід: `inside` — спосіб «Тут» і перше читання вдалось; `ready` — середовище готове; `running` — хід іде; `pending` — піни пачки, ще не в ході;
+ * `queued` — хід у черзі (`{ pins: [...], reason, waitingFor }` з довідника пачки) або `null`; `external` — у цій задачі працює чужий агент
+ * (лише попередження); `draft` — текст композера (рахується ЛИШЕ в `round`: торець ніколи не шле текст, якого дизайнер не бачить, C7); `t` — словник.
+ *
+ * Вихід: `{ show, kind, pressed, n, icon, label, tip, action, disabled }`. `action` — `send` (лише пачка для торця), `queue-cancel`
+ * (порожній торець у черзі: другий клік скасовує), `open` (агент не готовий: відкрити його, де видно причину) або `null`. Торець: пачки нема й
+ * черги нема — `show: false`; є пачка — заповнений «↑ N»; хід іде — той самий торець, підказка «піде після поточної»; у черзі й нових пінів нема —
+ * порожній із годинником (`pressed: true`); у черзі й є нові — заповнений, лічить ТІЛЬКИ нові (C6). Чужий агент — лише дописок у підказці.
+ */
+export function islandSendModel({ where = "cap", inside = true, ready = false, running = false, pending = 0, queued = null, external = false, draft = "", t }) {
+  const n = Math.max(0, Math.trunc(Number(pending)) || 0);
+  const q = queued && typeof queued === "object" ? queued : null;
+  const warn = external ? t("agmExternalWarn") : "";
+  if (where === "round") {
+    const label = n > 0 ? `${t("agmSend")}: ${n}` : warn ? `${t("agmSend")}. ${warn}` : t("agmSend");
+    return { show: true, kind: "primary", pressed: null, n, icon: "up", label, tip: n > 0 ? warn || label : label, action: "send",
+      disabled: !canSend({ pending: n, text: draft, ready, queuedTurn: false }) };   // хід у черзі сам по собі — нічого нового слати: кнопка вимкнена (зняти чергу — хрестик у рядку черги чи торець капсули)
+  }
+  const hide = { show: false, kind: "primary", pressed: null, n: 0, icon: "up", label: "", tip: "", action: null, disabled: true };
+  if (!inside || (n === 0 && !q)) return hide;
+  const note = (tip) => (warn ? `${tip}. ${warn}` : tip);
+  if (!ready) return { show: true, kind: "default", pressed: null, n, icon: "up", label: n > 0 ? t("islSendNotReadyLabel", n) : t("islSendNotReadyLabel0"), tip: t("islSendNotReadyTip"), action: "open", disabled: false };
+  if (q && n === 0) {
+    const m = Array.isArray(q.pins) ? q.pins.length : 0;
+    const why = queueWhy({ ...q, state: "queued" }, t);
+    const tip = m > 0 ? t("islSendQueuedTip", m) : t("islSendQueuedTip0");        // хід лише з текстом (без пінів): числа немає ніде — «0» не показуємо
+    return { show: true, kind: "default", pressed: true, n: m, icon: "clock", label: m > 0 ? t("islSendQueuedLabel", m) : t("islSendQueuedLabel0"),
+      tip: why ? `${tip}. ${why}` : tip, action: "queue-cancel", disabled: false };
+  }
+  if (q) return { show: true, kind: "primary", pressed: null, n, icon: "up", label: t("islSendMergeLabel", n), tip: note(t("islSendMergeTip", n)), action: "send", disabled: false };
+  if (running) return { show: true, kind: "primary", pressed: false, n, icon: "up", label: t("islSendNextLabel", n), tip: note(t("islSendNextTip", n)), action: "send", disabled: false };
+  return { show: true, kind: "primary", pressed: null, n, icon: "up", label: `${t("agmSend")}: ${n}`, tip: note(t("islSendTip", n)), action: "send", disabled: false };
+}
+
+/** Модель торця → `agent.send` острівця ДС (`text` — число, а без числа порожній: торець лише з годинником; `attrs` — стала дія делегації `#hud`, що стан читає на кліку); нема торця — `null`. */
+export function capOf(m) {
+  return m && m.show ? { text: m.n > 0 ? String(m.n) : "", kind: m.kind, pressed: m.pressed, icon: m.icon, label: m.label, tip: m.tip, attrs: 'data-act="agentcap"' } : null;
 }

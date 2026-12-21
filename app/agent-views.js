@@ -9,10 +9,11 @@ import { menuHTML } from "./ds-menu.js";
 import { segmentHTML } from "./ds-segment.js";
 import { itemChipHTML } from "./ds-tag.js";
 import { composerShellHTML } from "./ds-composer.js";
+import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
-import { activity, bridgeDenied, canSend, crashed, groupRows, queueKey, resultKey } from "./agent-chat-model.js";
+import { activity, bridgeDenied, crashed, groupRows, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
 import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
@@ -170,17 +171,15 @@ export function chipsHTML(pins) {
  */
 export function composerHTML({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false } = {}) {
   const n = arr(pins).length;
-  const can = canSend({ pending: n, text, ready, queuedTurn: !!queued });
+  const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
   const field = replyFieldHTML({ id: "agc", value: text, placeholder: label, sendLabel: tr("agmSend"), cancelLabel: tr("agmStop"), open: true, attrs: 'data-agm="field"' })
     .replace(` placeholder="${esc(label)}"`, "");
   const menus = config ? modelMenuHTML(config) + modeMenuHTML(config) : "";
   const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", size: "sm", attrs: 'data-agm-act="cancel"' }) : "";
-  const warn = externalWorking ? tr("agmExternalWarn") : "";
-  const sendLabel = n > 0 ? `${tr("agmSend")}: ${n}` : tr("agmSend");
   const send = n > 0
-    ? buttonHTML({ label: String(n), icon: "up", kind: "primary", size: "sm", disabled: !can, attrs: `data-agm-act="send" aria-label="${esc(sendLabel)}" data-tip="${esc(warn || sendLabel)}"` })
-    : buttonHTML({ label: warn ? `${sendLabel}. ${warn}` : sendLabel, icon: "up", iconOnly: true, kind: "primary", size: "sm", disabled: !can, attrs: 'data-agm-act="send"' });
+    ? buttonHTML({ label: String(n), icon: m.icon, kind: m.kind, size: "sm", disabled: m.disabled, attrs: `data-agm-act="send" aria-label="${esc(m.label)}" data-tip="${esc(m.tip)}"` })
+    : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
   return `<div class="agc-cwrap">${queueRowHTML(queued, queuedPins)}`
     + composerShellHTML({ chipsHTML: chipsHTML(pins), chipsLabel: tr("agmChipsLabel"), fieldHTML: field, rightHTML: menus + stop + send, attrs: 'data-agm="composer"' }) + "</div>";
 }
@@ -194,8 +193,7 @@ export function queueRowHTML(turn, pins = []) {
   if (!key) return "";
   const n = arr(turn.pins).length;
   const head = n > 0 ? `<span class="agc-queue__n">${esc(tr("agmQueueNext", n))}</span>` : "";
-  const wf = turn.waitingFor && typeof turn.waitingFor === "object" ? turn.waitingFor : null;       // хід чекає, поки в цій задачі доїде інший чат: називаємо його
-  const why = key === "agmQueueTask" && wf ? tr("agmQueueTaskChat", typeof wf.title === "string" && wf.title.trim() ? short(wf.title, 40) : tr("agmTabChat")) : tr(key);
+  const why = queueWhy(turn, tr);                                                                    // хід чекає (слот, задача або інший чат у цій задачі): причина — одна для рядка й для підказки торця
   const rows = arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("");
   return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>`
     + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}</div>`;
