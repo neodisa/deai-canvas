@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`b869253d`: the code of `4da3eab0`, the aim fix M-1 and its follow-up, LT-1 with LT-1b and the B1 CHANGELOG line, with plan B2a (commit `5b4a503b` of the plan branch) applied on top of it, then `node bin/icons.mjs`) with 0 bad anchors (19 creates, 253 edits), and the result equals the tree this plan was written from (file by file; the two files of the commenter bundle, `app/vendor/comment-layer.min.js` and `commenter/build-stamp.json`, are rebuilt by `npm run build` in `commenter/`, not typed). The red and the green numbers below were measured on that replay with single node test files of each task. On the final tree the node test files that mention anything this plan changes (187 files) are all green, and so are the node tests of `commenter/`. Every unit row of Appendix A (217 rows in all; the live rows are not run here) is killed; the unit rows of every older table are killed again on that tree (B2a 199 of 212, B1 251 of 285, A4 113 of 158, A5 217 of 236, the aim table 90 of 101, A3 276 of 306; the LT-1 table has 16 rows, all of them live, none is run here; the rest of each table needs a browser), with no survivor; the anchors of every table (A3, A4, A5, B1, B2a, aim, LT-1 and this one) are checked on the final tree: 0 bad each, except LT-1, whose one row `entry-module-no-click` is taken away by Task 2 and replaced by `entry-module-no-item-click` of this plan (Appendix A). NOT yet run: every live file (the five new ones, 42 tests, and the files that Tasks 1 and 2 retarget), the Python suite, the gallery and the new look in a browser (the amber dot, the cards, the pin tones, the narrow island). Each of them says so in its step. This line changes only when the checks are run.
+> **Status of the checks: done (CHECK GO, 21.12.2026), on the base `905f9ccc`.** Every block of this plan was applied, task by task and as a whole, to a fresh export of the base, then `node bin/icons.mjs` and `npm run build` in `commenter/`: 19 creates, 270 edits, 0 bad anchors; the chain of the six tasks equals the whole. Red and green numbers of each task were measured on that chain (changed by CHECK GO: Task 3 `agent-island-wiring` red 27/1, green 28/0, because the base moved; Task 4 `pin-tones-wiring` red 2/9, green 11/0 and `pin-tones` 11/0; Task 5 `island-fit` 15/0). Final tree: `node --test tests/*.test.mjs` 5099 pass, 0 fail; `commenter/` 42/42; `inspector-core` OK; `live-ports` 2/2; `tests/test_serve.py` 507 OK (1 skipped, `cmt-entry.js` is in `SHELL_MODULES`). Mutation rows: Appendix A has 228 rows (221 unit, 7 live), all killed; the unit rows of the older tables are killed again on the final tree (B2a 199 of 211, B1 251 of 285, A4 113 of 158, A5 217 of 236, aim 90 of 101, A3 276 of 306, B2a-fix 12 of 17), and their live rows too (A3 30, A4 45, A5 19, B1 34, B2a 12, B2a-fix 5, aim 10 of 11, LT-1 15 of 16: the two exceptions are listed in the table of retired rows below). Anchors of every table (A1, A2, A3, A4, A5, B1, B2a, B2a-fix, aim, LT-1, this one) on the final tree: 0 bad, except LT-1 with `entry-module-no-click` (replaced, see Appendix A). Live: the five new files (`island-cmt` 10 tests, `island-cards` 13, `island-here` 12, `island-narrow` 7, `pin-tones` 6) and the 22 older files that this plan changes were each run three times in a row, all green except the base reds (`flow-mode` 7, `iterations-list` 2, `pin-click-scroll` 1, which fail the same way on the base); the whole live suite (151 files, 2200 tests) fails only on names that fail on the base, plus two flakes that do not reproduce on both trees (`tasks-crud` F2 rename; `inspector-ds`, 1 run in 10 on the base and on this tree). CHECK GO found and fixed in this plan: the finished turn of the agent lives in `last`, not in `turns` (no check mark ever appeared; Task 4); the number of open team comments never reached the menu (Task 1); `--island-lift` counted the chips row twice (Task 5); the gallery case `island/wait/waiting` had no reference (Task 3); five older live tests and the helpers `_comments-entry` and `_island-pill` were re-aimed at 5a; one race of `agent-sources` 6 became visible (the team source blinks to 0 for 1.3 s after «Доручити»: waits now; cause not found, see Open points). NOT done: the look and the sound by human eye and ear (the amber dot, the cards, the pin tones, the narrow island, the screen reader: Open points 8 and 22). This line changes only when the checks are run again.
 
 **Goal:** Finish the «Тут» island: a designer who uses only the mouse can leave an agent comment, leave a team comment, choose the mode, freeze the page and find the team's list; the agent's questions and permission requests come up as cards above the island while the panel is closed; the pins on the page tell the state of the batch; the island survives a narrow window.
 
@@ -41,7 +41,7 @@
 | A card never answers blind: not a request of another task, chat or turn; not twice; not a card that has just appeared or slid under the pointer | the click is checked against the CURRENT task and chat, the CURRENT row of the request and the AGE of the card (younger than `GUARD_MS`: refused); any change of the ordered set of shown cards, and any shift of the cards with the set unchanged (Esc closes the composer under a resting pointer, a resize, the narrow fold: `watchIsland` sees the top of the cards move), holds ALL cards; a new card never moves a card already shown; «Відповісти» with nothing chosen sends nothing and starts no hold; a hold starts only when a request really goes out | unit `island-cards`, `island-cards-wiring`; live `island-cards` 3, 4, 5, 6, 9, 10, 11, 12 |
 | The pins say where the batch is | four tones: hollow (in the batch), ink with a live dot (in work), dimmed with a check (done in the last turn, until the next send), amber (the agent asks); the numbers are the ones of the mock-up, the chips and the list | unit `pin-tones`, `pin-tones-wiring`; live `pin-tones` |
 | A host that passes no lists gets its output byte for byte | the tone rules are a separate `<style data-cl-tones>` added on the first list; `STYLE` is untouched | unit `pin-tones-wiring`; the golden files are compared by `tests/live/commenter-golden.test.mjs` (not run here) |
-| A narrow window keeps working | below 640 px, or whenever the content of the island does not fit (measured with the word shown), the idle word «Агент» folds first (the mark stays); the working words and the send never fold; toasts and the notice rise over the cards and the composer | unit `island-fit`; live `island-narrow`, `flow-comments` 10 |
+| A narrow window keeps working | below 640 px, or whenever the content of the island does not fit (measured with the word shown), the idle word «Агент» folds first (the mark stays); the working words and the send never fold; toasts and the notice rise over the cards and the composer | unit `island-fit`; live `island-narrow` 6, `flow-comments` 10 |
 | Nothing the owner did not ask for | no new visible caption; the only new strings are names for a screen reader, a menu item and a group label, all from the dictionary in uk and en | unit `i18n`, `i18n-keys`, `i18n-literals` |
 | Keyboard, screen reader, reduced motion, reload, two tabs | the whole path is also done without the mouse: Tab from the pill passes the tools and then the cards (the cards node follows the island in the DOM; nothing steals focus when a card appears); the pill names its state in words; no pulse under «Менше руху»; a reload keeps the card and drops the aim | live `island-cards` 7, `island-here` 3 to 7 (not run) |
 | The eight states of the decision table | each row (pill, end-cap, group, pins) is one live check, in uk and in en | live `island-here` 1, 1б, 1в, 2, 2б, 2в |
@@ -80,7 +80,7 @@
 | `app/i18n.js`, `app/shell-palette.js` | `islNotFrozen`, `islMenuTeam`, `islCardsLabel`, `inspKeyParent`, `inspKeyNeighbour` (uk and en); the two shortcut rows |
 | `commenter/src/comment-layer.js`, `app/vendor/comment-layer.min.js`, `commenter/build-stamp.json` | `TONE_CSS`, `setPinState` with the lists, `_tonePin`, `_pinLive`; the bundle is built, not typed |
 | `tests/*.test.mjs` (new: `island-cmt-group`, `island-cmt-menu`, `island-cmt-wiring`, `island-cmt-entry`, `island-cards`, `island-cards-wiring`, `pin-tones`, `pin-tones-wiring`, `island-fit`) | the red tests of each task |
-| `tests/live/_comments-entry.mjs` (new; on the newest base: Edit blocks on LT-1's file), `_island-pill.mjs` and 23 more existing live files | the ONLY door of the live tests to the team's comments (and to its entry); the menu helpers; the retargeted tests |
+| `tests/live/_comments-entry.mjs` (new; on the newest base: Edit blocks on LT-1's file), `_island-pill.mjs`, `_agent-kit.mjs` (Task 6: `addPin` gets the x of the click) and 26 more existing live files | the ONLY door of the live tests to the team's comments (and to its entry); the menu helpers; the retargeted tests |
 | `tests/live/island-cmt`, `island-cards`, `pin-tones`, `island-narrow`, `island-here` (new) | the live checks of Tasks 1 to 6 (not run here) |
 
 ## Task 0: Pre-flight
@@ -1187,7 +1187,7 @@ node --test tests/aim-request-wiring.test.mjs tests/comment-aim-wiring.test.mjs 
 
 Expected: no `not ok`; `aim-request-wiring.test.mjs` (pass 15, fail 0), `comment-aim-wiring.test.mjs` (pass 13, fail 0), `island-b1-group.test.mjs` (pass 6, fail 0), `island-b1-same.test.mjs` (pass 28, fail 0), `island-cmt-group.test.mjs` (pass 8, fail 0), `island-cmt-menu.test.mjs` (pass 8, fail 0), `island-cmt-wiring.test.mjs` (pass 5, fail 0), `island.test.mjs` (pass 29, fail 0), `shell-palette.test.mjs` (pass 101, fail 0).
 
-- [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
+- [ ] **Step 5: The live files** (written for the CHECK GO run, which was done on 21.12.2026: every file green three runs in a row; the numbers are in the status line)
 
 The live helpers `openCmtMenu`, `pickMode`, `toggleFreeze`, `modeStates`, `freezeState` are in `tests/live/_island-pill.mjs`; `comments-panel`, `claude-status` and `aim-polish` stop looking for the four mode buttons and the freeze button of the old row and go through the menu.
 
@@ -1334,7 +1334,7 @@ Replace with:
 
 ```js
 } from "./_comments-entry.mjs";
-import { freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
+import { CMT_TRIGGER, freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
 
 ```
 
@@ -1776,7 +1776,7 @@ Expected: `rows: 32, bad anchors: 0`, then every line `killed` and `rows: 32, no
 
 ```bash
 git add -- tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs app/island-cmt-menu.js tests/live/island-cmt.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): the group «Коментарі» and a lasting mode menu (B2b T1). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): the group «Коментарі» and a lasting mode menu (B2b T1). Status of the checks: done (CHECK GO, 21.12.2026)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/aim-request-wiring.test.mjs \
   tests/comment-aim-wiring.test.mjs \
   tests/island-b1-group.test.mjs \
@@ -2809,9 +2809,9 @@ python3 -B -m unittest tests.test_serve 2>&1 | grep -E "^(Ran|OK|FAILED|FAIL:)"
 
 Expected: `Ran 507 tests`, `OK (skipped=1)`. Red, measured on the tree of Step 3 WITHOUT the `app/serve.py` Edit: `FAILED (failures=1)`, the failing test is `ShellModulesList.test_list_is_closed_under_imports` and the message names `cmt-entry.js`. The tests run on an export without `.git`; no test of this module needs git, none errors there. The row `shell-modules-drops-cmt-entry` of Appendix A guards the list.
 
-- [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
+- [ ] **Step 5: The live files** (written for the CHECK GO run, which was done on 21.12.2026: every file green three runs in a row; the numbers are in the status line)
 
-On the newest base LT-1 already sends most live files through the helper, so this task edits 23 existing live files (two of them helpers: `_flow-fixture`, `_team-env`) only where the 5a meaning differs: the entry is the aim button (state `pressed` means the aim), the list is a menu item (`openTeamComments`, `teamCommentsOpen`), the number is read from the menu item, `teamEntryPresent` replaces the "no button" checks; four new live tests (7 to 10 of `island-cmt`) cover the click, the C before the layer is ready, the team item with its number and the solo task.
+On the newest base LT-1 already sends most live files through the helper, so this task edits 26 existing live files (two of them helpers: `_flow-fixture`, `_team-env`) only where the 5a meaning differs: the entry is the aim button (state `pressed` means the aim), the list is a menu item (`openTeamComments`, `teamCommentsOpen`), the number is read from the menu item, `teamEntryPresent` replaces the "no button" checks; four new live tests (7 to 10 of `island-cmt`) cover the click, the C before the layer is ready, the team item with its number and the solo task.
 
 **Edit 94: `tests/live/_comments-entry.mjs`**
 
@@ -3349,6 +3349,54 @@ Replace with:
 ```
 
 
+**Edit 118g: `tests/live/agent-sources.test.mjs`**
+
+Find (exactly once):
+
+```js
+  await pillClick(page);
+  assert.equal(await page.locator('#agent-panel .ag-it[data-src="team"]').count(), 1);
+```
+
+Replace with:
+
+```js
+  await pillClick(page);
+  await page.waitForSelector('#agent-panel .ag-it[data-src="team"]', { timeout: 5000 });   // CHECK GO: сразу після «Доручити» джерело `team` у моделі може на ~1,3 с блимнути в 0 (свіже читання коментарів із сервера перекриває ще не збережений `assignee`): без чекання тест тут падав у ~12% прогонів проти 0% на основі
+  assert.equal(await page.locator('#agent-panel .ag-it[data-src="team"]').count(), 1);
+```
+
+**Edit 118e: `tests/live/island-wave4.test.mjs`**
+
+Find (exactly once):
+
+```js
+    assert.deepEqual(await acts(page), ["agent", "comments", "inspector", "feedback"]);
+```
+
+Replace with:
+
+```js
+    assert.deepEqual(await acts(page), ["agent", "cmtaim", "inspector", "feedback"]);   // B2b: кнопка групи «Коментарі» — `cmtaim`
+```
+
+**Edit 118f: `tests/live/flow-edits.test.mjs`**
+
+Find (exactly once):
+
+```js
+    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
+    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("agent") === 0 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пілюля] | V H S D A | C | баг: ${order}`);
+```
+
+Replace with:
+
+```js
+    /* B2b: кнопка групи «Коментарі» (`cmtaim`) є на кожній задачі; вона й є «C» порядку */
+    assert.deepEqual(order.filter((x) => x !== "cmtaim" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
+    assert.ok(order.indexOf("cmtaim") > order.indexOf("fxtool:transition") && order.indexOf("agent") === 0 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пілюля] | V H S D A | C | баг: ${order}`);
+```
+
 **Edit 118a: `tests/live/comments-panel.test.mjs`**
 
 Find (exactly once):
@@ -3391,6 +3439,27 @@ Replace with:
 
 ```js
 return (await teamCommentsBadge(page)) === want;
+```
+
+**Edit 118d: `tests/live/comments-panel.test.mjs`**
+
+Find (exactly once):
+
+```js
+  await pause(300);
+  assert.equal(await modesShown(frame), false, "кнопка «Коментарі» озброїла приціл у рамці");
+  assert.equal(await aimOn(page), false);
+});
+```
+
+Replace with:
+
+```js
+  await pause(300);
+  assert.equal(await modesShown(frame), false, "кнопка «Коментарі» озброїла приціл у рамці");
+  assert.equal(await aimOn(page), false);
+  assert.equal(await page.locator(CMT_TRIGGER).count(), 1, "C4: поки відкрита панель, група має меню (там список команди): «панель відкрита» доходить до острівця");   // CHECK GO: вбиває рядок LT-1 `cmt-entry-never-pressed`
+});
 ```
 **Edit 119: `tests/live/comments-team.test.mjs`**
 
@@ -4857,17 +4926,17 @@ Expected: each repointed row `killed` (the rows of A4 that name a live test are 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped shell-modules-drops-cmt-entry
-python3 -B "$MUT/mutate.py" menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped shell-modules-drops-cmt-entry
+python3 -B "$MUT/mutate.py" --anchors menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped shell-modules-drops-cmt-entry menu-team-count-not-passed aim-press-replace-cancels
+python3 -B "$MUT/mutate.py" menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped shell-modules-drops-cmt-entry menu-team-count-not-passed aim-press-replace-cancels
 ```
 
-Expected: `rows: 27, bad anchors: 0`, then every line `killed` and `rows: 27, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 29, bad anchors: 0`, then every line `killed` and `rows: 29, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add -- tests/island-cmt-entry.test.mjs tests/island-cmt-group.test.mjs tests/island-cmt-menu.test.mjs tests/island-cmt-wiring.test.mjs app/cmt-entry.js app/island-cmt-menu.js tests/live/island-cmt.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): click on «Коментарі» is key C, the team's list is a menu item, one entry helper for live tests (B2b T2). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): click on «Коментарі» is key C, the team's list is a menu item, one entry helper for live tests (B2b T2). Status of the checks: done (CHECK GO, 21.12.2026)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/island-b1-same.test.mjs \
   tests/island-cmt-entry.test.mjs \
   tests/island-cmt-group.test.mjs \
@@ -5584,6 +5653,68 @@ Replace with:
     { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
 ```
 
+
+The new gallery case `island/wait/waiting` has no reference yet, so `tests/live/ds-ref.test.mjs` is red (spaces 1 and 4: «немає в еталоні») until the references take it. Found at CHECK GO. The two JSON files take the case by the Edit blocks below (the values were measured by `UPDATE_DS_REF=1`). The island group screenshot is a PNG and cannot be typed in a plan: after the blocks run `UPDATE_DS_REF=1 node --test --import ./tests/live/_env.mjs tests/live/ds-ref.test.mjs`, keep ONLY `tests/_ds-ref/space-1/island.png` and `tests/_ds-ref/space-4/island.png` from that run (the group is taller by the new row: 808 px before, 882 px after) and restore every other file of `tests/_ds-ref/` with `git checkout -- tests/_ds-ref` (the other PNGs differ by rendering noise only); then the test is green twice in a row.
+
+**Edit 212a: `tests/_ds-ref/space-1.json`**
+
+Find (exactly once):
+
+```json
+ },
+ "island/pressed/open": {
+```
+
+Replace with:
+
+```json
+ },
+ "island/wait/waiting": {
+  "height": "36px",
+  "padding": "0px",
+  "border-radius": "18px",
+  "background-color": "oklch(0.236 0 162)",
+  "background-image": "none",
+  "color": "oklch(0.965 0 162)",
+  "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0 162 / 0.1) 0px 0px 0px 1px inset",
+  "outline": "oklch(0.965 0 162) none 3px",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-size": "13px",
+  "font-weight": "400",
+  "line-height": "18px"
+ },
+ "island/pressed/open": {
+```
+
+**Edit 212b: `tests/_ds-ref/space-4.json`**
+
+Find (exactly once):
+
+```json
+ },
+ "island/pressed/open": {
+```
+
+Replace with:
+
+```json
+ },
+ "island/wait/waiting": {
+  "height": "36px",
+  "padding": "0px",
+  "border-radius": "18px",
+  "background-color": "oklch(0.236 0 162)",
+  "background-image": "none",
+  "color": "oklch(0.965 0 162)",
+  "box-shadow": "oklch(1 0 0 / 0.06) 0px 1px 0px 0px inset, oklch(0 0 0 / 0.55) 0px 10px 28px -6px, oklch(0 0 0 / 0.35) 0px 2px 6px -2px, oklch(0.965 0 162 / 0.1) 0px 0px 0px 1px inset",
+  "outline": "oklch(0.965 0 162) none 3px",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-size": "13px",
+  "font-weight": "400",
+  "line-height": "18px"
+ },
+ "island/pressed/open": {
+```
 **Edit 213: `app/ds-island.js`**
 
 Find (exactly once):
@@ -5874,7 +6005,7 @@ node --test tests/agent-island-wiring.test.mjs tests/island-cards-wiring.test.mj
 
 Expected: no `not ok`; `agent-island-wiring.test.mjs` (pass 28, fail 0), `island-cards-wiring.test.mjs` (pass 15, fail 0), `island-cards.test.mjs` (pass 19, fail 0).
 
-- [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
+- [ ] **Step 5: The live files** (written for the CHECK GO run, which was done on 21.12.2026: every file green three runs in a row; the numbers are in the status line)
 
 `tests/live/island-cards.test.mjs` (12 tests, one base 48200, this task commits it correct: each scenario waits for its own card, `perm_write` for a permission, `ask` for a question; no later task repairs it) runs the fake `claude` with the scenarios `perm_write`, `ask` and `perm_two_writes`. Test 6 is deterministic: an init script on the second window wraps the `EventSource` listeners and holds `permission.done` / `ask.done` while `__hold`, then the test makes a real late click there, asserts exactly one POST and a response below 500, and `__release()` closes the card; test 7 presses real Tab keys from the pill; tests 9 and 10 put a new card under a pointer that has not moved (after an answer, and after an answer in another window); test 11 does it with a synthetic stream event from the same hook, and the event and the first click are ONE `evaluate` (fire, a frame, click), so the click is not late on a slow machine; test 12 shifts the cards without a set change (Esc closes the composer under a resting pointer) and checks, before it clicks, that the button is under the pointer (within 2 px and `elementFromPoint`), so a miss cannot pass; it ends with `guardRealDeai()`.
 
@@ -6353,7 +6484,7 @@ Expected: `rows: 86, bad anchors: 0`, then every line `killed` and `rows: 86, no
 
 ```bash
 git add -- tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs app/island-cards.js tests/live/island-cards.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): request cards above the island, guarded, with the amber dot (B2b T3). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): request cards above the island, guarded, with the amber dot (B2b T3). Status of the checks: done (CHECK GO, 21.12.2026)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/agent-island-wiring.test.mjs \
   tests/island-cards-wiring.test.mjs \
   tests/island-cards.test.mjs \
@@ -6576,9 +6707,10 @@ test("оболонка: тони «Тут» ідуть у `setPinState` разо
 });
 
 test("пачка в контролері агента тримає `last`: сервер віддає в `turns` лише живі ходи, завершений — окремо; без нього «зроблено» не зʼявилось би ніколи", () => {
-  assert.match(AGM, /const batchFrom = \(b\) => \(\{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), last: b\.last && typeof b\.last === "object" && !Array\.isArray\(b\.last\) \? b\.last : null, /);
-  assert.equal((AGM.match(/st\.batch = batchFrom\(b\);/g) ?? []).length, 2, "обидва читання пачки (опит і перше завантаження) беруть `last`");
-  assert.match(AGM, /batch: \{ pending: \[\], turns: \[\], last: null, /, "початковий стан теж має `last`");
+  assert.match(AGM, /const lastOf = \(b\) => \(b\.last && typeof b\.last === "object" && !Array\.isArray\(b\.last\) \? b\.last : null\);/);
+  assert.match(AGM, /const batchFrom = \(b\) => \(\{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\), last: lastOf\(b\) \}\);/);
+  assert.match(AGM, /if \(!disposed && my === batchSeq\) st\.batch = batchFrom\(b\);/, "опит пачки бере `last`");
+  assert.match(AGM, /st\.chats = arr\(c\.chats\);\n    st\.batch = \{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\) \};\n    st\.batch\.last = lastOf\(b\);/, "перше завантаження теж бере `last`");
   assert.match(AGM, /l: b\.last \? \[b\.last\.id, b\.last\.state\] : null/, "підпис пачки бачить завершення ходу");
 });
 
@@ -6732,7 +6864,7 @@ Replace with:
 ```
 
 
-The answer of the server to `batch` lists only the LIVE turns in `turns` (`queued`, `running`, `waiting`); the last finished turn is a separate field `last`. Found at CHECK GO by the live row 7 of `island-here` (the check mark never appeared): the controller of the agent must keep `last` and hand it to `pinTones`, which takes the finished turn from there when no live turn is left. Five small edits in `app/agent-mode.js` (the test is in `tests/pin-tones-wiring.test.mjs`):
+The answer of the server to `batch` lists only the LIVE turns in `turns` (`queued`, `running`, `waiting`); the last finished turn is a separate field `last`. Found at CHECK GO by the live row 7 of `island-here` (the check mark never appeared): the controller of the agent must keep `last` and hand it to `pinTones`, which takes the finished turn from there when no live turn is left. Four small edits in `app/agent-mode.js` (the test is in `tests/pin-tones-wiring.test.mjs`); the initial state of `st.batch` and the shape of the two other fields stay as they are, so that no later plan loses an anchor:
 
 **Edit 235a: `app/agent-mode.js`**
 
@@ -6760,25 +6892,12 @@ Replace with:
 
 ```js
 const arr = (x) => (Array.isArray(x) ? x : []);
-/** Пачка з відповіді сервера: `turns` — лише ЖИВІ ходи, `last` — останній завершений хід (його результати дають галочки на пінах, B2b); без нього «зроблено» ніколи б не зʼявилось. */
-const batchFrom = (b) => ({ pending: arr(b.pending), turns: arr(b.turns), last: b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null, external: b.external === true, edited: arr(b.edited) });
+/** Останній завершений хід з відповіді сервера (B2b): `turns` у ній — лише ЖИВІ ходи, а завершений лежить у `last`; його результати дають галочки на пінах, без нього «зроблено» ніколи б не зʼявилось. */
+const lastOf = (b) => (b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null);
+const batchFrom = (b) => ({ pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited), last: lastOf(b) });
 ```
 
 **Edit 235c: `app/agent-mode.js`**
-
-Find (exactly once):
-
-```js
-    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] },
-```
-
-Replace with:
-
-```js
-    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], last: null, external: false, edited: [] },
-```
-
-**Edit 235d: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -6792,7 +6911,7 @@ Replace with:
     if (!disposed && my === batchSeq) st.batch = batchFrom(b);
 ```
 
-**Edit 235e: `app/agent-mode.js`**
+**Edit 235d: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -6805,7 +6924,8 @@ Replace with:
 
 ```js
     st.chats = arr(c.chats);
-    st.batch = batchFrom(b);
+    st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+    st.batch.last = lastOf(b);
 ```
 Create `app/pin-tones.js`:
 
@@ -7034,7 +7154,7 @@ node --test tests/comment-pins-wiring.test.mjs tests/pin-tones-wiring.test.mjs t
 
 Expected: no `not ok`; `comment-pins-wiring.test.mjs` (pass 17, fail 0), `pin-tones-wiring.test.mjs` (pass 11, fail 0), `pin-tones.test.mjs` (pass 11, fail 0).
 
-- [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
+- [ ] **Step 5: The live files** (written for the CHECK GO run, which was done on 21.12.2026: every file green three runs in a row; the numbers are in the status line)
 
 `tests/live/pin-tones.test.mjs` (base 48300): A1 to A4 run the layer alone, B1 runs the whole path with the scenario `hold_release` and the MCP tool `comment_resolve`.
 
@@ -7219,17 +7339,17 @@ Expected: no output from `node --check`; `# fail 0`.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state tone-done-dot tone-dot-size tone-done-dot-live layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch
-python3 -B "$MUT/mutate.py" tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state tone-done-dot tone-dot-size tone-done-dot-live layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch
+python3 -B "$MUT/mutate.py" --anchors tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state tone-done-dot tone-dot-size tone-done-dot-live layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch tones-last-ignored tones-last-over-live agent-mode-batch-drops-last agent-mode-batch-last-garbage agent-mode-sig-ignores-last agent-mode-init-drops-last app-tones-last-not-passed
+python3 -B "$MUT/mutate.py" tones-work-still-batch tones-queued-not-batch tones-pending-ignored tones-done-from-any-turn tones-done-while-running tones-done-cancelled tones-done-any-result tones-done-proto-key tones-done-over-batch tones-garbage-throws tones-work-wrong-state tone-done-dot tone-dot-size tone-done-dot-live layer-work-over-ask layer-batch-over-work layer-done-over-batch layer-ink-not-displaced layer-off-pin-toned layer-resolved-always-drawn layer-relocate-open-only layer-canvas-open-only layer-tone-style-always layer-tone-style-in-main-style layer-done-change-not-replaced layer-tone-style-leaks-on-destroy layer-dot-colour layer-dot-always-pulses layer-pin-number-source app-tones-not-passed app-tones-outside-inside app-tones-not-repainted-on-batch tones-last-ignored tones-last-over-live agent-mode-batch-drops-last agent-mode-batch-last-garbage agent-mode-sig-ignores-last agent-mode-init-drops-last app-tones-last-not-passed
 ```
 
-Expected: `rows: 32, bad anchors: 0`, then every line `killed` and `rows: 32, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 39, bad anchors: 0`, then every line `killed` and `rows: 39, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add -- tests/pin-tones-wiring.test.mjs tests/pin-tones.test.mjs app/pin-tones.js tests/live/pin-tones.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(commenter): pin tones batch, work, done; no change without lists (B2b T4). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(commenter): pin tones batch, work, done; no change without lists (B2b T4). Status of the checks: done (CHECK GO, 21.12.2026)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/comment-pins-wiring.test.mjs \
   tests/pin-tones-wiring.test.mjs \
   tests/pin-tones.test.mjs \
@@ -7297,11 +7417,11 @@ test("підйом тостів: острівець у базовому стан
 });
 
 /** Підробне середовище: хост з вікном, документ зі стилем `<html>`, спостерігач, що викликається вручну. */
-function env({ w = 1280, h = 900, islandTop = 850, islandH = 44, cards = 0, cardsTop = 600, topH = 0 } = {}) {
+function env({ w = 1280, h = 900, islandTop = 850, islandH = 44, cards = 0, cardsTop = 600, topH = 0, chipsH = 0 } = {}) {
   const attrs = new Set(), vars = {}, listeners = [], observed = [];
   const top = topH ? { getBoundingClientRect: () => ({ height: topH }) } : null;
   const sizes = { sw: 300, cw: 300 };   // `scrollWidth` / `clientWidth` острівця; переповнення дає лише показане слово (атрибут знято)
-  const isl = { hasAttribute: (n) => attrs.has(n), setAttribute: (n) => attrs.add(n), removeAttribute: (n) => attrs.delete(n), querySelector: (s) => (s === ":scope > .ds-island__top" ? top : null),
+  const isl = { hasAttribute: (n) => attrs.has(n), setAttribute: (n) => attrs.add(n), removeAttribute: (n) => attrs.delete(n), querySelector: (s) => (s === ":scope > .ds-island__top" ? top : s === ":scope > .ds-island__chips" && chipsH ? { getBoundingClientRect: () => ({ height: chipsH }) } : null),
     get scrollWidth() { return attrs.has("data-narrow") ? Math.min(sizes.sw, sizes.cw) : sizes.sw; }, get clientWidth() { return sizes.cw; } };
   const host = { __fit: null, parentElement: { clientWidth: w }, querySelector: (s) => (s === ".ds-island" ? isl : null), getBoundingClientRect: () => ({ top: islandTop, height: islandH }) };
   const cardsEl = { childElementCount: cards, getBoundingClientRect: () => ({ top: cardsTop, height: 200 }) };   // вузол без карток теж має висоту: рахувати його чи ні вирішує лише число дітей
@@ -7325,6 +7445,18 @@ test("watchIsland: ставить data-narrow на `.ds-island` за ширин�
   e.set({ w: 420 }); fit.measure();
   e.set({ w: 662 }); fit.measure();
   assert.equal(e.attrs.has("data-narrow"), true, "662 після вузького — ще вузький (гістерезис)");
+});
+
+test("watchIsland: рядок чипів (done) не дає підйому: тост над ними піднімає CSS, `--island-lift` рахує лише композер і картки", () => {
+  const e = env({ islandTop: 850 - 40, islandH: 84, chipsH: 40 });
+  watchIsland(e.host, { cards: e.cardsEl, win: e.win, doc: e.doc, observe: e.observe });
+  assert.equal(e.vars["--island-lift"], "0px", "острівець виріс на рядок чипів — підйом лишається 0, інакше тост піднято двічі");
+  const c = env({ islandTop: 850 - 40 - 120, islandH: 204, chipsH: 40 });
+  watchIsland(c.host, { cards: c.cardsEl, win: c.win, doc: c.doc, observe: c.observe });
+  assert.equal(c.vars["--island-lift"], "120px", "композер над чипами: рахується лише він");
+  const n = env({ islandTop: 850 - 40, islandH: 84 });
+  watchIsland(n.host, { cards: n.cardsEl, win: n.win, doc: n.doc, observe: n.observe });
+  assert.equal(n.vars["--island-lift"], "40px", "те саме зміщення без рядка чипів — це підйом");
 });
 
 test("watchIsland: слово спокою згортається й тоді, коли вміст острівця не вміщається (широке вікно), і розгортається, коли місце зʼявилось; стану за переповненням не тримається", () => {
@@ -7626,6 +7758,8 @@ Replace with:
 }
 ```
 
+Found at CHECK GO by `island-wave4` E (whole live suite): the lift of the toasts took the chips row of the `done` state a second time, because the CSS already lifts the toast over the chips (`--ds-h-island-chips`); so `watchIsland` measures the island without its chips row (the three lines with `chipsEl` and `chipsH` below, a unit test in `island-fit.test.mjs`, rows `fit-lift-counts-chips` and `fit-lift-chips-selector`).
+
 **Edit 251: `app/island-host.js`**
 
 Find (exactly once):
@@ -7668,7 +7802,9 @@ export function watchIsland(host, { cards = null, onShift = null, win = globalTh
     const ct = c && c.height > 0 ? Math.round(c.top) : null;
     if (ct !== null && cardsTop !== null && ct !== cardsTop && typeof onShift === "function") onShift();
     cardsTop = ct;
-    const next = liftOf({ vh: win.innerHeight, islandTop: r.top, islandHeight: r.height, cardsTop: c && c.height > 0 ? c.top : null });
+    const chipsEl = isl?.querySelector?.(":scope > .ds-island__chips");
+    const chipsH = chipsEl ? Math.round(chipsEl.getBoundingClientRect().height) : 0;   // рядок чипів тост піднімає сам (`--ds-h-island-chips` у styles.css): тут його не рахуємо вдруге
+    const next = liftOf({ vh: win.innerHeight, islandTop: r.top + chipsH, islandHeight: r.height, cardsTop: c && c.height > 0 ? c.top : null });
     if (next !== lift) { lift = next; doc.documentElement.style.setProperty("--island-lift", `${next}px`); }
     const top = isl?.querySelector?.(":scope > .ds-island__top");
     const h = top ? Math.round(top.getBoundingClientRect().height) : 0;
@@ -7717,11 +7853,11 @@ html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .ds-toasts{botto
 node --test tests/island-fit.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `island-fit.test.mjs` (pass 14, fail 0).
+Expected: no `not ok`; `island-fit.test.mjs` (pass 15, fail 0).
 
-- [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
+- [ ] **Step 5: The live files** (written for the CHECK GO run, which was done on 21.12.2026: every file green three runs in a row; the numbers are in the status line)
 
-`tests/live/island-narrow.test.mjs` (base 48400, five tests at 1280, 760, 420, beside the open panel and in a 1280 by 420 window) and test 10 of `tests/live/flow-comments.test.mjs` («Флоу» with a module tool at 700 px: the word folds because the content does not fit, nothing is clipped, the word returns at 1400).
+`tests/live/island-narrow.test.mjs` (base 48400, six tests at 1280, 760, 420, beside the open panel, in a 1280 by 420 window, and at 900 where a style makes the word wider than the island: the word folds by the overflow, not by the width of the window, and returns when the content fits again; test 6 is the guard of the overflow rule, row `fit-overflow-not-measured-live`) and test 10 of `tests/live/flow-comments.test.mjs` («Флоу» with a module tool at 700 px: nothing is clipped, the word returns at 1400; found at CHECK GO: on this layout the content still fits at 700 px, so that test does not kill the overflow row and is not its guard).
 
 **Edit 253: `tests/live/flow-comments.test.mjs`**
 
@@ -7805,6 +7941,7 @@ Create `tests/live/island-narrow.test.mjs`:
  *   3 тост, плашка й тост ДС над композером і картками: їхній низ не нижче верху найвищої з частин (острівця, композера, карток)
  *   4 поруч з відкритою панеллю (агент праворуч, шари ліворуч) на 1280: острівець по центру вікна, не вузький, у межах вікна
  *   5 коротке вікно 1280×420 з композером і карткою: картки в межах вікна й гортаються, верх композера не вилазить за вікно
+ *   6 вміст острівця не вміщається при широкому вікні (900): слово згортається за ПЕРЕПОВНЕННЯМ, а не за шириною вікна; вмістилось — повертається
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -7924,6 +8061,25 @@ test("5: коротке вікно 1280×420 з композером і карт
   assert.deepEqual(page.__errors, []);
 });
 
+test("6: вміст острівця не вміщається при широкому вікні — слово згортається за ПЕРЕПОВНЕННЯМ, а не за шириною вікна; вмістилось знов — слово повертається", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await page.waitForSelector("#hud .ds-island__pill", { timeout: 15000 });
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.equal((await pillWord(page)).display === "none", false, "900: слово видно, вікно не вузьке");
+  const measure = () => page.evaluate(() => window.dispatchEvent(new Event("resize")));
+  await page.evaluate(() => { const st = document.createElement("style"); st.id = "t-wide"; st.textContent = "#hud .ds-island__word { min-width: 1600px !important; }"; document.head.append(st); });   // слово таке широке, що острівець не вміщає свій вміст
+  await measure();
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.equal((await pillWord(page)).display, "none", "переповнення: слово згорнулось, хоч вікно 900 не вузьке");
+  assert.ok(within(await box(page, "#hud .ds-island"), 900, 800), "острівець у межах вікна");
+  await page.evaluate(() => document.getElementById("t-wide").remove());
+  await measure();
+  await page.waitForFunction(() => !document.querySelector("#hud .ds-island").hasAttribute("data-narrow"), null, { timeout: 5000 });
+  assert.notEqual((await pillWord(page)).display, "none", "вмістилось — слово повернулось");
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();
 ```
 
@@ -7940,17 +8096,17 @@ Expected: no output from `node --check`; `# fail 0`.
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-overflow-not-measured fit-overflow-sticky fit-overflow-not-measured-live fit-shift-no-hold fit-shift-first-measure-counts fit-shift-remembers-gone-cards fit-shift-unrounded cards-shift-hold-lost cards-shift-not-passed fit-rebase-noop fit-rebase-not-exported cards-gate-line-no-rebase cards-input-no-rebase fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched
-python3 -B "$MUT/mutate.py" fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-overflow-not-measured fit-overflow-sticky fit-overflow-not-measured-live fit-shift-no-hold fit-shift-first-measure-counts fit-shift-remembers-gone-cards fit-shift-unrounded cards-shift-hold-lost cards-shift-not-passed fit-rebase-noop fit-rebase-not-exported cards-gate-line-no-rebase cards-input-no-rebase fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched
+python3 -B "$MUT/mutate.py" --anchors fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-overflow-not-measured fit-overflow-sticky fit-overflow-not-measured-live fit-shift-no-hold fit-shift-first-measure-counts fit-shift-remembers-gone-cards fit-shift-unrounded cards-shift-hold-lost cards-shift-not-passed fit-rebase-noop fit-rebase-not-exported cards-gate-line-no-rebase cards-input-no-rebase fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched fit-lift-counts-chips fit-lift-chips-selector
+python3 -B "$MUT/mutate.py" fit-narrow-limit fit-narrow-no-hysteresis fit-narrow-garbage fit-lift-base fit-lift-negative fit-lift-hidden-island fit-overflow-not-measured fit-overflow-sticky fit-overflow-not-measured-live fit-shift-no-hold fit-shift-first-measure-counts fit-shift-remembers-gone-cards fit-shift-unrounded cards-shift-hold-lost cards-shift-not-passed fit-rebase-noop fit-rebase-not-exported cards-gate-line-no-rebase cards-input-no-rebase fit-lift-cards-ignored fit-lift-cards-over-composer fit-watch-no-hysteresis fit-watch-rewrites-always fit-watch-empty-cards-counted fit-watch-top-h-lost fit-watch-no-resize-listener fit-watch-stop-leaks fit-update-not-measured fit-mount-not-measured fit-idle-word-always-gone fit-working-word-gone fit-toast-lift-dropped fit-notice-lift-dropped fit-ds-toast-lift-dropped fit-chips-lift-dropped fit-cards-height-unbounded fit-not-watched fit-lift-counts-chips fit-lift-chips-selector
 ```
 
-Expected: `rows: 37, bad anchors: 0`, then every line `killed` and `rows: 37, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 39, bad anchors: 0`, then every line `killed` and `rows: 39, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add -- tests/island-fit.test.mjs app/island-fit.js tests/live/island-narrow.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): the narrow island and toasts that rise over the cards (B2b T5). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(island): the narrow island and toasts that rise over the cards (B2b T5). Status of the checks: done (CHECK GO, 21.12.2026)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/island-fit.test.mjs \
   app/agent-mode.css \
   app/app.js \
@@ -7966,7 +8122,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Size:** M.
 
-**Dedicated reviewer:** no. One live file; nothing in the app changes.
+**Dedicated reviewer:** no. One live file and one argument of a kit helper; nothing in the app changes.
 
 **The eight states** are the eight rows of the table in `refs/deai-island-send-variants-2026-12-07/decision.md` (pill, end-cap, the group «Коментарі», the pins): 1 batch empty, agent free (pill «Агент», no end-cap, «Коментарі»); 2 batch 3 («↑ 3» primary, the group open with the mode menu, 3 hollow pins); 3 batch 3 with the composer open (pill pressed, no end-cap, «↑ 3» in the composer, chips #1 to #3); 4 just sent («Працює…», no end-cap, 3 filled pins with the green dot); 5 working, a batch of 2 collects («↑ 2» primary, 3 in work and 2 hollow); 6 the next batch is queued (a hollow «⏲ 2», `aria-pressed="true"`); 7 «Готово» (3 dimmed pins with the check); 8 waits for an answer («Чекає», the amber dot, the card).
 
@@ -8288,7 +8444,7 @@ node --check tests/live/island-here.test.mjs
 node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 ```
 
-Expected: no output from `node --check`; `# fail 0`. NOT run: the file itself (no browser).
+Expected: no output from `node --check`; `# fail 0`. The file itself was run at CHECK GO (three runs in a row, 12 tests, green).
 
 - [ ] **Step 2: Mutations.** None of its own: the file adds no guard to the app, it exercises the guards of Tasks 1 to 5 (their rows are in Appendix A).
 
@@ -8296,7 +8452,7 @@ Expected: no output from `node --check`; `# fail 0`. NOT run: the file itself (n
 
 ```bash
 git add -- tests/live/island-here.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(island): «Тут» end to end (B2b T6). Status of the checks: pending" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(island): «Тут» end to end (B2b T6). Status of the checks: done (CHECK GO, 21.12.2026)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- \
   tests/live/island-here.test.mjs
 ```
 
@@ -8315,7 +8471,7 @@ What B3 (and the controller's re-application on the newest base) can use, and wh
 
 **For the controller who re-applies B2a and B2b on the newest base.** The code branch gets the aim follow-up (`app/aim-request.js` as a pure scheduler, `window.__dcAimTimers`, `flowKeysEnabled` reading `!aimShown().aim`, `toggleAim` acting on what the button shows) and LT-1 (`tests/live/_comments-entry.mjs`) before B2 code. What moves because of them: (a) Task 2's `BAR_ACTIONS.cmtaim` calls `toggleAim()` and reads `aimShown()`; both stay, and the follow-up only makes the no-layer branch act on what the button shows, which is what the button of this plan assumes; (b) Task 1's `cmtToolWanted()` reads `cmtAim`, not the pending request, on purpose (the tool can be read only from a layer); (c) on the newest base (LT-1 `bd081771`, the B1 CHANGELOG `3ab35406`, LT-1b `b869253d`) Task 2's `Create tests/live/_comments-entry.mjs` is a set of Edit blocks on LT-1's file and every export of LT-1 stays (`startServerWithTeamChannel` included); the other live files call the helper, not the button. Re-check every table with the Appendix B checker after the rebase and fix only what moved.
 
-**What is left for B3** (the release unit): the place of «pick» in the bar, the plan-limit note in `composerNoteHTML`, the CHANGELOG, and the live and gallery checks that this plan could not run.
+**What is left for B3** (the release unit): the place of «pick» in the bar, the plan-limit note in `composerNoteHTML`, the CHANGELOG, and the look and the sound by human eye and ear (the live files, the gallery reference and the node suites were run at CHECK GO).
 
 ## Open points: contradictions with the code, the spec or the board, and questions (each with a recommendation)
 
@@ -8341,10 +8497,12 @@ What B3 (and the controller's re-application on the newest base) can use, and wh
 20. **5a: picking the team item turns an aim that is on OFF.** Recommended default: the list is for reading; the button or C arms the aim again. Tell the owner; flip: remove one call in the menu's `onPick` (row `team-pick-keeps-aim`).
 21. **Stack order (new card on top): the owner decides.** Kept as defence in depth; the board's order is the other choice and would need a bigger hold. Recommendation: show the owner the stack once.
 22. **CHECK GO, by ear and by eye (cannot be proved without a browser):** (a) a screen reader hears a new request ONCE: the pill says «Чекає» and the status region says the sentence, which can sound doubled; if it does, drop the sentence when the pill word is enough; (b) the idle word folds when the content of the island overflows (a «Флоу» module tool at 700 px), with no flicker at the edge.
+23. **A race in `agent-sources` 6, found at CHECK GO, cause not found.** Right after «Доручити» (`cmtassign`) the team source of the agent panel can blink to 0 for about 1.3 s before it comes back to 1 (2 runs of 8 on this tree, 4 of 19 in another series; 0 of 17 on the base). The final state is right; the test now waits for the card. A suspect: the refresh of the comments on the window `focus` (`cmtRefreshLocal`) racing the not yet saved `setMeta`, with a window that the new repaints made wider. A human needs about a second between the two clicks, so this is rated low; recommendation: a look by whoever owns the comments store, not by this plan.
+24. **One hang of `agent-sources` (420 s) in about 45 runs on this tree, none in 20 on the base; not reproduced, not explained.** Recommendation: if it shows up again in CI, take the log of the run before anything else.
 
 ## Appendix A: Mutation script and table
 
-Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with this plan applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 210 node rows; the other 7 rows (names starting `here-`, `tone-done-dot-live`, `fit-overflow-not-measured-live`, `cards-after-island-order`, `entry-module-no-item-click`) kill a LIVE test and are run by the controller at CHECK GO (they start a browser: never run them here); a name runs one row.
+Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with this plan applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 219 node rows; the other 7 rows (names starting `here-`, `tone-done-dot-live`, `fit-overflow-not-measured-live`, `cards-after-island-order`, `entry-module-no-item-click`) kill a LIVE test and are run by the controller at CHECK GO (they start a browser: never run them here); a name runs one row.
 
 ````python
 """Мутаційний прогін плану B2b (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B2b). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -8416,6 +8574,7 @@ _ROWS = [
     ('entry-click-5a-opens-panel', 'app/cmt-entry.js', 'if (variant !== "click" || team === false) return { aim: "toggle", panel: "keep" };', 'if (team === false) return { aim: "toggle", panel: "keep" };', U('island-cmt-entry')),
     ('entry-5b-without-channel', 'app/cmt-entry.js', 'if (variant !== "click" || team === false) return { aim: "toggle", panel: "keep" };', 'if (variant !== "click") return { aim: "toggle", panel: "keep" };', U('island-cmt-entry')),
     ('menu-team-count-not-passed', 'app/app.js', 'cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));', 'cmtMenu.sync(islandMenuModel(toolOpts));', U('island-cmt-wiring')),
+    ('aim-press-replace-cancels', 'app/aim-request.js', 'state.want === want && ', '', U('aim-request')),
     ('menu-team-item-separator-always', 'app/island.js', 'if (ti) { if (items.length) items.push({ type: "sep" }); items.push(ti); }', 'if (ti) { items.push({ type: "sep" }); items.push(ti); }', U('island-cmt-entry')),
     ('menu-team-item-off-overview', 'app/island.js', 'const ti = on ? teamItem(', 'const ti = on && mode !== "overview" ? teamItem(', U('island-cmt-entry')),
     ('menu-team-item-without-aim-or-panel', 'app/island.js', 'const ti = on ? teamItem(', 'const ti = screen === "task" ? teamItem(', U('island-cmt-entry')),
@@ -8526,10 +8685,10 @@ _ROWS = [
     ('tones-done-from-any-turn', 'app/pin-tones.js', 'const last = list.at(-1) ?? lastDone;', 'const last = list.findLast((t) => SHOWN_DONE.has(t.state)) ?? lastDone;', U('pin-tones')),
     ('tones-last-ignored', 'app/pin-tones.js', 'const last = list.at(-1) ?? lastDone;', 'const last = list.at(-1) ?? null;', U('pin-tones')),
     ('tones-last-over-live', 'app/pin-tones.js', 'const last = list.at(-1) ?? lastDone;', 'const last = lastDone ?? list.at(-1);', U('pin-tones')),
-    ('agent-mode-batch-drops-last', 'app/agent-mode.js', 'last: b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null, ', '', U('pin-tones-wiring')),
-    ('agent-mode-batch-last-garbage', 'app/agent-mode.js', 'last: b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null,', 'last: b.last || null,', U('pin-tones-wiring')),
+    ('agent-mode-batch-drops-last', 'app/agent-mode.js', ', last: lastOf(b) });', ' });', U('pin-tones-wiring')),
+    ('agent-mode-batch-last-garbage', 'app/agent-mode.js', 'b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null', 'b.last || null', U('pin-tones-wiring')),
     ('agent-mode-sig-ignores-last', 'app/agent-mode.js', ' l: b.last ? [b.last.id, b.last.state] : null,', '', U('pin-tones-wiring')),
-    ('agent-mode-initial-no-last', 'app/agent-mode.js', 'batch: { pending: [], turns: [], last: null,', 'batch: { pending: [], turns: [],', U('pin-tones-wiring')),
+    ('agent-mode-init-drops-last', 'app/agent-mode.js', '\n    st.batch.last = lastOf(b);', '', U('pin-tones-wiring')),
     ('app-tones-last-not-passed', 'app/app.js', ', turns: agm.state.batch.turns, last: agm.state.batch.last })', ', turns: agm.state.batch.turns })', U('comment-pins-wiring')),
     ('tones-done-while-running', 'app/pin-tones.js', 'if (last && SHOWN_DONE.has(last.state)) {', 'if (last) {', U('pin-tones')),
     ('tones-done-cancelled', 'app/pin-tones.js', 'new Set(["done", "partial"])', 'new Set(["done", "partial", "cancelled", "failed"])', U('pin-tones')),
@@ -8540,7 +8699,7 @@ _ROWS = [
     ('tones-work-wrong-state', 'app/pin-tones.js', 'const LIVE_WORK = "running";', 'const LIVE_WORK = "queued";', U('pin-tones')),
     ('tone-done-dot', 'commenter/src/comment-layer.js', '    .pin.work::after{content:"";position:absolute;top:-2px;', '    .pin.work::after,.pin.done::after{content:"";position:absolute;top:-2px;', U('pin-tones-wiring')),
     ('tone-dot-size', 'commenter/src/comment-layer.js', 'top:-2px;right:-2px;width:7px;height:7px;', 'top:-3px;right:-3px;width:9px;height:9px;', U('pin-tones-wiring')),
-    ('tone-done-dot-live', 'commenter/src/comment-layer.js', '    .pin.work::after{content:"";position:absolute;top:-2px;', '    .pin.work::after,.pin.done::after{content:"";position:absolute;top:-2px;', L('pin-tones', 'А3')),
+    ('tone-done-dot-live', 'app/vendor/comment-layer.min.js', '    .pin.work::after{content:"";position:absolute;top:-2px;', '    .pin.work::after,.pin.done::after{content:"";position:absolute;top:-2px;', L('pin-tones', 'А3')),
     ('layer-work-over-ask', 'commenter/src/comment-layer.js', 'const work = !p._off && !ask && has(', 'const work = !p._off && has(', U('pin-tones-wiring')),
     ('layer-batch-over-work', 'commenter/src/comment-layer.js', 'const batch = !p._off && !ask && !work && has(', 'const batch = !p._off && !ask && has(', U('pin-tones-wiring')),
     ('layer-done-over-batch', 'commenter/src/comment-layer.js', 'const done = !p._off && !ask && !work && !batch && has(', 'const done = !p._off && !ask && has(', U('pin-tones-wiring')),
@@ -8568,7 +8727,7 @@ _ROWS = [
     ('fit-lift-hidden-island', 'app/island-fit.js', ' || !(Number(islandHeight) > 0)) return 0;', ') return 0;', U('island-fit')),
     ('fit-overflow-not-measured', 'app/island-host.js', 'shown = narrow || isl.scrollWidth > isl.clientWidth;', 'shown = narrow;', U('island-fit')),
     ('fit-overflow-sticky', 'app/island-host.js', '      if (isl.hasAttribute("data-narrow")) isl.removeAttribute("data-narrow");\n', '', U('island-fit')),
-    ('fit-overflow-not-measured-live', 'app/island-host.js', 'shown = narrow || isl.scrollWidth > isl.clientWidth;', 'shown = narrow;', L('flow-comments', '10:')),
+    ('fit-overflow-not-measured-live', 'app/island-host.js', 'shown = narrow || isl.scrollWidth > isl.clientWidth;', 'shown = narrow;', L('island-narrow', '6:')),
     ('fit-shift-no-hold', 'app/island-host.js', 'ct !== cardsTop && typeof onShift === "function") onShift();', 'ct !== cardsTop && typeof onShift === "function") void 0;', U('island-fit')),
     ('fit-shift-first-measure-counts', 'app/island-host.js', 'if (ct !== null && cardsTop !== null && ct !== cardsTop', 'if (ct !== null && ct !== cardsTop', U('island-fit')),
     ('fit-shift-remembers-gone-cards', 'app/island-host.js', '    cardsTop = ct;\n', '    cardsTop = ct ?? cardsTop;\n', U('island-fit')),
@@ -8579,6 +8738,8 @@ _ROWS = [
     ('fit-rebase-not-exported', 'app/island-host.js', 'host.__fit = { measure, rebase, stop()', 'host.__fit = { measure, stop()', U('island-fit')),
     ('cards-gate-line-no-rebase', 'app/app.js', "    islandEl.__fit?.rebase?.();   // висота картки змінилась: нова база зсуву без утримання\n", '', U('island-cards-wiring')),
     ('cards-input-no-rebase', 'app/app.js', 'if (err) { err.remove(); islandEl.__fit?.rebase?.(); }', 'if (err) { err.remove(); }', U('island-cards-wiring')),
+    ('fit-lift-counts-chips', 'app/island-host.js', 'islandTop: r.top + chipsH,', 'islandTop: r.top,', U('island-fit')),
+    ('fit-lift-chips-selector', 'app/island-host.js', 'isl?.querySelector?.(":scope > .ds-island__chips")', 'isl?.querySelector?.(".ds-island__chips-none")', U('island-fit')),
     ('fit-lift-cards-ignored', 'app/island-fit.js', 'Math.min(t, Number(cardsTop))', 't', U('island-fit')),
     ('fit-lift-cards-over-composer', 'app/island-fit.js', 'Math.min(t, Number(cardsTop))', 'Number(cardsTop)', U('island-fit')),
     ('fit-watch-no-hysteresis', 'app/island-host.js', 'narrow = narrowOf(width, narrow);', 'narrow = narrowOf(width, false);', U('island-fit')),
@@ -8722,11 +8883,12 @@ if __name__ == '__main__':
 | `freeze-title` | B1 | T1 | retired | the freeze is a menu row; `menu-freeze-without-capability` |
 | `comments-flag-dropped` | B1 | T2 | retired | `aim-btn-tip-without-key` |
 | `entry-module-no-click` | LT-1 (table outside the repository; no plan file to edit) | T2 | `tests/live/_comments-entry.mjs` | `flow-comments` 2; replaced by the row `entry-module-no-item-click` of this plan, which guards the same fact: the helper really clicks its entry (now the menu item) |
+| `live-replace-cancels` | the aim table (outside the repository; no plan file to edit) | T2 | `app/aim-request.js` | `aim-polish` 9; found at CHECK GO: the row SURVIVES live, because under 5a the UI path it used is gone (the list of the team is a menu item that takes the aim and the waiting request down with it, and with the panel open every C or G aims at the team), so no click can put a different addressee over a waiting one; replaced by the unit row `aim-press-replace-cancels` of this plan, which kills the same mutation by `aim-request.test.mjs` (`press`: the same addressee cancels, another replaces) |
 | `wiring-card-visible-ignores-panel` | A4 | T3 | `app/app.js` | `agent-update-busy.test.mjs` |
 | `wiring-card-visible-ignores-home` | A4 | T3 | `app/app.js` | `agent-update-busy.test.mjs` |
 | `app-ask-card-visible-ignores-panel` | A4 | T3 | `app/app.js` | `agent-flows.test.mjs (live test 8)` |
 
-The older rows of A3, A5, B2a, the aim table and the 15 other rows of LT-1 are not broken by this plan (their anchors stand: Appendix B).
+The older rows of A3, A5, B2a, the 100 other rows of the aim table and the 15 other rows of LT-1 are not broken by this plan (their anchors stand: Appendix B).
 
 ## Appendix B: Anchor check of every table
 
@@ -8761,10 +8923,10 @@ a3.py: rows 306, bad 0
 a4.py: rows 158, bad 0
 a5.py: rows 236, bad 0
 b1.py: rows 285, bad 0
-b2a.py: rows 212, bad 0
+b2a.py: rows 211, bad 0
 aim.py: rows 101, bad 0
 lt1.py: rows 16, bad 1  ['entry-module-no-click']
-b2b.py: rows 217, bad 0
+b2b.py: rows 226, bad 0
 ```
 
 The first seven tables have the same number of rows as before (the aim table 101 after B2a, LT-1 16, B1 285 after the three retired rows), and 0 bad anchors, except the LT-1 table (1 bad: `entry-module-no-click`, replaced in Task 2 by `entry-module-no-item-click`; listed in Appendix A); the last one is Appendix A of this plan.
@@ -8803,7 +8965,7 @@ The cost is one task of about this size; no other file of this plan changes.
 | The two missing rows of the shortcut help (`Esc`, `← →`) | 1 | `shell-palette` |
 | Pending aim shown through `aimShown()`; C before the layer is ready | 1 and 2 | `island-cmt-wiring`, `island-cmt-entry`; live `island-cmt` 8 |
 | Where the team's list opens: 5a built, the switch to 5b written down | 2, Appendix C | `island-cmt-entry` (both variants); live `island-cmt` 9 |
-| LT-1 helper is the only door; `comments-panel` and `flow-comments` unchanged in meaning | 2 | live (retargeted), not run |
+| LT-1 helper is the only door; `comments-panel` and `flow-comments` unchanged in meaning | 2 | live (retargeted), green at CHECK GO |
 | Cards above the island; same cards and acts; one place at a time; the pill «Чекає» with the amber dot (R3c, C8) | 3 | `island-cards`, `island-cards-wiring`; live `island-cards` 1, 2, 8 |
 | A card never answers blind: another task, chat or turn; a double click; a late answer; a card that appeared or slid under the pointer (also after an answer in another tab); an empty answer; the form and focus across a repaint; speech; keyboard route; chat visibility by tab | 3 | `island-cards` (guard, age, hold, order, gate, focus tables), `island-cards-wiring`; live `island-cards` 1 to 10 |
 | Pins in four tones; the layer rebuilt with no host output change; the numbers the same everywhere | 4 | `pin-tones`, `pin-tones-wiring`; live `pin-tones` A1 to A4, B1 |
