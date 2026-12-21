@@ -11,7 +11,7 @@
  *   abort(key, text)      ця відправка не вдалась (контролер живий чи знятий): знімається ЛИШЕ її «у дорозі»; зливання — `sendFailed`, або поле контролера, що живий.
  *   sendFailed(key, text) відправка не вдалась, а живого контролера цієї задачі нема: втрачений текст зливається З ПОЧАТКУ, дописане — за ним (ЛИШЕ злиття, «у дорозі» знімає `abort`).
  *   get(key)              поточна чернетка (памʼять, далі сховище).
- *   flush()               відкладені записи — у сховище (`pagehide`, скид контролера, перед відправкою).
+ *   flush({ keepFlying }) відкладені записи — у сховище (`pagehide`, скид контролера, перед відправкою). `keepFlying` (сторінка йде): туди ж текст відправок у дорозі, перед дописаним.
  *   drop(key)             задачу видалено: чернетки нема ніде.
  * Запис у сховище відкладений на `wait` мс (кожна правка не б'є по сховищу); збій сховища мовчки (текст лишається в полі); текст до `DRAFT_MAX` знаків,
  * довший живе лише в памʼяті. Дубль вкладки несе власну копію `sessionStorage`: дві вкладки з однією задачею мають кожна свою чернетку.
@@ -49,9 +49,14 @@ export function createDrafts({ storage = null, wait = DRAFT_WAIT_MS, setTimer = 
     } catch { /* без сховища чернетка лишається лише в полі */ }
   };
   const settle = (key) => { pending.delete(key); store(key, mem.get(key) ?? ""); };
-  const flush = () => {
+  const flush = ({ keepFlying = false } = {}) => {
     if (timer !== null) { clearTimer(timer); timer = null; }
     for (const key of [...pending]) settle(key);
+    if (!keepFlying) return;
+    for (const [key, texts] of inflight) {       // сторінка йде, відправка могла не дійти до сервера: у сховище — відправлюване ПЕРЕД дописаним (найгірше — видимий дубль, не втрата)
+      const lost = texts.join("\n"), now = mem.get(key) ?? "";
+      store(key, now.trim() === "" ? lost : lost.trim() === "" ? now : `${lost}\n${now}`);
+    }
   };
   const later = (key) => {
     pending.add(key);

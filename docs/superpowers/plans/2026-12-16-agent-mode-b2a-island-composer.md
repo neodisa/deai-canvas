@@ -10992,7 +10992,7 @@ _ROWS = [
     # ---- Task 4 (second review: one owner of drafts, merge, order of paint, language, caret)
     ('error-lost-text-dropped', 'app/app.js', 'onLostText: (text) => agmLostText(key, text) });', 'onLostText: () => {} });', U('agent-island-wiring')),
     ('lost-text-ignores-living-controller', 'app/app.js', 'if (agm && agm.key === key) { agm.prefill(text); return; }', '', U('agent-island-wiring')),
-    ('draft-flush-on-pagehide', 'app/app.js', '  agmDraftStore.flush();   // відкладені записи', '  // відкладені записи', U('agent-island-wiring')),
+    ('draft-flush-on-pagehide', 'app/app.js', '  agmDraftStore.flush({ keepFlying: true });   // відкладені записи', '  // відкладені записи', U('agent-island-wiring')),
     ('draft-owner-painter', 'app/app.js', "onDraft: (_id, text) => { agm?.setText(text); const b", "onDraft: (_id, text) => { agm?.setText(text); agmDraftStore.set(agm?.key, text); const b", U('agent-island-wiring')),
     ('ctl-send-error-not-set', 'app/agent-mode.js', 'if (sendFail) { st.sendError = sendFail;', 'if (sendFail) { st.sendError = null;', U('agent-mode')),
     ('ctl-send-error-for-any-act', 'app/agent-mode.js', 'const sendFail = sends && failed && st.error ? st.error : null;', 'const sendFail = failed && st.error ? st.error : null;', U('agent-mode')),
@@ -11007,7 +11007,7 @@ _ROWS = [
     ('drafts-write-empty', 'app/agent-drafts.js', 'if (text.trim() === "" || text.length > DRAFT_MAX) storage.removeItem', 'if (text.length > DRAFT_MAX) storage.removeItem', U('agent-drafts')),
     ('drafts-unbounded', 'app/agent-drafts.js', 'if (text.trim() === "" || text.length > DRAFT_MAX) storage.removeItem', 'if (text.trim() === "") storage.removeItem', U('agent-drafts')),
     ('drafts-send-start-keeps-storage', 'app/agent-drafts.js', '      settle(key);                                   // зі сховища', '      pending.delete(key);                           // зі сховища', U('agent-drafts')),
-    ('drafts-merge-order', 'app/agent-drafts.js', '`${lost}\\n${now}`', '`${now}\\n${lost}`', U('agent-drafts')),
+    ('drafts-merge-order', 'app/agent-drafts.js', 'const merged = now.trim() === "" ? lost : lost.trim() === "" ? now : `${lost}\\n${now}`;', 'const merged = now.trim() === "" ? lost : lost.trim() === "" ? now : `${now}\\n${lost}`;', U('agent-drafts')),
     ('drafts-merge-overwrites', 'app/agent-drafts.js', 'const merged = now.trim() === "" ? lost : lost.trim() === "" ? now : `${lost}\\n${now}`;', 'const merged = lost;', U('agent-drafts')),
     ('drafts-rest-ignored', 'app/agent-drafts.js', 'flying(key, own) ? withoutSent(text, own) : text);', 'flying(key, own) ? text : text);', U('agent-drafts')),
     ('drafts-no-debounce', 'app/agent-drafts.js', '    if (timer === null) timer = setTimer(() => { timer = null; flush(); }, wait);', '    flush();', U('agent-drafts')),

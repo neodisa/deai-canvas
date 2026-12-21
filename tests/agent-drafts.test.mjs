@@ -146,3 +146,36 @@ test("текст поля без відправленого шматка: де �
   assert.equal(withoutSent("abc", ""), "abc");
   assert.equal(withoutSent("  abc \n", ""), "  abc \n", "нічого не відправлялось (торець без тексту): поле не чіпаємо, навіть пробіли");
 });
+
+test("F-3: `flush({ keepFlying: true })` пише в сховище й текст, що відправляється: найгірший випадок — видимий дубль, а не втрата; звичайний flush його не пише", () => {
+  const { d, store } = make();
+  d.set(K, "abc"); d.flush(); d.sendStart(K, "abc");
+  d.flush();
+  assert.equal(inStore(store), "", "звичайний flush: відправлюваного у сховищі нема (правило `sendStart`)");
+  d.flush({ keepFlying: true });
+  assert.equal(inStore(store), "abc", "pagehide посеред відправки: текст у сховищі");
+  assert.equal(reload(store).get(K), "abc", "перезавантаження посеред відправки, що не дійшла до сервера, текст не губить");
+  assert.equal(d.get(K), "", "памʼять живої сторінки чернеткою не стала: відправлюване й далі «у дорозі»");
+});
+test("F-3: з `keepFlying` відправлюване стоїть ПЕРЕД дописаним (як при зливанні втраченого); кілька відправок в дорозі — усі, у порядку", () => {
+  const { d, store } = make();
+  d.set(K, "one"); d.sendStart(K, "one");
+  d.set(K, "one two", "one");
+  d.flush({ keepFlying: true });
+  assert.equal(inStore(store), "one\ntwo");
+  d.sendStart(K, "two");
+  d.flush({ keepFlying: true });
+  assert.equal(inStore(store), "one\ntwo", "обидві в дорозі, дописаного нема");
+});
+test("F-3: відправка вдалась — чернетка у сховищі знову лише те, що дописано (дубля після перезавантаження нема); збій без `keepFlying` нічого не міняє", () => {
+  const { d, store, clock } = make();
+  d.set(K, "abc"); d.sendStart(K, "abc");
+  d.flush({ keepFlying: true });
+  assert.equal(inStore(store), "abc");
+  d.sent(K, "abc"); clock.fire();
+  assert.equal(inStore(store), "", "успіх: сховище очищено наступним відкладеним записом");
+  assert.equal(reload(store).get(K), "");
+  const x = make();
+  x.d.flush({ keepFlying: true });
+  assert.equal(inStore(x.store), "", "нічого не в дорозі — нічого й писати");
+});

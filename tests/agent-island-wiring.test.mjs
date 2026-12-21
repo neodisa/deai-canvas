@@ -83,7 +83,7 @@ test("чернетка (S5, S4): ОДИН власник — контролер;
   assert.doesNotMatch(src, /agmSaveDraft|agmKeepDraft|agmDraftSig|agmDrafts\b/, "жодного шляху чернетки повз контролер");
   assert.match(src, /agmDraftStore\.drop\(`\$\{spaceId\}\|\$\{id\}`\)/, "видалена задача чернетки не лишає ніде");
   assert.match(fn("agmLostText"), /if \(agm && agm\.key === key\) \{ agm\.prefill\(text\); return; \}[^\n]*\n  agmDraftStore\.sendFailed\(key, text\);/, "втрачений текст зливається: у живий контролер тієї ж задачі, інакше в збережену чернетку");
-  assert.match(src, /addEventListener\('pagehide', \(\) => \{\n  agmDraftStore\.flush\(\);/, "відкладені записи не пропадають із сторінкою");
+  assert.match(src, /addEventListener\('pagehide', \(\) => \{\n  agmDraftStore\.flush\(/, "відкладені записи не пропадають із сторінкою");
   assert.match(fn("agmPaintParts"), /composerEl\.remove\(\); agmComposing = false;/, "хост знято: прапорець IME скинуто");
   assert.match(fn("agmPaintComposer"), /agmRefocus\(fk\);\n\}/, "фокус повертається після перемальовки; нічого про чернетку");
 });
@@ -252,5 +252,10 @@ test("F-1: пропущений через IME запис значення ст�
 });
 
 test("F-5: відкладені записи чернеток пишуться й тоді, коли вкладка стала прихованою (Safari не завжди шле `pagehide` при вивантаженні вкладки)", () => {
-  assert.match(src, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'hidden'\) agmDraftStore\.flush\(\); \}\);/);
+  assert.match(src, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'hidden'\) agmDraftStore\.flush\(/);
+});
+
+test("F-3: `pagehide` і прихована вкладка пишуть чернетки з `keepFlying`: текст відправки, що не дійшла до сервера, не губиться", () => {
+  assert.match(src, /addEventListener\('pagehide', \(\) => \{\n  agmDraftStore\.flush\(\{ keepFlying: true \}\);/);
+  assert.match(src, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'hidden'\) agmDraftStore\.flush\(\{ keepFlying: true \}\); \}\);/);
 });

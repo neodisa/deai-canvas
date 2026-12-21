@@ -15,6 +15,7 @@
  *  13 зміна мови з відкритим композером: назви групи й поля, текст, секція лишається відкритою, вузол поля той самий
  *  14 надісланий текст не повертається зі `sessionStorage`: перезавантаження посеред відправки й після неї
  *  15 IME-композиція посеред відправки не ховає її результат: після `compositionend` поле дорівнює стану (F-1)
+ *  16 перезавантаження посеред відправки, що не дійшла до сервера, не губить текст (F-3)
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -391,6 +392,32 @@ test("15: IME-композиція, що почалась, поки відпра
   await page.waitForTimeout(500);
   assert.equal(await field.inputValue(), "", "після `input` надіслане не повертається в поле");
   assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("dc-agm-draft:")).length), 0, "і в чернетку теж");
+});
+
+test("16: сторінка йде посеред відправки, що не дійшла до сервера, — текст не губиться: `pagehide` і прихована вкладка пишуть його в сховище, після перезавантаження він у полі (найгірше — видимий дубль) (F-3)", async (t) => {
+  const { page } = await boot(t, ESC_PORT_BASE, "turn_text");
+  await chooseInside(page);
+  await addPin(page, "Перша", 120);
+  await persisted(page, "Перша");
+  await page.waitForSelector(CAP, { timeout: 20000 });
+  await page.route("**/api/agent/send", () => new Promise(() => {}));   // запит «у дорозі» й до сервера не доходить
+  await openTop(page);
+  const keys = () => page.evaluate(() => Object.entries(sessionStorage).filter(([k]) => k.startsWith("dc-agm-draft:")).map(([, v]) => v));
+  await page.locator(`${TOP} ${FIELD}`).fill("надіслане");
+  await page.waitForFunction(() => Object.keys(sessionStorage).some((k) => k.startsWith("dc-agm-draft:")), null, { timeout: 3000 });
+  await page.locator(`${TOP} [data-agm-act="send"]`).click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await keys(), [], "відправка йде: чернетки у сховищі нема (правило `sendStart`)");
+  await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange")); });
+  assert.deepEqual(await keys(), ["надіслане"], "вкладка прихована посеред відправки: текст у сховищі");
+  await page.evaluate(() => { delete document.visibilityState; });
+  await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith("dc-agm-draft:")) sessionStorage.removeItem(k); });
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  assert.deepEqual(await keys(), ["надіслане"], "`pagehide` посеред відправки: текст у сховищі");
+  await page.reload();
+  await page.waitForSelector(COUNTER, { timeout: 20000 });
+  await openTop(page);
+  assert.equal(await page.locator(`${TOP} ${FIELD}`).inputValue(), "надіслане", "після перезавантаження текст у полі");
 });
 
 guardRealDeai();
