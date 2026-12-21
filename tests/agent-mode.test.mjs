@@ -104,7 +104,19 @@ test("send: гілки canSend — порожньо без пачки, не го
   assert.deepEqual(batchOnly.body("send"), { text: "", chat: "c1" });
   const queuedOnly = fake({ batch: { pending: [], turns: [{ state: "queued", pins: [] }] } });
   const d = mk(queuedOnly); await d.init(); await d.act("send");
-  assert.equal(queuedOnly.count("post", "send"), 1, "хід у черзі можна «розбудити» відправкою");
+  assert.equal(queuedOnly.count("post", "send"), 0, "хід у черзі сам по собі не «будиться» відправкою: його знімає лише `queue-cancel` (F-2)");
+});
+
+test("F-2: хід у черзі без пачки й без тексту — одне правило для кнопки, Enter і `onDraft`: нічого слати", async () => {
+  const f = fake({ batch: { pending: [], turns: [{ state: "queued", pins: [], reason: "task", waitingFor: { chat: "c2", title: "Other" } }] } });
+  const c = mk(f); await c.init();
+  assert.equal(c.canSendNow(), false, "порожнє поле, хід у черзі: кнопка вимкнена, як у моделі");
+  await c.act("send");
+  assert.equal(f.count("post", "send"), 0, "Enter у порожньому полі запиту не шле (черга не переїжджає в цей чат)");
+  c.setText("x"); assert.equal(c.canSendNow(), true, "є текст — можна");
+  c.setText(""); assert.equal(c.canSendNow(), false, "текст стерто: `onDraft` не вмикає кнопку, яку модель вимикає");
+  await c.act("send");
+  assert.equal(f.count("post", "send"), 0, "після стирання теж нічого");
 });
 
 test("send з `noText` (торець капсули, C7): шле лише пачку, чернетка лишається в полі й не йде в запит; без пачки не шле, навіть коли є текст чи хід у черзі", async () => {

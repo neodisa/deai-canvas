@@ -10936,7 +10936,7 @@ _ROWS = [
     ('cap-queued-from-nowhere', 'app/app.js', 'const q = agm.queuedTurn();', 'const q = null;', U('agent-island-wiring')),
     ('ctl-notext-ignored', 'app/agent-mode.js', 'const text = name === "send" && data.noText !== true ? st.text : "";', 'const text = name === "send" ? st.text : "";', U('agent-mode')),
     ('ctl-notext-truthy', 'app/agent-mode.js', 'text: data.noText === true ? "" : st.text', 'text: data.noText ? "" : st.text', U('agent-mode')),
-    ('ctl-notext-wakes-queue', 'app/agent-mode.js', 'queuedTurn: data.noText === true ? false : !!queued()', 'queuedTurn: !!queued()', U('agent-mode')),
+    ('ctl-notext-wakes-queue', 'app/agent-mode.js', 'ready: usable(), queuedTurn: false })) return;', 'ready: usable(), queuedTurn: !!queued() })) return;', U('agent-mode')),
     ('ctl-send-double', 'app/agent-mode.js', 'if (st.sending || st.waying || st.way !== "inside") return;', 'if (st.waying || st.way !== "inside") return;', U('agent-mode')),
     ('ctl-queued-turn-missing', 'app/agent-mode.js', '    queuedTurn: () => queued(),', '    queuedTurn: () => null,', U('agent-island-wiring', 'agent-mode')),
     # ---- Task 1 (slots; the field is not a part)

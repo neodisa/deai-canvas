@@ -233,7 +233,7 @@ export function createAgentMode({
     /** Підпис пачки й ходів: ключ мемо моделі панелі (піни в пачці не рахуються «очікує агента»). Прапорець `external` сюди не входить. */
     batchSig: () => sigOf(st.batch),
     /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
-    canSendNow: () => st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: !!queued() }),
+    canSendNow: () => st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: false }),
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
     /** Текст поля. Нова правка знімає помилку відправки з рядка-примітки композера (вона жила до наступної правки чи відправки). */
@@ -305,7 +305,7 @@ export function createAgentMode({
       const sends = name === "send" || name === "retry";
       if (sends) {
         if (st.sending || st.waying || st.way !== "inside") return;   // подвійний клік, перемикання в дорозі чи «Зовні»: відправка не йде
-        if (name === "send" && !canSend({ pending: st.batch.pending.length, text: data.noText === true ? "" : st.text, ready: usable(), queuedTurn: data.noText === true ? false : !!queued() })) return;   // торець капсули шле лише пачку (`noText`): чернетку, якої дизайнер не бачить, він не відправляє (C7), а хід у черзі знімає «queue-cancel»
+        if (name === "send" && !canSend({ pending: st.batch.pending.length, text: data.noText === true ? "" : st.text, ready: usable(), queuedTurn: false })) return;   // торець капсули шле лише пачку (`noText`): чернетку, якої дизайнер не бачить, він не відправляє (C7), а хід у черзі знімає «queue-cancel»
         if (name === "retry" && !usable()) return;
         st.sendError = null;
         st.sending = true;
