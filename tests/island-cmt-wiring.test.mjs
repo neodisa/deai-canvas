@@ -85,7 +85,7 @@ test("кнопка групи (B2b): `cmtaim` — клавіша C за план
 
 test("F-1: фокус клавіатури на тригері меню не падає на body, коли тригер зник (приціл знято, панель закрита): його приймає кнопка групи `cmtaim`", () => {
   const p = fn("paintIsland");
-  const note = p.indexOf("const menuFocus = document.activeElement?.dataset?.act === 'cmtmenu';");
+  const note = p.indexOf("const menuFocus = document.activeElement?.dataset?.act === 'cmtmenu' || !!cmtMenu.node()?.contains(document.activeElement);");   // F-15: і фокус на пункті відкритого меню
   const w = p.indexOf("writeKeepFocus(islTools, html, islHtmlLast)");
   const fb = p.indexOf("if (menuFocus && !islTools.querySelector('[data-act=\"cmtmenu\"]')) islTools.querySelector('[data-act=\"cmtaim\"]')?.focus({ preventScroll: true });");
   assert.ok(note > 0, "перед записом рядка запамʼятовано, чи фокус був на тригері");

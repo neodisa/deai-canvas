@@ -1545,7 +1545,7 @@ function paintIsland() {
     commentTool: cmtTool,
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) };
   const html = islandToolsHTML(toolOpts);
-  const menuFocus = document.activeElement?.dataset?.act === 'cmtmenu';   // F-1: тригер меню існує лише поки приціл чи панель; фокус на ньому не мусить впасти на body
+  const menuFocus = document.activeElement?.dataset?.act === 'cmtmenu' || !!cmtMenu.node()?.contains(document.activeElement);   // F-1: тригер меню існує лише поки приціл чи панель; фокус на ньому не мусить впасти на body
   if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
   if (menuFocus && !islTools.querySelector('[data-act="cmtmenu"]')) islTools.querySelector('[data-act="cmtaim"]')?.focus({ preventScroll: true });
   cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));   // число відкритих командних — біля пункту «Коментарі команди» (модель меню зве його `teamCount`); постійний вузол меню: пункти на місці, тригер — той, що щойно записано

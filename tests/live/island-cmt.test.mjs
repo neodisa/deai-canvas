@@ -10,6 +10,7 @@
  *   7 клік мишею по «Коментарі» = клавіша C: приціл, кнопка натиснута, меню зʼявилось; другий клік знімає; панель команди НЕ відкривається (5a).
  *   8 C ДО готовності шару: кнопка групи натиснута одразу (`aimShown()`), а шар озброюється, щойно готовий; повторний C скасовує.
  *   9 список команди: пункт меню з числом, відкриває й закриває панель; приціл лишається таким, яким був (`_comments-entry.mjs`).
+ *  12 приціл знято клавішею C при фокусі на ПУНКТІ меню: фокус — на кнопці групи (F-15)
  *  10 без командного каналу: група й кнопка є (приціл на агента), пункту «Коментарі команди» нема.
  */
 import "./_env.mjs";
@@ -246,6 +247,23 @@ test("11: F-3 — панель відкрита, приціл ні: вибір �
   const layerAud = await frame.evaluate(() => window.CommentLayer._aimAud);
   assert.equal(layerAud, cAud, `адресат піна, яким шар озброївся від вибору режиму (виміряно: ${layerAud})`);
   assert.equal(await page.getAttribute('#cmt-panel [data-act="cmtadd"]', "aria-pressed"), "true", "оболонка знає адресата прицілу: «+» натиснутий, як після C");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("12: F-15 — приціл знімається клавішею C, поки ФОКУС У МЕНЮ (на пункті): тригер зникає, фокус іде на кнопку групи, а не на body", async () => {
+  const { page } = await open();
+  await armAim(page);
+  await page.waitForSelector(TRIGGER);
+  await page.focus(TRIGGER);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => { const m = document.querySelector("#isl-cmt-menu"); return m?.matches(":popover-open") && m.contains(document.activeElement); });
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-act") ?? null), null, "фокус на ПУНКТІ меню, не на тригері");
+  await page.keyboard.press("c");
+  await aimIs(page, false);
+  await page.waitForFunction((sel) => !document.querySelector(sel), TRIGGER, { timeout: 5000 });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("data-act") === "cmtaim", null, { timeout: 5000 }).catch(() => {});
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-act") ?? document.activeElement?.tagName), "cmtaim", "фокус на кнопці групи, а не на body");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
