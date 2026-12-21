@@ -165,6 +165,16 @@ test("7: F-11 — коротке вікно 1280×340, композер і ка�
   assert.ok(r.n.height > 0, "плашка має висоту");
   assert.ok(r.n.top >= 0, `плашка вилізла за верх вікна: top ${r.n.top}`);
   assert.ok(r.n.bottom <= r.c.top + 0.5, `плашка перекриває картки: низ ${r.n.bottom} > верх карток ${r.c.top}`);
+  /* Рядок чипів («змінені сторінки») зсуває тости вище на свою висоту, тож і з картками разом місце під тост рахується без нього: max-height карток падає рівно на `--ds-h-island-chips`. */
+  await page.setViewportSize({ width: 1280, height: 640 });                 // на 340 px max-height і без чипів майже 0 (мінус стискається до 0): різницю видно лише у вищому вікні
+  const mh = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#hud #isl-cards")).maxHeight));
+  const chipsH = await page.evaluate(() => { const d = document.createElement("div"); d.style.cssText = "position:fixed;visibility:hidden;height:var(--ds-h-island-chips)"; document.body.append(d); const h = d.offsetHeight; d.remove(); return h; });
+  assert.ok(chipsH > 0, "токен висоти рядка чипів визначений");
+  const without = await mh();
+  await page.evaluate(() => { const c = document.createElement("div"); c.className = "ds-island__chips"; c.dataset.probe = "chips"; document.querySelector("#hud .ds-island").append(c); });
+  assert.equal(await mh(), without - chipsH, `із рядком чипів max-height карток менший на ${chipsH}px (було ${without})`);
+  await page.evaluate(() => document.querySelector("[data-probe=chips]").remove());
+  assert.equal(await mh(), without, "без рядка чипів — як було");
   assert.deepEqual(page.__errors, []);
 });
 

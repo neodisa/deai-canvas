@@ -374,9 +374,14 @@ test("14: F-10 — зміна мови перебудовує острівець
   const topH = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-top-h")) || 0);
   await page.waitForFunction(() => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-top-h")) || 0) > 0, null, { timeout: 5000 });
   const h0 = await topH();
+  /* Стале значення саме одужує за кілька кадрів (спостерігач розміру, повторна розмальовка), тож за значенням після очікування охоронця не вийде: ЖУРНАЛ кожного виміру. Вимір, що стався, поки в острівці нема картки чи відкритої секції, — це і є помилка F-10 (міряли порожній острівець). */
+  await page.evaluate(() => { const h = document.querySelector("#hud .island"); const f = h.__fit; const m = f.measure; window.__f10 = []; f.measure = () => { window.__f10.push({ cards: !!h.querySelector("#isl-cards .agc-card"), top: !!h.querySelector(".ds-island__top") }); return m(); }; });
   await page.evaluate(async () => { const { setLang } = await import("/app/i18n.js"); setLang("en"); window.__dcAgmPaint?.(); });   // мова змінилась, острівець перемальовується: `remountIfLangChanged`
   await page.waitForFunction((sel) => /Waiting/.test(document.querySelector(sel)?.textContent ?? ""), WORD, { timeout: 8000 });
   await page.waitForTimeout(400);
+  const log = await page.evaluate(() => window.__f10);
+  assert.ok(log.length >= 1, "перебудова виміряла острівець");
+  assert.deepEqual(log.filter((x) => !x.cards || !x.top), [], `жоден вимір не бачив острівця без картки чи секції: ${JSON.stringify(log)}`);
   assert.ok((await lift()) > 0, `після зміни мови підйом не обнулився: ${await lift()}`);
   assert.ok((await topH()) > 0, `після зміни мови висота верхньої секції (композер) не обнулилась: ${await topH()} (було ${h0})`);
   assert.equal(await page.locator(`${CARDS} .agc-card`).count(), 1, "картка пережила перебудову");
