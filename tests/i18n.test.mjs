@@ -136,3 +136,13 @@ test("жоден ключ не продубльовано в літералі UK
   assert.equal(countKeyLines(extractBlock("UK")), Object.keys(DICT.uk).length, "дублікат ключа в UK");
   assert.equal(countKeyLines(extractBlock("EN")), Object.keys(DICT.en).length, "дублікат ключа в EN");
 });
+
+test("F-6: кілька нових запитів агента в ОДНІЙ задачі — «Запитів агента: N» / «Agent requests: N» (а не «Агенти чекають у N задачах»); в англійському нема українських літер", () => {
+  setLang("uk");
+  assert.equal(t("islCardsMany", 2), "Запитів агента: 2");
+  assert.equal(t("islCardsMany", 3), "Запитів агента: 3");
+  setLang("en");
+  assert.equal(t("islCardsMany", 2), "Agent requests: 2");
+  assert.equal(/[А-Яа-яЇїІіЄєҐґ]/.test(t("islCardsMany", 3)), false);
+  assert.doesNotMatch(t("islCardsMany", 2), /tasks?/i, "про задачі тут нічого: картки однієї задачі");
+});

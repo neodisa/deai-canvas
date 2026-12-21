@@ -83,6 +83,8 @@ test("жива область: створена раз, порожня, лиша
   assert.match(a, /askToastPlan\(fresh\.map/, "ті самі рядки, що в тоста про запит");
   assert.match(a, /plan\.key === 'agmAskAway' \? t\('islWordWaiting'\) : t\(plan\.key, plan\.arg\)/, "без назви задачі — слово «Чекає», не «в іншій задачі»");
   assert.match(a, /if \(!model\.show\) \{ islCardsSay\(''\); return; \}/);
+  assert.match(a, /if \(fresh\.length > 1\) \{ islCardsSay\(t\('islCardsMany', fresh\.length\)\); return; \}/, "F-6: кілька нових запитів однієї задачі — «Запитів агента: N», не речення про N задач (`agmAskMany`)");
+  assert.ok(a.indexOf("if (!fresh.length) return;") > -1 && a.indexOf("fresh.length > 1") > a.indexOf("if (!fresh.length) return;") && a.indexOf("fresh.length > 1") < a.indexOf("askToastPlan("), "після перевірки «нових нема» (вона є) і до плану тоста");
   assert.match(a, /islCardsSay\(plan \? /);
   const say = fn("islCardsSay");
   assert.match(say, /const k = \+\+islCardsLiveSeq;\n  if \(islCardsLive\.textContent\) islCardsLive\.textContent = '';\n  if \(text\) setTimeout\(\(\) => \{ if \(k === islCardsLiveSeq\) islCardsLive\.textContent = text; \}, 60\);/, "область спершу порожніє, текст стає через мить: той самий рядок двічі поспіль теж промовляється; застарілий таймер не пише");

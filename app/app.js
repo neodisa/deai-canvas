@@ -1635,6 +1635,7 @@ function islCardsAnnounce(model) {
   islCardsSaid = new Set(model.ids);
   if (!model.show) { islCardsSay(''); return; }
   if (!fresh.length) return;
+  if (fresh.length > 1) { islCardsSay(t('islCardsMany', fresh.length)); return; }   // F-6: картки однієї задачі; `agmAskMany` говорить про N задач
   const sp = spaceNow()?.id ?? '';
   const plan = askToastPlan(fresh.map((r) => ({ space: sp, task: currentTaskId, request: r.request, type: r.kind })), { titleOf: agmAskTitle, here: sp });
   islCardsSay(plan ? (plan.key === 'agmAskAway' ? t('islWordWaiting') : t(plan.key, plan.arg)) : '');
