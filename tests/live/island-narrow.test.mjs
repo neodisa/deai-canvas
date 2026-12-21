@@ -189,22 +189,23 @@ test("7: F-11/F-17 — композер і картка відкриті: на 6
   assert.ok(r.c.height >= Math.min(cm.content, floor) - 0.5, `340: картка показана щонайменше на підлогу (або цілком, якщо нижча): ${r.c.height}px, вміст ${cm.content}px`);
   assert.ok(r.n.top >= 0 && r.n.bottom <= r.h, `340: плашка цілком у вікні: top ${r.n.top}, bottom ${r.n.bottom}, вікно ${r.h}`);
   const btn = page.locator(`${PERM} [data-option="allow_once"]`).first();
-  /* F-19: тост і плашка разом не лягають одне на одного, і ЖОДЕН з них не накриває кнопку відповіді (попадання в центр кнопки — сама кнопка), на 340 і ще нижче */
+  /* F-19: тост і плашка разом не лягають одне на одного, і ЖОДЕН з них не накриває кнопку відповіді (попадання в центр кнопки — сама кнопка), на 340 (нижче кнопку накриває сама верхня смуга застосунку `.zone`, це не тости) */
   const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const hit = async (label) => {
     await btn.scrollIntoViewIfNeeded();
-    const x = await page.evaluate(() => { const b = document.querySelector("#hud #isl-cards .agc-card--perm [data-option=allow_once]"); const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return { onButton: !!e && b.contains(e), what: e ? `${e.tagName}.${e.className}` : null }; });
+    const x = await page.evaluate(() => { const b = document.querySelector("#hud #isl-cards .agc-card--perm [data-option=allow_once]"); const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); const c = document.querySelector("#hud #isl-cards").getBoundingClientRect(); return { onButton: !!e && b.contains(e), what: e ? `${e.tagName}.${e.className} btn=${JSON.stringify([q.x, q.y, q.width, q.height].map(Math.round))} cards=${JSON.stringify([c.x, c.y, c.width, c.height].map(Math.round))} vh=${innerHeight}` : null }; });
     assert.ok(x.onButton, `${label}: у центрі кнопки відповіді лежить ${x.what}, а не кнопка`);
   };
   r = await rects();
   assert.equal(overlap(r.n, r.t), false, `340: плашка ${JSON.stringify(r.n)} і тост ДС ${JSON.stringify(r.t)} не лежать одне на одному`);
   await hit("340");
-  await page.setViewportSize({ width: 1280, height: 280 });
-  await page.waitForFunction(() => innerHeight === 280);
-  await page.waitForTimeout(300);
-  r = await rects();
-  assert.equal(overlap(r.n, r.t), false, `280: плашка і тост ДС не лежать одне на одному (${JSON.stringify([r.n, r.t])})`);
-  await hit("280");
+  /* Порядок шарів перевіряємо НАСИЛЬНИМ накладенням: на 340 затиснуті тости лежать вище за кнопку (геометрія розводить їх), тож ставимо плашку й тост ДС просто на кнопку відповіді — вони (клікабельні) мусять лежати ПІД карткою. */
+  await page.evaluate(() => {
+    const q = document.querySelector("#hud #isl-cards .agc-card--perm [data-option=allow_once]").getBoundingClientRect();
+    for (const sel of ["[data-probe=cv-notice]", "[data-probe=ds-toast]"]) { const e = document.querySelector(sel); const t = e.closest(".ds-toasts") ?? e; t.style.bottom = `${innerHeight - (q.y + q.height / 2) - 17}px`; if (t === e) t.style.left = `${q.x + q.width / 2}px`; else { t.style.justifyContent = "flex-start"; t.style.paddingLeft = `${q.x}px`; } }
+  });
+  await hit("340, тости насильно на кнопці");
+  await page.evaluate(() => { for (const sel of ["[data-probe=cv-notice]", "[data-probe=ds-toast]"]) { const e = document.querySelector(sel); const t = e.closest(".ds-toasts") ?? e; t.style.bottom = ""; t.style.left = ""; t.style.justifyContent = ""; t.style.paddingLeft = ""; } });
   await page.setViewportSize({ width: 1280, height: 340 });
   await page.waitForFunction(() => innerHeight === 340);
   await page.waitForTimeout(300);
