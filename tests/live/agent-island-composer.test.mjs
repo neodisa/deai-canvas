@@ -14,6 +14,7 @@
  *  12 замок 500 мс: подвійний клік по торцю, поки хід іде (черга лишається, `aria-pressed` лишається), і той, що стартує хід одразу (ні панель, ні композер не відкриваються)
  *  13 зміна мови з відкритим композером: назви групи й поля, текст, секція лишається відкритою, вузол поля той самий
  *  14 надісланий текст не повертається зі `sessionStorage`: перезавантаження посеред відправки й після неї
+ *  15 IME-композиція посеред відправки не ховає її результат: після `compositionend` поле дорівнює стану (F-1)
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -363,6 +364,33 @@ test("14: надісланий текст не повертається зі `se
   await page.waitForSelector(COUNTER, { timeout: 20000 });
   assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("dc-agm-draft:")).length), 0, "після перезавантаження надіслане не повертається");
   assert.ok(seen === null || seen === 0);
+});
+
+test("15: IME-композиція, що почалась, поки відправка в дорозі, не ховає її результат: після `compositionend` поле дорівнює стану (надіслане зникло) й наступний `input` його не повертає (F-1)", async (t) => {
+  const { page } = await boot(t, ESC_PORT_BASE, "turn_text");
+  await chooseInside(page);
+  await addPin(page, "Перша", 120);
+  await persisted(page, "Перша");
+  await page.waitForSelector(CAP, { timeout: 20000 });
+  await openTop(page);
+  const field = page.locator(`${TOP} ${FIELD}`);
+  await field.fill("надіслане");
+  let release = null;
+  const held = new Promise((r) => { release = r; });
+  await page.route("**/api/agent/send", async (route) => { await held; await route.continue(); });
+  const answered = page.waitForResponse((r) => r.url().includes("/api/agent/send"), { timeout: 15000 });
+  await page.locator(`${TOP} [data-agm-act="send"]`).click();
+  await page.waitForTimeout(150);
+  await page.evaluate((sel) => document.querySelector(sel).dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })), `${TOP} ${FIELD}`);   // композиція починається, поки запит ще в дорозі, а поле показує надіслане
+  release();
+  await answered;
+  await page.waitForTimeout(400);                                  // стан уже без надісланого, а поле пропустило запис: іде IME
+  await page.evaluate((sel) => document.querySelector(sel).dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })), `${TOP} ${FIELD}`);
+  await page.waitForFunction((sel) => document.querySelector(sel).value === "", `${TOP} ${FIELD}`, { timeout: 3000 });
+  await page.evaluate((sel) => document.querySelector(sel).dispatchEvent(new Event("input", { bubbles: true })), `${TOP} ${FIELD}`);
+  await page.waitForTimeout(500);
+  assert.equal(await field.inputValue(), "", "після `input` надіслане не повертається в поле");
+  assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("dc-agm-draft:")).length), 0, "і в чернетку теж");
 });
 
 guardRealDeai();

@@ -241,3 +241,12 @@ test("мова: `switchLang` міняє назви групи й поля ком
   assert.match(fn("switchLang"), /relabelComposer\(composerEl, composerLabels\(\)\);/);
   assert.match(fn("switchLang"), /if \(agm\) agmSchedule\(\['head', 'chat', 'composer'\]\);/);
 });
+
+/* ── Огляд Tasks 1–5, F-1: IME-композиція не ховає результат відправки ── */
+test("F-1: пропущений через IME запис значення ставить `composer` у чергу знову; `compositionend` перемальовує без умови; прапорець IME скидається, коли вузол зачинено чи переїхав", () => {
+  const p = fn("agmPaintComposer");
+  assert.match(p, /else if \(ta && agmComposing && ta\.value !== agm\.state\.text\) agmParts\.add\('composer'\);/, "значення пропущено через IME: шматок `composer` лишається в черзі");
+  assert.match(src, /composerEl\.addEventListener\('compositionend', \(\) => \{ agmComposing = false; agmSchedule\(\['composer'\]\); \}\);/, "`compositionend` без умови `agmParts.size`");
+  assert.match(fn("closeIslandComposer"), /agmComposing = false;/);
+  assert.match(fn("agmPlaceComposer"), /agmComposing = false;/);
+});

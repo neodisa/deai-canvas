@@ -3651,6 +3651,7 @@ function agmPaintComposer() {
   }
   const ta = slot.querySelector('.ds-reply__ta');
   if (ta && syncComposerValue(slot, agm.state.text, { composing: agmComposing })) growReply(ta);
+  else if (ta && agmComposing && ta.value !== agm.state.text) agmParts.add('composer');   // запис пропущено через IME: після `compositionend` шматок мусить бути в черзі (F-1)
   /* Меню: дію пункту шле `onSelect` самого `attachMenu` — і для миші, і для Enter/Space (клавіатурний шлях `attachMenu` гасить клік). Делегований клік композера кнопку меню не обробляє. Кожен тригер підключаємо один раз. */
   for (const trg of slot.querySelectorAll('[data-agm-menu]')) {
     if (agmMenuBound.has(trg)) continue;
@@ -3801,7 +3802,7 @@ let capSeenVisible = null;
 function agmSyncCap() { if (composerVisible() !== capSeenVisible) paintIslandAgent(); }
 function agmPlaceComposer() {
   if (!agm || !agm.hostWanted() || islandCmpOpen || !agentOpen) return;   // панель закрита: вузол лишається там, де стоїть (зокрема в секції, що ще згасає): не вириваємо його з неї (S2)
-  if (composerEl.parentNode !== agentHost) { moveInto(agentHost, composerEl); agmPaintComposer(); agmSyncCap(); }   // переїзд міняє лише батька й кнопки місця (шматок `top`); поле — той самий вузол
+  if (composerEl.parentNode !== agentHost) { agmComposing = false; moveInto(agentHost, composerEl); agmPaintComposer(); agmSyncCap(); }   // переїзд міняє лише батька й кнопки місця (шматок `top`); поле — той самий вузол
 }
 /** Секція над острівцем: показ слідує за `islandCmpOpen`. Кличеться ЗАВЖДИ після `setIslandAgent` (порядок договору B1); вузол — вузлом, не рядком. */
 function paintIslandTop() {
@@ -3834,6 +3835,7 @@ function openIslandComposer() {
 function closeIslandComposer({ focus = false } = {}) {
   if (!islandCmpOpen) return;
   islandCmpOpen = false;
+  agmComposing = false;
   if (agm && !agentOpen) agm.setShown(false);
   paintIslandAgent();
   if (focus) focusPill();
@@ -4015,7 +4017,7 @@ composerEl.addEventListener('keydown', (e) => {
   if (replyKey(e, { enterSends: true }) === 'send') { e.preventDefault(); agm.act('send'); }
 }, true);
 composerEl.addEventListener('compositionstart', () => { agmComposing = true; });
-composerEl.addEventListener('compositionend', () => { agmComposing = false; if (agmParts.size) agmSchedule([]); });
+composerEl.addEventListener('compositionend', () => { agmComposing = false; agmSchedule(['composer']); });
 composerEl.addEventListener('toggle', (e) => { if (e.newState === 'closed' && e.target.matches?.('.ds-menu') && agmParts.size) agmSchedule([]); }, true);   // `toggle` не спливає — ловимо в фазі занурення: меню закрилось, відкладена перемальовка композера виконується
 
 /** ↶ картки: глибина 1 → `ctl.undo()`, 0 → `dropEdit`, глибше — лише тост. Результат іде в ТОЙ САМИЙ `finishWrite`, що й ⌘Z і жести полотна (тост за `toastKeyFor`, перемальовка при відмові). */
