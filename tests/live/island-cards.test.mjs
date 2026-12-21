@@ -13,6 +13,7 @@
  *  11 нова картка приходить під нерухомий курсор (подія потоку з гачка): клік у межах утримання відхилено, потім проходить
  *  12 картки зсунулись без зміни набору (Esc закрив композер під курсором): клік у межах утримання відхилено
  *  13 півзаповнена форма питання переживає відкриття панелі й закриття (F-7): картки повертаються з тим самим вибором
+ *  14 зміна мови перебудовує острівець, а підйом тостів над картками лишається (F-10)
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -359,6 +360,26 @@ test("13: F-7 — півзаповнена форма питання переж�
   await page.waitForSelector(P, { state: "hidden" });
   await page.locator(ASKC).first().waitFor({ timeout: 5000 });
   assert.equal(await page.locator(`${ASKC} input[type="radio"]:checked`).count(), 1, "вибір повернувся разом із картками");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("14: F-10 — зміна мови перебудовує острівець, а підйом тостів над картками лишається (`--island-lift` не обнуляється)", async (t) => {
+  const { page } = await permOnIsland(t, PORT_BASE);
+  const lift = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-lift")) || 0);
+  await page.waitForFunction(() => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-lift")) || 0) > 0, null, { timeout: 5000 });
+  const before = await lift();
+  assert.ok(before > 0, `картка над острівцем піднімає тости: ${before}`);
+  await page.locator(COUNTER).click();                                     // композер над острівцем: секція `top` ВІДКРИТА, коли мова міняється
+  await page.locator(`${TOP} ${FIELD}`).waitFor({ timeout: 10000 });
+  const topH = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-top-h")) || 0);
+  await page.waitForFunction(() => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-top-h")) || 0) > 0, null, { timeout: 5000 });
+  const h0 = await topH();
+  await page.evaluate(async () => { const { setLang } = await import("/app/i18n.js"); setLang("en"); window.__dcAgmPaint?.(); });   // мова змінилась, острівець перемальовується: `remountIfLangChanged`
+  await page.waitForFunction((sel) => /Waiting/.test(document.querySelector(sel)?.textContent ?? ""), WORD, { timeout: 8000 });
+  await page.waitForTimeout(400);
+  assert.ok((await lift()) > 0, `після зміни мови підйом не обнулився: ${await lift()}`);
+  assert.ok((await topH()) > 0, `після зміни мови висота верхньої секції (композер) не обнулилась: ${await topH()} (було ${h0})`);
+  assert.equal(await page.locator(`${CARDS} .agc-card`).count(), 1, "картка пережила перебудову");
   assert.deepEqual(page.__errors, []);
 });
 

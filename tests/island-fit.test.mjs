@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { BASE_LIFT, NARROW_OFF, NARROW_ON, liftOf, narrowOf } from "../app/island-fit.js";
-import { watchIsland } from "../app/island-host.js";
+import { islandAgentModel } from "../app/island-agent.js";
+import { setLang, t } from "../app/i18n.js";
+import { mountIsland, remountIfLangChanged, watchIsland } from "../app/island-host.js";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -201,7 +203,7 @@ test("проводка: острівець стежить за собою й к�
   assert.match(app, /watchIsland\(islandEl, \{ cards: islCards, onShift: \(\) => \{ islCardsGuardUntil = Math\.max\(islCardsGuardUntil, Date\.now\(\) \+ GUARD_MS\); \} \}\);/);
   assert.match(app, /const top = cards && cards\.height > 0 \? Math\.min\(isl\.top, cards\.top\) : isl\.top;/);
   assert.match(app, /Math\.max\(0, Math\.round\(r\.bottom - top \+ 8\)\)/);
-  assert.equal((host.match(/host\.__fit\?\.measure\(\);/g) ?? []).length, 2, "після mountIsland і після updateIsland");
+  assert.equal((host.match(/host\.__fit\?\.measure\(\);/g) ?? []).length, 3, "після mountIsland, після updateIsland і наприкінці перебудови за мовою (F-10)");
 });
 
 test("BASE_LIFT збігається з CSS: низ `.island` (14 px) + висота рядка `--ds-h-island` (36 px) — і тости стоять на 14 px над цим верхом (64 px)", () => {
@@ -212,4 +214,38 @@ test("BASE_LIFT збігається з CSS: низ `.island` (14 px) + висо
   assert.equal(BASE_LIFT, bottom + h);
   assert.match(css, /html:not\(\.cv-clean\) \.cv-toast\{bottom:64px\}/);
   assert.equal(64 - BASE_LIFT, 14);
+});
+
+/* F-10: зміна мови перебудовує острівець; вимірювати (`--island-lift`, `--island-top-h`, `data-narrow`) треба КОЛИ секція, картки, жива область, меню й інструменти вже на місці. */
+function langHost() {
+  const log = [];
+  const node = (name) => ({ name, attrs: {}, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = v; log.push(`${name}.${k}`); },
+    prepend(x) { log.push(`${name}.prepend(${x?.name})`); }, replaceWith(x) { log.push(`${name}.replaceWith(${x?.name})`); }, after(x) { log.push(`${name}.after(${x?.name})`); }, querySelector() { return null; } });
+  const top = node("top"), tools = node("tools"), cards = node("cards"), live = node("live"), menu = node("menu");
+  const isl = node("isl");
+  isl.querySelector = (sel) => (sel === ":scope > .ds-island__top" ? top : null);
+  isl.attrs["data-top"] = "open";
+  let fresh = false;
+  const nodes = { ".ds-island": isl, "#isl-tools": tools, "#isl-cards": cards, "#isl-cards-live": live, "#isl-cmt-menu": menu };
+  const host = { __fit: { measure() { log.push("measure"); } }, set innerHTML(v) { fresh = true; log.push("html"); }, append(x) { log.push(`host.append(${x.name})`); },
+    querySelector: (sel) => (fresh || sel === ".ds-island" || sel.startsWith("#isl-") ? nodes[sel] ?? null : nodes[sel] ?? null) };
+  return { host, log };
+}
+const model = (lang) => { setLang(lang); return islandAgentModel({ state: "idle", t, intro: false, open: false, place: "inside", send: null, count: 0, alert: false, wait: false, chips: [] }); };
+
+test("F-10: перебудова за мовою вимірює ОДИН раз і ЛИШЕ коли секція над острівцем, інструменти, меню, жива область і картки вже на місці (інакше підйом і висота лишились би нулями)", () => {
+  const { host, log } = langHost();
+  mountIsland(host, model("uk"));
+  assert.deepEqual(log, ["html", "measure"], "перше будування вимірює одразу");
+  log.length = 0;
+  assert.equal(remountIfLangChanged(host, model("en")), true);
+  assert.equal(log.filter((x) => x === "measure").length, 1, "рівно одне вимірювання");
+  assert.equal(log.at(-1), "measure", "і воно останнє");
+  for (const step of ["host.append(live)", "host.append(cards)", "isl.prepend(top)", "isl.data-top", "tools.after(menu)"]) assert.ok(log.indexOf(step) !== -1 && log.indexOf(step) < log.indexOf("measure"), `${step} — до вимірювання`);
+  setLang("uk");
+  const same = langHost();
+  mountIsland(same.host, model("uk"));
+  same.log.length = 0;
+  assert.equal(remountIfLangChanged(same.host, model("uk")), false);
+  assert.deepEqual(same.log, [], "та сама мова — нічого й не міряємо");
 });

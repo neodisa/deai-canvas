@@ -11,12 +11,12 @@ import { liftOf, narrowOf } from "./island-fit.js";
 const TOOLS = '<div id="isl-tools" class="isl-tools"></div>';
 
 /** Побудувати острівець у `host` (порожній `.island`). `agent` — модель `islandAgentModel`. */
-export function mountIsland(host, agent) {
+export function mountIsland(host, agent, { measure = true } = {}) {
   host.innerHTML = islandHTML({ agent, toolsHTML: TOOLS, chips: agent.chips, chipsLabel: agent.chipsLabel });
   mountMarks(host);
   attachIsland(host.querySelector(".ds-island"));
   host.__islandKey = staticKey(agent);
-  host.__fit?.measure();   // `.ds-island` новий — `data-narrow` на ньому треба поставити знову
+  if (measure) host.__fit?.measure();   // `.ds-island` новий — `data-narrow` на ньому треба поставити знову (перебудова за мовою міряє сама, наприкінці)
 }
 
 /** Ключ статичних частин капсули: їх `setIslandAgent` не оновлює (резерв ширини, назва групи, підказки, «+», назва лічильника), тож зміна мови вимагає перебудови. */
@@ -33,12 +33,13 @@ export function remountIfLangChanged(host, agent) {
   const menu = host.querySelector("#isl-cmt-menu");   // постійний вузол меню «Коментарі» стоїть поруч із рядком інструментів і теж переїжджає
   const isl0 = host.querySelector(".ds-island");
   const top = isl0?.querySelector(":scope > .ds-island__top"), topOpen = !!top && isl0.getAttribute("data-top") === "open";   // секція над острівцем (композер) переживає зміну мови, лише коли стоїть відкритою
-  mountIsland(host, { ...agent, intro: false });
+  mountIsland(host, { ...agent, intro: false }, { measure: false });
   if (tools) host.querySelector("#isl-tools")?.replaceWith(tools);
   if (tools && menu) tools.after(menu);
   if (live) host.append(live);
   if (cards) host.append(cards);
   if (topOpen) { const isl = host.querySelector(".ds-island"); isl?.prepend(top); isl?.setAttribute("data-top", "open"); }
+  host.__fit?.measure();   // F-10: секція, картки, жива область і меню вже на місці — підйом і висота верхньої секції міряються за ними, а не за порожнім острівцем
   return true;
 }
 

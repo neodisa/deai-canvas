@@ -8749,7 +8749,7 @@ _ROWS = [
     ('fit-watch-no-resize-listener', 'app/island-host.js', '  win.addEventListener("resize", measure);\n', '', U('island-fit')),
     ('fit-watch-stop-leaks', 'app/island-host.js', 'stop() { ro?.disconnect(); win.removeEventListener("resize", measure); delete host.__fit; }', 'stop() { delete host.__fit; }', U('island-fit')),
     ('fit-update-not-measured', 'app/island-host.js', '  host.__fit?.measure();   // слово стану й торець', '  // слово стану й торець', U('island-fit')),
-    ('fit-mount-not-measured', 'app/island-host.js', '  host.__fit?.measure();   // `.ds-island` новий', '  // `.ds-island` новий', U('island-fit')),
+    ('fit-mount-not-measured', 'app/island-host.js', '  if (measure) host.__fit?.measure();   // `.ds-island` новий', '  // `.ds-island` новий', U('island-fit')),
     ('fit-idle-word-always-gone', 'app/ds.css', '.ds-island[data-narrow][data-state="idle"] .ds-island__word{display:none}', '.ds-island[data-narrow] .ds-island__word{display:none}', U('island-fit')),
     ('fit-working-word-gone', 'app/ds.css', '.ds-island[data-narrow][data-state="idle"] .ds-island__pill{padding:0 var(--ds-g-3)}', '.ds-island[data-narrow][data-state="working"] .ds-island__pill{padding:0 var(--ds-g-3)}', U('island-fit')),
     ('fit-toast-lift-dropped', 'app/styles.css', 'html:not(.cv-clean) .cv-toast{bottom:calc(64px + var(--island-lift,0px))}', 'html:not(.cv-clean) .cv-toast{bottom:64px}', U('island-fit')),
