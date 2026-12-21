@@ -10059,7 +10059,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* Вікно закрили — опитувати більше нікому, і бейдж без нагляду брехав би. Решту вікон
    канваса про це сповіщаємо: бейдж спільний, вони поставлять його знову. */
 addEventListener('pagehide', () => {
-  agmDraftStore.flush({ keepFlying: true });   // відкладені записи чернеток (300 мс) не мають пропасти разом зі сторінкою; текст відправки в дорозі — теж (F-3); текст відправки в дорозі — теж (F-3)
+  agmDraftStore.flush({ keepFlying: true });   // відкладені записи чернеток (300 мс) не мають пропасти разом зі сторінкою; текст відправки в дорозі — теж (F-3)
   claudeBadge = 'none';
   applyBadge(navigator, 'none');
   badgeChannel?.postMessage('gone');

@@ -13,7 +13,7 @@
  *  11 збій відправки — у примітці композера (обидва місця), зникає з наступною правкою; без композера — тост з тим самим реченням
  *  12 замок 500 мс: подвійний клік по торцю, поки хід іде (черга лишається, `aria-pressed` лишається), і той, що стартує хід одразу (ні панель, ні композер не відкриваються)
  *  13 зміна мови з відкритим композером: назви групи й поля, текст, секція лишається відкритою, вузол поля той самий
- *  14 надісланий текст не повертається зі `sessionStorage`: перезавантаження посеред відправки й після неї
+ *  14 надісланий текст не повертається зі `sessionStorage`: перезавантаження ПІСЛЯ відповіді на запит (посеред відправки — тест 16: текст зберігається)
  *  15 IME-композиція посеред відправки не ховає її результат: після `compositionend` поле дорівнює стану (F-1)
  *  16 перезавантаження посеред відправки, що не дійшла до сервера, не губить текст (F-3)
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
@@ -162,7 +162,7 @@ test("5: інша задача — композер закривається, ч
   await switchTask(page, "t2");
   await page.waitForSelector(TOP, { state: "detached", timeout: 5000 });   // закриття йде з перемальовкою «Дому», не в тому ж кадрі
   assert.equal(await page.locator(TOP).count(), 0, "композер над острівцем закрито, коли задачу змінено");
-  assert.equal(await page.locator(`${P} [data-agm="composer"]`).count() + await page.locator(`${TOP} [data-agm="composer"]`).count() <= 1, true, "не більше одного композера");
+  assert.equal(await page.locator('[data-agm="composer"]').count(), 0, "після зміни задачі композера нема ніде (ні над острівцем, ні в панелі)");
   await switchTask(page, "t1");
   await openTop(page);                                             // композер закрився разом із задачею; чернетка чекає в контролері й повертається, щойно його відкрито знову
   assert.equal(await page.locator(`${TOP} ${FIELD}`).inputValue(), "draft of t1", "чернетка не втрачена");
@@ -184,7 +184,6 @@ test("6: торець «↑ N» шле ЛИШЕ пачку (запит без т
   const sends = [];
   await page.route("**/api/agent/send", async (route) => { sends.push(JSON.parse(route.request().postData() || "{}")); await route.continue(); });
   await page.locator(CAP).dblclick();
-  await page.waitForFunction(() => document.querySelectorAll("#hud .ds-island__send-n").length === 0 || true);
   await page.waitForTimeout(800);
   assert.equal(sends.length, 1, "подвійний клік — один запит");
   assert.equal(sends[0].text, "", "торець не шле чернетку, якої дизайнер не бачить");
@@ -231,10 +230,20 @@ test("8: підказки композера — одна DS-плашка в о�
   await chooseInside(page);
   await openTop(page);
   const tips = () => page.evaluate(() => [...document.querySelectorAll(".ds-tip")].filter((e) => e.matches(":popover-open")).length);
-  await page.locator('[data-agm-act="place"][data-place="panel"]').hover();
-  await page.waitForFunction(() => document.querySelector(".ds-tip")?.matches(":popover-open"), null, { timeout: 4000 }).catch(() => {});
-  assert.ok(await tips() <= 1, "не більше однієї DS-плашки");
-  assert.equal(await page.evaluate(() => document.querySelectorAll(".tip.on, #tip.on").length), 0, "загальна плашка мовчить у композері");
+  const legacy = () => page.evaluate(() => ({ nodes: document.querySelectorAll("#dc-tip").length, on: document.querySelectorAll("#dc-tip.on").length }));
+  const hoverOne = async (sel, where) => {
+    await page.mouse.move(0, 0);
+    await page.locator(sel).hover();
+    await page.waitForFunction(() => [...document.querySelectorAll(".ds-tip")].filter((e) => e.matches(":popover-open")).length === 1, null, { timeout: 4000 });
+    await page.waitForTimeout(900);                                                          // довше за затримку загальної плашки (500 мс): якби вона збиралась показатись, вона вже тут
+    assert.equal(await tips(), 1, `${where}: рівно одна відкрита DS-плашка`);
+    assert.deepEqual(await legacy(), { nodes: 1, on: 0 }, `${where}: загальна плашка (#dc-tip) змонтована й мовчить`);
+  };
+  await page.locator(`${TOP} ${FIELD}`).fill("x");                                          // кругла «Відправити» з підказкою (`data-tip`) активна лише з текстом
+  await hoverOne(`${TOP} [data-agm-act="send"]`, "над острівцем");
+  await page.locator(`${TOP} [data-agm-act="place"][data-place="panel"]`).click();           // переїзд у панель (текст у полі той самий)
+  await page.waitForSelector(`${P} [data-agm="composer"]`);
+  await hoverOne(`${P} [data-agm="composer"] [data-agm-act="send"]`, "у панелі");
 });
 
 test("9: перемальовка ряду інструментів (зміна прицілу, число, місце) не губить фокус кнопки в ряду", async (t) => {
@@ -247,10 +256,9 @@ test("9: перемальовка ряду інструментів (зміна 
   await page.evaluate(() => window.__dcAgmPaint?.());
   await armAim(page);                                                          // озброєння перемальовує ряд (режими прицілу)
   await page.waitForFunction(() => window.__dcCmtAim() === true);
-  await page.evaluate((a) => document.querySelector(`#isl-tools [data-act="${a}"]`)?.focus(), act);
   await page.keyboard.press("Escape");                                         // знято приціл: ряд перемальовано знову
   await page.waitForFunction(() => window.__dcCmtAim() === false);
-  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.act ?? null), act, "фокус лишився на кнопці ряду");
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.act ?? null), act, "фокус лишився на кнопці ряду: озброєння й зняття прицілу його не забрали");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -313,9 +321,12 @@ test("12: замок 500 мс: подвійний клік, поки хід ід
   await page.locator(CAP).click();                                 // другий хід стає в чергу
   await page.waitForSelector(`${CAP}[aria-pressed="true"]`, { timeout: 20000 });
   await page.waitForTimeout(700);                                  // замок минув
-  await page.locator(CAP).click();                                 // перший клік по порожньому торцю скасовує чергу...
-  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"]')?.getAttribute("aria-pressed") !== "true", null, { timeout: 5000 });
-  await page.locator(CAP).click();                                 // ...а другий, у межах замка, торець уже заповнений — без замка він би відправив пачку знову
+  await page.evaluate(async () => {                                // перший клік по порожньому торцю скасовує чергу, другий — одразу, коли торець уже заповнений, УСЕРЕДИНІ замка (обидва в одній сторінці: повільна машина не виводить його за 500 мс); без замка другий відправив би пачку знову
+    const cap = () => document.querySelector('#hud [data-island="send"]');
+    cap().click();
+    for (let i = 0; i < 40 && cap()?.getAttribute("aria-pressed") === "true"; i += 1) await new Promise((r) => setTimeout(r, 10));
+    cap()?.click();
+  });
   await page.waitForTimeout(700);
   assert.equal(sends.length, 2, "скасування не відправило пачку знову: запитів лише два (перший хід і другий, що ставав у чергу)");
   assert.notEqual(await page.locator(CAP).getAttribute("aria-pressed"), "true", "чергу скасовано");
