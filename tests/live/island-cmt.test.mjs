@@ -127,6 +127,7 @@ test("4: лише клавіатурою — Enter відкриває, стрі�
   assert.equal(await aimOn(page), true, "перший Esc закрив лише меню");
   await page.keyboard.press("Escape");
   await aimIs(page, false);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-act")), "cmtaim", "тригер зник разом із прицілом: фокус — на кнопці групи, а не на body");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });

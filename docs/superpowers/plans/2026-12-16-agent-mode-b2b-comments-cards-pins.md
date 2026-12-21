@@ -8555,7 +8555,7 @@ _ROWS = [
     ('tool-ignores-open-panel', 'app/app.js', 'return (cmtAim || cmtOpen) && !homeOpen;', 'return cmtAim && !homeOpen;', U('island-cmt-wiring', 'aim-request-wiring', 'comment-aim-wiring')),
     ('tool-from-pending-aim', 'app/app.js', 'return (cmtAim || cmtOpen) && !homeOpen;', 'return (aimShown().aim || cmtOpen) && !homeOpen;', U('island-cmt-wiring', 'aim-request-wiring')),
     ('menu-trigger-not-rebound', 'app/app.js', "  cmtMenu.bind(islTools.querySelector('[data-act=\"cmtmenu\"]'));\n", '', U('island-cmt-wiring')),
-    ('menu-sync-before-write', 'app/app.js', "  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;\n  cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));", "  cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));\n  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;", U('island-cmt-wiring')),
+    ('menu-sync-before-write', 'app/app.js', "  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;\n", "  cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));\n  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;\n", U('island-cmt-wiring')),
     ('menu-lost-on-language-change', 'app/island-host.js', '  if (tools && menu) tools.after(menu);\n', '', U('island-cmt-wiring')),
     ('keys-esc-row-dropped', 'app/shell-palette.js', '  { group: "layout", labelKey: "inspKeyParent", kbd: "Esc" },\n', '', U('shell-palette')),
     ('keys-arrows-row-dropped', 'app/shell-palette.js', '  { group: "layout", labelKey: "inspKeyNeighbour", kbd: "← →" },\n', '', U('shell-palette')),
