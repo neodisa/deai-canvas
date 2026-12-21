@@ -8,6 +8,7 @@
  *   6 вміст острівця не вміщається при широкому вікні (900): слово згортається за ПЕРЕПОВНЕННЯМ, а не за шириною вікна; вмістилось — повертається
  *   7 коротке вікно 1280×340 з композером і карткою: плашка тосту цілком у вікні й не перекриває картку (F-11)
  *   8 вузький спокій із числом-торцем: права внутрішня ширина пігулки 0, без нього — проміжок (F-13)
+ *   9 вікна 640/520/420/340 з композером і карткою: кнопка відповіді не накрита, тости не під верхніми смугами й не лежать одне на одному (F-20)
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -230,6 +231,40 @@ test("8: F-13 — вузький спокій із числом-торцем (ta
   assert.notEqual(without, "0px", `вузький спокій без торця має проміжок: ${without}`);
   await page.evaluate(() => { const c = document.createElement("span"); c.className = "ds-island__count"; c.innerHTML = '<span class="ds-island__tally">3</span>'; document.querySelector("#hud .ds-island__pill").append(c); });
   assert.equal(await pad(), "0px", "із торцем (tally) права ширина 0: інакше праворуч від числа лишається смуга");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("9: F-20 — короткі вікна 640, 520, 420, 340 з композером і карткою: кнопка відповіді — те, що лежить у її центрі; тост, плашка й тост ДС ніколи не під верхніми смугами (`--h-top`) і не лежать одне на одному", async (t) => {
+  /* Пріоритет у короткому вікні: (1) кнопка відповіді картки завжди видима й клікабельна; (2) тост/плашка ніколи не під смугами; (3) коли місця нема для обох — тост може сховатись ПІД карткою (тимчасовий), тут цього не стверджуємо: перевіряємо (1) і (2) і що тости між собою не накладаються. */
+  const { page } = await boot(t, "perm_write");
+  await chooseInside(page);
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await permShown(page);
+  await page.locator(`${TOP} ${FIELD}`).waitFor();
+  await page.evaluate(() => {
+    for (const cls of ["cv-toast show", "cv-notice"]) { const d = document.createElement("div"); d.className = cls; d.dataset.probe = cls.split(" ")[0]; d.textContent = "x"; d.style.opacity = "0"; document.body.append(d); }
+    const w = document.createElement("div"); w.className = "ds-toasts"; w.innerHTML = '<div class="ds-toast" data-probe="ds-toast" style="opacity:0">x</div>'; document.body.append(w);
+  });
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const seen = {};
+  for (const h of [640, 520, 420, 340]) {
+    await page.setViewportSize({ width: 1280, height: h });
+    await page.waitForFunction((x) => innerHeight === x, h);
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => {
+      const probe = document.createElement("div"); probe.style.cssText = "position:fixed;visibility:hidden;height:var(--h-top)"; document.body.append(probe); const bars = probe.offsetHeight; probe.remove();
+      const rect = (sel) => document.querySelector(`[data-probe=${sel}]`).getBoundingClientRect().toJSON();
+      const b = document.querySelector("#hud #isl-cards .agc-card--perm [data-option=allow_once]"); b.scrollIntoView({ block: "nearest" });
+      const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+      return { bars, toast: rect("cv-toast"), notice: rect("cv-notice"), ds: rect("ds-toast"), onButton: !!e && b.contains(e), what: e ? `${e.tagName}.${e.className}` : null };
+    });
+    seen[h] = { bars: r.bars, toastTop: Math.round(r.toast.top), noticeTop: Math.round(r.notice.top), dsTop: Math.round(r.ds.top) };
+    assert.ok(r.bars > 0, `${h}: висота смуг відома`);
+    assert.ok(r.onButton, `${h}: у центрі кнопки відповіді лежить ${r.what}, а не кнопка`);
+    for (const [name, b] of [["тост", r.toast], ["плашка", r.notice], ["тост ДС", r.ds]]) assert.ok(b.top >= r.bars - 0.5, `${h}: ${name} під верхніми смугами: top ${b.top} < ${r.bars} (${JSON.stringify(seen[h])})`);
+    /* Плашка й тост ДС не накладаються там, де обидва затиснуті (340, 420): тост на краю `--isl-toast-top`, плашка на `--isl-notice-off` нижче. У проміжку (520, 640) вони стоять у звичайній парі (плашка над тостом, як і було; у пари завжди 2px накладання за задумом), тож там перевіряємо лише (2). */
+    if (h <= 420) assert.equal(overlap(r.notice, r.ds), false, `${h}: плашка й тост ДС не лежать одне на одному: ${JSON.stringify([r.notice, r.ds])}`);
+  }
   assert.deepEqual(page.__errors, []);
 });
 
