@@ -18,8 +18,11 @@ const TABS = new Set(["chat", "open", "work", "done"]);
 const CHAT_ACTS = new Set(["send", "config", "restart", "chat-delete"]);   // дії, чий `not-found` означає «чату вже нема» (а не «запиту вже нема»)
 const CARD_ACTS = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
 const RELOAD_CHATS = (ev) => ev.type === "reset" || (ev.type === "history" && ev.phase === "reload");   // ринг перечитано: відкриті картки беремо з рядка чату наново
-const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), e: b.edited });
+const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), l: b.last ? [b.last.id, b.last.state] : null, e: b.edited });
 const arr = (x) => (Array.isArray(x) ? x : []);
+/** Останній завершений хід з відповіді сервера (B2b): `turns` у ній — лише ЖИВІ ходи, а завершений лежить у `last`; його результати дають галочки на пінах, без нього «зроблено» ніколи б не зʼявилось. */
+const lastOf = (b) => (b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null);
+const batchFrom = (b) => ({ pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited), last: lastOf(b) });
 
 /** Контролер, створений для іншої задачі чи простору, не годиться: ключ `простір|задача` не збігається (`resetPerTaskState` мовчить про `currentTaskId` до кінця читань). */
 export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
@@ -102,7 +105,7 @@ export function createAgentMode({
   async function loadBatch() {
     const my = ++batchSeq;                                         // читання пачки йдуть паралельно (опит, відправка, реконсиляція): береться лише найновіша відповідь
     const b = await client.taskGet(task, "batch");
-    if (!disposed && my === batchSeq) st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+    if (!disposed && my === batchSeq) st.batch = batchFrom(b);
   }
   function closeStream() { if (st.stop) st.stop(); st.stop = null; }
   /** `fresh` — перечитати чати ПЕРЕД засівом: рядок чату в пам'яті міг застаріти (відкриті картки й налаштування беремо зі свіжого). Перше читання (`load`) щойно прочитало чати: `fresh: false`. */
@@ -165,6 +168,7 @@ export function createAgentMode({
     st.chatId = c.current || null;
     st.chats = arr(c.chats);
     st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+    st.batch.last = lastOf(b);
     st.loaded = true;
     st.loadFailed = false;
     if (st.way === "inside") baseline();                      // що вже лежить відкритим, сервер взяв у пачку сам (перший перегляд у «Тут»)

@@ -50,6 +50,7 @@ import { LOGIN_CMD, composerLabels, errorLineHTML, errorText } from './agent-vie
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
 import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, islandCards, scopeOf, stampShown } from './island-cards.js';
+import { pinTones } from './pin-tones.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
@@ -2868,7 +2869,8 @@ function paintPinStates() {
   const fresh = new Set([...pinNews].filter((id) => pinOf.has(id)));   // як `cmtFresh`: id чужого виду чи видаленого коментаря не світить нічого
   for (const id of cmtFresh) if (pinOf.has(id)) fresh.add(pinOf.get(id));
   const ask = all.filter((c) => c.status === 'open' && repliesOf(c).at(-1)?.agent === true).map((c) => c.id);
-  try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
+  const tones = agm && agm.way() === 'inside' ? pinTones({ pending: agm.state.batch.pending, turns: agm.state.batch.turns, last: agm.state.batch.last }) : { batch: [], work: [], done: [] };   // B2b: тони «Тут»; без агента списки порожні — піни такі, як були
+  try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel, ...tones }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 }
 /** Число «нових» у дереві сторінок — перемальовуємо дерево лише коли воно справді змінилось. */
 function cmtNewsTree() {
@@ -3675,7 +3677,7 @@ function agmSchedule(parts) {
 function agmPaintParts(ps) {
   if (!agm) return;
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
-  if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); }   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
+  if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
   if (!agm.hostWanted()) { agentHost.replaceChildren(); composerEl.replaceChildren(); composerEl.remove(); agmComposing = false; if (islandCmpOpen) { islandCmpOpen = false; paintIslandTop(); } return; }
   if (islandCmpOpen && !agm.canCompose()) { agmFallToPanel(); return; }   // середовище перестало бути готовим, поки композер був над острівцем: перевести в панель, де видно причину (текст у контролері лишається)

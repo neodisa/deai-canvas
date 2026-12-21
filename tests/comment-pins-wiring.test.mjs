@@ -23,15 +23,15 @@ function fn(name) {
 }
 
 /** `paintPinStates` на заглушках: шар, знімок, `pinNews`, `cmtFresh`, `cmtSel`. Повертає всі виклики `setPinState`. */
-function run({ layer = "ok", comments = [], pinNews = [], fresh = [], sel = null } = {}) {
+function run({ layer = "ok", comments = [], pinNews = [], fresh = [], sel = null, agm = null, pinTones = () => ({ batch: [], work: [], done: [] }) } = {}) {
   const calls = [];
   const L = layer === "ok" ? { setPinState: (s) => calls.push(s) }
     : layer === "throws" ? { setPinState: () => { throw new Error("рамка зникла"); } }
       : layer === "old" ? {} : null;
   // eslint-disable-next-line no-new-func
-  const paint = new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf",
+  const paint = new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf", "agm", "pinTones",
     `return function paintPinStates() ${fn("paintPinStates")};`)(
-    () => L, { comments }, new Set(pinNews), new Set(fresh), sel, repliesOf);
+    () => L, { comments }, new Set(pinNews), new Set(fresh), sel, repliesOf, agm, pinTones);
   paint();
   return calls;
 }
@@ -62,12 +62,12 @@ test("paintPinStates: шару нема, старий бандл без setPinSt
 
 test("paintPinStates: зламаний знімок (null у списку, comments не масив) — порожній стан, без винятку", () => {
   const [s] = run({ comments: [null, bare] });
-  assert.deepEqual(s, { fresh: [], ask: [], selected: null });
+  assert.deepEqual(s, { fresh: [], ask: [], selected: null, batch: [], work: [], done: [] });
   const calls = [];
   // eslint-disable-next-line no-new-func
-  new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf", `return function p() ${fn("paintPinStates")};`)(
-    () => ({ setPinState: (x) => calls.push(x) }), { comments: "nope" }, new Set(), new Set(), null, repliesOf)();
-  assert.deepEqual(calls, [{ fresh: [], ask: [], selected: null }]);
+  new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf", "agm", "pinTones", `return function p() ${fn("paintPinStates")};`)(
+    () => ({ setPinState: (x) => calls.push(x) }), { comments: "nope" }, new Set(), new Set(), null, repliesOf, null, null)();
+  assert.deepEqual(calls, [{ fresh: [], ask: [], selected: null, batch: [], work: [], done: [] }]);
 });
 
 /** `cmtPinNewsRefresh` на заглушках; `S` — змінний стан (`cmtOpen`, `cmtSnap`, `seen`): `with` дає тілам читати його наживо. */
@@ -209,4 +209,17 @@ test("поле відповіді «Коментарів» без підказк
   assert.doesNotMatch(fn("cmtReplyField"), /hint|keyHint|cmtReplyHint/, "поле не передає підказку");
   const css = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8");
   assert.doesNotMatch(css, /ds-reply__hint|\.cmt-row\.on \.ds-reply__bar\{flex-wrap/, "розкладку під підказку (dbc7a5b) прибрано");
+});
+
+test("paintPinStates (B2b): тони «Тут» — з пачки агента лише коли він «Тут»; інакше порожні списки, старі поля не міняються", () => {
+  const agm = { way: () => "inside", state: { batch: { pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }], last: { state: "done", pins: ["p0"] } } } };
+  const seen = [];
+  const pinTones = (x) => { seen.push(x); return { batch: ["p1"], work: ["p2"], done: [] }; };
+  const [s] = run({ comments: [agentAsks], agm, pinTones });
+  assert.deepEqual([s.batch, s.work, s.done], [["p1"], ["p2"], []]);
+  assert.deepEqual(seen, [{ pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }], last: { state: "done", pins: ["p0"] } }], "пачка, живі ходи й останній завершений (`last`)");
+  assert.deepEqual(s.ask, ["c1"]);
+  const [out] = run({ comments: [agentAsks], agm: { ...agm, way: () => "outside" }, pinTones });
+  assert.deepEqual([out.batch, out.work, out.done], [[], [], []], "«Зовні» чи без агента — тонів нема");
+  assert.equal(seen.length, 1, "для «Зовні» `pinTones` не кличеться");
 });

@@ -217,6 +217,23 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     const w = logoPinWidth(label, 20);
     return '<svg width="' + w + '" height="20" viewBox="0 0 ' + w + ' 20" aria-hidden="true"><path d="' + logoPinPath(w, 20) + '"/></svg>';
   }
+  /* Тони піна «Тут» (B2b): пачка — порожній контур; у роботі — чорнило з живою зеленою крапкою; зроблено — приглушений з галочкою до наступної відправки; бурштин «чекає» лишається
+     в основному STYLE. Правила приходять ОКРЕМИМ <style data-cl-tones> і лише коли хост вперше передав ці списки в setPinState: без хоста розмітка й STYLE байт-у-байт ті самі
+     (золоті еталони). --po — копія токена ДС --ds-ok у hex (як --pp, --pi, --pa; копію звіряє tests/commenter-pin-palette.test.mjs). */
+  const TONE_CSS = `
+    .root{--po:#6CD092}
+    .pin.batch{background:none;color:var(--pi);box-shadow:inset 0 0 0 1.5px var(--pi),0 0 0 1.5px var(--pp)}
+    .pin.work{background:var(--pi);color:var(--pp);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
+    .pin.work::after{content:"";position:absolute;top:-2px;right:-2px;width:7px;height:7px;border-radius:50%;background:var(--po);box-shadow:0 0 0 1.5px var(--pp)}
+    .pin.done{background:var(--pp);color:color-mix(in srgb,var(--pi) 55%,var(--pp))}
+    .pin.done::before{content:"";position:absolute;z-index:1;top:-1px;right:-1px;width:2.5px;height:5px;box-sizing:border-box;border:solid var(--pi);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+    .pin.lg.batch .lgf{fill:none;stroke:var(--pi);stroke-width:1.5px}
+    .pin.lg.work .lgf{fill:var(--pi)}
+    .pin.lg.done .lgf{fill:var(--pp);stroke:var(--pi);stroke-width:1.5px}
+    @media (prefers-reduced-motion:no-preference){.pin.work::after{animation:cl-live 1.6s ease-in-out infinite}}
+    @keyframes cl-live{50%{opacity:.35}}
+  `;
+
 
   const STYLE = `
     :host{all:initial}
@@ -1659,7 +1676,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       if (this.anchors) { for (const c of this.comments) c._el = null; return; }
       for (const c of this.comments) {
         // Поза-скоупний пін (чужа ітерація) не якоримо → _placePins його не ставить.
-        if (c.status !== 'open' || !this._inScope(c) || this._otherPage(c)) { c._el = null; continue; }
+        if (!this._pinLive(c) || !this._inScope(c) || this._otherPage(c)) { c._el = null; continue; }
         try { const m = findMatch(c.fp, this.target); c._el = (m.el && m.score >= MATCH_THRESHOLD) ? m.el : null; }
         catch (e) { c._el = null; } // one malformed comment must never break the panel
       }
@@ -1675,7 +1692,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const els = this._domPins || (this._domPins = new Map());
       const seen = new Set();
       for (const c of this.comments) {
-        if (c.status !== 'open' || !c._el) continue;
+        if (!this._pinLive(c) || !c._el) continue;
         const r = c._el.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) continue;
         seen.add(c.id);
@@ -1714,7 +1731,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       const top = this.anchors.top ? Math.max(0, Math.round(this.anchors.top() || 0)) : 0;
       if (top !== this._clTop) { this._clTop = top; this._sh.style.setProperty('--cl-top', top + 'px'); }
       const pins = this._pinsHidden ? []
-        : this.comments.filter((c) => c.status === 'open' && this._inScope(c));
+        : this.comments.filter((c) => this._pinLive(c) && this._inScope(c));
       const want = pins.length ? (this.anchors.place(pins) || []) : [];
       const byId = new Map(pins.map((c) => [c.id, c]));
       const els = this._pinEls || (this._pinEls = new Map());
@@ -2428,12 +2445,20 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     /** Тон піна за станом хоста: бурштин (агент чекає) > чорнило (нове для тебе; агентський) > папір. Плашка «поза кадром» — завжди папір. */
     _tonePin(p) {
       const st = this._pinState, ids = p._ids || [];
-      const has = (set) => !!st && ids.some((id) => set.has(id));
+      const has = (set) => !!st && !!set && ids.some((id) => set.has(id));
       const ask = !p._off && has(st ? st.ask : null);
-      const fresh = !p._off && !ask && (has(st ? st.fresh : null) || p._ink.length > 0);
-      p.classList.toggle('agent', !p._off && !ask && p._agent);
+      /* Тони «Тут» (B2b): бурштин > у роботі > пачка > зроблено; кожен витісняє чорнило «нового» й «агентського» (двох чорнил на одному піні не буває). */
+      const work = !p._off && !ask && has(st ? st.work : null);
+      const batch = !p._off && !ask && !work && has(st ? st.batch : null);
+      const done = !p._off && !ask && !work && !batch && has(st ? st.done : null);
+      const loud = ask || work || batch || done;
+      const fresh = !p._off && !loud && (has(st ? st.fresh : null) || p._ink.length > 0);
+      p.classList.toggle('agent', !p._off && !loud && p._agent);
       p.classList.toggle('fresh', fresh);
       p.classList.toggle('ask', ask);
+      p.classList.toggle('work', work);
+      p.classList.toggle('batch', batch);
+      p.classList.toggle('done', done);
       p.classList.toggle('sel', !p._off && !!st && st.selected != null && ids.includes(st.selected));
     },
     /**
@@ -2441,13 +2466,27 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
      * чекає відповіді (`ask`), id вибраного або `null`. Невідомі id ігноруються; без виклику всі піни прочитані й нічого не
      * вибрано. Міняє лише класи наявних пінів — не перебудовує їх і не ховає підказку під курсором.
      */
-    setPinState({ fresh = [], ask = [], selected = null } = {}) {
+    setPinState({ fresh = [], ask = [], selected = null, batch, work, done } = {}) {
       if (!this._inited) return false;
-      this._pinState = { fresh: new Set(Array.isArray(fresh) ? fresh : []), ask: new Set(Array.isArray(ask) ? ask : []), selected: selected == null ? null : selected };
+      const ids = (a) => new Set(Array.isArray(a) ? a : []);
+      const tones = batch !== undefined || work !== undefined || done !== undefined;   // списки «Тут» (B2b) приходять лише від хоста з агентом; старі виклики їх не мають — нічого не міняється
+      const was = this._pinState ? [...this._pinState.done].sort().join('|') : '';
+      this._pinState = { fresh: ids(fresh), ask: ids(ask), selected: selected == null ? null : selected, batch: ids(batch), work: ids(work), done: ids(done) };
+      if (tones) this._ensureToneStyle();
+      /* Зроблені піни — закриті коментарі: поки вони в `done`, їх треба знайти в DOM і намалювати, а коли вийшли з `done` — прибрати. */
+      if ([...this._pinState.done].sort().join('|') !== was) { this._relocate(); this._placePins(); }   // `_placePins` на полотні сам іде в `_placeCanvasPins`
       for (const p of (this._domPins || new Map()).values()) this._tonePin(p);
       for (const w of (this._pinEls || new Map()).values()) this._tonePin(w.firstChild);
       return true;
     },
+    /** Правила тонів «Тут» — окремий <style> у шарі, один раз (див. TONE_CSS). */
+    _ensureToneStyle() {
+      if (this._toneStyle || !this._sh) return;
+      const st = document.createElement('style'); st.setAttribute('data-cl-tones', ''); st.textContent = TONE_CSS;
+      this._sh.appendChild(st); this._toneStyle = st;
+    },
+    /** Пін малюється, коли коментар відкритий, АБО закритий, але хост тримає його в `done` (зроблено в останньому ході). Без хоста — лише відкриті, як було. */
+    _pinLive(c) { return c.status === 'open' || (c.status === 'resolved' && !!this._pinState && this._pinState.done.has(c.id)); },
     /** `private` аудиторії = фідбек лишається на цій машині, тож заголовок розділу можна писати в контекст піна.
      *  Лише строге `true`; без прапора заголовка нема (безпечне типове, TD-36). Коментатор не знає id каналів хоста. */
     _audPrivate(aud) {
@@ -2868,6 +2907,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     this._pinEls = null;
     this._domPins = null;
     this._pinState = null;
+    this._toneStyle = null;
     this._inited = false;
   };
 
