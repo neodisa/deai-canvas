@@ -18,7 +18,7 @@ const TABS = new Set(["chat", "open", "work", "done"]);
 const CHAT_ACTS = new Set(["send", "config", "restart", "chat-delete"]);   // дії, чий `not-found` означає «чату вже нема» (а не «запиту вже нема»)
 const CARD_ACTS = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
 const RELOAD_CHATS = (ev) => ev.type === "reset" || (ev.type === "history" && ev.phase === "reload");   // ринг перечитано: відкриті картки беремо з рядка чату наново
-const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), l: b.last ? [b.last.id, b.last.state] : null, e: b.edited });
+const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), l: b.last ? [b.last.id, b.last.state, b.last.results ?? null, b.last.pins ?? null] : null, e: b.edited });
 const arr = (x) => (Array.isArray(x) ? x : []);
 /** Останній завершений хід з відповіді сервера (B2b): `turns` у ній — лише ЖИВІ ходи, а завершений лежить у `last`; його результати дають галочки на пінах, без нього «зроблено» ніколи б не зʼявилось. */
 const lastOf = (b) => (b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null);

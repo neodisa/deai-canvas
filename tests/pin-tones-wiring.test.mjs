@@ -100,7 +100,7 @@ test("пачка в контролері агента тримає `last`: се�
   assert.match(AGM, /const batchFrom = \(b\) => \(\{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\), last: lastOf\(b\) \}\);/);
   assert.match(AGM, /if \(!disposed && my === batchSeq\) st\.batch = batchFrom\(b\);/, "опит пачки бере `last`");
   assert.match(AGM, /st\.chats = arr\(c\.chats\);\n    st\.batch = \{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\) \};\n    st\.batch\.last = lastOf\(b\);/, "перше завантаження теж бере `last`");
-  assert.match(AGM, /l: b\.last \? \[b\.last\.id, b\.last\.state\] : null/, "підпис пачки бачить завершення ходу");
+  assert.match(AGM, /l: b\.last \? \[b\.last\.id, b\.last\.state, b\.last\.results \?\? null, b\.last\.pins \?\? null\] : null/, "підпис пачки бачить завершення ходу, його результати й піни (F-9)");
 });
 
 test("збірка: хеш вендорного бандла в штампі (дає `commenter-stamp.test.mjs`); тут — що штамп не порожній і збирав той самий esbuild", () => {

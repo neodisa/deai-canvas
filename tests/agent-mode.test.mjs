@@ -346,6 +346,25 @@ test("rt-recheck перечитує без кешу; після dispose змін
   assert.equal(seen.length, n, "запізніла дія після dispose перемальовки не дає");
 });
 
+test("F-9: підпис пачки бачить результати й піни ОСТАННЬОГО завершеного ходу (той самий id і стан, інші результати — інший підпис), але не інші поля", async () => {
+  const last = (results, pins = ["p1"]) => ({ id: "t9", state: "done", results, pins, usage: 1 });
+  const f = fake({ batch: { pending: [], turns: [], last: last({ p1: "done" }) } });
+  const c = mk(f);
+  await c.init();
+  const a = c.batchSig();
+  f.batch.last = last({ p1: "failed" });
+  await c.act("batch-add", { ids: ["p1"] });
+  const b = c.batchSig();
+  assert.notEqual(b, a, "ті самі id і state, інші результати: без цього галочка не зʼявилась би до перезавантаження");
+  f.batch.last = last({ p1: "failed" }, ["p1", "p2"]);
+  await c.act("batch-add", { ids: ["p1"] });
+  assert.notEqual(c.batchSig(), b, "інший набір пінів ходу");
+  const e = c.batchSig();
+  f.batch.last = { ...last({ p1: "failed" }, ["p1", "p2"]), usage: 99 };
+  await c.act("batch-add", { ids: ["p1"] });
+  assert.equal(c.batchSig(), e, "поля, що пінів не стосуються, підпис не міняють");
+});
+
 test("batchSig міняється з пачкою; canSendNow іде за текстом і середовищем", async () => {
   const f = fake({ batch: { pending: [], turns: [] } });
   const c = mk(f);

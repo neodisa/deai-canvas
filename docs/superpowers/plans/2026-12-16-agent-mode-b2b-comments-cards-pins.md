@@ -8687,7 +8687,7 @@ _ROWS = [
     ('tones-last-over-live', 'app/pin-tones.js', 'const last = list.at(-1) ?? lastDone;', 'const last = lastDone ?? list.at(-1);', U('pin-tones')),
     ('agent-mode-batch-drops-last', 'app/agent-mode.js', ', last: lastOf(b) });', ' });', U('pin-tones-wiring')),
     ('agent-mode-batch-last-garbage', 'app/agent-mode.js', 'b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null', 'b.last || null', U('pin-tones-wiring')),
-    ('agent-mode-sig-ignores-last', 'app/agent-mode.js', ' l: b.last ? [b.last.id, b.last.state] : null,', '', U('pin-tones-wiring')),
+    ('agent-mode-sig-ignores-last', 'app/agent-mode.js', ' l: b.last ? [b.last.id, b.last.state, b.last.results ?? null, b.last.pins ?? null] : null,', '', U('pin-tones-wiring')),
     ('agent-mode-init-drops-last', 'app/agent-mode.js', '\n    st.batch.last = lastOf(b);', '', U('pin-tones-wiring')),
     ('app-tones-last-not-passed', 'app/app.js', ', turns: agm.state.batch.turns, last: agm.state.batch.last })', ', turns: agm.state.batch.turns })', U('comment-pins-wiring')),
     ('tones-done-while-running', 'app/pin-tones.js', 'if (last && SHOWN_DONE.has(last.state)) {', 'if (last) {', U('pin-tones')),
