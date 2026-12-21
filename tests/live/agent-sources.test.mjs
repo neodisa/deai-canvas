@@ -189,10 +189,17 @@ test("6: командний коментар, доручений агенту, �
   await page.waitForSelector(cardInPanel);
   assert.deepEqual(await srcs(page), { flow: 0, pin: 0, team: 0, tuner: 0 }, "недоручений командний — лише в «Коментарях»");
   await page.locator(cardInPanel).first().hover();
+  /* Охоронець блимання (F-21): від кліку «Доручити» до картки лічильник `team` не падає з 1. Монітор вмикається ПІСЛЯ синхронного обробника кліку (`setTimeout 0` у capture-слухачі),
+     тож законний «0» до `setMeta` не рахується. Ймовірнісний: ловить застарілу відповідь опитування дубля командного каналу (див. `memo-adapter-stale-poll.test.mjs`). */
+  await page.evaluate(() => {
+    window.__teamDips = [];
+    document.addEventListener("click", () => setTimeout(() => { window.__teamWatch ??= setInterval(() => { const n = window.__dcAgentSources().team; if (n !== 1) window.__teamDips.push(n); }, 5); }, 0), { capture: true, once: true });
+  });
   await page.locator(`#cmt-panel [data-act="cmtassign"][data-val="${id}"]`).first().click();
   await waitSrcs(page, { team: 1 });
   await pillClick(page);
-  await page.waitForSelector('#agent-panel .ag-it[data-src="team"]', { timeout: 5000 });   // CHECK GO: сразу після «Доручити» джерело `team` у моделі може на ~1,3 с блимнути в 0 (свіже читання коментарів із сервера перекриває ще не збережений `assignee`): без чекання тест тут падав у ~12% прогонів проти 0% на основі
+  await page.waitForSelector('#agent-panel .ag-it[data-src="team"]', { timeout: 5000 });   // чекання картки лишаємо (воно ж маскує блимання) — блимання ловить монітор вище
+  assert.deepEqual(await page.evaluate(() => { clearInterval(window.__teamWatch); return window.__teamDips; }), [], "після «Доручити» лічильник team не мусить блимати в 0 до появи картки");
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="team"]').count(), 1);
   await act(page.locator('#agent-panel .ag-it[data-src="team"]').first(), "[data-takeback]");
   await waitSrcs(page, { team: 0 });

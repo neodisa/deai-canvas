@@ -17,6 +17,9 @@
     var subs = [];
     var timer = null;
     var pending = 0;                       // записів у дорозі: опитування їх не перебиває
+    /* Покоління власних записів (дзеркалить `seq` виробничого supabase-адаптера): відповідь опитування, що вилетіла ДО `save`/`remove`, а повернулась
+       ПІСЛЯ їх завершення, застаріла й кеш не міняє — інакше `meta.assignee` на ~1 с зникав (живий тест agent-sources, 6). */
+    var writes = 0;
 
     function notify() {
       for (var i = 0; i < subs.length; i++) { try { subs[i](cache); } catch (e) { /* підписник не валить решту */ } }
@@ -42,8 +45,9 @@
     }
     function poll() {
       if (pending) return;
+      var mark = writes;
       get().then(function (rows) {
-        if (pending || JSON.stringify(rows) === JSON.stringify(cache)) return;
+        if (pending || mark !== writes || JSON.stringify(rows) === JSON.stringify(cache)) return;
         cache = rows;
         notify();
       }, function () { /* мережа — наступного разу */ });
@@ -55,11 +59,13 @@
       supportsReplies: true,               // коментарі зберігаються цілком, `replies` їдуть разом із ними
       load: function () { return cache; },
       save: function (comments) {
+        writes++;
         cache = comments.slice();
         notify();
         return post('', { comments: comments });
       },
       remove: function (ids) {
+        writes++;
         cache = cache.filter(function (c) { return ids.indexOf(c.id) < 0; });
         notify();
         return post('/remove', { ids: ids });
