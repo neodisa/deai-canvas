@@ -170,8 +170,9 @@ test("watchIsland: без ResizeObserver і без `.ds-island` не падає"
 test("стилі: слово спокою згортається першим — лише в стані `idle`; «працює», «чекає» й торець відправки під `data-narrow` не чіпаються", () => {
   const ds = rulesOf("app/ds.css");
   const hit = ds.filter((r) => /\[data-narrow\]/.test(r.sel));
-  assert.deepEqual(hit.map((r) => r.sel), ['.ds-island[data-narrow][data-state="idle"] .ds-island__word', '.ds-island[data-narrow][data-state="idle"] .ds-island__pill']);
+  assert.deepEqual(hit.map((r) => r.sel), ['.ds-island[data-narrow][data-state="idle"] .ds-island__word', '.ds-island[data-narrow][data-state="idle"] .ds-island__pill:not(:has(>.ds-island__count>.ds-island__tally))']);
   assert.match(hit[0].body, /display:none/);
+  assert.match(hit[1].body, /padding:0 var\(--ds-g-3\)/, "F-13: без торця; з торцем (tally) правило `padding-right:0` капсули не перебивається — живий рядок island-narrow 8");
   assert.equal(strip(read("app/ds.css")).includes("[data-narrow] .ds-island__send"), false, "торець не згортається");
   assert.equal(hit.some((r) => /working|waiting|data-cap/.test(r.sel)), false);
 });

@@ -8751,7 +8751,7 @@ _ROWS = [
     ('fit-update-not-measured', 'app/island-host.js', '  host.__fit?.measure();   // слово стану й торець', '  // слово стану й торець', U('island-fit')),
     ('fit-mount-not-measured', 'app/island-host.js', '  if (measure) host.__fit?.measure();   // `.ds-island` новий', '  // `.ds-island` новий', U('island-fit')),
     ('fit-idle-word-always-gone', 'app/ds.css', '.ds-island[data-narrow][data-state="idle"] .ds-island__word{display:none}', '.ds-island[data-narrow] .ds-island__word{display:none}', U('island-fit')),
-    ('fit-working-word-gone', 'app/ds.css', '.ds-island[data-narrow][data-state="idle"] .ds-island__pill{padding:0 var(--ds-g-3)}', '.ds-island[data-narrow][data-state="working"] .ds-island__pill{padding:0 var(--ds-g-3)}', U('island-fit')),
+    ('fit-working-word-gone', 'app/ds.css', '.ds-island[data-narrow][data-state="idle"] .ds-island__pill:not(:has(>.ds-island__count>.ds-island__tally)){padding:0 var(--ds-g-3)}', '.ds-island[data-narrow][data-state="working"] .ds-island__pill:not(:has(>.ds-island__count>.ds-island__tally)){padding:0 var(--ds-g-3)}', U('island-fit')),
     ('fit-toast-lift-dropped', 'app/styles.css', 'html:not(.cv-clean) .cv-toast{bottom:calc(64px + var(--island-lift,0px))}', 'html:not(.cv-clean) .cv-toast{bottom:64px}', U('island-fit')),
     ('fit-notice-lift-dropped', 'app/styles.css', 'html:not(.cv-clean) .cv-notice{bottom:calc(106px + var(--island-lift,0px))}', 'html:not(.cv-clean) .cv-notice{bottom:106px}', U('island-fit')),
     ('fit-ds-toast-lift-dropped', 'app/styles.css', 'html:not(.cv-clean) .ds-toasts{bottom:calc(64px + var(--island-lift,0px))}', 'html:not(.cv-clean) .ds-toasts{bottom:64px}', U('island-fit')),

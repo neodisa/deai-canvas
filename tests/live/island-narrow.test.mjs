@@ -7,6 +7,7 @@
  *   5 коротке вікно 1280×420 з композером і карткою: картки в межах вікна й гортаються, верх композера не вилазить за вікно
  *   6 вміст острівця не вміщається при широкому вікні (900): слово згортається за ПЕРЕПОВНЕННЯМ, а не за шириною вікна; вмістилось — повертається
  *   7 коротке вікно 1280×340 з композером і карткою: плашка тосту цілком у вікні й не перекриває картку (F-11)
+ *   8 вузький спокій із числом-торцем: права внутрішня ширина пігулки 0, без нього — проміжок (F-13)
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -156,6 +157,19 @@ test("7: F-11 — коротке вікно 1280×340, композер і ка�
   assert.ok(r.n.height > 0, "плашка має висоту");
   assert.ok(r.n.top >= 0, `плашка вилізла за верх вікна: top ${r.n.top}`);
   assert.ok(r.n.bottom <= r.c.top + 0.5, `плашка перекриває картки: низ ${r.n.bottom} > верх карток ${r.c.top}`);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("8: F-13 — вузький спокій із числом-торцем (tally): права внутрішня ширина пігулки 0 (торець до краю), без нього — проміжок; каскад, а не лише текст правила", async (t) => {
+  const { page } = await boot(t, "perm_write");
+  await page.waitForSelector("#hud .ds-island__pill", { timeout: 15000 });
+  await page.setViewportSize({ width: 420, height: 800 });
+  await page.waitForFunction(() => document.querySelector("#hud .ds-island").hasAttribute("data-narrow") && document.querySelector("#hud .ds-island").getAttribute("data-state") === "idle", null, { timeout: 5000 });
+  const pad = () => page.evaluate(() => getComputedStyle(document.querySelector("#hud .ds-island__pill")).paddingRight);
+  const without = await pad();
+  assert.notEqual(without, "0px", `вузький спокій без торця має проміжок: ${without}`);
+  await page.evaluate(() => { const c = document.createElement("span"); c.className = "ds-island__count"; c.innerHTML = '<span class="ds-island__tally">3</span>'; document.querySelector("#hud .ds-island__pill").append(c); });
+  assert.equal(await pad(), "0px", "із торцем (tally) права ширина 0: інакше праворуч від числа лишається смуга");
   assert.deepEqual(page.__errors, []);
 });
 
