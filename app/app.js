@@ -10054,6 +10054,8 @@ setInterval(pollUpdate, UPDATE_POLL_MS);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') { paintClaude(true); pollClaude(); pollClaudeAll(); pollTabNews(); pollAgentAsks(); }
 });
+/* Прихована вкладка теж пише відкладені чернетки: Safari не завжди шле `pagehide` при вивантаженні вкладки (F-5). */
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') agmDraftStore.flush(); });
 /* Вікно закрили — опитувати більше нікому, і бейдж без нагляду брехав би. Решту вікон
    канваса про це сповіщаємо: бейдж спільний, вони поставлять його знову. */
 addEventListener('pagehide', () => {

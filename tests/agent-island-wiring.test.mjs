@@ -250,3 +250,7 @@ test("F-1: пропущений через IME запис значення ст�
   assert.match(fn("closeIslandComposer"), /agmComposing = false;/);
   assert.match(fn("agmPlaceComposer"), /agmComposing = false;/);
 });
+
+test("F-5: відкладені записи чернеток пишуться й тоді, коли вкладка стала прихованою (Safari не завжди шле `pagehide` при вивантаженні вкладки)", () => {
+  assert.match(src, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'hidden'\) agmDraftStore\.flush\(\); \}\);/);
+});
