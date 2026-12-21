@@ -64,12 +64,18 @@ async function cardSettled(page, sel) {
     requestAnimationFrame(() => { const b = r(); requestAnimationFrame(() => done(a !== null && a === b && b === r())); });
   }), sel, { timeout: 15000, polling: 100 });
 }
+/** Скільки відповідей на запит дозволу дійшло до сервера (POST `…/agent/permission`) — повтори `answerWhenReady` не мусять їх дублювати (F-14 → F-18). */
+const countAnswers = (pageOrContext) => { const urls = []; pageOrContext.on("request", (r) => { if (r.method() === "POST" && /\/permission(\?|$)/.test(new URL(r.url()).pathname)) urls.push(r.url()); }); return urls; };
 /** Відповідь на картку: охорона `GUARD_MS` відхиляє дію в перші `GUARD_MS` після зсуву (це відхилення — не помилка, а нічого не робить), тож відповідаємо ПОВТОРАМИ, поки картка не зникне, — без сліпого сну. */
 async function answerWhenReady(page, how) {
   const until = Date.now() + 15000;
   while (await page.locator(PERM).count() > 0 && Date.now() < until) {
     const btn = page.locator(`${PERM} [data-option="allow_once"]`).first();
-    if (how === "keyboard") { await btn.focus().catch(() => {}); await page.keyboard.press("Enter"); }
+    if (how === "keyboard") {
+      const focused = await btn.focus({ timeout: 1000 }).then(() => true, () => false);
+      /* Enter лише коли фокус справді на кнопці картки: без цього зайвий Enter міг би потрапити в пілюлю чи композер */
+      if (focused && await page.evaluate((sel) => document.activeElement?.matches(sel) ?? false, `${PERM} [data-option="allow_once"]`)) await page.keyboard.press("Enter");
+    }
     else await btn.click({ timeout: 1000 }).catch(() => {});
     await page.waitForTimeout(150);
   }
@@ -244,6 +250,7 @@ test("3б: назви для читача екрана — те саме анг�
 
 test("4: лише клавіатурою — відправка, відповідь на картку, режим з меню коментарів; жодного кліку мишею", async (t) => {
   const { page } = await boot(t, "perm_write");
+  const answers = countAnswers(page);
   await chooseInside(page);
   await page.focus(COUNTER);
   await page.keyboard.press("Enter");                       // пілюля відкриває композер над острівцем
@@ -256,6 +263,7 @@ test("4: лише клавіатурою — відправка, відпові�
   await page.locator(`${PERM} [data-option="allow_once"]`).first().focus();
   await cardSettled(page, PERM);                            // картка доросла до кліку: нерухома два кадри
   await answerWhenReady(page, "keyboard");                  // відповідь на картку (Enter; повтор, поки охорона `GUARD_MS` не мине)
+  assert.equal(answers.length, 1, `рівно одна відповідь дійшла до сервера: ${JSON.stringify(answers)}`);
   await page.keyboard.press("Escape");                      // закрити композер
   await page.focus('#hud [data-act="cmtaim"]');
   await page.keyboard.press("Enter");                       // кнопка групи = клавіша C
@@ -319,6 +327,7 @@ test("6: перезавантаження — картка запиту на м�
 
 test("7: два вікна — пачка в обох, число на торці однакове; відповідь в одному закриває картку в другому", async (t) => {
   const { page: a, context, server } = await boot(t, "perm_write");
+  const answers = countAnswers(context);
   await chooseInside(a);
   await addPin(a, "Спільна правка", 60);
   await persisted(a, "Спільна правка");
@@ -345,6 +354,7 @@ test("7: два вікна — пачка в обох, число на торц�
   const until = Date.now() + 15000;                                         // клік повторюємо, поки охорона `GUARD_MS` не мине (відхилений клік нічого не робить)
   while (await a.locator(PERM).count() > 0 && Date.now() < until) { await a.locator(`${PERM} [data-option="allow_once"]`).first().click({ timeout: 1000 }).catch(() => {}); await a.waitForTimeout(150); }
   await b.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 20000 });
+  assert.equal(answers.length, 1, `рівно одна відповідь на запит (повтори кліків не дублюють): ${JSON.stringify(answers)}`);
   assert.deepEqual([a.__errors, b.__errors], [[], []]);
 });
 

@@ -367,6 +367,7 @@ test("14: F-10 — зміна мови перебудовує острівець
   const { page } = await permOnIsland(t, PORT_BASE);
   const lift = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-lift")) || 0);
   await page.waitForFunction(() => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-lift")) || 0) > 0, null, { timeout: 5000 });
+  /* Охоронець F-10 — ЖУРНАЛ вимірів нижче (`window.__f10`); обидві перевірки «> 0» (тут і після зміни мови) — лише контроль розумності: стале значення саме одужує за кілька кадрів. */
   const before = await lift();
   assert.ok(before > 0, `картка над острівцем піднімає тости: ${before}`);
   await page.locator(COUNTER).click();                                     // композер над острівцем: секція `top` ВІДКРИТА, коли мова міняється
