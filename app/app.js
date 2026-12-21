@@ -4946,7 +4946,12 @@ const BAR_ACTIONS = {
   cmtunassign: (id) => { cmtLayer()?.setMeta?.(id, { assignee: null }); },
   cmtpins: () => { cmtLayer()?.togglePins(); },
   /* Режими й заморозка коментатора — в острівці (поправка 19); `data-val` — режим. */
-  cmtmode: (m) => { const L = cmtLayer(); if (L && typeof L.setMode === 'function' && L.setMode(m)) { cmtTool = readTool(L); paintIsland(); } },
+  cmtmode: (m) => {
+    const L = cmtLayer();
+    if (!L || typeof L.setMode !== 'function') return;
+    if (!cmtAim) toggleAim();   // F-3 (C4: меню є й при відкритій панелі без прицілу): вибір режиму озброює шар сам, повз оболонку; ввімкнути приціл — рівно як C (проход і інспектор зупинено, адресат за правилом C)
+    if (L.setMode(m)) { cmtTool = readTool(L); paintIsland(); }
+  },
   cmtfreeze: () => { const L = cmtLayer(); if (cmtTool && L && typeof L.setFreeze === 'function' && L.setFreeze(!cmtTool.freeze)) { cmtTool = readTool(L); paintIsland(); } },
 
   inspector: () => {

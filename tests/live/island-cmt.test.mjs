@@ -231,3 +231,21 @@ test("10: без командного каналу — група й кнопк�
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
+
+test("11: F-3 — панель відкрита, приціл ні: вибір режиму в меню ввімкнув приціл так само, як C (адресат команди, «+» натиснутий)", async () => {
+  const { page, frame } = await open();
+  await openTeamComments(page);
+  await page.waitForSelector(TRIGGER);
+  assert.equal(await aimOn(page), false);
+  const cAud = await page.evaluate(() => window.__dcCmtStartAud());
+  assert.equal(cAud, "project", "правило C при відкритій панелі — адресат команди");
+  await page.click(TRIGGER);
+  await page.click(ITEM("mode", "text"));
+  await aimIs(page, true);
+  assert.equal((await toolOf(frame)).mode, "text");
+  const layerAud = await frame.evaluate(() => window.CommentLayer._aimAud);
+  assert.equal(layerAud, cAud, `адресат піна, яким шар озброївся від вибору режиму (виміряно: ${layerAud})`);
+  assert.equal(await page.getAttribute('#cmt-panel [data-act="cmtadd"]', "aria-pressed"), "true", "оболонка знає адресата прицілу: «+» натиснутий, як після C");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
