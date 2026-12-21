@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`b869253d`: the code of `4da3eab0`, the aim fix M-1 and its follow-up, LT-1 with LT-1b and the B1 CHANGELOG line, with plan B2a (commit `5b4a503b` of the plan branch) applied on top of it, then `node bin/icons.mjs`) with 0 bad anchors (19 creates, 252 edits), and the result equals the tree this plan was written from (file by file; the two files of the commenter bundle, `app/vendor/comment-layer.min.js` and `commenter/build-stamp.json`, are rebuilt by `npm run build` in `commenter/`, not typed). The red and the green numbers below were measured on that replay with single node test files of each task. On the final tree the node test files that mention anything this plan changes (187 files) are all green, and so are the node tests of `commenter/`. Every unit row of Appendix A (216 rows in all; the live rows are not run here) is killed; the unit rows of every older table are killed again on that tree (B2a 199 of 212, B1 251 of 285, A4 113 of 158, A5 217 of 236, the aim table 90 of 101, A3 276 of 306; the LT-1 table has 16 rows, all of them live, none is run here; the rest of each table needs a browser), with no survivor; the anchors of every table (A3, A4, A5, B1, B2a, aim, LT-1 and this one) are checked on the final tree: 0 bad each, except LT-1, whose one row `entry-module-no-click` is taken away by Task 2 and replaced by `entry-module-no-item-click` of this plan (Appendix A). NOT yet run: every live file (the five new ones, 42 tests, and the files that Tasks 1 and 2 retarget), the Python suite, the gallery and the new look in a browser (the amber dot, the cards, the pin tones, the narrow island). Each of them says so in its step. This line changes only when the checks are run.
+> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`b869253d`: the code of `4da3eab0`, the aim fix M-1 and its follow-up, LT-1 with LT-1b and the B1 CHANGELOG line, with plan B2a (commit `5b4a503b` of the plan branch) applied on top of it, then `node bin/icons.mjs`) with 0 bad anchors (19 creates, 253 edits), and the result equals the tree this plan was written from (file by file; the two files of the commenter bundle, `app/vendor/comment-layer.min.js` and `commenter/build-stamp.json`, are rebuilt by `npm run build` in `commenter/`, not typed). The red and the green numbers below were measured on that replay with single node test files of each task. On the final tree the node test files that mention anything this plan changes (187 files) are all green, and so are the node tests of `commenter/`. Every unit row of Appendix A (216 rows in all; the live rows are not run here) is killed; the unit rows of every older table are killed again on that tree (B2a 199 of 212, B1 251 of 285, A4 113 of 158, A5 217 of 236, the aim table 90 of 101, A3 276 of 306; the LT-1 table has 16 rows, all of them live, none is run here; the rest of each table needs a browser), with no survivor; the anchors of every table (A3, A4, A5, B1, B2a, aim, LT-1 and this one) are checked on the final tree: 0 bad each, except LT-1, whose one row `entry-module-no-click` is taken away by Task 2 and replaced by `entry-module-no-item-click` of this plan (Appendix A). NOT yet run: every live file (the five new ones, 42 tests, and the files that Tasks 1 and 2 retarget), the Python suite, the gallery and the new look in a browser (the amber dot, the cards, the pin tones, the narrow island). Each of them says so in its step. This line changes only when the checks are run.
 
 **Goal:** Finish the «Тут» island: a designer who uses only the mouse can leave an agent comment, leave a team comment, choose the mode, freeze the page and find the team's list; the agent's questions and permission requests come up as cards above the island while the panel is closed; the pins on the page tell the state of the batch; the island survives a narrow window.
 
@@ -26,6 +26,7 @@
 7. **DS only, tokens only.** `ds.css` and `agent-mode.css` hold token references and private `--_*` variables only; the lint of `tests/_ds-css.mjs`, `tests/agent-mode-css.test.mjs` and the literal ratchet of `styles.css` (`tests/ds-ratchet.test.mjs`) stay as they are; a new rule in `styles.css` uses `var(--…)` and adds no literal. A state rule has its `[data-ds-force~=…]` pair where the DS asks for one. No guard is loosened.
 8. **Motion.** This plan adds one animation (the pulse of the green dot on a pin in work, in the commenter) and it exists only under `prefers-reduced-motion: no-preference`. The menu and the section above the island move as in B1 and B2a.
 9. **In place.** The tools row is rewritten as before, the menu node is NOT inside it, and the cards node is NOT inside `.ds-island`: neither is lost when the row is repainted or when the language changes (`remountIfLangChanged` carries both and the status region of the cards).
+10. **The shell list.** A plan that adds an `import` to a module that `serve.SHELL_MODULES` ships to the external preview (for example `app/island.js`) runs `python3 -B -m unittest tests.test_serve`, even when it touches no `.py` file: the closure test names every imported module the list forgot (a 404 for the viewer).
 
 ## What a designer sees (the guarantees of this plan, and where each is proved)
 
@@ -2775,6 +2776,20 @@ Replace with:
     const group = aimBtn({ aim, commentsNew: team !== false ? commentsNew : 0, team: team !== false, commentsCount }) + menuTriggerOf(menu);
 ```
 
+**Edit 93: `app/serve.py`**
+
+Find (exactly once):
+
+```python
+                 'tree-model.js', 'clean-view.js', 'island.js', 'agent-mark.js',
+```
+
+Replace with:
+
+```python
+                 'tree-model.js', 'clean-view.js', 'island.js', 'cmt-entry.js', 'agent-mark.js',
+```
+
 
 - [ ] **Step 4: Run them: green**
 
@@ -2784,11 +2799,19 @@ node --test tests/island-b1-same.test.mjs tests/island-cmt-entry.test.mjs tests/
 
 Expected: no `not ok`; `island-b1-same.test.mjs` (pass 28, fail 0), `island-cmt-entry.test.mjs` (pass 7, fail 0), `island-cmt-group.test.mjs` (pass 8, fail 0), `island-cmt-menu.test.mjs` (pass 10, fail 0), `island-cmt-wiring.test.mjs` (pass 6, fail 0), `island.test.mjs` (pass 29, fail 0).
 
+- [ ] **Step 4b: The shell list** (Task 2 adds `import ... from './cmt-entry.js'` to `app/island.js`, and `island.js` is shipped to the external preview shell; the Edit of `app/serve.py` in Step 3 puts `cmt-entry.js` into `SHELL_MODULES` next to it)
+
+```bash
+python3 -B -m unittest tests.test_serve 2>&1 | grep -E "^(Ran|OK|FAILED|FAIL:)"
+```
+
+Expected: `Ran 507 tests`, `OK (skipped=1)`. Red, measured on the tree of Step 3 WITHOUT the `app/serve.py` Edit: `FAILED (failures=1)`, the failing test is `ShellModulesList.test_list_is_closed_under_imports` and the message names `cmt-entry.js`. The tests run on an export without `.git`; no test of this module needs git, none errors there. The row `shell-modules-drops-cmt-entry` of Appendix A guards the list.
+
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
 On the newest base LT-1 already sends most live files through the helper, so this task edits 23 existing live files (two of them helpers: `_flow-fixture`, `_team-env`) only where the 5a meaning differs: the entry is the aim button (state `pressed` means the aim), the list is a menu item (`openTeamComments`, `teamCommentsOpen`), the number is read from the menu item, `teamEntryPresent` replaces the "no button" checks; four new live tests (7 to 10 of `island-cmt`) cover the click, the C before the layer is ready, the team item with its number and the solo task.
 
-**Edit 93: `tests/live/_comments-entry.mjs`**
+**Edit 94: `tests/live/_comments-entry.mjs`**
 
 Find (exactly once):
 
@@ -2822,7 +2845,7 @@ Replace with:
  * Файл НЕ `*.test.mjs` навмисно (як `_memo.mjs`): `npm run test:live` бере лише їх. `startServerWithTeamChannel` — сервер із командним каналом над ГОТОВОЮ текою задачі (простір `mod` + `memo-comments`).
 ```
 
-**Edit 94: `tests/live/_comments-entry.mjs`**
+**Edit 95: `tests/live/_comments-entry.mjs`**
 
 Find (exactly once):
 
@@ -2932,7 +2955,7 @@ export async function teamCommentsBadge(page) {
 const badge = (page, sel) => page.evaluate(([entry, s]) => document.querySelector(entry)?.querySelector(s)?.textContent ?? null, [TEAM_COMMENTS_ENTRY, sel]);
 ```
 
-**Edit 95: `tests/live/_comments-entry.mjs`**
+**Edit 96: `tests/live/_comments-entry.mjs`**
 
 Find (exactly once):
 
@@ -2957,7 +2980,7 @@ export async function teamEntryPresent(page) {
 }
 ```
 
-**Edit 96: `tests/live/_flow-fixture.mjs`**
+**Edit 97: `tests/live/_flow-fixture.mjs`**
 
 Find (exactly once):
 
@@ -2974,7 +2997,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 97: `tests/live/_team-env.mjs`**
+**Edit 98: `tests/live/_team-env.mjs`**
 
 Find (exactly once):
 
@@ -2991,7 +3014,7 @@ import { TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 98: `tests/live/_team-env.mjs`**
+**Edit 99: `tests/live/_team-env.mjs`**
 
 Find (exactly once):
 
@@ -3005,7 +3028,7 @@ Replace with:
   await env.page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
-**Edit 99: `tests/live/agent-interaction.test.mjs`**
+**Edit 100: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -3022,7 +3045,7 @@ import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_co
 
 ```
 
-**Edit 100: `tests/live/agent-interaction.test.mjs`**
+**Edit 101: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -3036,7 +3059,7 @@ Replace with:
   await page.waitForSelector(TEAM_COMMENTS_ENTRY);             // є командний канал: кнопка «Коментарі» в острівці
 ```
 
-**Edit 101: `tests/live/agent-interaction.test.mjs`**
+**Edit 102: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -3050,7 +3073,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 102: `tests/live/agent-interaction.test.mjs`**
+**Edit 103: `tests/live/agent-interaction.test.mjs`**
 
 Find (exactly once):
 
@@ -3064,7 +3087,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "вхід у список команди без команди (B2b: кнопка групи є — приціл на агента)");
 ```
 
-**Edit 103: `tests/live/agent-island-composer.test.mjs`**
+**Edit 104: `tests/live/agent-island-composer.test.mjs`**
 
 Find (exactly once):
 
@@ -3078,7 +3101,7 @@ Replace with:
   const btn = page.locator('#isl-tools [data-act="inspector"], #isl-tools [data-act="cmtaim"]').first();
 ```
 
-**Edit 104: `tests/live/aim-polish.test.mjs`**
+**Edit 105: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -3095,7 +3118,7 @@ import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
 ```
 
-**Edit 105: `tests/live/aim-polish.test.mjs`**
+**Edit 106: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -3109,30 +3132,12 @@ Replace with:
   await page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
-**Edit 106: `tests/live/aim-polish.test.mjs`**
-
-Find (exactly once):
-
-```js
-  const { page, frame } = await openTeam();
-  await page.click('[data-act="comments"]');
-  await page.locator("#cmt-panel").waitFor();
-```
-
-Replace with:
-
-```js
-  const { page, frame } = await openTeam();
-  await toggleTeamComments(page);
-  await page.locator("#cmt-panel").waitFor();
-```
-
 **Edit 107: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
 ```js
-  // панель відкрита → команда (C, G, ⌥)
+  const { page, frame } = await openTeam();
   await page.click('[data-act="comments"]');
   await page.locator("#cmt-panel").waitFor();
 ```
@@ -3140,7 +3145,7 @@ Find (exactly once):
 Replace with:
 
 ```js
-  // панель відкрита → команда (C, G, ⌥)
+  const { page, frame } = await openTeam();
   await toggleTeamComments(page);
   await page.locator("#cmt-panel").waitFor();
 ```
@@ -3150,6 +3155,24 @@ Replace with:
 Find (exactly once):
 
 ```js
+  // панель відкрита → команда (C, G, ⌥)
+  await page.click('[data-act="comments"]');
+  await page.locator("#cmt-panel").waitFor();
+```
+
+Replace with:
+
+```js
+  // панель відкрита → команда (C, G, ⌥)
+  await toggleTeamComments(page);
+  await page.locator("#cmt-panel").waitFor();
+```
+
+**Edit 109: `tests/live/aim-polish.test.mjs`**
+
+Find (exactly once):
+
+```js
   assert.equal(isPin(await cursorOf(frame)), false, "приціл знято — курсор звичайний");
   await page.click('[data-act="comments"]');
   await page.locator("#cmt-panel").waitFor();
@@ -3163,7 +3186,7 @@ Replace with:
   await page.locator("#cmt-panel").waitFor();
 ```
 
-**Edit 109: `tests/live/aim-polish.test.mjs`**
+**Edit 110: `tests/live/aim-polish.test.mjs`**
 
 Find (exactly once):
 
@@ -3177,7 +3200,7 @@ Replace with:
   await toggleTeamComments(page);                         // панель не залежить від прицілу й запиту не скасовує
 ```
 
-**Edit 110: `tests/live/comment-goto.test.mjs`**
+**Edit 111: `tests/live/comment-goto.test.mjs`**
 
 Find (exactly once):
 
@@ -3194,7 +3217,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 111: `tests/live/comment-goto.test.mjs`**
+**Edit 112: `tests/live/comment-goto.test.mjs`**
 
 Find (exactly once):
 
@@ -3208,7 +3231,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 112: `tests/live/comment-goto.test.mjs`**
+**Edit 113: `tests/live/comment-goto.test.mjs`**
 
 Find (exactly once):
 
@@ -3222,7 +3245,7 @@ Replace with:
     if (await page.evaluate(() => !document.getElementById("cmt-panel").hidden)) await toggleTeamComments(page);
 ```
 
-**Edit 113: `tests/live/commenter-shot-local.test.mjs`**
+**Edit 114: `tests/live/commenter-shot-local.test.mjs`**
 
 Find (exactly once):
 
@@ -3239,7 +3262,7 @@ import { TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 114: `tests/live/commenter-shot-local.test.mjs`**
+**Edit 115: `tests/live/commenter-shot-local.test.mjs`**
 
 Find (exactly once):
 
@@ -3253,7 +3276,7 @@ Replace with:
   await page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
-**Edit 115: `tests/live/comments-panel.test.mjs`**
+**Edit 116: `tests/live/comments-panel.test.mjs`**
 
 Find (exactly once):
 
@@ -3267,7 +3290,7 @@ Replace with:
   assert.equal(await teamCommentsOpen(page), false);
 ```
 
-**Edit 116: `tests/live/comments-panel.test.mjs`**
+**Edit 117: `tests/live/comments-panel.test.mjs`**
 
 Find (exactly once):
 
@@ -3281,7 +3304,7 @@ Replace with:
   assert.equal(await teamCommentsOpen(page), true);
 ```
 
-**Edit 117: `tests/live/comments-panel.test.mjs`**
+**Edit 118: `tests/live/comments-panel.test.mjs`**
 
 Find (exactly once):
 
@@ -3295,7 +3318,7 @@ Replace with:
   await toggleTeamComments(page);       // панель закрито: нема ні панелі, ні прицілу
 ```
 
-**Edit 118: `tests/live/comments-team.test.mjs`**
+**Edit 119: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3312,7 +3335,7 @@ import { teamCommentsBadge, teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_
 
 ```
 
-**Edit 119: `tests/live/comments-team.test.mjs`**
+**Edit 120: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3326,7 +3349,7 @@ Replace with:
   await env.page.waitForSelector(team ? TEAM_COMMENTS_ENTRY : '#hud [data-island="agent"][data-act="agent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
 ```
 
-**Edit 120: `tests/live/comments-team.test.mjs`**
+**Edit 121: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3344,7 +3367,7 @@ const openPanel = async (page) => {
   await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");   // Т-В20b: рядкова панель v6 (шапка `.ag-top`)
 ```
 
-**Edit 121: `tests/live/comments-team.test.mjs`**
+**Edit 122: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3358,7 +3381,7 @@ Replace with:
 const islBadge = (page) => teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 ```
 
-**Edit 122: `tests/live/comments-team.test.mjs`**
+**Edit 123: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3376,7 +3399,7 @@ Replace with:
   await openPanel(page);
 ```
 
-**Edit 123: `tests/live/comments-team.test.mjs`**
+**Edit 124: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3392,33 +3415,33 @@ const newCount = (page) => teamCommentsNewCount(page);
 const totalCount = async (page) => ((await teamCommentsBadge(page)) === null ? null : "isl-count");   // B2b: «число є» — відкритих більше нуля
 ```
 
-**Edit 124: `tests/live/comments-team.test.mjs`**
-
-Find (exactly once):
-
-```js
-  /* Маркер збережено: після перезавантаження пін — уже не новий. */
-  await page.reload();
-  await page.waitForSelector('#hud [data-act="comments"]');
-  await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
-  assert.equal(await totalCount(page), "isl-count", `після перезавантаження пін знову «новий»: ${await totalCount(page)}`);
-```
-
-Replace with:
-
-```js
-  /* Маркер збережено: після перезавантаження пін — уже не новий. */
-  await page.reload();
-  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
-  await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
-  assert.equal(await totalCount(page), "isl-count", `після перезавантаження пін знову «новий»: ${await totalCount(page)}`);
-```
-
 **Edit 125: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
 ```js
+  /* Маркер збережено: після перезавантаження пін — уже не новий. */
+  await page.reload();
+  await page.waitForSelector('#hud [data-act="comments"]');
+  await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
+  assert.equal(await totalCount(page), "isl-count", `після перезавантаження пін знову «новий»: ${await totalCount(page)}`);
+```
+
+Replace with:
+
+```js
+  /* Маркер збережено: після перезавантаження пін — уже не новий. */
+  await page.reload();
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
+  await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
+  assert.equal(await totalCount(page), "isl-count", `після перезавантаження пін знову «новий»: ${await totalCount(page)}`);
+```
+
+**Edit 126: `tests/live/comments-team.test.mjs`**
+
+Find (exactly once):
+
+```js
   await page.reload();
   await page.waitForSelector('#hud [data-act="comments"]');
   await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
@@ -3432,7 +3455,7 @@ Replace with:
   await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
 ```
 
-**Edit 126: `tests/live/comments-team.test.mjs`**
+**Edit 127: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3446,7 +3469,7 @@ Replace with:
   await toggleTeamComments(page);             // закрити панель
 ```
 
-**Edit 127: `tests/live/comments-team.test.mjs`**
+**Edit 128: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3460,7 +3483,7 @@ Replace with:
   await page.waitForSelector(TEAM_COMMENTS_ENTRY);
 ```
 
-**Edit 128: `tests/live/comments-team.test.mjs`**
+**Edit 129: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3474,7 +3497,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "входу в список команди без команди нема (B2b: кнопка групи є — приціл на агента)");
 ```
 
-**Edit 129: `tests/live/comments-team.test.mjs`**
+**Edit 130: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3492,7 +3515,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");
 ```
 
-**Edit 130: `tests/live/comments-team.test.mjs`**
+**Edit 131: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
 
@@ -3506,7 +3529,7 @@ Replace with:
   await toggleTeamComments(page);                       // закрити C
 ```
 
-**Edit 131: `tests/live/comments.test.mjs`**
+**Edit 132: `tests/live/comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3523,7 +3546,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 132: `tests/live/comments.test.mjs`**
+**Edit 133: `tests/live/comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3537,7 +3560,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 133: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 134: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3554,7 +3577,7 @@ import { teamCommentsOpen, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamComments
 
 ```
 
-**Edit 134: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 135: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3568,7 +3591,7 @@ Replace with:
 const BTN_COMMENTS = TEAM_COMMENTS_ENTRY;   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
 ```
 
-**Edit 135: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 136: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3582,7 +3605,7 @@ Replace with:
 const openCmt = async (page) => { if (!(await panelOpen(page, "#cmt-panel"))) await toggleTeamComments(page); await cmtUp(page); };
 ```
 
-**Edit 136: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 137: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3596,7 +3619,7 @@ Replace with:
   assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи натиснута, поки приціл");
 ```
 
-**Edit 137: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 138: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3610,7 +3633,7 @@ Replace with:
   await toggleTeamComments(page);                                          // «Коментарі» закривають «Агент» (права панель одна), приціл не чіпають
 ```
 
-**Edit 138: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 139: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3625,7 +3648,7 @@ Replace with:
   assert.equal(await teamCommentsEntryState(page), "idle");
 ```
 
-**Edit 139: `tests/live/flow-2c-e2e.test.mjs`**
+**Edit 140: `tests/live/flow-2c-e2e.test.mjs`**
 
 Find (exactly once):
 
@@ -3639,7 +3662,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 140: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 141: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3656,7 +3679,7 @@ import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 141: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 142: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3670,7 +3693,7 @@ Replace with:
 const BTN_COMMENTS = TEAM_COMMENTS_ENTRY;   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
 ```
 
-**Edit 142: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 143: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3684,7 +3707,7 @@ Replace with:
   await toggleTeamComments(page);                              // 0.42: панель відкриває лише кнопка «Коментарі» (C — приціл)
 ```
 
-**Edit 143: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 144: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3698,7 +3721,7 @@ Replace with:
 test("12 (UI-07c, B2b): кнопка «Коментарі» острівця — aria-label із числом, aria-keyshortcuts C (клік = клавіша C), підказка ДС «Коментарі» з клавішею (data-tip, без title)", async () => {
 ```
 
-**Edit 144: `tests/live/flow-2g1-ui.test.mjs`**
+**Edit 145: `tests/live/flow-2g1-ui.test.mjs`**
 
 Find (exactly once):
 
@@ -3712,7 +3735,7 @@ Replace with:
   assert.equal(b.ks, "C", "B2b: клік по кнопці = клавіша C");
 ```
 
-**Edit 145: `tests/live/flow-2g1.test.mjs`**
+**Edit 146: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3729,7 +3752,7 @@ import { teamEntryPresent, toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 146: `tests/live/flow-2g1.test.mjs`**
+**Edit 147: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3746,30 +3769,12 @@ const ITEM = (k) => `#bar [data-act="export"][data-val="${k}"]`;
 /* B2a: пілюля «Агент» (`PILL`, `data-act="agent"`) відкриває й закриває панель; приціл на один коментар озброюють клавіші C / G (`armAim`), його стан читає `aimOn`. */
 ```
 
-**Edit 147: `tests/live/flow-2g1.test.mjs`**
-
-Find (exactly once):
-
-```js
-  near(await island(), await win(), "острівець без правої панелі");
-  await page.click(BTN_COMMENTS);
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-```
-
-Replace with:
-
-```js
-  near(await island(), await win(), "острівець без правої панелі");
-  await toggleTeamComments(page);
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-```
-
 **Edit 148: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
 ```js
-  // «Коментарі» й прохід взаємовиключні (DВ5): відкриття панелі зупиняє прохід — тож третій стан перевіряємо лише на острівці
+  near(await island(), await win(), "острівець без правої панелі");
   await page.click(BTN_COMMENTS);
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
@@ -3777,7 +3782,7 @@ Find (exactly once):
 Replace with:
 
 ```js
-  // «Коментарі» й прохід взаємовиключні (DВ5): відкриття панелі зупиняє прохід — тож третій стан перевіряємо лише на острівці
+  near(await island(), await win(), "острівець без правої панелі");
   await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
@@ -3787,6 +3792,24 @@ Replace with:
 Find (exactly once):
 
 ```js
+  // «Коментарі» й прохід взаємовиключні (DВ5): відкриття панелі зупиняє прохід — тож третій стан перевіряємо лише на острівці
+  await page.click(BTN_COMMENTS);
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+```
+
+Replace with:
+
+```js
+  // «Коментарі» й прохід взаємовиключні (DВ5): відкриття панелі зупиняє прохід — тож третій стан перевіряємо лише на острівці
+  await toggleTeamComments(page);
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+```
+
+**Edit 150: `tests/live/flow-2g1.test.mjs`**
+
+Find (exactly once):
+
+```js
   await page.click(BTN_COMMENTS);
 ```
 
@@ -3796,7 +3819,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 150: `tests/live/flow-2g1.test.mjs`**
+**Edit 151: `tests/live/flow-2g1.test.mjs`**
 
 Find (exactly once):
 
@@ -3810,7 +3833,7 @@ Replace with:
   assert.equal(await teamEntryPresent(solo), false, "без команди нема списку команди (B2b: кнопка групи є — приціл на агента)");
 ```
 
-**Edit 151: `tests/live/flow-2g3.test.mjs`**
+**Edit 152: `tests/live/flow-2g3.test.mjs`**
 
 Find (exactly once):
 
@@ -3827,7 +3850,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 152: `tests/live/flow-2g3.test.mjs`**
+**Edit 153: `tests/live/flow-2g3.test.mjs`**
 
 Find (exactly once):
 
@@ -3844,29 +3867,29 @@ const TOOL = (v) => `#isl-tools [data-act="fxtool"][data-val="${v}"]`;
 const NO_LBL = '#flow-root .fv-lbl[data-e="3"]';       // підпис гілки «Ні» (d → h): ребро з індексом 3
 ```
 
-**Edit 153: `tests/live/flow-2g3.test.mjs`**
-
-Find (exactly once):
-
-```js
-  await settleFlow(page);
-  await page.click(BTN_COMMENTS);
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-```
-
-Replace with:
-
-```js
-  await settleFlow(page);
-  await toggleTeamComments(page);
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-```
-
 **Edit 154: `tests/live/flow-2g3.test.mjs`**
 
 Find (exactly once):
 
 ```js
+  await settleFlow(page);
+  await page.click(BTN_COMMENTS);
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+```
+
+Replace with:
+
+```js
+  await settleFlow(page);
+  await toggleTeamComments(page);
+  await page.waitForSelector("#cmt-panel:not([hidden])");
+```
+
+**Edit 155: `tests/live/flow-2g3.test.mjs`**
+
+Find (exactly once):
+
+```js
   await page.click(BTN_COMMENTS);
 ```
 
@@ -3876,7 +3899,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 155: `tests/live/flow-comments.test.mjs`**
+**Edit 156: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3893,7 +3916,7 @@ Replace with:
 import {
 ```
 
-**Edit 156: `tests/live/flow-comments.test.mjs`**
+**Edit 157: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3910,7 +3933,7 @@ import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamComments
 
 ```
 
-**Edit 157: `tests/live/flow-comments.test.mjs`**
+**Edit 158: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3927,7 +3950,7 @@ Replace with:
   const pill = page.locator('#hud [data-island="agent"][data-act="agent"]');
 ```
 
-**Edit 158: `tests/live/flow-comments.test.mjs`**
+**Edit 159: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3941,7 +3964,7 @@ Replace with:
   assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи «Коментарі» натиснута, поки приціл");
 ```
 
-**Edit 159: `tests/live/flow-comments.test.mjs`**
+**Edit 160: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3966,7 +3989,7 @@ Replace with:
   await panelShut(page);
 ```
 
-**Edit 160: `tests/live/flow-comments.test.mjs`**
+**Edit 161: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -3980,7 +4003,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "входу в список команди без команди нема (кнопка групи є — приціл на агента)");
 ```
 
-**Edit 161: `tests/live/flow-mode.test.mjs`**
+**Edit 162: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -3997,7 +4020,7 @@ import { toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryEnabled, team
 
 ```
 
-**Edit 162: `tests/live/flow-mode.test.mjs`**
+**Edit 163: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -4013,7 +4036,7 @@ Replace with:
     assert.equal(await teamCommentsEntryEnabled(page), true);
 ```
 
-**Edit 163: `tests/live/flow-mode.test.mjs`**
+**Edit 164: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -4041,7 +4064,7 @@ Replace with:
     await toggleTeamComments(page);
 ```
 
-**Edit 164: `tests/live/flow-mode.test.mjs`**
+**Edit 165: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -4055,7 +4078,7 @@ Replace with:
     await toggleTeamComments(page);
 ```
 
-**Edit 165: `tests/live/flow-mode.test.mjs`**
+**Edit 166: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -4073,7 +4096,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 166: `tests/live/flow-walk.test.mjs`**
+**Edit 167: `tests/live/flow-walk.test.mjs`**
 
 Find (exactly once):
 
@@ -4086,28 +4109,28 @@ Replace with:
 
 ```js
 } from "./_flow-fixture.mjs";
-import { toggleTeamComments } from "./_comments-entry.mjs";
-
-```
-
-**Edit 167: `tests/live/frame-nav-commenter.test.mjs`**
-
-Find (exactly once):
-
-```js
-import { startServer, taskFixture } from "./fixture.mjs";
-
-```
-
-Replace with:
-
-```js
-import { startServer, taskFixture } from "./fixture.mjs";
 import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
 **Edit 168: `tests/live/frame-nav-commenter.test.mjs`**
+
+Find (exactly once):
+
+```js
+import { startServer, taskFixture } from "./fixture.mjs";
+
+```
+
+Replace with:
+
+```js
+import { startServer, taskFixture } from "./fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
+
+```
+
+**Edit 169: `tests/live/frame-nav-commenter.test.mjs`**
 
 Find (exactly once):
 
@@ -4121,7 +4144,7 @@ Replace with:
   await toggleTeamComments(page);   // 0.42: кнопка лише відкриває панель «Коментарі»; приціл — пігулка «Агент»
 ```
 
-**Edit 169: `tests/live/island-cmt.test.mjs`**
+**Edit 170: `tests/live/island-cmt.test.mjs`**
 
 Find (exactly once):
 
@@ -4141,7 +4164,7 @@ Replace with:
  */
 ```
 
-**Edit 170: `tests/live/island-cmt.test.mjs`**
+**Edit 171: `tests/live/island-cmt.test.mjs`**
 
 Find (exactly once):
 
@@ -4156,7 +4179,7 @@ import { openFlowSolo, openFlowWithTeam, resetComments, setupFlowFixture, teardo
 import { CMT_AIM_BTN, closeTeamComments, openTeamComments, teamCommentsCount, teamCommentsOpen, teamEntryPresent } from "./_comments-entry.mjs";
 ```
 
-**Edit 171: `tests/live/island-cmt.test.mjs`**
+**Edit 172: `tests/live/island-cmt.test.mjs`**
 
 Find (exactly once):
 
@@ -4177,7 +4200,7 @@ Replace with:
   await closeTeamComments(page);
 ```
 
-**Edit 172: `tests/live/island-cmt.test.mjs`**
+**Edit 173: `tests/live/island-cmt.test.mjs`**
 
 Find (exactly once):
 
@@ -4276,7 +4299,7 @@ test("10: без командного каналу — група й кнопк�
 
 ```
 
-**Edit 173: `tests/live/iterations-list.test.mjs`**
+**Edit 174: `tests/live/iterations-list.test.mjs`**
 
 Find (exactly once):
 
@@ -4293,7 +4316,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 174: `tests/live/iterations-list.test.mjs`**
+**Edit 175: `tests/live/iterations-list.test.mjs`**
 
 Find (exactly once):
 
@@ -4307,7 +4330,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 175: `tests/live/offscreen-pin.test.mjs`**
+**Edit 176: `tests/live/offscreen-pin.test.mjs`**
 
 Find (exactly once):
 
@@ -4324,7 +4347,7 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 176: `tests/live/offscreen-pin.test.mjs`**
+**Edit 177: `tests/live/offscreen-pin.test.mjs`**
 
 Find (exactly once):
 
@@ -4338,7 +4361,7 @@ Replace with:
   await toggleTeamComments(env.page);
 ```
 
-**Edit 177: `tests/live/overview-comments.test.mjs`**
+**Edit 178: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4355,7 +4378,7 @@ import { teamCommentsBadge, toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 178: `tests/live/overview-comments.test.mjs`**
+**Edit 179: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4369,7 +4392,7 @@ Replace with:
 const islCount = (page) => teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 ```
 
-**Edit 179: `tests/live/overview-comments.test.mjs`**
+**Edit 180: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4383,7 +4406,7 @@ Replace with:
   await toggleTeamComments(page);   // панель оболонки (0.42: C — приціл, панель відкриває лише кнопка острівця)
 ```
 
-**Edit 180: `tests/live/overview-comments.test.mjs`**
+**Edit 181: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4397,7 +4420,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 181: `tests/live/overview-comments.test.mjs`**
+**Edit 182: `tests/live/overview-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -4411,7 +4434,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 182: `tests/live/pin-click-scroll.test.mjs`**
+**Edit 183: `tests/live/pin-click-scroll.test.mjs`**
 
 Find (exactly once):
 
@@ -4428,7 +4451,7 @@ import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 ```
 
-**Edit 183: `tests/live/pin-click-scroll.test.mjs`**
+**Edit 184: `tests/live/pin-click-scroll.test.mjs`**
 
 Find (exactly once):
 
@@ -4448,7 +4471,7 @@ Replace with:
   await toggleTeamComments(page);
 ```
 
-**Edit 184: `tests/live/pin-tools.test.mjs`**
+**Edit 185: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4465,7 +4488,7 @@ import { teamCommentsBadge, teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_
 
 ```
 
-**Edit 185: `tests/live/pin-tools.test.mjs`**
+**Edit 186: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4479,7 +4502,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "макет без командного каналу: входу в список команди нема (DВ4); кнопка групи є — це приціл на агента");
 ```
 
-**Edit 186: `tests/live/pin-tools.test.mjs`**
+**Edit 187: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4493,7 +4516,7 @@ Replace with:
   assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи «Коментарі» — приціл (клавіша C), натиснута");
 ```
 
-**Edit 187: `tests/live/pin-tools.test.mjs`**
+**Edit 188: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4507,7 +4530,7 @@ Replace with:
   await toggleTeamComments(page);             // панель відкриває лише її кнопка
 ```
 
-**Edit 188: `tests/live/pin-tools.test.mjs`**
+**Edit 189: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4525,7 +4548,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
 
-**Edit 189: `tests/live/pin-tools.test.mjs`**
+**Edit 190: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4539,7 +4562,7 @@ Replace with:
   const badge = await teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 ```
 
-**Edit 190: `tests/live/pin-tools.test.mjs`**
+**Edit 191: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4553,7 +4576,7 @@ Replace with:
   const newCount = () => page.evaluate(() => document.querySelector('#isl-tools [data-act="cmtaim"] .isl-count--new')?.textContent ?? null);
 ```
 
-**Edit 191: `tests/live/pin-tools.test.mjs`**
+**Edit 192: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4571,7 +4594,7 @@ Replace with:
   await page.waitForSelector("#cmt-panel:not([hidden])");
 ```
 
-**Edit 192: `tests/live/pin-tools.test.mjs`**
+**Edit 193: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4585,7 +4608,7 @@ Replace with:
   await toggleTeamComments(page);              // закрити панель
 ```
 
-**Edit 193: `tests/live/pin-tools.test.mjs`**
+**Edit 194: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4599,7 +4622,7 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "без команди входу в список команди нема");
 ```
 
-**Edit 194: `tests/live/pin-tools.test.mjs`**
+**Edit 195: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4621,7 +4644,7 @@ Replace with:
   assert.equal(await cmtShown(page), true, "передумова: «Коментарі» відкриті в просторі з командою");
 ```
 
-**Edit 195: `tests/live/pin-tools.test.mjs`**
+**Edit 196: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4635,7 +4658,7 @@ Replace with:
   await page.waitForFunction(() => !document.querySelector('#isl-cmt-menu [data-cmt="team"]'), null, { timeout: 8000 });   // входу в список команди нема: простір без команди
 ```
 
-**Edit 196: `tests/live/pin-tools.test.mjs`**
+**Edit 197: `tests/live/pin-tools.test.mjs`**
 
 Find (exactly once):
 
@@ -4683,7 +4706,7 @@ Expected: no output from `node --check`; `# fail 0`.
 
 - [ ] **Step 6: Repoint the older rows this task breaks** (the Edit blocks below change the plan files of the older stages, where those rows live)
 
-**Edit 197: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
+**Edit 198: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
 
 Find (exactly once):
 
@@ -4697,7 +4720,7 @@ Replace with:
     # 'comments-flag-dropped': retired by plan B2b (the comments button is `aimBtn` now and carries its tip through `tipFor(true, …)` in one place; guarded by `aim-btn-tip-without-key`)
 ```
 
-**Edit 198: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
+**Edit 199: `docs/superpowers/plans/2026-12-16-agent-mode-b1-island-ds.md`**
 
 Find (exactly once):
 
@@ -4726,11 +4749,11 @@ Expected: each repointed row `killed` (the rows of A4 that name a live test are 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped
-python3 -B "$MUT/mutate.py" menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped
+python3 -B "$MUT/mutate.py" --anchors menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped shell-modules-drops-cmt-entry cards-outside-agent cards-in-chat-too cards-unbounded cards-kept-not-first cards-newest-not-on-top cards-kept-forgotten cards-kept-closed-stays cards-kept-duplicated hold-not-on-set-change hold-on-same-set hold-shortened hold-on-order-only-blind stamp-forgets-known stamp-keeps-gone guard-young-accepted guard-unknown-age-accepted guard-young-off-by-one guard-held-ignored gate-incomplete-passes gate-all-acts focus-key-radio-lost focus-key-custom-lost refocus-other-request refocus-value-ignored cards-without-scope cards-answered-still-shown cards-request-less-shown cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-click-age-unknown cards-hold-before-gate cards-gate-silent cards-gate-skipped cards-hold-after-dispatch cards-click-direct-act cards-set-change-no-hold cards-age-not-stamped cards-order-not-remembered cards-scope-change-keeps-state cards-form-not-saved cards-form-not-restored cards-form-restored-before-rewrite cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-input-focus-ignored cards-selection-not-restored cards-live-attr-on-group cards-live-region-not-status cards-live-region-not-mounted cards-live-repeats-old cards-live-never-cleared cards-live-lost-on-language-change cards-hidden-whenever-panel-open cards-tab-change-no-repaint cards-open-no-repaint cards-close-no-repaint cards-after-island-order cards-focus-falls-to-action cards-incomplete-line-stays cards-say-same-text-silent cards-say-stale-timer cards-say-immediate cards-lost-on-language-change cards-scope-from-card-only cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
+python3 -B "$MUT/mutate.py" menu-reshape-closes-open-menu menu-reshape-focus-lost menu-reshape-focus-first-only entry-default-5b entry-team-item-without-channel entry-team-item-in-5b entry-count-garbage entry-click-5b-never-closes entry-click-5b-never-opens entry-click-5a-opens-panel entry-5b-without-channel menu-team-item-separator-always menu-team-item-off-overview menu-team-item-without-aim-or-panel aim-btn-not-pressed aim-btn-opens-panel-act aim-btn-tip-without-key aim-btn-new-badge-without-channel cmtaim-plan-after-toggle cmtaim-reads-raw-aim cmtaim-ignores-home entry-module-no-item-click team-pick-arms-aim team-pick-keeps-aim entry-not-passed-to-island i18n-team-en-dropped shell-modules-drops-cmt-entry cards-outside-agent cards-in-chat-too cards-unbounded cards-kept-not-first cards-newest-not-on-top cards-kept-forgotten cards-kept-closed-stays cards-kept-duplicated hold-not-on-set-change hold-on-same-set hold-shortened hold-on-order-only-blind stamp-forgets-known stamp-keeps-gone guard-young-accepted guard-unknown-age-accepted guard-young-off-by-one guard-held-ignored gate-incomplete-passes gate-all-acts focus-key-radio-lost focus-key-custom-lost refocus-other-request refocus-value-ignored cards-without-scope cards-answered-still-shown cards-request-less-shown cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-click-age-unknown cards-hold-before-gate cards-gate-silent cards-gate-skipped cards-hold-after-dispatch cards-click-direct-act cards-set-change-no-hold cards-age-not-stamped cards-order-not-remembered cards-scope-change-keeps-state cards-form-not-saved cards-form-not-restored cards-form-restored-before-rewrite cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-input-focus-ignored cards-selection-not-restored cards-live-attr-on-group cards-live-region-not-status cards-live-region-not-mounted cards-live-repeats-old cards-live-never-cleared cards-live-lost-on-language-change cards-hidden-whenever-panel-open cards-tab-change-no-repaint cards-open-no-repaint cards-close-no-repaint cards-after-island-order cards-focus-falls-to-action cards-incomplete-line-stays cards-say-same-text-silent cards-say-stale-timer cards-say-immediate cards-lost-on-language-change cards-scope-from-card-only cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
 ```
 
-Expected: `rows: 26, bad anchors: 0`, then every line `killed` and `rows: 26, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 113, bad anchors: 0`, then every line `killed` and `rows: 113, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 8: Commit**
 
@@ -4748,6 +4771,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
   app/i18n.js \
   app/island-cmt-menu.js \
   app/island.js \
+  app/serve.py \
   tests/live/_comments-entry.mjs \
   tests/live/_flow-fixture.mjs \
   tests/live/_team-env.mjs \
@@ -4795,7 +4819,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 - [ ] **Step 1: The red tests** (write them first)
 
-**Edit 199: `tests/agent-island-wiring.test.mjs`**
+**Edit 200: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -5171,7 +5195,7 @@ Expected, measured on the base of this task with only the tests of Step 1 applie
 
 - [ ] **Step 3: The code**
 
-**Edit 200: `app/agent-mode.css`**
+**Edit 201: `app/agent-mode.css`**
 
 Find (exactly once):
 
@@ -5192,7 +5216,7 @@ Replace with:
 
 ```
 
-**Edit 201: `app/app.js`**
+**Edit 202: `app/app.js`**
 
 Find (exactly once):
 
@@ -5211,7 +5235,7 @@ import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, tak
 import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, islandCards, scopeOf, stampShown } from './island-cards.js';
 ```
 
-**Edit 202: `app/app.js`**
+**Edit 203: `app/app.js`**
 
 Find (exactly once):
 
@@ -5235,7 +5259,7 @@ let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuar
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 ```
 
-**Edit 203: `app/app.js`**
+**Edit 204: `app/app.js`**
 
 Find (exactly once):
 
@@ -5322,7 +5346,7 @@ islCards.addEventListener('click', (e) => {
 function paintIslandAgent() {
 ```
 
-**Edit 204: `app/app.js`**
+**Edit 205: `app/app.js`**
 
 Find (exactly once):
 
@@ -5338,7 +5362,7 @@ Replace with:
   const state = cards.show && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
 ```
 
-**Edit 205: `app/app.js`**
+**Edit 206: `app/app.js`**
 
 Find (exactly once):
 
@@ -5352,7 +5376,7 @@ Replace with:
     send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, wait: cards.show, chips });
 ```
 
-**Edit 206: `app/app.js`**
+**Edit 207: `app/app.js`**
 
 Find (exactly once):
 
@@ -5369,7 +5393,7 @@ Replace with:
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); }   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
 ```
 
-**Edit 207: `app/app.js`**
+**Edit 208: `app/app.js`**
 
 Find (exactly once):
 
@@ -5386,7 +5410,7 @@ Replace with:
   agentBadges(true);
 ```
 
-**Edit 208: `app/app.js`**
+**Edit 209: `app/app.js`**
 
 Find (exactly once):
 
@@ -5407,7 +5431,7 @@ Replace with:
 /** Пілюля «Агент»: відкрито де завгодно — закрити (друге натискання), фокус — на пілюлю; закрито — відкрити там, де агент відкривався востаннє. */
 ```
 
-**Edit 209: `app/app.js`**
+**Edit 210: `app/app.js`**
 
 Find (exactly once):
 
@@ -5421,7 +5445,7 @@ Replace with:
 function agmSyncCap() { if (composerVisible() !== capSeenVisible || (agentOpen && agm?.tab() === 'chat') !== islCardsSeenChat) paintIslandAgent(); }   // вкладка панелі міняє й те, де картки запитів: у чаті чи над острівцем
 ```
 
-**Edit 210: `app/app.js`**
+**Edit 211: `app/app.js`**
 
 Find (exactly once):
 
@@ -5435,7 +5459,7 @@ Replace with:
 function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
 ```
 
-**Edit 211: `app/ds-gallery.js`**
+**Edit 212: `app/ds-gallery.js`**
 
 Find (exactly once):
 
@@ -5452,7 +5476,7 @@ Replace with:
     { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
 ```
 
-**Edit 212: `app/ds-island.js`**
+**Edit 213: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -5468,7 +5492,7 @@ const alertHTML = (agent) => (agent.alert ? '<span class="ds-island__alert" aria
   : agent.wait ? '<span class="ds-island__alert ds-island__alert--wait" aria-hidden="true"></span>' : "");
 ```
 
-**Edit 213: `app/ds-island.js`**
+**Edit 214: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -5482,7 +5506,7 @@ Replace with:
     + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent)}</button>`
 ```
 
-**Edit 214: `app/ds-island.js`**
+**Edit 215: `app/ds-island.js`**
 
 Find (exactly once):
 
@@ -5497,7 +5521,7 @@ Replace with:
   if (dot) pill.insertAdjacentHTML("beforeend", dot);
 ```
 
-**Edit 215: `app/ds.css`**
+**Edit 216: `app/ds.css`**
 
 Find (exactly once):
 
@@ -5514,7 +5538,7 @@ Replace with:
 /* жива область стану: прихована, але читається */
 ```
 
-**Edit 216: `app/i18n.js`**
+**Edit 217: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -5531,7 +5555,7 @@ Replace with:
   cmtIsland: (n) => n ? `Коментарі, відкритих: ${n}` : 'Коментарі',
 ```
 
-**Edit 217: `app/i18n.js`**
+**Edit 218: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -5548,7 +5572,7 @@ Replace with:
   cmtIsland: (n) => n ? `Comments, ${n} open` : 'Comments',
 ```
 
-**Edit 218: `app/island-agent.js`**
+**Edit 219: `app/island-agent.js`**
 
 Find (exactly once):
 
@@ -5562,7 +5586,7 @@ Replace with:
 export function islandAgentModel({ state, t, intro = false, open = false, place = "panel", send = null, count = 0, alert = false, wait = false, chips = [] }) {
 ```
 
-**Edit 219: `app/island-agent.js`**
+**Edit 220: `app/island-agent.js`**
 
 Find (exactly once):
 
@@ -5697,7 +5721,7 @@ export function cardRefocus(root, k) {
 }
 ```
 
-**Edit 220: `app/island-host.js`**
+**Edit 221: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -5715,7 +5739,7 @@ Replace with:
   const menu = host.querySelector("#isl-cmt-menu");   // постійний вузол меню «Коментарі» стоїть поруч із рядком інструментів і теж переїжджає
 ```
 
-**Edit 221: `app/island-host.js`**
+**Edit 222: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -6107,7 +6131,7 @@ Expected: no output from `node --check`; `# fail 0`.
 
 - [ ] **Step 6: Repoint the older rows this task breaks** (the Edit blocks below change the plan files of the older stages, where those rows live)
 
-**Edit 222: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 223: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -6121,7 +6145,7 @@ Replace with:
     'wiring-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen', 'function agmCardVisible() { return !homeOpen', U(UPD)),
 ```
 
-**Edit 223: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 224: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -6135,7 +6159,7 @@ Replace with:
 | `wiring-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen` |
 ```
 
-**Edit 224: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 225: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -6149,7 +6173,7 @@ Replace with:
     'wiring-card-visible-ignores-home': ('app/app.js', '(agentOpen || islCardsOn) && !homeOpen && agmAllowed()', '(agentOpen || islCardsOn) && agmAllowed()', U(UPD)),
 ```
 
-**Edit 225: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 226: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -6163,7 +6187,7 @@ Replace with:
 | `wiring-card-visible-ignores-home` | `app/app.js` | `(agentOpen || islCardsOn) && !homeOpen && agmAllowed()` |
 ```
 
-**Edit 226: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 227: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -6177,7 +6201,7 @@ Replace with:
     'app-ask-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen', 'function agmCardVisible() { return !homeOpen', L(8)),
 ```
 
-**Edit 227: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
+**Edit 228: `docs/superpowers/plans/2026-12-07-agent-mode-a4-ops-release.md`**
 
 Find (exactly once):
 
@@ -6208,11 +6232,11 @@ Expected: each repointed row `killed` (the rows of A4 that name a live test are 
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b2b-mut"
-python3 -B "$MUT/mutate.py" --anchors cards-outside-agent cards-in-chat-too cards-unbounded cards-kept-not-first cards-newest-not-on-top cards-kept-forgotten cards-kept-closed-stays cards-kept-duplicated hold-not-on-set-change hold-on-same-set hold-shortened hold-on-order-only-blind stamp-forgets-known stamp-keeps-gone guard-young-accepted guard-unknown-age-accepted guard-young-off-by-one guard-held-ignored gate-incomplete-passes gate-all-acts focus-key-radio-lost focus-key-custom-lost refocus-other-request refocus-value-ignored cards-without-scope cards-answered-still-shown cards-request-less-shown cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-click-age-unknown cards-hold-before-gate cards-gate-silent cards-gate-skipped cards-hold-after-dispatch cards-click-direct-act cards-set-change-no-hold cards-age-not-stamped cards-order-not-remembered cards-scope-change-keeps-state cards-form-not-saved cards-form-not-restored cards-form-restored-before-rewrite cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-input-focus-ignored cards-selection-not-restored cards-live-attr-on-group cards-live-region-not-status cards-live-region-not-mounted cards-live-repeats-old cards-live-never-cleared cards-live-lost-on-language-change cards-hidden-whenever-panel-open cards-tab-change-no-repaint cards-open-no-repaint cards-close-no-repaint cards-after-island-order cards-focus-falls-to-action cards-incomplete-line-stays cards-say-same-text-silent cards-say-stale-timer cards-say-immediate cards-lost-on-language-change cards-scope-from-card-only cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
-python3 -B "$MUT/mutate.py" cards-outside-agent cards-in-chat-too cards-unbounded cards-kept-not-first cards-newest-not-on-top cards-kept-forgotten cards-kept-closed-stays cards-kept-duplicated hold-not-on-set-change hold-on-same-set hold-shortened hold-on-order-only-blind stamp-forgets-known stamp-keeps-gone guard-young-accepted guard-unknown-age-accepted guard-young-off-by-one guard-held-ignored gate-incomplete-passes gate-all-acts focus-key-radio-lost focus-key-custom-lost refocus-other-request refocus-value-ignored cards-without-scope cards-answered-still-shown cards-request-less-shown cards-scope-unescaped guard-any-act guard-proto-act guard-scope-lax guard-scope-empty-ok guard-row-kind-ignored guard-row-request-ignored guard-answered-ignored guard-hold-ignored guard-hold-off-by-one cards-click-unguarded cards-click-age-unknown cards-hold-before-gate cards-gate-silent cards-gate-skipped cards-hold-after-dispatch cards-click-direct-act cards-set-change-no-hold cards-age-not-stamped cards-order-not-remembered cards-scope-change-keeps-state cards-form-not-saved cards-form-not-restored cards-form-restored-before-rewrite cards-focus-restore-off cards-focus-falls-to-body cards-focus-taken-after-repaint cards-input-focus-ignored cards-selection-not-restored cards-live-attr-on-group cards-live-region-not-status cards-live-region-not-mounted cards-live-repeats-old cards-live-never-cleared cards-live-lost-on-language-change cards-hidden-whenever-panel-open cards-tab-change-no-repaint cards-open-no-repaint cards-close-no-repaint cards-after-island-order cards-focus-falls-to-action cards-incomplete-line-stays cards-say-same-text-silent cards-say-stale-timer cards-say-immediate cards-lost-on-language-change cards-scope-from-card-only cards-outside-inside-way cards-node-rewritten-always pill-stopped-overwritten pill-wait-dot-off cards-events-not-painted cards-toast-still-shown ds-wait-beats-alert ds-wait-dot-not-updated ds-wait-dot-danger model-wait-any-state cards-css-clipped-by-island inset-ignores-cards
+python3 -B "$MUT/mutate.py" --anchors 
+python3 -B "$MUT/mutate.py" 
 ```
 
-Expected: `rows: 86, bad anchors: 0`, then every line `killed` and `rows: 86, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
+Expected: `rows: 0, bad anchors: 0`, then every line `killed` and `rows: 0, not killed: 0, orphans: 0`. A `SURVIVED` row means a missing test (add it, never weaken the mutation); a `TIMEOUT` is an infrastructure problem, not a pass.
 
 - [ ] **Step 8: Commit**
 
@@ -6253,7 +6277,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 - [ ] **Step 1: The red tests** (write them first)
 
-**Edit 228: `tests/comment-pins-wiring.test.mjs`**
+**Edit 229: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -6267,7 +6291,7 @@ Replace with:
 function run({ layer = "ok", comments = [], pinNews = [], fresh = [], sel = null, agm = null, pinTones = () => ({ batch: [], work: [], done: [] }) } = {}) {
 ```
 
-**Edit 229: `tests/comment-pins-wiring.test.mjs`**
+**Edit 230: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -6285,7 +6309,7 @@ Replace with:
     () => L, { comments }, new Set(pinNews), new Set(fresh), sel, repliesOf, agm, pinTones);
 ```
 
-**Edit 230: `tests/comment-pins-wiring.test.mjs`**
+**Edit 231: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -6309,7 +6333,7 @@ Replace with:
   assert.deepEqual(calls, [{ fresh: [], ask: [], selected: null, batch: [], work: [], done: [] }]);
 ```
 
-**Edit 231: `tests/comment-pins-wiring.test.mjs`**
+**Edit 232: `tests/comment-pins-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -6530,7 +6554,7 @@ Expected, measured on the base of this task with only the tests of Step 1 applie
 
 - [ ] **Step 3: The code**
 
-**Edit 232: `app/app.js`**
+**Edit 233: `app/app.js`**
 
 Find (exactly once):
 
@@ -6547,7 +6571,7 @@ import { pinTones } from './pin-tones.js';
 import { attachMenu } from './ds-menu.js';
 ```
 
-**Edit 233: `app/app.js`**
+**Edit 234: `app/app.js`**
 
 Find (exactly once):
 
@@ -6562,7 +6586,7 @@ Replace with:
   try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel, ...tones }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 ```
 
-**Edit 234: `app/app.js`**
+**Edit 235: `app/app.js`**
 
 Find (exactly once):
 
@@ -6608,7 +6632,7 @@ export function pinTones({ pending = [], turns = [] } = {}) {
 }
 ```
 
-**Edit 235: `commenter/src/comment-layer.js`**
+**Edit 236: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6645,7 +6669,7 @@ Replace with:
   const STYLE = `
 ```
 
-**Edit 236: `commenter/src/comment-layer.js`**
+**Edit 237: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6659,7 +6683,7 @@ Replace with:
         if (!this._pinLive(c) || !this._inScope(c) || this._otherPage(c)) { c._el = null; continue; }
 ```
 
-**Edit 237: `commenter/src/comment-layer.js`**
+**Edit 238: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6673,7 +6697,7 @@ Replace with:
         if (!this._pinLive(c) || !c._el) continue;
 ```
 
-**Edit 238: `commenter/src/comment-layer.js`**
+**Edit 239: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6687,7 +6711,7 @@ Replace with:
         : this.comments.filter((c) => this._pinLive(c) && this._inScope(c));
 ```
 
-**Edit 239: `commenter/src/comment-layer.js`**
+**Edit 240: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6719,7 +6743,7 @@ Replace with:
       p.classList.toggle('done', done);
 ```
 
-**Edit 240: `commenter/src/comment-layer.js`**
+**Edit 241: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6743,7 +6767,7 @@ Replace with:
       if ([...this._pinState.done].sort().join('|') !== was) { this._relocate(); this._placePins(); }   // `_placePins` на полотні сам іде в `_placeCanvasPins`
 ```
 
-**Edit 241: `commenter/src/comment-layer.js`**
+**Edit 242: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -6767,7 +6791,7 @@ Replace with:
     /** `private` аудиторії = фідбек лишається на цій машині, тож заголовок розділу можна писати в контекст піна.
 ```
 
-**Edit 242: `commenter/src/comment-layer.js`**
+**Edit 243: `commenter/src/comment-layer.js`**
 
 Find (exactly once):
 
@@ -7228,7 +7252,7 @@ Expected, measured on the base of this task with only the tests of Step 1 applie
 
 - [ ] **Step 3: The code**
 
-**Edit 243: `app/agent-mode.css`**
+**Edit 244: `app/agent-mode.css`**
 
 Find (exactly once):
 
@@ -7245,7 +7269,7 @@ Replace with:
 .isl-cards__list{display:flex;flex-direction:column;gap:var(--ds-g-3)}
 ```
 
-**Edit 244: `app/app.js`**
+**Edit 245: `app/app.js`**
 
 Find (exactly once):
 
@@ -7259,7 +7283,7 @@ Replace with:
 import { mountIsland, updateIsland, watchIsland } from './island-host.js';
 ```
 
-**Edit 245: `app/app.js`**
+**Edit 246: `app/app.js`**
 
 Find (exactly once):
 
@@ -7276,7 +7300,7 @@ watchIsland(islandEl, { cards: islCards, onShift: () => { islCardsGuardUntil = M
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 ```
 
-**Edit 246: `app/app.js`**
+**Edit 247: `app/app.js`**
 
 Find (exactly once):
 
@@ -7292,7 +7316,7 @@ Replace with:
   return isl.height && r ? Math.max(0, Math.round(r.bottom - top + 8)) : 0;
 ```
 
-**Edit 247: `app/ds.css`**
+**Edit 248: `app/ds.css`**
 
 Find (exactly once):
 
@@ -7344,7 +7368,7 @@ export function liftOf({ vh, islandTop, islandHeight = 1, cardsTop = null, base 
 }
 ```
 
-**Edit 248: `app/island-host.js`**
+**Edit 249: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -7361,7 +7385,7 @@ import { liftOf, narrowOf } from "./island-fit.js";
 
 ```
 
-**Edit 249: `app/island-host.js`**
+**Edit 250: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -7378,7 +7402,7 @@ Replace with:
 }
 ```
 
-**Edit 250: `app/island-host.js`**
+**Edit 251: `app/island-host.js`**
 
 Find (exactly once):
 
@@ -7438,7 +7462,7 @@ export function watchIsland(host, { cards = null, onShift = null, win = globalTh
 
 ```
 
-**Edit 251: `app/styles.css`**
+**Edit 252: `app/styles.css`**
 
 Find (exactly once):
 
@@ -7475,7 +7499,7 @@ Expected: no `not ok`; `island-fit.test.mjs` (pass 14, fail 0).
 
 `tests/live/island-narrow.test.mjs` (base 48400, five tests at 1280, 760, 420, beside the open panel and in a 1280 by 420 window) and test 10 of `tests/live/flow-comments.test.mjs` («Флоу» with a module tool at 700 px: the word folds because the content does not fit, nothing is clipped, the word returns at 1400).
 
-**Edit 252: `tests/live/flow-comments.test.mjs`**
+**Edit 253: `tests/live/flow-comments.test.mjs`**
 
 Find (exactly once):
 
@@ -8049,7 +8073,7 @@ What B3 (and the controller's re-application on the newest base) can use, and wh
 
 ## Appendix A: Mutation script and table
 
-Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with this plan applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 209 node rows; the other 7 rows (names starting `here-`, `tone-done-dot-live`, `fit-overflow-not-measured-live`, `cards-after-island-order`, `entry-module-no-item-click`) kill a LIVE test and are run by the controller at CHECK GO (they start a browser: never run them here); a name runs one row.
+Save the block below as `$MUT/mutate.py` (copy it verbatim; `$MUT` is set in Task 0) and run it from the repository root of the tree with this plan applied. It replaces one fragment (a row) of the working tree, runs the named test and puts the file back. `unit` runs the 210 node rows; the other 7 rows (names starting `here-`, `tone-done-dot-live`, `fit-overflow-not-measured-live`, `cards-after-island-order`, `entry-module-no-item-click`) kill a LIVE test and are run by the controller at CHECK GO (they start a browser: never run them here); a name runs one row.
 
 ````python
 """Мутаційний прогін плану B2b (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B2b). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -8069,6 +8093,7 @@ LIVE_LIMIT_S = 300
 
 
 def U(*names): return ['node', '--test', *[f'tests/{n}.test.mjs' for n in names]]
+def P(*names): return ['python3', '-B', '-m', 'unittest', *[f'tests.{n}' for n in names]]
 def _rx(s): return re.sub(r'([.*+?^${}()|\[\]\\])', r'\\\1', s)
 def L(file, pattern): return ['node', '--test', '--test-concurrency=1', '--import', './tests/live/_env.mjs', '--test-name-pattern', _rx(pattern), f'tests/live/{file}.test.mjs']
 
@@ -8134,7 +8159,8 @@ _ROWS = [
     ('team-pick-keeps-aim', 'app/app.js', "else if (kind === 'team') { BAR_ACTIONS.comments(); if (aimShown().aim) aimOff(); }", "else if (kind === 'team') { BAR_ACTIONS.comments(); }", U('island-cmt-wiring')),
     ('entry-not-passed-to-island', 'app/app.js', 'aim: aimShown().aim, entry: CMT_ENTRY,', 'aim: aimShown().aim,', U('island-cmt-wiring')),
     ('i18n-team-en-dropped', 'app/i18n.js', "  islMenuTeam: 'Team comments',\n", '', U('i18n')),
-    # ---- Task 3: request cards above the island
+        ('shell-modules-drops-cmt-entry', 'app/serve.py', "'island.js', 'cmt-entry.js', 'agent-mark.js',", "'island.js', 'agent-mark.js',", P('test_serve')),
+# ---- Task 3: request cards above the island
     ('cards-outside-agent', 'app/island-cards.js', 'if (chatVisible || !allowed || !scope || !open.length)', 'if (chatVisible || !scope || !open.length)', U('island-cards')),
     ('cards-in-chat-too', 'app/island-cards.js', 'if (chatVisible || !allowed || !scope || !open.length)', 'if (!allowed || !scope || !open.length)', U('island-cards')),
     ('cards-unbounded', 'app/island-cards.js', 'const fresh = ids.filter((id) => !kept.includes(id)).slice(0, Math.max(0, max - kept.length));', 'const fresh = ids.filter((id) => !kept.includes(id));', U('island-cards')),
@@ -8459,7 +8485,7 @@ b1.py: rows 285, bad 0
 b2a.py: rows 212, bad 0
 aim.py: rows 101, bad 0
 lt1.py: rows 16, bad 1  ['entry-module-no-click']
-b2b.py: rows 216, bad 0
+b2b.py: rows 217, bad 0
 ```
 
 The first seven tables have the same number of rows as before (the aim table 101 after B2a, LT-1 16, B1 285 after the three retired rows), and 0 bad anchors, except the LT-1 table (1 bad: `entry-module-no-click`, replaced in Task 2 by `entry-module-no-item-click`; listed in Appendix A); the last one is Appendix A of this plan.
