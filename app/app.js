@@ -49,7 +49,7 @@ import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
 import { LOGIN_CMD, composerLabels, errorLineHTML, errorText } from './agent-views.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
-import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, islandCards, printsOf, scopeOf, stampShown } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
 import { pinTones } from './pin-tones.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
@@ -1442,7 +1442,7 @@ islCards.id = 'isl-cards'; islCards.className = 'isl-cards';
 const islCardsLive = document.createElement('div');
 islCardsLive.id = 'isl-cards-live'; islCardsLive.className = 'ds-island__live'; islCardsLive.setAttribute('role', 'status');
 islandEl.append(islCardsLive);
-let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsPrints = new Map(), islCardsScope = '', islCardsSaid = new Set();
+let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsPrints = new Map(), islCardsKept = null, islCardsScope = '', islCardsSaid = new Set();
 watchIsland(islandEl, { cards: islCards, onShift: () => { islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS); } });   // B2b, Task 5: `data-narrow`, `--island-lift`, `--island-top-h` — за справжніми розмірами острівця й карток
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 const cmtMenu = createCmtMenu({ doc: document, mount: (el) => islTools.after(el),
@@ -1588,7 +1588,7 @@ function paintIslandCards() {
   const inside = !!agm && !homeOpen && agmAllowed() && agm.way() === 'inside';
   const scope = inside ? scopeOf({ task: currentTaskId, chat: agm.state.chatId }) : '';
   const scopeChanged = scope !== islCardsScope;   // F-5: форма й фокус старих карток в нові не переходять (id `r1` є в кожному чаті)
-  if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
+  if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); islCardsKept = null; }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
   const chatVisible = agentOpen && agm?.tab() === 'chat';
   islCardsSeenChat = chatVisible;   // картки в чаті, коли чат на екрані (як `composerVisibleOf`): на інших вкладках панелі їх над острівцем видно
   const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], chatVisible, allowed: inside, scope, prev: islCardsIds });
@@ -1597,12 +1597,16 @@ function paintIslandCards() {
   islCardsGuardUntil = holdAfter({ prev: islCardsIds, ids: model.ids, at: now, until: islCardsGuardUntil, changed });   // будь-яка зміна набору — утримання для всіх карток
   islCardsAt = stampShown(islCardsAt, model.ids, now, changed);
   islCardsIds = model.ids;
+  const prevPrints = islCardsPrints;
   islCardsPrints = printsOf(model.rows);
   const html = cardsHTML(model, t('islCardsLabel'));
   if (html !== islCardsHtml) {
     islCardsHtml = html;
     const here = scopeChanged ? {} : snapshotAsks(islCards);          // недообрана форма питання переживає перемальовку (як у чаті); у новій області старої нема
-    const picked = here;
+    const had = Object.keys(here).length > 0;
+    if (!html && had && !scopeChanged && inside && openAsks(agm.state.chat).length) islCardsKept = { picked: here, prints: prevPrints };   // F-7: картки сховались (панель, вкладка), запити ще відкриті — форма лежить до їх повернення
+    const picked = html && !had && islCardsKept ? pickedStillValid({ picked: islCardsKept.picked, prints: islCardsKept.prints, now: islCardsPrints }) : here;
+    if (html) islCardsKept = null;
     const fk = scopeChanged ? null : cardFocusKey(document.activeElement, islCards);      // фокус на кнопці, полі чи радіо картки не має впасти на body; зі старої області — на пілюлю
     const focusLeft = scopeChanged && islCards.contains(document.activeElement);
     islCards.innerHTML = html;

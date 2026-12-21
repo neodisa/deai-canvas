@@ -12,6 +12,7 @@
  *  10 картка відповіла в іншому вікні: та, що заїхала на її місце, клік у межах утримання відхиляє
  *  11 нова картка приходить під нерухомий курсор (подія потоку з гачка): клік у межах утримання відхилено, потім проходить
  *  12 картки зсунулись без зміни набору (Esc закрив композер під курсором): клік у межах утримання відхилено
+ *  13 півзаповнена форма питання переживає відкриття панелі й закриття (F-7): картки повертаються з тим самим вибором
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -343,6 +344,21 @@ test("12: картки зсунулись без зміни набору (Esc з
   await btn.click();
   await page.waitForFunction((sel) => !document.querySelector(sel), `${CARDS} .agc-card`, { timeout: 15000 });
   assert.equal(log.length, 1);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("13: F-7 — півзаповнена форма питання переживає відкриття панелі й закриття: картки повертаються з тим самим вибором", async (t) => {
+  const { page } = await permOnIsland(t, PORT_BASE, "ask");
+  await page.locator(`${ASKC} input[type="radio"]`).first().check();
+  assert.equal(await page.locator(`${ASKC} input[type="radio"]:checked`).count(), 1);
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));   // пілюля відкриває панель, а не композер
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(`${P}:not([hidden])`);
+  await page.waitForFunction((sel) => !document.querySelector(sel), `${CARDS} .agc-card`, { timeout: 5000 });   // чат на екрані: картки над острівцем зникли
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(P, { state: "hidden" });
+  await page.locator(ASKC).first().waitFor({ timeout: 5000 });
+  assert.equal(await page.locator(`${ASKC} input[type="radio"]:checked`).count(), 1, "вибір повернувся разом із картками");
   assert.deepEqual(page.__errors, []);
 });
 
