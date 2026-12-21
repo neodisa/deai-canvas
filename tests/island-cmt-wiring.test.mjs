@@ -96,7 +96,8 @@ test("F-1: фокус клавіатури на тригері меню не п�
 test("F-3: вибір режиму при вимкненому прицілі вмикає приціл ТИМ САМИМ шляхом, що C (`toggleAim`: проход і інспектор зупинено, адресат за правилом C), потім ставить режим; при ввімкненому — приціл не перемикає", () => {
   const m = /\n  cmtmode: \(m\) => \{([\s\S]*?)\n  \},/.exec(src);
   assert.ok(m, "BAR_ACTIONS.cmtmode");
-  assert.match(m[1], /if \(!cmtAim\) toggleAim\(\);/, "лише коли приціл вимкнено, і тим самим входом, що C");
+  assert.match(m[1], /if \(!\(L\.commentMode \?\? cmtAim\)\) toggleAim\(\);/, "лише коли приціл вимкнено, і тим самим входом, що C; рішення — за ПРАВДОЮ шару (`L.commentMode`, її читає й `toggleAim`), дзеркало `cmtAim` — лише коли шар її не віддає (F-16: подія `mode` приходить через postMessage, тож дзеркало може відставати)");
+  assert.doesNotMatch(m[1], /if \(!cmtAim\)/, "дзеркало саме не вирішує");
   assert.equal((m[1].match(/toggleAim\(/g) ?? []).length, 1);
   assert.ok(m[1].indexOf("toggleAim()") < m[1].indexOf("L.setMode(m)"), "приціл — ДО режиму: `setMode` сам озброїв би шар повз оболонку");
 });
