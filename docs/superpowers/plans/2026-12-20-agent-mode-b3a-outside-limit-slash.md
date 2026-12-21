@@ -2839,7 +2839,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - In `app.js`: a `slashEl` node placed IN the flow before the field (not above it: the section over the island clips anything laid over it), synced on `input` and `focusin`, closed on `focusout`; while it is open the field carries `aria-autocomplete`, `aria-controls` and `aria-activedescendant` (no role on the `<textarea>`) and they are taken off when it closes. The keys are one capture-phase listener on the composer registered BEFORE the Esc handler of B2a. **Esc:** the menu's listener calls `preventDefault` and `stopImmediatePropagation` (both listeners are capture listeners on the same node, so `stopPropagation` alone would not stop the second one), and the first line of the Esc listener of B2a is `if (e.defaultPrevented) return;`, so a prevented Esc never closes the section. The mouse picks on `mousedown` (the field keeps focus). The field node is never repainted by this code; the pick sets the value and dispatches `input` so the draft goes to the controller as typing does.
 - The commands are `chat.commands`, filtered by `COMMANDS_ALLOWED` on the server. Nothing here names a command (rule 8): descriptions come through the hint keys of `COMMAND_HINTS` (`slashDescribed`, `HINT_KEYS`).
 - **The server half.** `Normaliser.tell_commands` emits `{'type': 'commands', 'commands': [{name, description: '', hint}]}` once (`_cmds_told`); the hub calls it in `open_chat` and in `_open`, right after `_replay` (the `config` event does not tell it: a new chat emits none before its first send). Hub-level tests (`OpeningCommands` in `tests/test_agent_hub.py`): a new chat opened without any `config` has exactly one `commands` event; a second attach adds none; a resumed chat keeps `history` first and gets the list once after the replayed events; the send path tells it before the first `config`; the real `system/init` line replaces it (the intersection with `COMMANDS_ALLOWED`) and marks the list told. One source of names (`COMMANDS_ALLOWED`) and of hint keys (`COMMAND_HINTS`), a test that both have the same keys. `agent-chat-model` keeps `hint` on each stored command (a non-string is `""`).
-- **The route and the client seed (R3-1).** A brand-new task has no chat, no stream and no ring until its first send (`ensureStream` needs a `chatId`, `reopenIfClosed` a `sessionId`, `ensureChat` creates the chat lazily), so the hub event never reaches its first «/». `GET chats` therefore answers `{chats, current, way, commands}` with `agent_events.opening_commands()` (the same list the hub tells); `load()` and `reloadChats()` keep it in `st.openCmds` and `seedOpening()` fills the chat's list from it when that list is empty, also after a new `st.chat` (chat switch, lost chat) and after a `reset` event; a real `init` replaces it. Tests: `test_agent_routes` (the answer carries the list for a task with no chat), `agent-mode` (seed, `init` replaces it, a new chat and a `reset` keep it, no list in the answer means an empty list).
+- **The route and the client seed (R3-1).** A brand-new task has no chat, no stream and no ring until its first send (`ensureStream` needs a `chatId`, `reopenIfClosed` a `sessionId`, `ensureChat` creates the chat lazily), so the hub event never reaches its first «/». `GET chats` therefore answers `{chats, current, way, commands}` with `agent_events.opening_commands()` (the same list the hub tells); `load()` and `reloadChats()` keep it in `st.openCmds` and `seedOpening()` fills the chat's list from it when that list is empty, also after a new `st.chat` (chat switch, lost chat) and after a `reset` event; a real `init` replaces it and, per chat (`realCmds`, by chat id), is never refilled from the seed, even when the intersection is empty; the hub's own opening event carries `opening: true` so the client does not take it for an `init`. Tests: `test_agent_routes` (the answer carries the list for a task with no chat), `agent-mode` (seed, `init` replaces it, a new chat and a `reset` keep it, no list in the answer means an empty list; R4-2: after a real `init`, `reloadChats` and `reset` leave even an empty list empty, while the hub's `opening` event does not count as an `init`).
 - Changed tests, on purpose: `agent-chat-model` (the stored commands carry `hint`), `agent-island-wiring` (the pin of the section's Esc listener, which now begins with the prevented-event guard) and, in `tests/test_agent_events.py`, the `init` test (now with the hint keys) and, in `tests/test_agent_hub.py`, the three `Persistence` tests named in the shared list above (the second one is renamed `test_a_journal_whose_last_turn_ended_or_that_has_no_turn_is_replayed_as_it_is`: it asserts what the ring and the journal hold, not that nothing is added).
 
 - [ ] **Step 1: The red tests** (write them first; 2 new files, 13 edits of older tests)
@@ -2950,7 +2950,7 @@ Replace with:
 
 /* B3a (R3-1): свіжа задача не має чату, потоку й кільця, тож перелік для меню «/» іде у відповіді `chats`; власна подія `commands` (справжній `init`) його заміняє. */
 const OPEN_CMDS = [{ name: "compact", description: "", hint: "shrink" }, { name: "context", description: "", hint: "usage" }];
-test("перелік команд для меню «/» береться з відповіді `chats`, поки чату й потоку нема; `init` його заміняє; новий чат і `reset` його не гублять", async () => {
+test("перелік команд для меню «/» береться з відповіді `chats`, поки чату й потоку нема; `init` його заміняє; новий чат його не губить", async () => {
   const f = fake({ way: "inside", current: null, commands: OPEN_CMDS });
   const c = mk(f);
   await c.init();
@@ -2966,11 +2966,27 @@ test("перелік команд для меню «/» береться з ві
   await tick(); await tick();
   assert.deepEqual(d.state.chat.commands.map((x) => x.name), ["context"], "перечитання чатів не стирає перелік, який прислав чат");
   g.emit({ type: "reset", head: 1, last: 1 });
-  assert.deepEqual(d.state.chat.commands.map((x) => x.name), ["compact", "context"], "після `reset` перелік повертається з відкривального");
+  assert.deepEqual(d.state.chat.commands, [], "після `reset` засів не повертається: справжній `init` цього чату вже був (перелік прийде з кільця)");
   const h = fake({ way: "inside", current: null });
   const e = mk(h);
   await e.init();
   assert.deepEqual(e.state.chat.commands, [], "без переліку в відповіді — порожньо, нічого не вигадуємо");
+});
+
+test("R4-2: після справжнього `init` перелік чату не засівається знову, навіть порожній перетин; відкривальна подія хабу (`opening`) остаточною не вважається", async () => {
+  const f = fake({ way: "inside", current: "c1", commands: OPEN_CMDS });
+  const c = mk(f);
+  await c.init();
+  f.emit({ type: "commands", commands: OPEN_CMDS, opening: true });
+  f.emit({ type: "reset", head: 1, last: 1 });
+  assert.deepEqual(c.state.chat.commands.map((x) => x.name), ["compact", "context"], "відкривальна подія хабу не робить перелік остаточним: `reset` його повертає");
+  f.emit({ type: "commands", commands: [] });                      // справжній `init`: у CLI немає жодної з трьох
+  assert.deepEqual(c.state.chat.commands, []);
+  f.emit({ type: "history", phase: "reload" });                    // `reloadChats`
+  await tick(); await tick();
+  assert.deepEqual(c.state.chat.commands, [], "перечитання чатів не засіває порожній перелік");
+  f.emit({ type: "reset", head: 2, last: 2 });
+  assert.deepEqual(c.state.chat.commands, [], "`reset` теж");
 });
 
 ```
@@ -3131,7 +3147,7 @@ Replace with:
         self.assertTrue(n.tell_commands())
         self.assertFalse(n.tell_commands())
         cmds = [e for e in out if e['type'] == 'commands']
-        self.assertEqual(cmds, [{'type': 'commands', 'commands': [{'name': c, 'description': '', 'hint': ev.COMMAND_HINTS[c]} for c in ev.COMMANDS_ALLOWED]}])
+        self.assertEqual(cmds, [{'type': 'commands', 'commands': [{'name': c, 'description': '', 'hint': ev.COMMAND_HINTS[c]} for c in ev.COMMANDS_ALLOWED], 'opening': True}])
 
     def test_every_allowed_command_has_a_hint_key_and_nothing_else_does(self):
         self.assertEqual(set(ev.COMMAND_HINTS), set(ev.COMMANDS_ALLOWED), 'підказка — рівно до кожної дозволеної команди')
@@ -3339,7 +3355,7 @@ node --test tests/slash-menu.test.mjs tests/agent-chat-model.test.mjs tests/agen
 env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_hub tests.test_agent_routes
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 164, pass 160, fail 4 / python: 284 tests, FAILED (failures=7, errors=4). The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on the base with only Step 1 applied): node: tests 165, pass 160, fail 5 / python: 284 tests, FAILED (failures=7, errors=4). The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (1 new file, 22 edits)
 
@@ -3399,7 +3415,7 @@ Replace with:
 
 ```
   const st = {
-    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
+    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
     tab: "chat", counts: {}, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
 ```
 
@@ -3416,8 +3432,8 @@ Replace with:
 
 ```
   let disposed = false;
-  /** B3a: порожній перелік команд чату береться з відповіді `chats` (власний перелік чату — подія `commands`, `init` — його замінює). */
-  const seedOpening = () => { if (!st.chat.commands.length && st.openCmds.length) applyEvent(st.chat, { type: "commands", commands: st.openCmds }); };
+  /** B3a: порожній перелік команд чату береться з відповіді `chats`. Подія `commands` від справжнього `init` (без позначки `opening`) його замінює, і відтоді цей чат більше не засівається, навіть коли перетин порожній (`realCmds`, за id чату). */
+  const seedOpening = () => { if (!st.chat.commands.length && st.openCmds.length && !st.realCmds.has(st.chatId)) applyEvent(st.chat, { type: "commands", commands: st.openCmds }); };
   let flying = "";   // текст ЦІЄЇ відправки в дорозі (контролер шле одну за раз; відправки знятого контролера тієї ж задачі — не його)
 ```
 
@@ -3498,6 +3514,7 @@ Replace with:
 Find (exactly once):
 
 ```
+      }
       applyEvent(st.chat, ev);
       if (ev.type === "state" && ev.local === true) closeStream();     // потік здався після всіх спроб: `st.stop` більше не «живий», відправка відкриє його наново
 ```
@@ -3505,6 +3522,8 @@ Find (exactly once):
 Replace with:
 
 ```
+      }
+      if (ev.type === "commands" && ev.opening !== true) st.realCmds.add(st.chatId);   // перелік від `init`, не відкривальний хабу
       applyEvent(st.chat, ev);
       if (ev.type === "reset") seedOpening();                       // `reset` скидає чат: перелік команд лишається
       if (ev.type === "state" && ev.local === true) closeStream();     // потік здався після всіх спроб: `st.stop` більше не «живий», відправка відкриє його наново
@@ -3616,7 +3635,7 @@ Replace with:
             if self._cmds_told:
                 return False
             self._cmds_told = True
-            self._emit({'type': 'commands', 'commands': opening_commands()})
+            self._emit({'type': 'commands', 'commands': opening_commands(), 'opening': True})     # `opening`: це не перелік від `init` — клієнт не вважає його остаточним
             return True
 
     def _emit_config(self):
@@ -3882,13 +3901,13 @@ node --test tests/slash-menu.test.mjs tests/agent-chat-model.test.mjs tests/agen
 env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_hub tests.test_agent_journal tests.test_agent_runner tests.test_agent_routes tests.test_serve
 ```
 
-Expected (measured with the whole task applied): node: tests 257, pass 257, fail 0 / python: 937 tests, OK (skipped=1); the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 258, pass 258, fail 0 / python: 937 tests, OK (skipped=1); the other files of the command: `# fail 0`.
 
-- [ ] **Step 5: Mutation rows of this task (40) and commit**
+- [ ] **Step 5: Mutation rows of this task (43) and commit**
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b3a-mut"
-python3 -B "$MUT/b3a-mutate.py" cmd-init-not-marked cmd-hint-dropped cmd-hint-key-duplicate cmd-list-widened cmd-chat-model-hint sl-not-at-start sl-after-space sl-case-sensitive sl-contains-not-prefix sl-name-unchecked sl-dupes sl-no-cap sl-caret-ignored sl-step-no-wrap sl-insert-no-space sl-desc-always sl-name-unescaped sl-all-selected sl-pick-sends sl-esc-not-first sl-esc-stop-only sl-esc-section-no-guard sl-combobox-role-back sl-describe-bypassed sl-hint-own-description-lost sl-hint-key-inherited sl-bubble-phase sl-click-not-mousedown sl-aria-left-behind sl-shows-without-focus cmd-open-list-dropped cmd-open-list-before-replay cmd-open-list-repeats cmd-open-list-on-config cmd-send-path-dropped cmd-route-no-commands cmd-seed-in-load-dropped cmd-seed-after-new-chat-dropped cmd-seed-after-reset-dropped cmd-seed-needs-empty-chat-list
+python3 -B "$MUT/b3a-mutate.py" cmd-init-not-marked cmd-hint-dropped cmd-hint-key-duplicate cmd-list-widened cmd-chat-model-hint sl-not-at-start sl-after-space sl-case-sensitive sl-contains-not-prefix sl-name-unchecked sl-dupes sl-no-cap sl-caret-ignored sl-step-no-wrap sl-insert-no-space sl-desc-always sl-name-unescaped sl-all-selected sl-pick-sends sl-esc-not-first sl-esc-stop-only sl-esc-section-no-guard sl-combobox-role-back sl-describe-bypassed sl-hint-own-description-lost sl-hint-key-inherited sl-bubble-phase sl-click-not-mousedown sl-aria-left-behind sl-shows-without-focus cmd-open-list-dropped cmd-open-list-before-replay cmd-open-list-repeats cmd-open-list-on-config cmd-send-path-dropped cmd-route-no-commands cmd-seed-in-load-dropped cmd-seed-after-new-chat-dropped cmd-seed-after-reset-dropped cmd-seed-ignores-real-flag cmd-real-init-not-flagged cmd-opening-event-counts-as-real cmd-hub-opening-flag-dropped
 ```
 
 Expected: every row `killed`, none `SURVIVED`.
@@ -4469,7 +4488,7 @@ Moved to B3b, not done here: the **pick element** tool itself (the icon `pick` i
 
 ## Appendix A: The mutation script (outside the repo: `$MUT/b3a-mutate.py`)
 
-One fragment of one file is replaced, one named test file is run, and the row must be red. The anchors are checked first (`--anchors`, no test runs), then the unit rows (`unit`) or the named ones. Run from the root of the tree with the plan applied. The rows with the prefix `lv` run the live file and are run one at a time at the gate (the rows are 151 in all, 9 of them live). The unit rows are the others.
+One fragment of one file is replaced, one named test file is run, and the row must be red. The anchors are checked first (`--anchors`, no test runs), then the unit rows (`unit`) or the named ones. Run from the root of the tree with the plan applied. The rows with the prefix `lv` run the live file and are run one at a time at the gate (the rows are 154 in all, 9 of them live). The unit rows are the others.
 
 ````python
 """Мутаційний прогін плану B3a (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B3a). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -4636,7 +4655,7 @@ _ROWS = [
     ('lv6-pick-sends', 'app/app.js', "  slashClose();\n  ta.dispatchEvent(new Event('input', { bubbles: true }));", "  slashClose();\n  ta.dispatchEvent(new Event('input', { bubbles: true }));\n  agm.act('send');", L('agent-outside', '6:')),
     ('cmd-open-list-dropped', 'app/agent_hub.py', "        e.norm.tell_commands()                        # B3a: перелік команд для меню «/» — після `_replay` (кільце з подією не відтворюється)\n", "", P('test_agent_hub')),
     ('cmd-open-list-before-replay', 'app/agent_hub.py', "        self._replay(e)\n        e.norm.tell_commands()", "        e.norm.tell_commands()\n        self._replay(e)", P('test_agent_hub')),
-    ('cmd-open-list-repeats', 'app/agent_events.py', "            if self._cmds_told:\n                return False\n            self._cmds_told = True\n            self._emit({'type': 'commands', 'commands': opening_commands()})", "            self._cmds_told = True\n            self._emit({'type': 'commands', 'commands': opening_commands()})", P('test_agent_events', 'test_agent_hub')),
+    ('cmd-open-list-repeats', 'app/agent_events.py', "            if self._cmds_told:\n                return False\n            self._cmds_told = True\n            self._emit({'type': 'commands', 'commands': opening_commands(), 'opening': True})", "            self._cmds_told = True\n            self._emit({'type': 'commands', 'commands': opening_commands(), 'opening': True})", P('test_agent_events', 'test_agent_hub')),
     ('cmd-open-list-on-config', 'app/agent_events.py', "            self._emit_config()\n        elif kind == 'turn_end':", "            self.tell_commands()\n            self._emit_config()\n        elif kind == 'turn_end':", P('test_agent_events')),
     ('cmd-send-path-dropped', 'app/agent_hub.py', "                e.norm.tell_commands()                       # B3a: після `_replay`, див. `open_chat`\n", "", P('test_agent_hub')),
     ('own-focus-at-null-keeps', 'app/app.js', "if (!at) { outShown = false; outFocusSel = null; return; }", "if (!at) { outShown = false; return; }", U('own-card')),
@@ -4651,9 +4670,12 @@ _ROWS = [
     ('cmd-seed-in-load-dropped', 'app/agent-mode.js', "    seedOpening();\n    st.batch =", "    st.batch =", U('agent-mode')),
     ('cmd-seed-after-new-chat-dropped', 'app/agent-mode.js', "st.chat = newChat(); seedOpening();\n      if (fresh)", "st.chat = newChat();\n      if (fresh)", U('agent-mode')),
     ('cmd-seed-after-reset-dropped', 'app/agent-mode.js', "      if (ev.type === \"reset\") seedOpening();", "", U('agent-mode')),
-    ('cmd-seed-needs-empty-chat-list', 'app/agent-mode.js', "if (!st.chat.commands.length && st.openCmds.length)", "if (st.openCmds.length)", U('agent-mode')),
     ('lv6b-no-opening-list', 'app/agent-mode.js', "    st.chats = arr(c.chats);\n    st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема\n    seedOpening();\n    st.batch =", "    st.chats = arr(c.chats);\n    st.batch =", L('agent-outside', '6б:')),
     ('lv7-watcher-dead', 'tests/live/agent-outside.test.mjs', '/\\/api\\/agent\\/(send|queue|batch|cancel|answer|permission|config)\\b/.test(r.url())', '/\\/api\\/agent-never\\b/.test(r.url())', L('agent-outside', '7:')),
+    ('cmd-seed-ignores-real-flag', 'app/agent-mode.js', " && !st.realCmds.has(st.chatId)) applyEvent", ") applyEvent", U('agent-mode')),
+    ('cmd-real-init-not-flagged', 'app/agent-mode.js', "ev.opening !== true) st.realCmds.add(st.chatId);", "ev.opening !== true) st.realCmds.add(null);", U('agent-mode')),
+    ('cmd-opening-event-counts-as-real', 'app/agent-mode.js', 'if (ev.type === "commands" && ev.opening !== true)', 'if (ev.type === "commands")', U('agent-mode')),
+    ('cmd-hub-opening-flag-dropped', 'app/agent_events.py', "'commands': opening_commands(), 'opening': True})", "'commands': opening_commands()})", P('test_agent_events')),
 ]
 
 MUTATIONS = {n: (f, o, nw, c) for n, f, o, nw, c in _ROWS}
@@ -4778,9 +4800,9 @@ python3 -B "$MUT/b3a-mutate.py" --anchors
 python3 -B "$MUT/b3a-mutate.py" unit
 ```
 
-Expected: `rows: 151, bad anchors: 0`; then every unit row `killed`, `not killed: 0`, `orphans: 0` (151 − 9 = 142 unit rows). The live rows are run at the gate, one at a time, by name: `python3 -B "$MUT/b3a-mutate.py" lv1-place-not-offered` and so on.
+Expected: `rows: 154, bad anchors: 0`; then every unit row `killed`, `not killed: 0`, `orphans: 0` (154 − 9 = 145 unit rows). The live rows are run at the gate, one at a time, by name: `python3 -B "$MUT/b3a-mutate.py" lv1-place-not-offered` and so on.
 
-**The older tables.** The tables of A3, A4, A5, B1, B2a, B2b, the aim fix and LT-1 are kept by the controller outside the repository. This plan was applied to a fresh export of the base with B2a and B2b, and every table was anchor-checked on it; twelve unit rows lost their anchor (two of B1, ten of B2a); a twelfth, `live-error-note-not-painted`, is a live row and is repointed the same way. They are repointed below, not deleted: the repointed rows were run and are all `killed`. A3 (306 rows), A5 (236), B2b (216), the aim fix (101) and A4 (158) have `bad anchors: 0`. LT-1 shows its one bad anchor (`entry-module-no-click`) on the base too, before this plan; B2b repoints it. No older row became redundant: the unit rows of A3, A4, B1 and B2a that run the tests this plan changed (190 rows) were run on the applied tree and all are `killed`, apart from the nine below, which were `BAD-ANCHOR`.
+**The older tables.** The tables of A3, A4, A5, B1, B2a, B2b, the aim fix and LT-1 are kept by the controller outside the repository. This plan was applied to a fresh export of the base with B2a and B2b, and every table was anchor-checked on it; thirteen unit rows lost their anchor (two of B1, ten of B2a, one of A3); a twelfth, `live-error-note-not-painted`, is a live row and is repointed the same way. They are repointed below, not deleted: the repointed rows were run and are all `killed`. A3 (306 rows), A5 (236), B2b (216), the aim fix (101) and A4 (158) have `bad anchors: 0`. LT-1 shows its one bad anchor (`entry-module-no-click`) on the base too, before this plan; B2b repoints it. No older row became redundant: the unit rows of A3, A4, B1 and B2a that run the tests this plan changed (190 rows) were run on the applied tree and all are `killed`, apart from the nine below, which were `BAD-ANCHOR`.
 
 | Table | Row | Old fragment (now gone) | New fragment |
 |---|---|---|---|
@@ -4794,6 +4816,7 @@ Expected: `rows: 151, bad anchors: 0`; then every unit row `killed`, `not killed
 | B2a | `cap-not-wired` | `send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open` | `send: cap, count: out.count, countKey: out.key` → `count: out.count` |
 | B2a | `pill-count-badge-not-tally` | `label: t("islCountWaiting", n)` in `island-agent.js` | `label: t(countKey === "islCountOutside" ? "islCountOutside" : "islCountWaiting", n)` → `out.count = { text: n, tone: "neutral" }` (test `island-agent`) |
 | B2a | `open-island-keeps-panel` | `islandCmpOpen = true;` followed by `if (agentOpen) closeAgent();` | the same two lines with the focus request between them → the `if (agentOpen) closeAgent();` line removed (test `agent-island-wiring`) |
+| A3 | `mode-chat-delete-keeps-stream` | `closeStream(); st.chatId = null; st.chat = newChat();` as the end of the `chat-delete` case in `agent-mode.js` | the same line followed by ` seedOpening();` → `closeStream(); ` dropped (test `agent-mode`) |
 | B2a | `top-before-agent` | `paintIslandTop();` as the last call of `paintIslandAgent` | `paintIslandTop();` followed by `outFocusNow();` → the `paintIslandTop();` line removed |
 | B2a | `live-error-note-not-painted` (live, not run here) | `note: error ? composerNoteHTML({ text: errorText(error), tone: "warn", alert: true }) : "",` | `note: noteHTML(error, limitNote({ rate, now, t: tr })),` → `note: "",` (live test 11 of `agent-island-composer`) |
 
