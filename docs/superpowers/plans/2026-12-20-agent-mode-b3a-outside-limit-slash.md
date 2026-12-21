@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`b869253d` with plans B2a and B2b applied; the code of B2a and B2b is built by their own plans, this plan needs only their text, see Task 0) and every red and green number below was measured on that tree. After fix round 1 the plan was re-applied to a fresh export, the whole node suite and the unit mutation rows were run on it (numbers in the controller's report); nothing was run in a browser, the live rows were not run, and the real agent was never started. Before the work starts: Task 0, then the gate at the end of Task 8 (the live file, the hand checks and the reviewer's verdict on Task 3).
+> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`b869253d` with plans B2a and B2b applied; the code of B2a and B2b is built by their own plans, this plan needs only their text, see Task 0) and every red and green number below was measured on that tree. After fix rounds 1 and 2 (the base of round 2: B2a `5b4a503b` and B2b round 5b `2a90e3b8`) the plan was re-applied to a fresh export, the whole node suite and the unit mutation rows were run on it (numbers in the controller's report); nothing was run in a browser, the live rows were not run, and the real agent was never started. Before the work starts: Task 0, then the gate at the end of Task 8 (the live file, the hand checks and the reviewer's verdict on Task 3).
 
 **Goal:** Finish the «Зовні» half of the island. A designer whose agent lives in its own window sees, on the pill, how many open agent comments wait for it and nobody has taken (and «Працює…» when one is in work); opens a card «агент у вашому вікні» above the island or at the bottom of the panel, with the sentence to say to the agent and a «Скопіювати» button (or, when no agent is connected, the agent rows with «Підключити»); sees in the composer, in both places, which plan limit is near or reached and when it resets; types «/» in the field and picks a command from a menu without anything being sent. Three small things ride along: the MCP tool `show` says what each field expects (F-owner-1), the island's top section has one width token that never goes under the right panel (C15), and three icons are drawn (`pick`, and the two ways of the panel).
 
@@ -32,13 +32,13 @@
 |---|---|---|
 | A designer who never opens «Зовні» sees nothing change in «Тут» | the new code is behind `outWay()` (the way is `outside`) and the card node is empty and out of the DOM otherwise; the composer, the batch, the pill of «Тут» and its count rule are the B2a/B2b ones, byte for byte (`outsideModel` with `inside: true` returns the old expression and the old key `islCountWaiting`, whose text is unchanged byte for byte; the new key `islCountOutside` is used only for the other branch) | unit `outside-model` (inside rows, the key rows), `agent-island-wiring`; live `agent-outside` 1 to 3 do not run on «Тут» |
 | The stage-A panel, Flow, Overview, Home and a space without a folder are as in C9 | the card exists only on the task page with the reading of chats done; Flow, Overview and Home keep the panel only (no card place is offered); a space without a folder has no way chosen, so no card | unit `own-card` (wiring rows), `outside-model` |
-| The pill counts what waits for the agent in the other window | count = open agent comments nobody took (`fresh`); in-work and answered ones are not counted; none means no end-cap; the pill name carries state and count with uk and en plurals (key `islCountOutside`); the tooltip names the place; the end-cap hides while the card or the panel is open; while the chats are not loaded yet a space is treated as «Тут» (the old rule), so a «Тут» space never shows the «Зовні» count first | unit `outside-model`, `flow-edits-view`, `i18n`; live `agent-outside` 1 |
+| The pill counts what waits for the agent in the other window | count = open agent comments nobody took (`fresh`); in-work and answered ones are not counted; none means no end-cap; the pill name carries state and count with uk and en plurals (key `islCountOutside` only on a task page with the way «Зовні»; Flow, Overview and Home keep the neutral `islCountWaiting`, their count is flow edits, not comments); the tooltip names the place; the end-cap hides while the card or the panel is open; while the chats are not loaded yet a space is treated as «Тут» (the old rule), so a «Тут» space never shows the «Зовні» count first (the price: a «Зовні» space shows the «Тут» rule until the chats are read, then switches; accepted) | unit `outside-model`, `flow-edits-view`, `i18n`; live `agent-outside` 1 |
 | The pill says «Працює…» when a pin is in work, also with the card open | the words come from the existing `islandStateOf` (hook phases, flow edits «Редагує…»), which the model does not touch; opening the card changes only the count, never the state | unit `outside-model` (open keeps state); see open point 2 |
 | One model decides Flow, Overview and Home too (C9) | the non-inside branch of `outsideModel` is the one rule for every page | unit `outside-model` |
 | The card shows the truth about the connection | «Підключено» only when the hook state is `ok`; any other state, and «not read yet», renders as not connected, without a prompt and, when no agent rows are known, without rows; the hook state is read again every time the card opens (the last known state stays until the answer comes; a failed read changes nothing) | unit `own-card` (the re-read rows, with fakes) |
-| The card is reachable by keyboard | opening the card puts the focus on its first button; a repaint keeps it on the same control (by its `data-` key); after «У панель» / «В острівець» it is on the place button of the new host | unit `own-card` (pins); live `agent-outside` 1 and 3; hand check H5 |
+| The card is reachable by keyboard | opening the card (by the designer: `openIslandComposer`, `openAgent`) puts the focus on its first button, a first paint or a way switch never takes the focus; a repaint keeps it on the same control (by its `data-` key); after «У панель» / «В острівець» it is on the place button of the new host; a request for focus dies with a closed card | unit `own-card` (pins); live `agent-outside` 1 and 3; hand check H5 |
 | Both places, both states | above the island (read-only chips) and in the panel (rows «в роботі / чекає»); connected (dot, one line, prompt with «Скопіювати») and not connected (agent rows with «Підключити», no prompt); the buttons «У панель / Згорнути / В острівець» are the composer's | unit `own-card`; live `agent-outside` 1, 2 |
-| Nothing is sent by a click on the card or in the «/» menu | the card handler has two branches (place actions, connect write) and neither sends; picking a command puts text in the field only | unit `own-card`, `slash-menu` wiring rows; live `agent-outside` 1, 2, 6 watch every POST |
+| Nothing is sent by a click on the card or in the «/» menu | the card handler has two branches (place actions, connect write) and neither sends; picking a command puts text in the field only | unit `own-card`, `slash-menu` wiring rows; live `agent-outside` 1, 2, 6 watch every send, queue and batch POST (`/api/agent/send|queue|batch`), and 7 proves the watcher sees a deliberate send |
 | Copying the prompt never fails silently | the DS block `attachPrompt`: the clipboard first, then the text is selected, no browser dialog | unit `own-card` (wiring), live `agent-outside` 2 (no dialog) |
 | The plan limit is named, never measured | the line names the window and the reset time, never a percentage; only for «almost reached» and «reached»; an old reset time shows nothing | unit `limit-note`; live `agent-outside` 5; hand check H3 |
 | «/» offers only what the server allows and picks without sending | keyboard (↑ ↓ Enter Tab Esc) and mouse; Esc closes the menu first and the section stays open (the menu's listener stops the event for every other listener of the node, `stopImmediatePropagation`, and the section's own listener returns on a prevented event); no ARIA role on the `<textarea>`, only `aria-autocomplete`, `aria-controls` and `aria-activedescendant` while the list is open | unit `slash-menu` (a node test with two capture listeners in the plan's order, source pins); live `agent-outside` 6 (polls the section for its whole transition) |
@@ -56,8 +56,8 @@
 - **The place of «Зовні» is offered above the island too.** In B2a `placeOf` forced `panel` whenever the way is not inside. Now `agentPlaceNow` offers the saved place when the way is `outside` as well, so the card can stand above the island. Flow, Overview and Home still never offer it (their pills open the panel).
 - **«Island is open» is reused for the card.** The card above the island sets the same `islandCmpOpen` flag as the composer, so the pill is pressed, Esc and `agentAt()` work as they do. The composer is not built for «Зовні» (`agm.canCompose()` is false there); `paintIslandTop` chooses the node by the way.
 - **The `usage` event now repaints the composer** (it did nothing before). It carries `rate`, and the limit line lives in the composer's note slot. Only the composer part is repainted, never the chat, so an unanswered question card is not erased.
-- **The «/» menu is never empty, and it has short descriptions.** The server's `commands` event used to come only with the first `init` (on the first turn) and carried `{name, description: ''}`. Now the normaliser emits the allowed list once when the chat's first `config` arrives (before any `init`), from the one source `COMMANDS_ALLOWED`, and each name carries a hint key from `COMMAND_HINTS` (`shrink`, `auto`, `usage`); the real `init` replaces the list with the intersection and the opening list is not repeated. The web maps a hint key to a short uk/en description (`agSlashDShrink`, `agSlashDAuto`, `agSlashDUsage`) and never writes a command name itself (the stage A scope guard stays as it is). An unknown name shows the name only. Skills are not offered (they need a check with the real agent first; open point 4).
-- **Older tests that are changed (named, never silently):** `tests/ds-tokens.test.mjs` (the two new tokens in the expected list), `tests/ds-island-top.test.mjs` (the CSS pin is the token, no longer `560px`), `tests/agent-island-wiring.test.mjs` (the count expression and its key, the place offer, the node chosen by the way, the two guards that now allow «Зовні», and the pin of the section's Esc listener, which now begins with the prevented-event guard), `tests/agent-chat-model.test.mjs` (`usage` repaints the composer; the stored commands carry `hint`) and `tests/agent-mode.test.mjs` (`usage` repaints the composer, by name in each), `tests/test_agent_events.py` (two tests that counted the first events of a chat now expect the opening `commands` event first; the `init` test expects the hint keys).
+- **The «/» menu is never empty, and it has short descriptions.** The server's `commands` event used to come only with the first `init` (on the first turn) and carried `{name, description: ''}`. Now the hub emits the allowed list once when a chat is opened (`Hub.open_chat` and `Hub._open`, through `Normaliser.tell_commands`, AFTER `_replay`: a ring that has an event is not replayed, so an earlier event would drop the saved history; a new chat emits no `config` before its first send, so `config` is not the trigger), from the one source `COMMANDS_ALLOWED`, and each name carries a hint key from `COMMAND_HINTS` (`shrink`, `auto`, `usage`); the real `init` replaces the list with the intersection and the opening list is not repeated. The web maps a hint key to a short uk/en description (`agSlashDShrink`, `agSlashDAuto`, `agSlashDUsage`) and never writes a command name itself (the stage A scope guard stays as it is). An unknown name shows the name only. Skills are not offered (they need a check with the real agent first; open point 4).
+- **Older tests that are changed (named, never silently):** `tests/ds-tokens.test.mjs` (the two new tokens in the expected list), `tests/ds-island-top.test.mjs` (the CSS pin is the token, no longer `560px`), `tests/agent-island-wiring.test.mjs` (the count expression and its key, the place offer, the node chosen by the way, the two guards that now allow «Зовні», and the pin of the section's Esc listener, which now begins with the prevented-event guard), `tests/agent-chat-model.test.mjs` (`usage` repaints the composer; the stored commands carry `hint`) and `tests/agent-mode.test.mjs` (`usage` repaints the composer, by name in each), `tests/test_agent_events.py` (the `init` test expects the hint keys), `tests/test_agent_hub.py` (three `Persistence` tests that listed the events of an opened chat now expect the opening `commands` event after the replayed ones: `test_a_chat_without_a_session_gets_no_history_marker_after_a_restart`, `test_a_journal_that_ends_inside_a_turn_is_closed_when_it_is_replayed_and_the_next_replay_agrees`, `test_a_journal_whose_last_turn_ended_or_that_has_no_turn_gets_nothing_added`).
 - **Fixtures.** `tests/fixtures/mcp-tools-list.json` is regenerated by one command (Task 3). The golden events of the fake claude are not touched. `tests/fixtures/claude/fake_claude.py` and `scenarios.py` get an optional `resets` seconds on the `rate` op and two scenarios (`rate_warn`, `rate_out`), because the old recorded time of the fake (`resetsAt` in the past) is correctly treated as «limit over» by the new line.
 - **The older mutation tables.** See Appendix B: the new code takes anchors away from older rows only where a test above was changed on purpose; the result of running each older table is written there.
 
@@ -351,7 +351,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Design.**
 - `summaryOfSources` (flow-edits-view) gains `fresh`: the waiting items whose state is `new` (open, nobody took it, not in a batch, not in work, not answered).
-- `outsideModel({ sum, inside, open })` returns `{ count, key }`. Inside: `awaiting > 0 ? awaiting : open` with the key `islCountWaiting`, unchanged. Not inside (outside, Flow, Overview, Home): `open ? 0 : fresh` with the key `islCountOutside`. It is finite-safe: a non-number or a negative is `0`. It decides nothing else: the state word and «Працює…» still come from `islandStateOf`.
+- `outsideModel({ sum, inside, outside, open })` returns `{ count, key }`. Inside: `awaiting > 0 ? awaiting : open` with the key `islCountWaiting`, unchanged. Not inside: `open ? 0 : fresh` with the key `islCountOutside` when `outside` is true (a task page with the way «Зовні», chats read) and the neutral `islCountWaiting` otherwise (Flow, Overview, Home: their count is flow edits, not comments). It is finite-safe: a non-number or a negative is `0`. It decides nothing else: the state word and «Працює…» still come from `islandStateOf`.
 - `paintIslandAgent` builds the model with `inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside')` and `open: agentOpen || islandCmpOpen`: while the chats are not loaded (the controller is missing or has not read them) a task page is treated as «Тут», so a «Тут» space never shows the «Зовні» count first. It passes `countKey: out.key` to `islandAgentModel`.
 - `islCountWaiting` keeps its old text («чекають: N», «N waiting»): «Тут» is byte for byte. The new key `islCountOutside` has the plural forms in both languages («1 коментар чекає», «2 коментарі чекають», «5 коментарів чекають»; «1 comment waiting», «2 comments waiting») and is used only when the count comes from the non-inside branch; `islandAgentModel` takes `countKey` (default `islCountWaiting`; an unknown key falls back to it).
 - Changed test, on purpose: `agent-island-wiring` pinned `count: sum.awaiting > 0 ? sum.awaiting : sum.open`; it now pins `count: out.count` and the key.
@@ -406,10 +406,10 @@ test("«Зовні» лічить лише коментарі, що чекают
   const s = sum([PIN({ id: "a" }), PIN({ id: "b" }), PIN({ id: "c", state: "working" }), PIN({ id: "d", state: "awaiting" }), PIN({ id: "e", inBatch: true }), PIN({ id: "f", state: "done" })]);
   assert.equal(s.fresh, 2);
   assert.equal(s.working, 1);
-  assert.deepEqual(outsideModel({ sum: s }), { count: 2, key: "islCountOutside" });
-  assert.deepEqual(outsideModel({ sum: sum([PIN({ state: "working" })]) }), { count: 0, key: "islCountOutside" }, "лише в роботі — торця нема");
-  assert.deepEqual(outsideModel({ sum: sum([]) }), { count: 0, key: "islCountOutside" });
-  assert.deepEqual(outsideModel({}), { count: 0, key: "islCountOutside" });
+  assert.deepEqual(outsideModel({ sum: s, outside: true }), { count: 2, key: "islCountOutside" });
+  assert.deepEqual(outsideModel({ sum: sum([PIN({ state: "working" })]), outside: true }), { count: 0, key: "islCountOutside" }, "лише в роботі — торця нема");
+  assert.deepEqual(outsideModel({ sum: sum([]), outside: true }), { count: 0, key: "islCountOutside" });
+  assert.deepEqual(outsideModel({}), { count: 0, key: "islCountWaiting" });
 });
 
 test("поки картка чи панель відкриті, торця нема (O6): число видно в чипах чи рядках", () => {
@@ -454,7 +454,7 @@ test("ім'я пігулки несе стан і число з множиною
 test("проводка: пігулка бере число з `outsideModel`, а «Тут» визначає контролер — `agm.way() === 'inside'` на сторінці задачі, не лише наявність контролера", () => {
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(src, /import \{ outsideModel \} from '\.\/outside-model\.js';/);
-  assert.match(src, /const out = outsideModel\(\{ sum, inside: agmAllowed\(\) && \(!agm \|\| !agm\.state\.loaded \|\| agm\.way\(\) === 'inside'\), open: agentOpen \|\| islandCmpOpen \}\);/, "поки чати не прочитані, «Тут»-простір не показує число «Зовні» (старе правило)");
+  assert.match(src, /const out = outsideModel\(\{ sum, inside: agmAllowed\(\) && \(!agm \|\| !agm\.state\.loaded \|\| agm\.way\(\) === 'inside'\), outside: agmAllowed\(\) && !!agm && agm\.state\.loaded && agm\.way\(\) === 'outside', open: agentOpen \|\| islandCmpOpen \}\);/, "поки чати не прочитані, «Тут»-простір не показує число «Зовні» (старе правило)");
   assert.match(src, /send: cap, count: out\.count, countKey: out\.key, alert: sum\.redDot, wait: cards\.show, chips \}\);/);
 });
 
@@ -468,11 +468,21 @@ test("«Тут» лишає старий текст пігулки байт у �
   assert.equal(DICT.en.islCountWaiting(2), "2 waiting");
   assert.deepEqual(outsideModel({ sum: { awaiting: 0, open: 4, fresh: 1 }, inside: true }), { count: 4, key: "islCountWaiting" });
   assert.deepEqual(outsideModel({ sum: { awaiting: 3, open: 4, fresh: 1 }, inside: true }), { count: 3, key: "islCountWaiting" });
-  assert.deepEqual(outsideModel({ sum: { open: 4, fresh: 1 }, inside: false }), { count: 1, key: "islCountOutside" });
+  assert.deepEqual(outsideModel({ sum: { open: 4, fresh: 1 }, inside: false, outside: true }), { count: 1, key: "islCountOutside" });
   const t = (k, ...a) => (typeof DICT.uk[k] === "function" ? DICT.uk[k](...a) : DICT.uk[k]);
   assert.equal(islandAgentModel({ state: "idle", t, count: 2 }).count.label, "чекають: 2", "без ключа — як було");
   assert.equal(islandAgentModel({ state: "idle", t, count: 2, countKey: "islCountOutside" }).count.label, "2 коментарі чекають");
   assert.equal(islandAgentModel({ state: "idle", t, count: 2, countKey: "nope" }).count.label, "чекають: 2", "невідомий ключ не доходить до t()");
+});
+
+test("R2-7: Флоу, Огляд і Дім (там не коментарі, а правки флоу) лишають нейтральне `islCountWaiting`; `islCountOutside` — лише сторінка задачі зі способом «Зовні»", () => {
+  const sum = { open: 4, fresh: 2 };
+  assert.deepEqual(outsideModel({ sum }), { count: 2, key: "islCountWaiting" }, "без `outside` — нейтральний ключ");
+  assert.deepEqual(outsideModel({ sum, outside: false }), { count: 2, key: "islCountWaiting" });
+  assert.deepEqual(outsideModel({ sum, outside: true }), { count: 2, key: "islCountOutside" });
+  assert.equal(outsideModel({ sum, inside: true, outside: true }).key, "islCountWaiting", "«Тут» першить: ключ старий");
+  const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  assert.match(src, /outside: agmAllowed\(\) && !!agm && agm\.state\.loaded && agm\.way\(\) === 'outside'/, "виклик передає `outside` лише для сторінки задачі зі способом «Зовні», коли чати прочитано");
 });
 ```
 
@@ -482,7 +492,7 @@ test("«Тут» лишає старий текст пігулки байт у �
 node --test tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 34, pass 25, fail 9. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on the base with only Step 1 applied): node: tests 35, pass 25, fail 10. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (1 new file, 8 edits)
 
@@ -518,7 +528,7 @@ Replace with:
 
 ```
   const cap = capOf(agmCapModel());
-  const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
+  const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen, place: agentPlaceNow(),
     send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: cards.show, chips });
   const key = JSON.stringify(agent);
@@ -646,11 +656,11 @@ const num = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(0
 
 /**
  * `sum` — `summaryOfSources` (`open`, `awaiting`, `fresh`, `working`); `inside` — спосіб «Тут» на сторінці задачі; `open` — агент відкритий де завгодно (картка над острівцем, панель).
- * → `{ count, key }`: число для `islandAgentModel` (0 — торця нема) і ключ назви пігулки: «Тут» лишає старий (`islCountWaiting`, «чекають: N»), решта — `islCountOutside` («N коментарів чекають»).
+ * → `{ count, key }`: число для `islandAgentModel` (0 — торця нема) і ключ назви пігулки: «Тут» і екрани без агентного режиму (Флоу, Огляд, Дім: там число — правки флоу, не коментарі) лишають старий нейтральний `islCountWaiting` («чекають: N»); `islCountOutside` («N коментарів чекають») — лише на сторінці задачі зі способом «Зовні» (`outside`).
  */
-export function outsideModel({ sum = {}, inside = false, open = false } = {}) {
+export function outsideModel({ sum = {}, inside = false, outside = false, open = false } = {}) {
   if (inside) return { count: num(sum.awaiting) > 0 ? num(sum.awaiting) : num(sum.open), key: "islCountWaiting" };
-  return { count: open ? 0 : num(sum.fresh), key: "islCountOutside" };
+  return { count: open ? 0 : num(sum.fresh), key: outside ? "islCountOutside" : "islCountWaiting" };
 }
 ```
 
@@ -660,13 +670,13 @@ export function outsideModel({ sum = {}, inside = false, open = false } = {}) {
 node --test tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs tests/flow-edits-view.test.mjs tests/island-agent.test.mjs tests/i18n.test.mjs tests/i18n-keys.test.mjs tests/ds-island.test.mjs
 ```
 
-Expected (measured with the whole task applied): node: tests 181, pass 181, fail 0; the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 182, pass 182, fail 0; the other files of the command: `# fail 0`.
 
-- [ ] **Step 5: Mutation rows of this task (18) and commit**
+- [ ] **Step 5: Mutation rows of this task (20) and commit**
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b3a-mut"
-python3 -B "$MUT/b3a-mutate.py" out-sum-fresh-counts-all out-sum-fresh-counts-batch out-sum-working-dropped out-model-open-keeps-count out-model-inside-uses-fresh out-model-inside-hides-when-open out-model-inside-awaiting-lost out-key-inside-outside out-key-not-passed out-key-label-ignored out-inside-before-load out-model-infinity-passes out-model-negative-passes out-i18n-uk-plural-verb out-i18n-en-plural out-wiring-count-expression out-wiring-inside-ignores-allowed out-wiring-open-ignores-island
+python3 -B "$MUT/b3a-mutate.py" out-sum-fresh-counts-all out-sum-fresh-counts-batch out-sum-working-dropped out-model-open-keeps-count out-model-inside-uses-fresh out-model-inside-hides-when-open out-model-inside-awaiting-lost out-key-inside-outside out-key-not-passed out-key-label-ignored out-inside-before-load out-model-infinity-passes out-model-negative-passes out-i18n-uk-plural-verb out-i18n-en-plural out-wiring-count-expression out-wiring-inside-ignores-allowed out-wiring-open-ignores-island out-key-flag-ignored out-key-flow-gets-outside
 ```
 
 Expected: every row `killed`, none `SURVIVED`.
@@ -1464,15 +1474,33 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - `outWay()` is `agm.way() === 'outside'` on the task page with the chats read. `outEl` is one lasting node: `paintIslandTop` gives it to `setIslandTop` as a node (never a string), the panel appends it last; `paintOutCard` rewrites it only when the markup changed and detaches the old `attachPrompt`. `agmOffersIsland` and `agentPlaceNow` now also offer the island place when `outWay()`, `openIslandComposer` opens the card when there is no composer, and the two guards of `agmPaintParts` no longer fold the section to the panel while the card is there.
 - The connect click mirrors `openAgentsOffer`: a busy flag, the write `POST /api/agents-md {space, agent, connect}`, `adoptHookState` only when the space is still the same, a toast by `agentToastKey`, `frAgentFailed` when the write failed, focus back to the same agent's button. The place buttons use the same `agmShellAct`. Nothing else is bound.
 - The hook state is read again each time the card opens (`refreshHookState`, on the closed-to-open transition only): the last known state stays until the answer comes, a failed read and an answer of a stale call or of another space change nothing.
-- Keyboard: opening the card puts the focus on its first button (`outFocusSel`, applied after `setIslandTop` has put the node in the section); a repaint keeps the focus on the same control by its `data-` key; after «У панель» / «В острівець» the focus goes to the place button of the new host.
+- Keyboard: the two openers (`openIslandComposer`, `openAgent`) ask for the focus on the card's first button (`outFocusSel`, applied after `setIslandTop` has put the node in the section); a first paint or a way switch asks for nothing; the `!at` branch of `paintOutCard` clears an unserved request; a repaint keeps the focus on the same control by its `data-` key; a place click sets `outMove`, so the openers ask for the place button of the new host instead. A connect answer (`adoptHookState`) bumps the re-read sequence, so a late GET cannot overwrite «Підключено».
 - The dot rule: the green «in work» dot is drawn only on an item with a pin number (the chip's bubble); a flow edit in work has no dot in the chips and says «в роботі» in the panel rows.
 - The controller's surface: `tests/agm-surface.test.mjs` checks that every method `app.js` calls on `agm` exists on the controller (a call to a method the controller does not have is a TypeError on the first paint, and no test with fakes can see it).
 - The card's node and state are declared next to `hookSt` (before the first `paintIslandAgent`), not next to the card's code, so a `let` is never read before its line.
 - Changed tests, on purpose: `agent-island-wiring` (four pins: the place offer, the node chosen in `paintIslandTop`, the fall back in `openIslandComposer`, the guard in `agmPaintParts`) and `outside-model` (the import line).
 
-- [ ] **Step 1: The red tests** (write them first; 2 new files, 5 edits of older tests)
+- [ ] **Step 1: The red tests** (write them first; 2 new files, 6 edits of older tests)
 
 **Edit 41: `tests/agent-island-wiring.test.mjs`**
+
+Find (exactly once):
+
+```
+  assert.match(o, /closeModTool\(\); closeHistory\(\); closeAgentRivals\(\);/);
+  assert.match(o, /islandCmpOpen = true;\n  if \(agentOpen\) closeAgent\(\);/);
+  assert.match(fn("openAgent"), /if \(islandCmpOpen\) \{ islandCmpOpen = false; paintIslandAgent\(\); \}/);
+```
+
+Replace with:
+
+```
+  assert.match(o, /closeModTool\(\); closeHistory\(\); closeAgentRivals\(\);/);
+  assert.match(o, /islandCmpOpen = true;\n  if \(outWay\(\)\) outFocusSel = [^\n]*\n  if \(agentOpen\) closeAgent\(\);/);
+  assert.match(fn("openAgent"), /if \(islandCmpOpen\) \{ islandCmpOpen = false; paintIslandAgent\(\); \}/);
+```
+
+**Edit 42: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -1490,7 +1518,7 @@ Replace with:
   assert.match(p, /readPlace\(localStorage\)/);
 ```
 
-**Edit 42: `tests/agent-island-wiring.test.mjs`**
+**Edit 43: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -1508,7 +1536,7 @@ Replace with:
   assert.match(fn("paintIslandTop"), /!!agm && agm\.canCompose\(\);/, "секція без готового середовища не показується");
 ```
 
-**Edit 43: `tests/agent-island-wiring.test.mjs`**
+**Edit 44: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -1526,7 +1554,7 @@ Replace with:
   assert.match(o, /\.ds-reply__ta'\)\?\.focus\(\{ preventScroll: true \}\)/);
 ```
 
-**Edit 44: `tests/agent-island-wiring.test.mjs`**
+**Edit 45: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -1574,14 +1602,14 @@ test("`agm.state.<поле>` — поле стану контролера", () =
 });
 ```
 
-**Edit 45: `tests/outside-model.test.mjs`**
+**Edit 46: `tests/outside-model.test.mjs`**
 
 Find (exactly once):
 
 ```
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(src, /import \{ outsideModel \} from '\.\/outside-model\.js';/);
-  assert.match(src, /const out = outsideModel\(\{ sum, inside: agmAllowed\(\) && \(!agm \|\| !agm\.state\.loaded \|\| agm\.way\(\) === 'inside'\), open: agentOpen \|\| islandCmpOpen \}\);/, "поки чати не прочитані, «Тут»-простір не показує число «Зовні» (старе правило)");
+  assert.match(src, /const out = outsideModel\(\{ sum, inside: agmAllowed\(\) && \(!agm \|\| !agm\.state\.loaded \|\| agm\.way\(\) === 'inside'\), outside: agmAllowed\(\) && !!agm && agm\.state\.loaded && agm\.way\(\) === 'outside', open: agentOpen \|\| islandCmpOpen \}\);/, "поки чати не прочитані, «Тут»-простір не показує число «Зовні» (старе правило)");
 ```
 
 Replace with:
@@ -1589,7 +1617,7 @@ Replace with:
 ```
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(src, /import \{ outsideModel, ownCardModel \} from '\.\/outside-model\.js';/);
-  assert.match(src, /const out = outsideModel\(\{ sum, inside: agmAllowed\(\) && \(!agm \|\| !agm\.state\.loaded \|\| agm\.way\(\) === 'inside'\), open: agentOpen \|\| islandCmpOpen \}\);/, "поки чати не прочитані, «Тут»-простір не показує число «Зовні» (старе правило)");
+  assert.match(src, /const out = outsideModel\(\{ sum, inside: agmAllowed\(\) && \(!agm \|\| !agm\.state\.loaded \|\| agm\.way\(\) === 'inside'\), outside: agmAllowed\(\) && !!agm && agm\.state\.loaded && agm\.way\(\) === 'outside', open: agentOpen \|\| islandCmpOpen \}\);/, "поки чати не прочитані, «Тут»-простір не показує число «Зовні» (старе правило)");
 ```
 
 Create `tests/own-card.test.mjs`:
@@ -1708,15 +1736,16 @@ test("хук: `refreshHookState` бере свіжий стан, не блима
 });
 test("хук: картка перечитує його при відкритті (перехід «закрито → відкрито»), а не на кожне малювання", () => {
   const p = fn("paintOutCard");
-  assert.match(p, /if \(!outShown\) \{ outShown = true; outFocusSel = 'button'; refreshHookState\(\); \}/);
-  assert.match(p, /if \(!at\) \{ outShown = false; return; \}/);
+  assert.match(p, /if \(!outShown\) \{ outShown = true; refreshHookState\(\); \}/);
+  assert.match(p, /if \(!at\) \{ outShown = false; outFocusSel = null; return; \}/, "R2-4: закрита картка забуває невиконане прохання про фокус");
+  assert.doesNotMatch(p, /outFocusSel = 'button'/, "R2-5: фокус із малювання не просимо");
   assert.match(p, /outShown = false; outFocusSel = null;\n    return;/);
 });
 test("фокус: відкриття — на першу кнопку; перемальовка тримає той самий елемент за ключем `data-`; переїзд — на кнопку місця; після секції острівця фокус просять ще раз", () => {
   assert.match(fn("paintOutCard"), /const keep = outFocusKey\(\);/);
   assert.match(fn("paintOutCard"), /if \(keep && !outFocusSel\) outEl\.querySelector\(keep\)\?\.focus\(\{ preventScroll: true \}\);/);
   assert.match(fn("paintOutCard"), /outFocusNow\(\);/);
-  assert.match(SRC, /outFocusSel = '\[data-agm-act="place"\]'; agmShellAct\(pl\.dataset\.agmAct, \{ place: pl\.dataset\.place \}\)/);
+  assert.match(SRC, /outMove = true; try \{ agmShellAct\(pl\.dataset\.agmAct, \{ place: pl\.dataset\.place \}\); \} finally \{ outMove = false; \}/);
   const p = fn("paintIslandAgent");
   assert.ok(p.indexOf("paintIslandTop();") < p.lastIndexOf("outFocusNow();"), "фокус просять після `setIslandTop`, коли вузол уже в секції");
   const k = SRC.slice(SRC.indexOf("const outFocusKey = () =>"), SRC.indexOf("function outFocusNow"));
@@ -1737,6 +1766,31 @@ test("зелена крапка «у роботі» — лише в елемен
   const rows = ownCardHTML(ownCardModel({ hook: "ok", queue: q, place: "panel" }));
   assert.equal((rows.match(/>в роботі</g) || []).length, 2, "рядки панелі кажуть словом (крапка — друга мова поруч зі словом)");
 });
+
+test("R2-5: фокус просять лише ті, хто ВІДКРИВ картку (`openAgent`, `openIslandComposer`); переїзд просить кнопку місця; малювання й зміна способу — ні", () => {
+  const want = /if \(outWay\(\)\) outFocusSel = outMove \? '\[data-agm-act="place"\]' : 'button';/;
+  assert.match(fn("openAgent"), want);
+  assert.match(fn("openIslandComposer"), want);
+  const all = [...SRC.matchAll(/outFocusSel = (?!null)[^;]*;/g)].map((m) => m[0]);
+  assert.equal(all.length, 2, `лише два місця виставляють прохання: ${all.join(" | ")}`);
+  for (const name of ["paintOutCard", "paintIslandAgent", "agmSyncCap", "agmPlaceComposer"]) assert.doesNotMatch(fn(name), /outFocusSel = (?!null)/, name);
+  assert.ok(fn("openAgent").indexOf("islandCmpOpen = false") < fn("openAgent").indexOf("outFocusSel ="), "прохання ставиться після проміжного малювання, яке закриту картку очищає");
+});
+test("R2-6: відповідь дії «Підключити» скасовує читання, що ще летить: порядок GET-початок → POST-ок → GET-«не підключено» не перепише «Підключено»", async () => {
+  const adopt = fn("adoptHookState");
+  assert.match(adopt, /hookReread \+= 1;/);
+  const refreshBody = fn("refreshHookState");
+  const adoptBody = adopt.replace(/paintIslandAgent\(\);/, "");
+  const make = new Function("deps", `const { spaceNow, api, hookSt } = deps; let hookReread = 0;\n${adoptBody}\n${refreshBody}\nreturn { refreshHookState, adoptHookState };`);
+  const hookSt = { sid: null, state: null, agents: null };
+  let resolve;
+  const m = make({ spaceNow: () => ({ id: "s1" }), api: () => new Promise((a) => { resolve = a; }), hookSt });
+  m.refreshHookState();                                        // GET летить
+  m.adoptHookState("s1", { hook: { state: "ok" }, agents: [] }); // POST «Підключити» відповів
+  resolve({ hook: { state: "missing" } });                      // пізній GET
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(hookSt.state, "ok", "«Підключено» не переписано");
+});
 ```
 
 - [ ] **Step 2: Run them: red**
@@ -1745,11 +1799,11 @@ test("зелена крапка «у роботі» — лише в елемен
 node --test tests/own-card.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 37, pass 31, fail 6. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on the base with only Step 1 applied): node: tests 38, pass 31, fail 7. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
-- [ ] **Step 3: The code** (0 new files, 19 edits)
+- [ ] **Step 3: The code** (0 new files, 21 edits)
 
-**Edit 46: `app/agent-mode.css`**
+**Edit 47: `app/agent-mode.css`**
 
 Find (exactly once):
 
@@ -1783,7 +1837,7 @@ body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist) .island>.isl-card
 
 ```
 
-**Edit 47: `app/agent-views.js`**
+**Edit 48: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -1803,7 +1857,7 @@ import { agentRowHTML } from "./first-run.js";
 import { composerChipsHTML, composerNoteHTML, composerShellHTML } from "./ds-composer.js";
 ```
 
-**Edit 48: `app/agent-views.js`**
+**Edit 49: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -1847,7 +1901,7 @@ export function ownCardHTML(m) {
 }
 ```
 
-**Edit 49: `app/app.js`**
+**Edit 50: `app/app.js`**
 
 Find (exactly once):
 
@@ -1866,7 +1920,7 @@ import { attachPrompt } from './ds-prompt.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 ```
 
-**Edit 50: `app/app.js`**
+**Edit 51: `app/app.js`**
 
 Find (exactly once):
 
@@ -1884,7 +1938,7 @@ import { outsideModel, ownCardModel } from './outside-model.js';
 import { composerVisibleOf, isShellAct, moveInto } from './composer-host.js';
 ```
 
-**Edit 51: `app/app.js`**
+**Edit 52: `app/app.js`**
 
 Find (exactly once):
 
@@ -1900,11 +1954,28 @@ const hookSt = { sid: null, state: null, agents: null, retrySid: null, retryAt: 
 /* Стан картки «Зовні» оголошено тут, поруч із `hookSt`: `paintIslandAgent` може спрацювати раніше за блок картки нижче, а `let` до свого рядка недоступний (TDZ). Сам блок — нижче, «Зовні»: картка. */
 const outEl = document.createElement('div');
 outEl.className = 'agc-own-slot';
-let outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, hookReread = 0;
+let outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, outMove = false, hookReread = 0;
 const HOOK_RETRY_MS = 30000;   // збій читання хука — повтор не частіше, ніж раз на 30 с для того самого простору
 ```
 
-**Edit 52: `app/app.js`**
+**Edit 53: `app/app.js`**
+
+Find (exactly once):
+
+```
+  hookSt.agents = Array.isArray(data?.agents) ? data.agents : hookSt.agents;
+  paintIslandAgent();
+```
+
+Replace with:
+
+```
+  hookSt.agents = Array.isArray(data?.agents) ? data.agents : hookSt.agents;
+  hookReread += 1;                    // відповідь дії (Підключити/Відключити) свіжіша за будь-яке читання, що ще летить: пізня відповідь його не перепише
+  paintIslandAgent();
+```
+
+**Edit 54: `app/app.js`**
 
 Find (exactly once):
 
@@ -1924,7 +1995,7 @@ Replace with:
 }
 ```
 
-**Edit 53: `app/app.js`**
+**Edit 55: `app/app.js`**
 
 Find (exactly once):
 
@@ -1944,7 +2015,24 @@ Replace with:
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); return; }
 ```
 
-**Edit 54: `app/app.js`**
+**Edit 56: `app/app.js`**
+
+Find (exactly once):
+
+```
+  agentOpen = true;
+  agentEl.hidden = false;
+```
+
+Replace with:
+
+```
+  agentOpen = true;
+  if (outWay()) outFocusSel = outMove ? '[data-agm-act="place"]' : 'button';   // картку «Зовні» відкрив дизайнер: фокус — на її першу кнопку (з першого малювання чи зміни способу фокус не беремо)
+  agentEl.hidden = false;
+```
+
+**Edit 57: `app/app.js`**
 
 Find (exactly once):
 
@@ -1990,8 +2078,8 @@ function paintOutCard() {
     return;
   }
   const at = agentAt();
-  if (!at) { outShown = false; return; }                 // закрито: вузол лишається як є (секція ще може згасати)
-  if (!outShown) { outShown = true; outFocusSel = 'button'; refreshHookState(); }   // відкрито: хук перечитати, фокус — на першу кнопку
+  if (!at) { outShown = false; outFocusSel = null; return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
+  if (!outShown) { outShown = true; refreshHookState(); }      // відкрито: хук перечитати. Фокус тут НЕ беремо: його просить лише той, хто відкрив картку (`openIslandComposer`, `openAgent`)
   const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, place: at, canIsland: true, busy: outBusy }));
   if (html !== outHtml) {
     outHtml = html;
@@ -2008,7 +2096,7 @@ function paintOutCard() {
 /* Клік по картці: кнопки місця (ті самі дії, що в композера) і «Підключити» / «Оновити» / «Відключити» (той самий запис, що в діалозі «Підключити агента до простору»). Нічого не відправляється. */
 outEl.addEventListener('click', async (ev) => {
   const pl = ev.target.closest?.('[data-agm-act="place"], [data-agm-act="collapse"]');
-  if (pl && outEl.contains(pl)) { outFocusSel = '[data-agm-act="place"]'; agmShellAct(pl.dataset.agmAct, { place: pl.dataset.place }); return; }   // після переїзду фокус — на кнопку місця в новому місці
+  if (pl && outEl.contains(pl)) { outMove = true; try { agmShellAct(pl.dataset.agmAct, { place: pl.dataset.place }); } finally { outMove = false; } return; }   // після переїзду фокус — на кнопку місця в новому місці
   const b = ev.target.closest?.('[data-th="ag"][data-v="agent"]');
   const sid = spaceNow()?.id;
   if (!b || !outEl.contains(b) || outBusy || !sid) return;
@@ -2027,7 +2115,7 @@ outEl.addEventListener('click', async (ev) => {
 /* ═══ Композер над острівцем (B2a, задачі 4–6) ═══ */
 ```
 
-**Edit 55: `app/app.js`**
+**Edit 58: `app/app.js`**
 
 Find (exactly once):
 
@@ -2051,7 +2139,7 @@ const agmOffersIsland = () => (!!agm && agmAllowed() && agm.canCompose()) || out
 /** Куди ставити вузол композера: під чат у панелі (панель-місце) — або нікуди, поки його несе секція острівця (`setIslandTop` тримає вузол сам). */
 ```
 
-**Edit 56: `app/app.js`**
+**Edit 59: `app/app.js`**
 
 Find (exactly once):
 
@@ -2070,7 +2158,7 @@ Replace with:
 }
 ```
 
-**Edit 57: `app/app.js`**
+**Edit 60: `app/app.js`**
 
 Find (exactly once):
 
@@ -2078,6 +2166,8 @@ Find (exactly once):
   agmEnsure();
   if (!agm || !agm.canCompose()) { openAgent(); return; }   // острівцевого композера нема (не «Тут» чи не готово): панель
   closeModTool(); closeHistory(); closeAgentRivals();         // ті самі сусіди, що й в `openAgent` (N1)
+  islandCmpOpen = true;
+  if (agentOpen) closeAgent();                                // агент видно в одному місці: панель закривається, вузол їде в секцію
 ```
 
 Replace with:
@@ -2086,9 +2176,12 @@ Replace with:
   agmEnsure();
   if (!agm || !(agm.canCompose() || outWay())) { openAgent(); return; }   // острівцевої секції нема (ні композера «Тут», ні картки «Зовні»): панель
   closeModTool(); closeHistory(); closeAgentRivals();         // ті самі сусіди, що й в `openAgent` (N1)
+  islandCmpOpen = true;
+  if (outWay()) outFocusSel = outMove ? '[data-agm-act="place"]' : 'button';   // див. `openAgent`: фокус просить лише той, хто відкрив картку
+  if (agentOpen) closeAgent();                                // агент видно в одному місці: панель закривається, вузол їде в секцію
 ```
 
-**Edit 58: `app/app.js`**
+**Edit 61: `app/app.js`**
 
 Find (exactly once):
 
@@ -2106,7 +2199,7 @@ Replace with:
 }
 ```
 
-**Edit 59: `app/ds-tag.js`**
+**Edit 62: `app/ds-tag.js`**
 
 Find (exactly once):
 
@@ -2124,7 +2217,7 @@ Replace with:
  * Усі тексти — від викликача. `attrs` — на чип, `removeAttrs` — на «×». `removeLabel` мусить називати чип («Прибрати: Header»), а не лише дію: кнопка «×» читається
 ```
 
-**Edit 60: `app/ds-tag.js`**
+**Edit 63: `app/ds-tag.js`**
 
 Find (exactly once):
 
@@ -2146,7 +2239,7 @@ export function itemChipHTML({ label = "", icon = null, pin = null, agent = fals
   const x = removeLabel
 ```
 
-**Edit 61: `app/i18n.js`**
+**Edit 64: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -2172,7 +2265,7 @@ Replace with:
   agmTabsLabel: 'Розділи агента',
 ```
 
-**Edit 62: `app/i18n.js`**
+**Edit 65: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -2198,7 +2291,7 @@ Replace with:
   agmTabsLabel: 'Agent sections',
 ```
 
-**Edit 63: `app/outside-model.js`**
+**Edit 66: `app/outside-model.js`**
 
 Find (exactly once):
 
@@ -2216,7 +2309,7 @@ import { agentRows } from "./setup-model.js";
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0; };   // ціле ≥ 0; ∞, NaN, сміття — 0
 ```
 
-**Edit 64: `app/outside-model.js`**
+**Edit 67: `app/outside-model.js`**
 
 Find (exactly once):
 
@@ -2262,13 +2355,13 @@ export function ownCardModel({ hook = null, agents = null, queue = [], place = "
 node --test tests/own-card.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-css.test.mjs tests/agent-mode-drop.test.mjs tests/agent-views.test.mjs tests/ds-tag.test.mjs tests/i18n.test.mjs tests/i18n-keys.test.mjs tests/ds-vocab.test.mjs tests/ds-ratchet.test.mjs
 ```
 
-Expected (measured with the whole task applied): node: tests 147, pass 147, fail 0; the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 150, pass 150, fail 0; the other files of the command: `# fail 0`.
 
-- [ ] **Step 5: Mutation rows of this task (28) and commit**
+- [ ] **Step 5: Mutation rows of this task (32) and commit**
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b3a-mut"
-python3 -B "$MUT/b3a-mutate.py" own-connected-by-anything own-connected-when-unknown own-rows-when-connected own-queue-shows-done own-queue-unbounded own-label-multiline own-place-trusts-input own-prompt-when-missing own-rows-dropped own-title-unescaped own-chip-removable own-panel-no-badges own-surface-method own-hook-no-reread own-hook-stale-accepted own-hook-other-space own-hook-every-paint own-focus-open-lost own-focus-repaint-lost own-focus-place-lost own-focus-before-section own-tdz-late-declaration own-way-any own-card-on-home own-click-sends own-connect-silent-fail own-copy-browser-prompt own-offers-island-never
+python3 -B "$MUT/b3a-mutate.py" own-connected-by-anything own-connected-when-unknown own-rows-when-connected own-queue-shows-done own-queue-unbounded own-label-multiline own-place-trusts-input own-prompt-when-missing own-rows-dropped own-title-unescaped own-chip-removable own-panel-no-badges own-surface-method own-hook-no-reread own-hook-stale-accepted own-hook-other-space own-hook-every-paint own-focus-repaint-lost own-focus-place-lost own-focus-before-section own-tdz-late-declaration own-way-any own-card-on-home own-click-sends own-connect-silent-fail own-copy-browser-prompt own-offers-island-never own-focus-at-null-keeps own-focus-from-paint own-focus-opener-dropped own-focus-agent-opener-dropped own-adopt-keeps-reread
 ```
 
 Expected: every row `killed`, none `SURVIVED`.
@@ -2305,7 +2398,7 @@ Create `app/limit-note.js`:
 export function limitNote() { return null; }
 ```
 
-**Edit 65: `tests/agent-chat-model.test.mjs`**
+**Edit 68: `tests/agent-chat-model.test.mjs`**
 
 Find (exactly once):
 
@@ -2324,7 +2417,7 @@ Replace with:
 });
 ```
 
-**Edit 66: `tests/agent-mode.test.mjs`**
+**Edit 69: `tests/agent-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -2342,7 +2435,7 @@ test("події, що міняють кнопки й меню (state, config, u
   const f = fake();
 ```
 
-**Edit 67: `tests/agent-mode.test.mjs`**
+**Edit 70: `tests/agent-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -2360,7 +2453,7 @@ Replace with:
     f.emit(ev);
 ```
 
-**Edit 68: `tests/agent-mode.test.mjs`**
+**Edit 71: `tests/agent-mode.test.mjs`**
 
 Find (exactly once):
 
@@ -2483,7 +2576,7 @@ Expected (measured on the base with only Step 1 applied): node: tests 145, pass 
 
 - [ ] **Step 3: The code** (1 new file, 9 edits)
 
-**Edit 69: `app/agent-chat-model.js`**
+**Edit 72: `app/agent-chat-model.js`**
 
 Find (exactly once):
 
@@ -2501,7 +2594,7 @@ Replace with:
  * не перемальовує нічого: інакше кожна з них стирала б недообрану картку питання (радіо, свій текст).
 ```
 
-**Edit 70: `app/agent-chat-model.js`**
+**Edit 73: `app/agent-chat-model.js`**
 
 Find (exactly once):
 
@@ -2519,7 +2612,7 @@ const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", 
 export const partsFor = (type) => [...(CHAT_EVENTS.has(type) ? ["chat"] : []), ...(COMPOSER_EVENTS.has(type) ? ["composer"] : [])];
 ```
 
-**Edit 71: `app/agent-mode.js`**
+**Edit 74: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -2537,7 +2630,7 @@ Replace with:
   };
 ```
 
-**Edit 72: `app/agent-views.js`**
+**Edit 75: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -2554,7 +2647,7 @@ import { limitNote } from "./limit-note.js";
 
 ```
 
-**Edit 73: `app/agent-views.js`**
+**Edit 76: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -2580,7 +2673,7 @@ function noteHTML(error, limit) {
  * Шматки композера (B2a): кожен малюється окремо (`paintComposerParts`), поле — лише при першій побудові (воно НЕ шматок). `error` — код збою відправки:
 ```
 
-**Edit 74: `app/agent-views.js`**
+**Edit 77: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -2598,7 +2691,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const n = arr(pins).length;
 ```
 
-**Edit 75: `app/agent-views.js`**
+**Edit 78: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -2616,7 +2709,7 @@ Replace with:
 }
 ```
 
-**Edit 76: `app/i18n.js`**
+**Edit 79: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -2638,7 +2731,7 @@ Replace with:
   agmTabsLabel: 'Розділи агента',
 ```
 
-**Edit 77: `app/i18n.js`**
+**Edit 80: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -2717,7 +2810,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Size:** L.
 
-**Dedicated reviewer:** YES, for the server half (the opening `commands` event in `agent_events.py`; the three questions are in the shared rules). The web half has source-level pins plus live test 6; the menu sends nothing by construction (its block contains no `agm.act`, no `post(`).
+**Dedicated reviewer:** YES, for the server half (the opening `commands` event: `Normaliser.tell_commands` and its two calls in `agent_hub.py`, after `_replay`; the three questions are in the shared rules, plus: is it after `_replay`, and once per chat). The web half has source-level pins plus live test 6; the menu sends nothing by construction (its block contains no `agm.act`, no `post(`).
 
 **What the designer gets.** Typing «/» at the start of the field opens a list of the commands the server allows, with a short description each, also before the first message; ↑ ↓ move, Enter or Tab pick, the mouse picks, Esc closes the list first and the section stays open, the next Esc closes it. Picking puts `/name ` in the field and nothing is sent.
 
@@ -2726,10 +2819,10 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - `slashMenuHTML` (in `agent-views.js`, with the other composer markup) is a `listbox` of `option` rows, `aria-selected` on one, the description only when the event brought one, everything escaped.
 - In `app.js`: a `slashEl` node placed IN the flow before the field (not above it: the section over the island clips anything laid over it), synced on `input` and `focusin`, closed on `focusout`; while it is open the field carries `aria-autocomplete`, `aria-controls` and `aria-activedescendant` (no role on the `<textarea>`) and they are taken off when it closes. The keys are one capture-phase listener on the composer registered BEFORE the Esc handler of B2a. **Esc:** the menu's listener calls `preventDefault` and `stopImmediatePropagation` (both listeners are capture listeners on the same node, so `stopPropagation` alone would not stop the second one), and the first line of the Esc listener of B2a is `if (e.defaultPrevented) return;`, so a prevented Esc never closes the section. The mouse picks on `mousedown` (the field keeps focus). The field node is never repainted by this code; the pick sets the value and dispatches `input` so the draft goes to the controller as typing does.
 - The commands are `chat.commands`, filtered by `COMMANDS_ALLOWED` on the server. Nothing here names a command (rule 8): descriptions come through the hint keys of `COMMAND_HINTS` (`slashDescribed`, `HINT_KEYS`).
-- **The server half.** `Normaliser` emits `{'type': 'commands', 'commands': [{name, description: '', hint}]}` once, when the first `config` of the chat arrives and no list was told yet (`_cmds_told`); the real `system/init` line replaces it (the intersection with `COMMANDS_ALLOWED`) and marks the list told. One source of names (`COMMANDS_ALLOWED`) and of hint keys (`COMMAND_HINTS`), a test that both have the same keys. `agent-chat-model` keeps `hint` on each stored command (a non-string is `""`).
-- Changed tests, on purpose: `agent-chat-model` (the stored commands carry `hint`), `agent-island-wiring` (the pin of the section's Esc listener, which now begins with the prevented-event guard) and, in `tests/test_agent_events.py`, the two tests that counted the first events of a chat and the `init` test (now with the hint keys).
+- **The server half.** `Normaliser.tell_commands` emits `{'type': 'commands', 'commands': [{name, description: '', hint}]}` once (`_cmds_told`); the hub calls it in `open_chat` and in `_open`, right after `_replay` (the `config` event does not tell it: a new chat emits none before its first send). Hub-level tests (`OpeningCommands` in `tests/test_agent_hub.py`): a new chat opened without any `config` has exactly one `commands` event; a second attach adds none; a resumed chat keeps `history` first and gets the list once after the replayed events; the send path tells it before the first `config`; the real `system/init` line replaces it (the intersection with `COMMANDS_ALLOWED`) and marks the list told. One source of names (`COMMANDS_ALLOWED`) and of hint keys (`COMMAND_HINTS`), a test that both have the same keys. `agent-chat-model` keeps `hint` on each stored command (a non-string is `""`).
+- Changed tests, on purpose: `agent-chat-model` (the stored commands carry `hint`), `agent-island-wiring` (the pin of the section's Esc listener, which now begins with the prevented-event guard) and, in `tests/test_agent_events.py`, the `init` test (now with the hint keys) and, in `tests/test_agent_hub.py`, the three `Persistence` tests named in the shared list above.
 
-- [ ] **Step 1: The red tests** (write them first; 2 new files, 5 edits of older tests)
+- [ ] **Step 1: The red tests** (write them first; 2 new files, 8 edits of older tests)
 
 A stub of the new module, so that the red run fails on assertions and not on "module not found" (Step 3 overwrites it with the real file):
 
@@ -2745,7 +2838,7 @@ export const slashStep = () => 0;
 export const slashInsert = () => "";
 ```
 
-**Edit 78: `tests/agent-chat-model.test.mjs`**
+**Edit 81: `tests/agent-chat-model.test.mjs`**
 
 Find (exactly once):
 
@@ -2765,7 +2858,7 @@ test("`commands` зберігаються (для A4), `closed` пам'ятає 
   assert.deepEqual([c.state, c.closedReason, c.rows.length], ["closed", "task-moved", 0]);
 ```
 
-**Edit 79: `tests/agent-island-wiring.test.mjs`**
+**Edit 82: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -2911,11 +3004,11 @@ test("проводка Esc: слухач меню стоїть ПЕРЕД слу
   assert.ok(a > 0 && b > a, "порядок: меню, потім секція");
   assert.match(SRC.slice(a, b), /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);/);
   assert.doesNotMatch(SRC.slice(a, b), /e\.stopPropagation\(\)/);
-  assert.match(SRC.slice(b, b + 400), /if \(e\.key === 'Escape' && !e\.isComposing/);
+  assert.match(SRC.slice(b, b + 700), /if \(e\.key === 'Escape' && !e\.isComposing/);
 });
 ```
 
-**Edit 80: `tests/test_agent_events.py`**
+**Edit 83: `tests/test_agent_events.py`**
 
 Find (exactly once):
 
@@ -2931,14 +3024,15 @@ Replace with:
         n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': ['ab-testing', 'compact', 'context'], 'tools': []})
         self.assertEqual(out, [{'type': 'commands', 'commands': [{'name': 'compact', 'description': '', 'hint': 'shrink'}, {'name': 'context', 'description': '', 'hint': 'usage'}]}])
 
-    def test_the_chat_open_gives_the_allowed_commands_before_any_init(self):
-        """B3a: меню «/» не порожнє до першого ходу. Перелік — з `COMMANDS_ALLOWED` (одне джерело), назви без описів; повтор `config` його не дублює."""
+    def test_the_opening_list_is_told_once_from_the_allowed_source_and_config_does_not_tell_it(self):
+        """B3a: `tell_commands` (його кличе хаб на відкритті чату) дає перелік з `COMMANDS_ALLOWED` з ключами підказок; вдруге нічого; `config` його НЕ дає (новий чат `config` до першого ходу не шле)."""
         n, out = norm()
         n.feed('config', {'sessionId': 's', 'mode': 'plan', 'model': 'm', 'effort': None, 'held': {}, 'pending': {}})
-        n.feed('config', {'sessionId': 's', 'mode': 'auto', 'model': 'm', 'effort': None, 'held': {}, 'pending': {}})
+        self.assertEqual([e['type'] for e in out], ['config'])
+        self.assertTrue(n.tell_commands())
+        self.assertFalse(n.tell_commands())
         cmds = [e for e in out if e['type'] == 'commands']
         self.assertEqual(cmds, [{'type': 'commands', 'commands': [{'name': c, 'description': '', 'hint': ev.COMMAND_HINTS[c]} for c in ev.COMMANDS_ALLOWED]}])
-        self.assertEqual([e['type'] for e in out], ['commands', 'config', 'config'])
 
     def test_every_allowed_command_has_a_hint_key_and_nothing_else_does(self):
         self.assertEqual(set(ev.COMMAND_HINTS), set(ev.COMMANDS_ALLOWED), 'підказка — рівно до кожної дозволеної команди')
@@ -2947,62 +3041,165 @@ Replace with:
     def test_the_init_replaces_the_opening_list_and_is_not_followed_by_a_second_opening(self):
         n, out = norm()
         n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': ['compact', 'x'], 'tools': []})
-        n.feed('config', {'sessionId': 's', 'mode': 'plan', 'model': 'm', 'effort': None, 'held': {}, 'pending': {}})
+        n.tell_commands()
         self.assertEqual([e['type'] for e in out].count('commands'), 1, 'після init відкривальний перелік не повторюється')
         self.assertEqual(out[0]['commands'], [{'name': 'compact', 'description': '', 'hint': 'shrink'}])
 
 ```
 
-**Edit 81: `tests/test_agent_events.py`**
+**Edit 84: `tests/test_agent_hub.py`**
 
 Find (exactly once):
 
 ```
-        n.feed('config', {'sessionId': 's', 'mode': 'plan', 'model': 'm', 'effort': None, 'held': {'mode': 'auto'}, 'pending': {}, 'junk': 1})
-        self.assertEqual(out, [{'type': 'config', 'sessionId': 's', 'model': 'm', 'mode': 'plan', 'effort': None, 'held': {'mode': 'auto'}, 'pending': {}, 'tools': []}])
+
+class Persistence(Base):
+```
+
+Replace with:
+
+```
+
+class OpeningCommands(Base):
+    """B3a: меню «/» не порожнє до першого ходу. Перелік дозволених команд віддає ХАБ на відкритті чату, ПІСЛЯ `_replay` (кільце з подією не відтворюється),
+    а не нормалізатор на першому `config`: новий чат `config` до першого відправлення не шле."""
+
+    def types(self, hub, cid):
+        return [e['type'] for e in hub.ring('s', 't', cid).since(0)]
+
+    def test_a_new_chat_opened_without_any_config_has_exactly_one_commands_event(self):
+        hub = self.make('turn_text')
+        cid = hub.new_chat('s', 't')['id']
+        hub.open_chat('s', 't', cid)
+        evs = [e for e in hub.ring('s', 't', cid).since(0) if e['type'] == 'commands']
+        self.assertEqual(len(evs), 1)
+        self.assertEqual([c['name'] for c in evs[0]['commands']], list(agent_events.COMMANDS_ALLOWED))
+        self.assertEqual(self.types(hub, cid).count('config'), 0, 'чат не стартував: config нема, перелік усе одно є')
+
+    def test_a_second_attach_adds_nothing(self):
+        hub = self.make('turn_text')
+        cid = hub.new_chat('s', 't')['id']
+        hub.open_chat('s', 't', cid)
+        hub.open_chat('s', 't', cid)
+        self.assertEqual(self.types(hub, cid).count('commands'), 1)
+
+    def test_a_resumed_chat_keeps_its_history_first_and_gets_the_list_once_after_it(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.shutdown()
+        index = agent_store.ChatIndex(self.home)
+        index.update(cid, sessionId=None)                          # процес не піднімається: лишається саме відкриття й відтворення
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=index, defaults=hub.defaults, tick_s=3600,
+                             canvas_port=lambda: self.bridge.port)
+        self.addCleanup(hub2.shutdown)
+        hub2.open_chat('s', 't', cid)
+        types = self.types(hub2, cid)
+        self.assertEqual(types[0], 'history', 'відкривальний перелік не стоїть перед відтворенням: тоді кільце вважалося б непорожнім і історія пропала б')
+        self.assertIn('user', types)
+        self.assertEqual(types.count('commands'), 1)
+        self.assertGreater(types.index('commands'), types.index('user'))
+        hub2.open_chat('s', 't', cid)
+        self.assertEqual(self.types(hub2, cid).count('commands'), 1)
+
+    def test_the_send_path_opens_the_chat_with_the_list_before_the_first_config(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        types = self.types(hub, hub.current_chat('s', 't'))
+        self.assertIn('commands', types)
+        if 'config' in types:
+            self.assertLess(types.index('commands'), types.index('config'))
+
+
+class Persistence(Base):
+```
+
+**Edit 85: `tests/test_agent_hub.py`**
+
+Find (exactly once):
+
+```
+        hub.open_chat('s', 't', cid)
+        evs = hub.ring('s', 't', cid).since(0)
+        self.assertEqual([(x['type'], x.get('id'), x.get('status') or x.get('state')) for x in evs[-2:]], [('tool', 'x1', 'stopped'), ('turn', 't-1', 'failed')])
+```
+
+Replace with:
+
+```
+        hub.open_chat('s', 't', cid)
+        evs = [x for x in hub.ring('s', 't', cid).since(0) if x['type'] != 'commands']        # B3a: відкривальний перелік команд іде після відтворення, поза історією
+        self.assertEqual([(x['type'], x.get('id'), x.get('status') or x.get('state')) for x in evs[-2:]], [('tool', 'x1', 'stopped'), ('turn', 't-1', 'failed')])
+```
+
+**Edit 86: `tests/test_agent_hub.py`**
+
+Find (exactly once):
+
+```
+        hub.open_chat('s', 't', done)
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', done).since(0)], ['history', 'user', 'turn', 'turn'])
+        hub.journal.delete(done)
+```
+
+Replace with:
+
+```
+        hub.open_chat('s', 't', done)
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', done).since(0)], ['history', 'user', 'turn', 'turn', 'commands'])
+        hub.journal.delete(done)
+```
+
+**Edit 87: `tests/test_agent_hub.py`**
+
+Find (exactly once):
+
+```
+        hub.open_chat('s', 't', bare)
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', bare).since(0)], ['history', 'user'])
+        self.assertEqual(len(hub.journal.replay(bare)), 1)
+```
+
+Replace with:
+
+```
+        hub.open_chat('s', 't', bare)
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', bare).since(0)], ['history', 'user', 'commands'])
+        self.assertEqual(len(hub.journal.replay(bare)), 1)
+```
+
+**Edit 88: `tests/test_agent_hub.py`**
+
+Find (exactly once):
+
+```
+        hub.open_chat('s', 't', cid)
+        self.assertEqual(hub.ring('s', 't', cid).since(0), [])
 
 ```
 
 Replace with:
 
 ```
-        n.feed('config', {'sessionId': 's', 'mode': 'plan', 'model': 'm', 'effort': None, 'held': {'mode': 'auto'}, 'pending': {}, 'junk': 1})
-        self.assertEqual(out[0]['type'], 'commands', 'B3a: перелік команд іде перед першим config')
-        self.assertEqual(out[1:], [{'type': 'config', 'sessionId': 's', 'model': 'm', 'mode': 'plan', 'effort': None, 'held': {'mode': 'auto'}, 'pending': {}, 'tools': []}])
+        hub.open_chat('s', 't', cid)
+        self.assertEqual([e['type'] for e in hub.ring('s', 't', cid).since(0)], ['commands'], 'історії нема; лишається тільки відкривальний перелік команд (B3a)')
 
-```
-
-**Edit 82: `tests/test_agent_events.py`**
-
-Find (exactly once):
-
-```
-        n.feed('config', {'sessionId': 's', 'model': self.NAN, 'mode': 'plan', 'effort': None, 'held': {'a': self.INF, 'b': 1}, 'pending': {}})
-        self.assertEqual((out[0]['held'], 'model' in out[0], out[0]['mode']), ({'b': 1}, False, 'plan'))
-        self.frame_ok(out)
-```
-
-Replace with:
-
-```
-        n.feed('config', {'sessionId': 's', 'model': self.NAN, 'mode': 'plan', 'effort': None, 'held': {'a': self.INF, 'b': 1}, 'pending': {}})
-        cfg = [e for e in out if e['type'] == 'config'][0]
-        self.assertEqual((cfg['held'], 'model' in cfg, cfg['mode']), ({'b': 1}, False, 'plan'))
-        self.frame_ok(out)
 ```
 
 - [ ] **Step 2: Run them: red**
 
 ```bash
 node --test tests/slash-menu.test.mjs tests/agent-chat-model.test.mjs tests/agent-island-wiring.test.mjs
-env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events
+env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_hub
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 64, pass 61, fail 3 / python: 73 tests, FAILED (failures=3, errors=2). The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on the base with only Step 1 applied): node: tests 64, pass 61, fail 3 / python: 235 tests, FAILED (failures=7, errors=3). The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
-- [ ] **Step 3: The code** (1 new file, 11 edits)
+- [ ] **Step 3: The code** (1 new file, 13 edits)
 
-**Edit 83: `app/agent-chat-model.js`**
+**Edit 89: `app/agent-chat-model.js`**
 
 Find (exactly once):
 
@@ -3020,7 +3217,7 @@ Replace with:
     case "closed": chat.stateSeen = true; chat.state = "closed"; chat.closedReason = String(ev.reason || "closed"); break;     // `task-moved` — тихе перевідкриття (рядка в чаті нема)
 ```
 
-**Edit 84: `app/agent-mode.css`**
+**Edit 90: `app/agent-mode.css`**
 
 Find (exactly once):
 
@@ -3044,7 +3241,7 @@ Replace with:
 
 ```
 
-**Edit 85: `app/agent-views.js`**
+**Edit 91: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3069,7 +3266,7 @@ export function slashMenuHTML({ items = [], active = 0, id = "agc-slash", label 
 }
 ```
 
-**Edit 86: `app/agent_events.py`**
+**Edit 92: `app/agent_events.py`**
 
 Find (exactly once):
 
@@ -3091,7 +3288,7 @@ def _commands(names):
 #: Виклики, що не мають займати чат: ховаємо під «Деталі» (`fold`).
 ```
 
-**Edit 87: `app/agent_events.py`**
+**Edit 93: `app/agent_events.py`**
 
 Find (exactly once):
 
@@ -3108,27 +3305,32 @@ Replace with:
         self._config = None                 # останній `config` чату: рядок init доповнює його переліком інструментів
 ```
 
-**Edit 88: `app/agent_events.py`**
+**Edit 94: `app/agent_events.py`**
 
 Find (exactly once):
 
 ```
-                                   'held': dict(p.get('held') or {}), 'pending': dict(p.get('pending') or {})})
-            self._emit_config()
+
+    def _emit_config(self):
 ```
 
 Replace with:
 
 ```
-                                   'held': dict(p.get('held') or {}), 'pending': dict(p.get('pending') or {})})
-            if not self._cmds_told:
-                # B3a: меню «/» не порожнє до першого ходу: на відкритті чату віддаємо дозволений перелік (імена з одного джерела — `COMMANDS_ALLOWED`); справжній `init` потім замінює його перетином
-                self._cmds_told = True
-                self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})
-            self._emit_config()
+
+    def tell_commands(self):
+        """B3a: меню «/» не порожнє до першого ходу. Хаб викликає це на відкритті чату (ПІСЛЯ відтворення журналу: кільце з подією не відтворюється, тож раніша подія втратила б історію): дозволений перелік з одного джерела, `COMMANDS_ALLOWED`. Раз на чат; справжній `init` потім замінює перелік перетином і теж ставить позначку."""
+        with self._lock:
+            if self._cmds_told:
+                return False
+            self._cmds_told = True
+            self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})
+            return True
+
+    def _emit_config(self):
 ```
 
-**Edit 89: `app/agent_events.py`**
+**Edit 95: `app/agent_events.py`**
 
 Find (exactly once):
 
@@ -3147,7 +3349,41 @@ Replace with:
             self._emit({'type': 'commands', 'commands': cmds})
 ```
 
-**Edit 90: `app/app.js`**
+**Edit 96: `app/agent_hub.py`**
+
+Find (exactly once):
+
+```
+        self._replay(e)
+        if chat.state in ('closed', 'error') and chat.spec.session_id and not self._stop.is_set():
+```
+
+Replace with:
+
+```
+        self._replay(e)
+        e.norm.tell_commands()                        # B3a: перелік команд для меню «/» — після `_replay` (кільце з подією не відтворюється)
+        if chat.state in ('closed', 'error') and chat.spec.session_id and not self._stop.is_set():
+```
+
+**Edit 97: `app/agent_hub.py`**
+
+Find (exactly once):
+
+```
+                self._replay(e)
+                if self._halted(e):                          # вимкнення чи видалення, поки чекали місце: процес уже не стартує
+```
+
+Replace with:
+
+```
+                self._replay(e)
+                e.norm.tell_commands()                       # B3a: після `_replay`, див. `open_chat`
+                if self._halted(e):                          # вимкнення чи видалення, поки чекали місце: процес уже не стартує
+```
+
+**Edit 98: `app/app.js`**
 
 Find (exactly once):
 
@@ -3168,7 +3404,7 @@ import { slashMatches, slashStep, slashInsert, slashDescribed } from './slash-me
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 ```
 
-**Edit 91: `app/app.js`**
+**Edit 99: `app/app.js`**
 
 Find (exactly once):
 
@@ -3237,11 +3473,11 @@ composerEl.addEventListener('keydown', (e) => {
   else if ((e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) || (e.key === 'Tab' && !e.shiftKey)) { stop(); slashPick(slashItems[slashAt].name); }
 }, true);
 composerEl.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented) return;   // B3a: меню «/» уже обробило цю клавішу (воно гасить подію `preventDefault`): секція над острівцем тим Esc не закривається
+  if (e.defaultPrevented) return;   // B3a: меню «/» уже обробило цю клавішу (воно гасить подію `preventDefault`): секція над острівцем тим Esc не закривається Увага: це стосується ВСІХ раніших слухачів у фазі занурення, що гасять Esc: вони разом із меню зупиняють і зняття прицілу, і закриття секції (таких зараз нема)
   if (e.key === 'Escape' && !e.isComposing && !composerEl.querySelector('.ds-menu:popover-open')) {   // Esc: спершу приціл, потім композер над острівцем; відкрите меню закривається своїм Esc
 ```
 
-**Edit 92: `app/i18n.js`**
+**Edit 100: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -3261,7 +3497,7 @@ Replace with:
   agLimitPlan: 'Ліміт плану',
 ```
 
-**Edit 93: `app/i18n.js`**
+**Edit 101: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -3333,10 +3569,10 @@ export const slashInsert = (name) => `/${name} `;
 
 ```bash
 node --test tests/slash-menu.test.mjs tests/agent-chat-model.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-css.test.mjs tests/agent-stage-a-scope.test.mjs tests/i18n-keys.test.mjs tests/ds-ratchet.test.mjs tests/agent-views.test.mjs
-env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_hub tests.test_agent_journal tests.test_agent_runner
+env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_hub tests.test_agent_journal tests.test_agent_runner tests.test_serve
 ```
 
-Expected (measured with the whole task applied): node: tests 157, pass 157, fail 0 / python: 377 tests, OK; the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 157, pass 157, fail 0 / python: 888 tests, OK (skipped=1); the other files of the command: `# fail 0`.
 
 - [ ] **Step 5: Mutation rows of this task (25) and commit**
 
@@ -3348,8 +3584,8 @@ python3 -B "$MUT/b3a-mutate.py" sl-not-at-start sl-after-space sl-case-sensitive
 Expected: every row `killed`, none `SURVIVED`.
 
 ```bash
-git add -- app/agent-chat-model.js app/agent-mode.css app/agent-views.js app/agent_events.py app/app.js app/i18n.js app/slash-menu.js tests/agent-chat-model.test.mjs tests/agent-island-wiring.test.mjs tests/slash-menu.test.mjs tests/test_agent_events.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "B3a task 6: the slash menu in the composer field" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-chat-model.js app/agent-mode.css app/agent-views.js app/agent_events.py app/app.js app/i18n.js app/slash-menu.js tests/agent-chat-model.test.mjs tests/agent-island-wiring.test.mjs tests/slash-menu.test.mjs tests/test_agent_events.py
+git add -- app/agent-chat-model.js app/agent-mode.css app/agent-views.js app/agent_events.py app/agent_hub.py app/app.js app/i18n.js app/slash-menu.js tests/agent-chat-model.test.mjs tests/agent-island-wiring.test.mjs tests/slash-menu.test.mjs tests/test_agent_events.py tests/test_agent_hub.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "B3a task 6: the slash menu in the composer field" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-chat-model.js app/agent-mode.css app/agent-views.js app/agent_events.py app/agent_hub.py app/app.js app/i18n.js app/slash-menu.js tests/agent-chat-model.test.mjs tests/agent-island-wiring.test.mjs tests/slash-menu.test.mjs tests/test_agent_events.py tests/test_agent_hub.py
 ```
 
 
@@ -3411,7 +3647,7 @@ Expected (measured on the base with only Step 1 applied): node: tests 3, pass 0,
 
 - [ ] **Step 3: The code** (0 new files, 5 edits)
 
-**Edit 94: `ICONS.md`**
+**Edit 102: `ICONS.md`**
 
 Find (exactly once):
 
@@ -3432,7 +3668,7 @@ Replace with:
 - **Names are an API, so none of them disappears.**
 ```
 
-**Edit 95: `app/agent-views.js`**
+**Edit 103: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3452,7 +3688,7 @@ Replace with:
     ],
 ```
 
-**Edit 96: `app/icons.js`**
+**Edit 104: `app/icons.js`**
 
 Find (exactly once):
 
@@ -3471,7 +3707,7 @@ Replace with:
   padx: `<symbol id="i-padx" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.625 5.625A2 2 0 0 1 4.625 3.625L11.375 3.625A2 2 0 0 1 13.375 5.625L13.375 10.375A2 2 0 0 1 11.375 12.375L4.625 12.375A2 2 0 0 1 2.625 10.375Z"/><path d="M5.25 6L5.25 10" fill="none"/><path d="M10.75 6L10.75 10" fill="none"/></symbol>`,
 ```
 
-**Edit 97: `bin/icons-set.mjs`**
+**Edit 105: `bin/icons-set.mjs`**
 
 Find (exactly once):
 
@@ -3499,7 +3735,7 @@ def("pick", () => {
 def("layers", () => ({ body: [poly([P(8, 3), P(14 - e, 6), P(8, 9), P(2 + e, 6)], RS)], parts: [poly([P(2 + e, 9.25), P(8, 12.25), P(14 - e, 9.25)], [0, RS, 0], false)] }));
 ```
 
-**Edit 98: `bin/icons-set.mjs`**
+**Edit 106: `bin/icons-set.mjs`**
 
 Find (exactly once):
 
@@ -3550,15 +3786,15 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 **What the designer gets.** Nothing new; this task proves the browser-only parts of Tasks 1, 4, 5 and 6 and fixes the hand checks.
 
 **Design.**
-- One live file, `tests/live/agent-outside.test.mjs`, seven tests, each with its own port band (49100, 49200, 49300, 49400, 49600 for the limit tests, 49800 for the slash tests), run one file at a time (`--test-concurrency=1`, the env import of the live tests), against the fake `claude`. Every test that clicks the card or the menu watches every POST to the agent routes and asserts none happened; test 2 also asserts that no browser dialog opened.
+- One live file, `tests/live/agent-outside.test.mjs`, eight tests, each with its own port band (49100, 49200, 49300, 49400, 49600 for the limit tests, 49800 for the slash tests), run one file at a time (`--test-concurrency=1`, the env import of the live tests), against the fake `claude`. Every test that clicks the card or the menu watches every POST to the agent routes and asserts none happened; test 2 also asserts that no browser dialog opened.
 - The fake gets `resets` (seconds from now) on its `rate` op and two scenarios `rate_warn` and `rate_out`, because the recorded `resetsAt` of the fake is in the past and the line correctly shows nothing for it.
-- The live tests: 1 «Зовні» not connected (card above the island with rows, no prompt, no field; the focus is on the card's first button; the place moves and the focus is on the place button of the new host; one node); 2 connect from the card, the prompt, the copy without a dialog, nothing sent; 3 Esc from the card closes it, the pill is not pressed and holds the focus; 4 the width with a real right panel (the inspector): at 1024 px the section is not under it and not narrower than 320 px, at 760 px it is exactly 320 px and every button of the section is visible (no `Escape`, no swallowed error: if opening the card closes the panel, the test says so); 5 the limit line (near: `^Ліміт плану майже вичерпано`; reached: `^Ліміт плану вичерпано` and not «майже»; above the island and in the panel; no percent; the send button is enabled with the line shown); 6 the «/» menu (list without the skill name, with descriptions, no role on the field, keys, Esc closes the menu and the section stays open for 1.5 s of polling, mouse, nothing sent); 6б the three names are offered before the first turn with the default `init` timing.
+- The live tests: 1 «Зовні» not connected (card above the island with rows, no prompt, no field; the focus is on the card's first button; the place moves and the focus is on the place button of the new host; one node); 2 connect from the card, the prompt, the copy without a dialog, nothing sent; 3 Esc from the card closes it, the pill is not pressed and holds the focus; 4 the width with a real right panel (the card is opened first, then the inspector; both visible): at 1024 px the section is not under it and not narrower than 320 px, at 760 px it is exactly 320 px and every button of the section is visible (no `Escape`, no swallowed error); 5 the limit line (near: `^Ліміт плану майже вичерпано`; reached: `^Ліміт плану вичерпано` and not «майже»; above the island and in the panel; no percent; the send button is enabled with the line shown); 6 the «/» menu (list without the skill name, with descriptions, no role on the field, keys, Esc closes the menu and the section stays open for 1.5 s of polling, mouse, nothing sent); 6б the three names are offered before the first turn with the default `init` timing (the proof of the hub's opening list); 7 the self-check of the send watcher: one deliberate composer send that `watchSends` must see (the watcher matches `/api/agent/send|queue|batch`, the real routes; before this check every «nothing is sent» assertion of tests 1, 2 and 6 was dead).
 - Live mutation rows (G-1, Appendix A, prefix `lv`): one or two per test, each removes a fragment only its test guards (the card's place offer, the copy path, the card's Esc, the panel clamp, the limit line's `rejected`, the slash menu's Esc stop and its pick that sends, the opening list). They are run one at a time at the gate; they are not run here.
-- Known soft spots, to read at the gate and fix by the tests, not by loosening them: test 4 clicks `#hud [data-act="inspector"]` and expects the panel to stay open while the card opens (opening the card calls `closeAgentRivals`, so the panel may close; the assertion then fails by name and the clamp row would have to be proved with the panel opened after the card); test 6's first block depends on `init_start` only for the descriptions, the names come from the opening list.
+- Known soft spots, to read at the gate and fix by the tests, not by loosening them: test 4 opens the card FIRST and the inspector after it (the card's open calls `closeAgentRivals` and so closes the inspector; the inspector's open does not close the card) and asserts that both are visible; test 6's first block depends on `init_start` only for the descriptions, the names come from the opening list.
 
 - [ ] **Step 1: Write the live file and the fake's change** (the file is new; the fixtures are edits)
 
-**Edit 99: `tests/fixtures/claude/fake_claude.py`**
+**Edit 107: `tests/fixtures/claude/fake_claude.py`**
 
 Find (exactly once):
 
@@ -3580,7 +3816,7 @@ Replace with:
                 'isUsingOverage': False,
 ```
 
-**Edit 100: `tests/fixtures/claude/fake_claude.py`**
+**Edit 108: `tests/fixtures/claude/fake_claude.py`**
 
 Find (exactly once):
 
@@ -3598,7 +3834,7 @@ Replace with:
 
 ```
 
-**Edit 101: `tests/fixtures/claude/scenarios.py`**
+**Edit 109: `tests/fixtures/claude/scenarios.py`**
 
 Find (exactly once):
 
@@ -3624,10 +3860,11 @@ Create `tests/live/agent-outside.test.mjs`:
  *   1 «Зовні» без підключення: пілюля відкриває картку над острівцем — рядки агентів із «Підключити», фрази нема, поля нема; «У панель» ⇄ «В острівець» міняють місце, вузол картки один
  *   2 «Підключити» у картці: картка стає «Підключено», з'являється фраза; «Скопіювати» дає «Скопійовано» без діалогів браузера; жодного запиту на відправку
  *   3 Esc закриває картку над острівцем (фокус на пілюлі); меню й поле композера «Тут» цим не зачеплені
- *   4 ширина секції при справжній правій панелі (інспектор): у 1024 px секція не заходить під неї й не вужча за 320 px; у 760 px рівно 320 px і кожна кнопка секції видима (перекриття нижче ~930 px — відома ціна C15, відкрита точка 1)
+ *   4 ширина секції при справжній правій панелі (СПЕРШУ картка, потім інспектор): у 1024 px секція не заходить під неї й не вужча за 320 px; у 760 px рівно 320 px і кожна кнопка секції видима (перекриття нижче ~930 px — відома ціна C15, відкрита точка 1)
  *   5 ліміт плану: після ходу з `allowed_warning` примітка композера (панель і острівець) каже вікно й час, без відсотка; з `rejected` — «вичерпано»; відправка не вимкнена
  *   6 меню «/»: «/» у полі — перелік дозволених команд (без `some-skill`) з описами; ↑ ↓ Enter кладуть `/назва ` і нічого не шлють; Esc закриває спершу меню (секція ЛИШАЄТЬСЯ відкритою за час її переходу), потім секцію; миша вибирає; ті самі три команди є ДО першого ходу (сценарій із типовим `init` на ході)
  *   6б ті самі три команди є ДО першого ходу, з описами (типовий `init` приходить лише на ході)
+ *   7 самоперевірка сторожа відправок: навмисне відправлення він бачить
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
@@ -3651,10 +3888,10 @@ const boot = (t, port, scenario) => bootKit(browser, t, port, scenario, ["t1"], 
 const TOP = "#hud .ds-island__top";
 const CARD_TOP = `${TOP} .agc-own`;
 const FIELD = '[data-agm="composer"] .ds-reply__ta';
-/** Усе, що ВІДПРАВЛЯЄ щось агенту: записи в чат і хід. Картка, меню «/» і рядок ліміту не мають породжувати жодного. */
+/** Усе, що ВІДПРАВЛЯЄ щось агенту (маршрути `/t/<задача>/api/agent/send|queue|batch`; сторож справжній, його самоперевірка — тест 7): записи в чат і хід. Картка, меню «/» і рядок ліміту не мають породжувати жодного. */
 function watchSends(page) {
   const seen = [];
-  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent-(chat|turn|send|batch)/.test(r.url())) seen.push(r.url()); });
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/(send|queue|batch)\b/.test(r.url())) seen.push(r.url()); });
   return seen;
 }
 function watchDialogs(page) { const d = []; page.on("dialog", (x) => { d.push(x.message()); x.dismiss(); }); return d; }
@@ -3737,10 +3974,11 @@ test("4: ширина секції при справжній правій пан
   await page.setViewportSize({ width: 1024, height: 800 });
   await chooseOutside(page);
   await page.evaluate(() => localStorage.setItem("dc-agent-place", "island"));
+  await page.locator(COUNTER).click();                    // СПЕРШУ картка: її відкриття вимикає інспектор (`closeAgentRivals`), а відкриття інспектора картку не закриває
+  await page.waitForSelector(CARD_TOP, { timeout: 10000 });
   await page.click('#hud [data-act="inspector"]');
   await page.locator("#insp-panel").waitFor({ state: "visible", timeout: 10000 });
-  await page.locator(COUNTER).click();
-  await page.waitForSelector(CARD_TOP, { timeout: 10000 });
+  assert.equal(await page.locator(CARD_TOP).isVisible(), true, "картка лишилась відкритою");
   assert.equal(await page.locator("#insp-panel").isVisible(), true, "справжня права панель відкрита разом із секцією (інакше перевіряти нічого)");
   const geo = () => page.evaluate(() => {
     const s = document.querySelector("#hud .ds-island[data-top]").getBoundingClientRect();
@@ -3836,6 +4074,18 @@ test("6б: три дозволені команди є до першого хо�
   assert.deepEqual(sends, []);
 });
 
+test("7: самоперевірка сторожа відправок: одне навмисне відправлення з поля композера `watchSends` бачить", async (t) => {
+  const { page } = await boot(t, SLASH_PORT_BASE + 20, "handshake");
+  const sends = watchSends(page);
+  await chooseInsideTop(page);
+  assert.deepEqual(sends, [], "до відправлення сторож порожній");
+  await page.locator(`${TOP} ${FIELD}`).fill("Привіт");
+  await page.locator(`${TOP} [data-agm-act="send"]`).click();
+  const until = Date.now() + 15000;
+  while (!sends.length && Date.now() < until) await page.waitForTimeout(100);
+  assert.ok(sends.length >= 1, "сторож, що не бачить справжньої відправки, не доводить нічого в тестах 1, 2, 6");
+});
+
 guardRealDeai();
 ```
 
@@ -3855,7 +4105,7 @@ Expected: no output from `--check`; `OK` (37 tests; the file takes about 100 sec
 node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent-outside.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"
 ```
 
-Expected: `# tests 7`, `# fail 0`. A failure that reads like a missing selector is a finding about the file; do not loosen an assertion to pass.
+Expected: `# tests 8`, `# fail 0`. A failure that reads like a missing selector is a finding about the file; do not loosen an assertion to pass.
 
 - [ ] **Step 4: Commit**
 
@@ -3897,13 +4147,13 @@ Moved to B3b, not done here: the **pick element** tool itself (the icon `pick` i
 ## Self-review
 
 - **Brief coverage.** The counter (O1 to O3, O6) and its one model for Flow, Overview and Home (C9): Task 2. The card in both places and both states, with the buttons (O5): Task 4. The prompt wording (C10) checked and pinned, hand check named: Task 3 and H1. The limit line: Task 5. The «/» menu: Task 6. F-owner-1: Task 3. The icons: Task 7. The width token and C15: Task 1. The live file and the hand checks: Task 8. The brief's «redraw the dock icons» is an open point, with the reason.
-- **Guarantees.** «Тут» is behind `outWay()`; the count rule for «Тут» is the old expression (rows `out-model-inside-*`); the card claims a connection only for hook `ok` (rows `own-connected-*`); nothing is sent by the card or the menu (rows `own-click-sends`, `sl-pick-sends`, the live POST watchers); the copy has no dialog (`own-copy-browser-prompt`); every string has uk and en (`i18n`, `i18n-keys`); DS tokens only (the lints in each green step); no guard loosened (older tests named).
+- **Guarantees.** «Тут» is behind `outWay()`; the count rule for «Тут» is the old expression (rows `out-model-inside-*`); the card claims a connection only for hook `ok` (rows `own-connected-*`); nothing is sent by the card or the menu (rows `own-click-sends`, `sl-pick-sends`, the live POST watchers, whose pattern is proved against a deliberate send by live 7); the copy has no dialog (`own-copy-browser-prompt`); every string has uk and en (`i18n`, `i18n-keys`); DS tokens only (the lints in each green step); no guard loosened (older tests named).
 - **Placeholders.** None: every step has its blocks, commands and measured numbers. Where a number could not be measured (the live file, the hand checks) the text says so.
 - **Consistency.** Names: `outsideModel`, `ownCardModel`, `ownCardHTML`, `limitNote`, `slashMatches`, `outWay`, `outEl`, `paintOutCard`, `--ds-w-top`, `--ds-w-top-min`, `wayin`, `wayout`, `pick` are the same in every task and in the file map. The edits of `app.js` across tasks were replayed in order on one tree.
 
 ## Appendix A: The mutation script (outside the repo: `$MUT/b3a-mutate.py`)
 
-One fragment of one file is replaced, one named test file is run, and the row must be red. The anchors are checked first (`--anchors`, no test runs), then the unit rows (`unit`) or the named ones. Run from the root of the tree with the plan applied. The rows with the prefix `lv` run the live file and are run one at a time at the gate (the rows are 135 in all, 8 of them live). The unit rows are the others.
+One fragment of one file is replaced, one named test file is run, and the row must be red. The anchors are checked first (`--anchors`, no test runs), then the unit rows (`unit`) or the named ones. Run from the root of the tree with the plan applied. The rows with the prefix `lv` run the live file and are run one at a time at the gate (the rows are 145 in all, 9 of them live). The unit rows are the others.
 
 ````python
 """Мутаційний прогін плану B3a (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B3a). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -3942,11 +4192,11 @@ _ROWS = [
     ('out-sum-fresh-counts-all', 'app/flow-edits-view.js', 'fresh: waiting.filter((i) => i.state === "new").length,', 'fresh: waiting.length,', U('outside-model', 'flow-edits-view')),
     ('out-sum-fresh-counts-batch', 'app/flow-edits-view.js', 'fresh: waiting.filter((i) => i.state === "new").length,', 'fresh: open.filter((i) => i.state === "new").length,', U('outside-model')),
     ('out-sum-working-dropped', 'app/flow-edits-view.js', 'fresh: counts.fresh, working: counts.working, markState', 'fresh: counts.fresh, markState', U('outside-model')),
-    ('out-model-open-keeps-count', 'app/outside-model.js', 'return { count: open ? 0 : num(sum.fresh), key: "islCountOutside" };', 'return { count: num(sum.fresh), key: "islCountOutside" };', U('outside-model')),
+    ('out-model-open-keeps-count', 'app/outside-model.js', 'return { count: open ? 0 : num(sum.fresh), key: outside ? "islCountOutside" : "islCountWaiting" };', 'return { count: num(sum.fresh), key: outside ? "islCountOutside" : "islCountWaiting" };', U('outside-model')),
     ('out-model-inside-uses-fresh', 'app/outside-model.js', 'if (inside) return { count: num(sum.awaiting) > 0 ? num(sum.awaiting) : num(sum.open), key: "islCountWaiting" };\n', '', U('outside-model')),
     ('out-model-inside-hides-when-open', 'app/outside-model.js', 'if (inside) return { count: num(sum.awaiting) > 0', 'if (inside) return { count: open ? 0 : num(sum.awaiting) > 0', U('outside-model')),
     ('out-model-inside-awaiting-lost', 'app/outside-model.js', 'num(sum.awaiting) > 0 ? num(sum.awaiting) : num(sum.open), key: "islCountWaiting" };', 'num(sum.open), key: "islCountWaiting" };', U('outside-model')),
-    ('out-key-inside-outside', 'app/outside-model.js', 'count: open ? 0 : num(sum.fresh), key: "islCountOutside" };', 'count: open ? 0 : num(sum.fresh), key: "islCountWaiting" };', U('outside-model')),
+    ('out-key-inside-outside', 'app/outside-model.js', 'key: outside ? "islCountOutside" : "islCountWaiting" };', 'key: "islCountWaiting" };', U('outside-model')),
     ('out-key-not-passed', 'app/app.js', 'countKey: out.key, alert: sum.redDot', 'alert: sum.redDot', U('outside-model')),
     ('out-key-label-ignored', 'app/island-agent.js', 't(countKey === "islCountOutside" ? "islCountOutside" : "islCountWaiting", n)', 't("islCountWaiting", n)', U('outside-model')),
     ('out-inside-before-load', 'app/app.js', "inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'),", "inside: agmAllowed() && !!agm && agm.way() === 'inside',", U('outside-model')),
@@ -3955,8 +4205,8 @@ _ROWS = [
     ('out-i18n-uk-plural-verb', 'app/i18n.js', "plural(n, 'коментар чекає', 'коментарі чекають', 'коментарів чекають')", "plural(n, 'коментар чекають', 'коментарі чекають', 'коментарів чекають')", U('outside-model')),
     ('out-i18n-en-plural', 'app/i18n.js', "${n === 1 ? 'comment' : 'comments'} waiting", "${n === 1 ? 'comment' : 'comment'} waiting", U('outside-model')),
     ('out-wiring-count-expression', 'app/app.js', 'send: cap, count: out.count, countKey: out.key, alert: sum.redDot', 'send: cap, count: sum.open, countKey: out.key, alert: sum.redDot', U('outside-model', 'agent-island-wiring')),
-    ('out-wiring-inside-ignores-allowed', 'app/app.js', "inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), open: agentOpen || islandCmpOpen });", "inside: (!agm || !agm.state.loaded || agm.way() === 'inside'), open: agentOpen || islandCmpOpen });", U('outside-model')),
-    ('out-wiring-open-ignores-island', 'app/app.js', "agm.way() === 'inside'), open: agentOpen || islandCmpOpen });", "agm.way() === 'inside'), open: agentOpen });", U('outside-model')),
+    ('out-wiring-inside-ignores-allowed', 'app/app.js', "inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside:", "inside: (!agm || !agm.state.loaded || agm.way() === 'inside'), outside:", U('outside-model')),
+    ('out-wiring-open-ignores-island', 'app/app.js', "agm.way() === 'outside', open: agentOpen || islandCmpOpen });", "agm.way() === 'outside', open: agentOpen });", U('outside-model')),
     # ---- Task 3: the prompt for the agent in its own window (C10) and the MCP tool `show` (F-owner-1)
     ('mcp-show-comment-no-description', 'app/mcp_tools.py', "'comment': {'type': 'string', 'description': 'The id of a comment (a pin) from comments, never its text.'},", "'comment': {'type': 'string'},", P('test_mcp_tools')),
     ('mcp-show-comment-allows-text', 'app/mcp_tools.py', 'from comments, never its text.', 'from comments, or its text.', P('test_mcp_tools')),
@@ -3990,18 +4240,17 @@ _ROWS = [
     ('own-chip-removable', 'app/agent-views.js', 'agent: true, live: i.working && i.n != null })', 'agent: true, live: i.working && i.n != null, removeLabel: "x" })', U('own-card')),
     ('own-panel-no-badges', 'app/agent-views.js', 'badgeHTML({ text: tr(i.working ? "agOwnWork" : "agOwnWait"), size: "sm" })', '""', U('own-card')),
     ('own-surface-method', 'app/app.js', "agm.state.loaded && agm.way() === 'outside';", "agm.isLoaded() && agm.way() === 'outside';", U('agm-surface')),
-    ('own-hook-no-reread', 'app/app.js', "outFocusSel = 'button'; refreshHookState(); }", "outFocusSel = 'button'; }", U('own-card')),
+    ('own-hook-no-reread', 'app/app.js', "if (!outShown) { outShown = true; refreshHookState(); }", "if (!outShown) { outShown = true; }", U('own-card')),
     ('own-hook-stale-accepted', 'app/app.js', "if (seq === hookReread && spaceNow()?.id === sid && r) adoptHookState(sid, r);", "if (spaceNow()?.id === sid && r) adoptHookState(sid, r);", U('own-card')),
     ('own-hook-other-space', 'app/app.js', "if (seq === hookReread && spaceNow()?.id === sid && r) adoptHookState(sid, r);", "if (seq === hookReread && r) adoptHookState(sid, r);", U('own-card')),
-    ('own-hook-every-paint', 'app/app.js', "if (!outShown) { outShown = true; outFocusSel = 'button'; refreshHookState(); }", "outShown = true; outFocusSel = 'button'; refreshHookState();", U('own-card')),
-    ('own-focus-open-lost', 'app/app.js', "if (!outShown) { outShown = true; outFocusSel = 'button'; refreshHookState(); }", "if (!outShown) { outShown = true; refreshHookState(); }", U('own-card')),
+    ('own-hook-every-paint', 'app/app.js', "if (!outShown) { outShown = true; refreshHookState(); }", "outShown = true; refreshHookState();", U('own-card')),
     ('own-focus-repaint-lost', 'app/app.js', "if (keep && !outFocusSel) outEl.querySelector(keep)?.focus({ preventScroll: true });", "", U('own-card')),
-    ('own-focus-place-lost', 'app/app.js', "outFocusSel = '[data-agm-act=\"place\"]'; agmShellAct(", "agmShellAct(", U('own-card')),
+    ('own-focus-place-lost', 'app/app.js', "outMove = true; try { agmShellAct(", "try { agmShellAct(", U('own-card')),
     ('own-focus-before-section', 'app/app.js', "paintIslandTop();                                       // ПІСЛЯ `setIslandAgent` (договір B1); без змін моделі секція лише звіряється\n  outFocusNow();", "outFocusNow();\n  paintIslandTop();", U('own-card')),
-    ('own-tdz-late-declaration', 'app/app.js', "let outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, hookReread = 0;\nconst HOOK_RETRY_MS = 30000;", "const HOOK_RETRY_MS = 30000;\nfunction paintOutCard() {}\nlet outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, hookReread = 0;", U('own-card')),
+    ('own-tdz-late-declaration', 'app/app.js', "let outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, outMove = false, hookReread = 0;\nconst HOOK_RETRY_MS = 30000;", "const HOOK_RETRY_MS = 30000;\nfunction paintOutCard() {}\nlet outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, outMove = false, hookReread = 0;", U('own-card')),
     ('own-way-any', 'app/app.js', "agm.state.loaded && agm.way() === 'outside';", "agm.state.loaded;", U('own-card')),
     ('own-card-on-home', 'app/app.js', 'const wantOut = islandCmpOpen && !homeOpen && !cleanView && outWay();', 'const wantOut = islandCmpOpen && outWay();', U('own-card')),
-    ('own-click-sends', 'app/app.js', "agmShellAct(pl.dataset.agmAct, { place: pl.dataset.place }); return; }", "agm.act('send'); return; }", U('own-card')),
+    ('own-click-sends', 'app/app.js', "agmShellAct(pl.dataset.agmAct, { place: pl.dataset.place }); } finally", "agm.act('send'); } finally", U('own-card')),
     ('own-connect-silent-fail', 'app/app.js', "else toast(t('frAgentFailed', name));\n  paintOutCard();", "paintOutCard();", U('own-card')),
     ('own-copy-browser-prompt', 'app/app.js', 'outPrompt = attachPrompt(block);', 'window.prompt("copy", block.textContent);', U('own-card')),
     ('own-offers-island-never', 'app/app.js', "|| outWay();\n", ";\n", U('own-card')),
@@ -4025,8 +4274,6 @@ _ROWS = [
     ('lim-usage-not-repainted', 'app/agent-chat-model.js', '"history", "user", "usage"]);', '"history", "user"]);', U('limit-note')),
     ('lim-rate-not-passed', 'app/agent-mode.js', 'rate: st.chat.usage ? st.chat.usage.rate : null', 'rate: null', U('limit-note')),
     # ---- Task 6: the "/" menu
-    ('cmd-open-list-dropped', 'app/agent_events.py', "                self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})\n", "                pass\n", P('test_agent_events')),
-    ('cmd-open-list-repeats', 'app/agent_events.py', "                self._cmds_told = True\n                self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})", "                self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})", P('test_agent_events')),
     ('cmd-init-not-marked', 'app/agent_events.py', "            cmds = _commands(o.get('slash_commands') or [])\n            self._cmds_told = True\n", "            cmds = _commands(o.get('slash_commands') or [])\n", P('test_agent_events')),
     ('cmd-hint-dropped', 'app/agent_events.py', "{'name': n, 'description': '', 'hint': COMMAND_HINTS[n]}", "{'name': n, 'description': ''}", P('test_agent_events')),
     ('cmd-hint-key-duplicate', 'app/agent_events.py', "'autocompact': 'auto'", "'autocompact': 'shrink'", P('test_agent_events')),
@@ -4071,7 +4318,20 @@ _ROWS = [
     ('lv5-rejected-ignored', 'app/limit-note.js', 'const OUT = new Set(["rejected", "exceeded"]);', 'const OUT = new Set(["exceeded"]);', L('agent-outside', '5:')),
     ('lv6-esc-closes-section-too', 'app/app.js', 'e.preventDefault(); e.stopImmediatePropagation(); };', 'e.stopPropagation(); };', L('agent-outside', '6:')),
     ('lv6-pick-sends', 'app/app.js', "  slashClose();\n  ta.dispatchEvent(new Event('input', { bubbles: true }));", "  slashClose();\n  ta.dispatchEvent(new Event('input', { bubbles: true }));\n  agm.act('send');", L('agent-outside', '6:')),
-    ('lv6b-no-opening-list', 'app/agent_events.py', "                self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})\n", "                pass\n", L('agent-outside', '6б:')),
+    ('cmd-open-list-dropped', 'app/agent_hub.py', "        e.norm.tell_commands()                        # B3a: перелік команд для меню «/» — після `_replay` (кільце з подією не відтворюється)\n", "", P('test_agent_hub')),
+    ('cmd-open-list-before-replay', 'app/agent_hub.py', "        self._replay(e)\n        e.norm.tell_commands()", "        e.norm.tell_commands()\n        self._replay(e)", P('test_agent_hub')),
+    ('cmd-open-list-repeats', 'app/agent_events.py', "            if self._cmds_told:\n                return False\n            self._cmds_told = True\n            self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})", "            self._cmds_told = True\n            self._emit({'type': 'commands', 'commands': _commands(COMMANDS_ALLOWED)})", P('test_agent_events', 'test_agent_hub')),
+    ('cmd-open-list-on-config', 'app/agent_events.py', "            self._emit_config()\n        elif kind == 'turn_end':", "            self.tell_commands()\n            self._emit_config()\n        elif kind == 'turn_end':", P('test_agent_events')),
+    ('cmd-send-path-dropped', 'app/agent_hub.py', "                e.norm.tell_commands()                       # B3a: після `_replay`, див. `open_chat`\n", "", P('test_agent_hub')),
+    ('own-focus-at-null-keeps', 'app/app.js', "if (!at) { outShown = false; outFocusSel = null; return; }", "if (!at) { outShown = false; return; }", U('own-card')),
+    ('own-focus-from-paint', 'app/app.js', "if (!outShown) { outShown = true; refreshHookState(); }", "if (!outShown) { outShown = true; outFocusSel = 'button'; refreshHookState(); }", U('own-card')),
+    ('own-focus-opener-dropped', 'app/app.js', "  islandCmpOpen = true;\n  if (outWay()) outFocusSel = outMove ? '[data-agm-act=\"place\"]' : 'button';", "  islandCmpOpen = true;\n  if (outWay()) outFocusSel = null;", U('own-card')),
+    ('own-focus-agent-opener-dropped', 'app/app.js', "  agentOpen = true;\n  if (outWay()) outFocusSel = outMove ? '[data-agm-act=\"place\"]' : 'button';", "  agentOpen = true;\n  if (outWay()) outFocusSel = null;", U('own-card')),
+    ('own-adopt-keeps-reread', 'app/app.js', "  hookReread += 1;", "", U('own-card')),
+    ('out-key-flag-ignored', 'app/app.js', "outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open:", "outside: true, open:", U('outside-model')),
+    ('out-key-flow-gets-outside', 'app/outside-model.js', 'key: outside ? "islCountOutside" : "islCountWaiting" };', 'key: "islCountOutside" };', U('outside-model')),
+    ('lv6b-no-opening-list', 'app/agent_hub.py', "        e.norm.tell_commands()                        # B3a: перелік команд для меню «/» — після `_replay` (кільце з подією не відтворюється)\n", "", L('agent-outside', '6б:')),
+    ('lv7-watcher-dead', 'tests/live/agent-outside.test.mjs', '/\\/api\\/agent\\/(send|queue|batch)\\b/.test(r.url())', '/\\/api\\/agent-never\\b/.test(r.url())', L('agent-outside', '7:')),
 ]
 
 MUTATIONS = {n: (f, o, nw, c) for n, f, o, nw, c in _ROWS}
@@ -4196,9 +4456,9 @@ python3 -B "$MUT/b3a-mutate.py" --anchors
 python3 -B "$MUT/b3a-mutate.py" unit
 ```
 
-Expected: `rows: 135, bad anchors: 0`; then every unit row `killed`, `not killed: 0`, `orphans: 0` (135 − 8 = 127 unit rows). The live rows are run at the gate, one at a time, by name: `python3 -B "$MUT/b3a-mutate.py" lv1-place-not-offered` and so on.
+Expected: `rows: 145, bad anchors: 0`; then every unit row `killed`, `not killed: 0`, `orphans: 0` (145 − 9 = 136 unit rows). The live rows are run at the gate, one at a time, by name: `python3 -B "$MUT/b3a-mutate.py" lv1-place-not-offered` and so on.
 
-**The older tables.** The tables of A3, A4, A5, B1, B2a, B2b, the aim fix and LT-1 are kept by the controller outside the repository. This plan was applied to a fresh export of the base with B2a and B2b, and every table was anchor-checked on it; eleven unit rows lost their anchor (two of B1, nine of B2a); a twelfth, `live-error-note-not-painted`, is a live row and is repointed the same way. They are repointed below, not deleted: the repointed rows were run and are all `killed`. A3 (306 rows), A5 (236), B2b (216), the aim fix (101) and A4 (158) have `bad anchors: 0`. LT-1 shows its one bad anchor (`entry-module-no-click`) on the base too, before this plan; B2b repoints it. No older row became redundant: the unit rows of A3, A4, B1 and B2a that run the tests this plan changed (190 rows) were run on the applied tree and all are `killed`, apart from the nine below, which were `BAD-ANCHOR`.
+**The older tables.** The tables of A3, A4, A5, B1, B2a, B2b, the aim fix and LT-1 are kept by the controller outside the repository. This plan was applied to a fresh export of the base with B2a and B2b, and every table was anchor-checked on it; twelve unit rows lost their anchor (two of B1, ten of B2a); a twelfth, `live-error-note-not-painted`, is a live row and is repointed the same way. They are repointed below, not deleted: the repointed rows were run and are all `killed`. A3 (306 rows), A5 (236), B2b (216), the aim fix (101) and A4 (158) have `bad anchors: 0`. LT-1 shows its one bad anchor (`entry-module-no-click`) on the base too, before this plan; B2b repoints it. No older row became redundant: the unit rows of A3, A4, B1 and B2a that run the tests this plan changed (190 rows) were run on the applied tree and all are `killed`, apart from the nine below, which were `BAD-ANCHOR`.
 
 | Table | Row | Old fragment (now gone) | New fragment |
 |---|---|---|---|
@@ -4211,6 +4471,7 @@ Expected: `rows: 135, bad anchors: 0`; then every unit row `killed`, `not killed
 | B2a | `fallback-silent` | `if (islandCmpOpen && !agm.canCompose()) { agmFallToPanel(); return; }` | `if (islandCmpOpen && !agm.canCompose() && !outWay()) { agmFallToPanel(); return; }` → removed |
 | B2a | `cap-not-wired` | `send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open` | `send: cap, count: out.count, countKey: out.key` → `count: out.count` |
 | B2a | `pill-count-badge-not-tally` | `label: t("islCountWaiting", n)` in `island-agent.js` | `label: t(countKey === "islCountOutside" ? "islCountOutside" : "islCountWaiting", n)` → `out.count = { text: n, tone: "neutral" }` (test `island-agent`) |
+| B2a | `open-island-keeps-panel` | `islandCmpOpen = true;` followed by `if (agentOpen) closeAgent();` | the same two lines with the focus request between them → the `if (agentOpen) closeAgent();` line removed (test `agent-island-wiring`) |
 | B2a | `top-before-agent` | `paintIslandTop();` as the last call of `paintIslandAgent` | `paintIslandTop();` followed by `outFocusNow();` → the `paintIslandTop();` line removed |
 | B2a | `live-error-note-not-painted` (live, not run here) | `note: error ? composerNoteHTML({ text: errorText(error), tone: "warn", alert: true }) : "",` | `note: noteHTML(error, limitNote({ rate, now, t: tr })),` → `note: "",` (live test 11 of `agent-island-composer`) |
 
