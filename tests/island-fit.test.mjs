@@ -190,11 +190,11 @@ test("тости й плашки: нові правила з `--island-lift` П�
     const own = css.filter((r) => r.sel === `html:not(.cv-clean) ${sel}`);
     assert.equal(own.length, 2, sel);
     assert.match(own[0].body, new RegExp(`^bottom:${base}$`), `${sel}: перше правило — старе, 64/106px`);
-    assert.match(own[1].body, new RegExp(`^bottom:calc\\(${base} \\+ var\\(--island-lift,0px\\)\\)$`));
+    assert.match(own[1].body, new RegExp(`^bottom:min\\(calc\\(${base} \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - 72px\\)\\)$`), `${sel}: F-17 — підйом затиснуто: тост не виходить за верх вікна`);
     const chips = css.filter((r) => r.sel === `html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) ${sel}`);
     assert.equal(chips.length, 2, `${sel} з чипами`);
     assert.match(chips[0].body, new RegExp(`^bottom:calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\)\\)$`));
-    assert.match(chips[1].body, new RegExp(`^bottom:calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\) \\+ var\\(--island-lift,0px\\)\\)$`));
+    assert.match(chips[1].body, new RegExp(`^bottom:min\\(calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\) \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - 72px\\)\\)$`), `${sel} з чипами: затиснуто`);
     assert.ok(css.indexOf(own[1]) > css.indexOf(own[0]) && css.indexOf(chips[1]) > css.indexOf(chips[0]));
   }
 });
@@ -202,11 +202,11 @@ test("тости й плашки: нові правила з `--island-lift` П�
 test("картки в короткому вікні: висота обмежена вікном і верхньою секцією, гортаються", () => {
   const r = rulesOf("app/agent-mode.css").find((x) => x.sel === ".island>.isl-cards" && /max-height/.test(x.body));
   assert.ok(r);
-  assert.match(r.body, /max-height:calc\(100vh - var\(--ds-g-8\) \* 4 - var\(--island-top-h,0px\) - var\(--ds-h-head\)\)/, "F-11: у висоті карток лишається місце для одного тосту над ними (висота тосту 40 px + проміжок = `--ds-h-head`)");
+  assert.match(r.body, /max-height:max\(8rem, calc\(100vh - var\(--ds-g-8\) \* 4 - var\(--island-top-h,0px\) - var\(--ds-h-head\)\)\)/, "F-11: у висоті карток лишається місце для одного тосту над ними (висота тосту 40 px + проміжок = `--ds-h-head`)");
   assert.match(r.body, /overflow:auto/);
   const c = rulesOf("app/agent-mode.css").find((x) => /:has\(body:not\(\.home-open\) \.ds-island__chips\) \.island>\.isl-cards$/.test(x.sel) && /max-height/.test(x.body));
   assert.ok(c, "F-11: з рядком чипів місце для тосту ще й над ним (тост стоїть вище на висоту чипів)");
-  assert.match(c.body, /max-height:calc\(100vh - var\(--ds-g-8\) \* 4 - var\(--island-top-h,0px\) - var\(--ds-h-head\) - var\(--ds-h-island-chips\)\)/);
+  assert.match(c.body, /max-height:max\(8rem, calc\(100vh - var\(--ds-g-8\) \* 4 - var\(--island-top-h,0px\) - var\(--ds-h-head\) - var\(--ds-h-island-chips\)\)\)/, "F-17: і з чипами картки не нижчі за підлогу 8rem (запит агента завжди можна відхилити/дозволити)");
   const css = strip(read("app/agent-mode.css"));
   assert.ok(css.indexOf(c.sel) > css.indexOf(".island>.isl-cards{max-height"), "правило з чипами — пізніше за основне (перемагає за порядком)");
 });
