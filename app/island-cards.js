@@ -25,6 +25,15 @@ const KIND_OF = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-de
 export const scopeOf = ({ task, chat } = {}) => (task && chat ? `${task}|${chat}` : "");
 /** Ключ запиту: вид + id (id дозволу й питання можуть збігтися). */
 export const idOf = (r) => `${r.kind}:${r.request}`;
+/**
+ * Відбиток ЗМІСТУ запиту (F-4): id запитів після `reset` чату чи перезапуску мосту починаються знову з `r1`, тож ключ `вид:id` може означати вже інший запит.
+ * Усе, крім `answered` (відповідь у дорозі запит не міняє): вид, id, ціль, повідомлення, питання, варіанти. Сміття відбитка не кидає.
+ */
+export const printOf = (r) => JSON.stringify(Object.entries(r && typeof r === "object" ? r : {}).filter(([k]) => k !== "answered"));
+/** Відбитки показаних запитів: ключ → відбиток. */
+export const printsOf = (rows) => new Map((Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === "object").map((r) => [idOf(r), printOf(r)]));
+/** Ключі, що були в минулих відбитках, а зміст під ними інший (підміна під тим самим ключем). Новий ключ — не підміна, а нова картка. */
+export const changedIds = (prints, rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === "object" && prints?.has?.(idOf(r)) && prints.get(idOf(r)) !== printOf(r)).map(idOf);
 
 /**
  * Які запити показані й у якому порядку. `prev` — ключі, показані перед цим (у їхньому порядку); `open` — відкриті запити в порядку чату.
@@ -51,12 +60,12 @@ export function islandCards({ rows = [], chatVisible = false, allowed = true, sc
 }
 
 /** Утримання після зміни набору: будь-яка зміна впорядкованого списку показаних (поява, зникнення однієї, зсув) продовжує його до `at + GUARD_MS`. Порожній набір утримання не дає: клікати нема по чому. */
-export const holdAfter = ({ prev = [], ids = [], at = 0, until = 0 } = {}) => (ids.length && prev.join("\n") !== ids.join("\n") ? Math.max(until, at + GUARD_MS) : until);
+export const holdAfter = ({ prev = [], ids = [], at = 0, until = 0, changed = [] } = {}) => (ids.length && (prev.join("\n") !== ids.join("\n") || changed.length) ? Math.max(until, at + GUARD_MS) : until);
 
 /** Коли кожна картка зʼявилась: відомі зберігають свій час, нові — `at`; зниклі забуваються. */
-export function stampShown(prev, ids, at) {
+export function stampShown(prev, ids, at, changed = []) {
   const out = new Map();
-  for (const id of ids) out.set(id, prev?.has?.(id) ? prev.get(id) : at);
+  for (const id of ids) out.set(id, prev?.has?.(id) && !changed.includes(id) ? prev.get(id) : at);
   return out;
 }
 
@@ -72,11 +81,12 @@ export function cardsHTML(model, label) {
  * `at` — час кліку; `shownAt` — коли ця картка зʼявилась (немає — відмова); `until` — кінець утримання після зміни набору чи відповіді.
  * Повертає `{ ok, why }`; `why` — для тестів і журналу, людині не показується.
  */
-export function clickGuard({ act, request, onCard, now, row, at = 0, shownAt, until = 0 } = {}) {
+export function clickGuard({ act, request, onCard, now, row, at = 0, shownAt, until = 0, shown } = {}) {
   if (!Object.hasOwn(KIND_OF, act)) return { ok: false, why: "act" };
   if (!onCard || !now || onCard !== now) return { ok: false, why: "scope" };
   if (!row || row.kind !== KIND_OF[act] || row.request !== request) return { ok: false, why: "row" };
   if (row.answered !== null) return { ok: false, why: "answered" };
+  if (shown !== undefined && shown !== printOf(row)) return { ok: false, why: "content" };   // F-4: намальовано один запит, а під цим ключем уже інший
   if (!Number.isFinite(shownAt) || at - shownAt < GUARD_MS) return { ok: false, why: "young" };
   if (at < until) return { ok: false, why: "held" };
   return { ok: true, why: "" };

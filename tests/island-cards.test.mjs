@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setLang } from "../app/i18n.js";
-import { GUARD_MS, MAX_CARDS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, idOf, islandCards, scopeOf, shownIds, stampShown } from "../app/island-cards.js";
+import { GUARD_MS, MAX_CARDS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, printOf, printsOf, scopeOf, shownIds, stampShown } from "../app/island-cards.js";
 
 setLang("uk");
 const PERM = (n, over = {}) => ({ kind: "permission", request: `p${n}`, answered: null, tool: "Bash", what: "run", target: "npm test", options: [{ kind: "allow_once" }, { kind: "reject_once" }], ...over });
@@ -182,4 +182,52 @@ test("фокус на радіо, прапорці й полі «Інше» по
   assert.equal(cardRefocus(fresh, cardFocusKey(root.all[3], root)), fresh.all[3], "прапорець");
   assert.equal(cardFocusKey({ dataset: {}, closest: () => null }, root), null, "фокус поза картками");
   assert.equal(cardFocusKey(root.all[0], { contains: () => false }), null);
+});
+
+/* F-4: id запиту після `reset` чату чи перезапуску мосту знову `r1`; якщо `reset` і новий `r1` лягли в один кадр, впорядковані ключі ті самі: без відбитка змісту утримання не було б. */
+const OLD = PERM(1, { request: "r1", target: "npm test" });
+const NEW = PERM(1, { request: "r1", target: "rm -rf build" });
+
+test("F-4: відбиток змісту — не `answered` (відповідь у дорозі не робить запит іншим), але вид, id, ціль, питання й варіанти", () => {
+  assert.equal(printOf(PERM(1, { answered: "pending" })), printOf(PERM(1)));
+  assert.notEqual(printOf(OLD), printOf(NEW));
+  assert.notEqual(printOf(ASK(1)), printOf(ASK(1, { message: "Інше питання?" })));
+  assert.notEqual(printOf(ASK(1)), printOf({ ...ASK(1), questions: [] }));
+  assert.equal(typeof printOf(undefined), "string", "сміття не кидає");
+  assert.deepEqual([...printsOf([OLD, ASK(1)]).keys()], ["permission:r1", "ask:q1"]);
+});
+
+test("F-4: той самий id з НОВИМ змістом — змінений (змінений набір не потрібен); той самий зміст — ні; невідомий id — не «змінений», а новий", () => {
+  const prints = printsOf([OLD]);
+  assert.deepEqual(changedIds(prints, [NEW]), ["permission:r1"]);
+  assert.deepEqual(changedIds(prints, [OLD]), []);
+  assert.deepEqual(changedIds(prints, [PERM(2)]), [], "нового ключа в минулих відбитках нема: це не підміна");
+  assert.deepEqual(changedIds(undefined, [NEW]), []);
+  assert.deepEqual(changedIds(prints, [PERM(1, { request: "r1", answered: "pending" })]), [], "відповідь у дорозі — не підміна");
+});
+
+test("F-4: підміна під тим самим ключем — утримання для всіх, свіжий вік; без підміни нічого не змінюється", () => {
+  const ids = ["permission:r1"];
+  const chg = changedIds(printsOf([OLD]), [NEW]);
+  assert.equal(holdAfter({ prev: ids, ids, at: 6000, until: 0, changed: chg }), 6000 + GUARD_MS, "той самий набір, але зміст інший: утримання");
+  assert.equal(holdAfter({ prev: ids, ids, at: 6000, until: 0, changed: [] }), 0, "той самий набір і зміст: утримання нема");
+  assert.equal(holdAfter({ prev: ids, ids, at: 6000, until: 0 }), 0, "без `changed` — як було");
+  const at0 = stampShown(new Map(), ids, 1000);
+  assert.equal(stampShown(at0, ids, 6000, chg).get("permission:r1"), 6000, "підмінена картка — нова: вік з початку");
+  assert.equal(stampShown(at0, ids, 6000, []).get("permission:r1"), 1000, "та сама картка зберігає вік");
+  assert.equal(stampShown(at0, ids, 6000).get("permission:r1"), 1000);
+});
+
+test("F-4: клік по підміненій картці: утримання й вік відмовляють (зонд ревʼюера), а рядок, що вже інший за намальований, — теж", () => {
+  const ids = ["permission:r1"];
+  const chg = changedIds(printsOf([OLD]), [NEW]);
+  const until = holdAfter({ prev: ids, ids, at: 6000, until: 0, changed: chg });
+  const shownAt = stampShown(stampShown(new Map(), ids, 1000), ids, 6000, chg).get(ids[0]);
+  const g = (over) => clickGuard({ act: "perm", request: "r1", onCard: SCOPE, now: SCOPE, row: NEW, at: 6010, shownAt, until, shown: printOf(NEW), ...over });
+  assert.equal(g({}).ok, false);
+  assert.equal(g({}).why, "young");
+  assert.equal(g({ shownAt: 1000 }).why, "held", "навіть зі старим віком утримання ловить клік");
+  assert.equal(g({ shownAt: 1000, until: 0 }).ok, true, "без утримання й з давнім віком — звичайний клік (відбиток збігається)");
+  assert.equal(g({ shownAt: 1000, until: 0, shown: printOf(OLD) }).why, "content", "намальовано одне, а під ним уже інше — відмова");
+  assert.equal(g({ shownAt: 1000, until: 0, shown: "" }).why, "content", "відбитка нема — відмова");
 });

@@ -41,7 +41,7 @@ test("модель карток: чат на екрані → їх нема; л�
   assert.match(p, /scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
   assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat';/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат»), а не щоразу, коли панель відкрита");
   assert.match(p, /islandCards\(\{ rows: inside \? openAsks\(agm\.state\.chat\) : \[\], chatVisible, allowed: inside, scope, prev: islCardsIds \}\)/);
-  assert.match(p, /if \(scope !== islCardsScope\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsSaid = new Set\(\); \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
+  assert.match(p, /if \(scope !== islCardsScope\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsPrints = new Map\(\); islCardsSaid = new Set\(\); \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
 });
 
 test("клік: лише через `clickGuard` з ПОТОЧНИМИ задачею й чатом, живим рядком запиту і ВІКОМ картки; потім воротар відповіді; утримання — лише коли запит справді йде", () => {
@@ -50,7 +50,7 @@ test("клік: лише через `clickGuard` з ПОТОЧНИМИ зада�
   const b = m[1];
   assert.match(b, /clickGuard\(\{ act: el\.dataset\.agmAct, request, onCard: list\?\.dataset\.scope, now: scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
   assert.match(b, /const row = agm\.state\.chat\.byId\.get\(`\$\{kind\}:\$\{request\}`\);/);
-  assert.match(b, /row, at: Date\.now\(\), shownAt: islCardsAt\.get\(`\$\{kind\}:\$\{request\}`\), until: islCardsGuardUntil/);
+  assert.match(b, /row, at: Date\.now\(\), shownAt: islCardsAt\.get\(`\$\{kind\}:\$\{request\}`\), until: islCardsGuardUntil, shown: islCardsPrints\.get\(`\$\{kind\}:\$\{request\}`\) \?\? ''/, "F-4: клік звіряється з відбитком НАМАЛЬОВАНОГО запиту; нема відбитка — порожній рядок, тож відмова");
   const iGuard = b.indexOf("if (!g.ok) return;"), iGate = b.indexOf("answerGate("), iHold = b.indexOf("islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS)"), iDisp = b.indexOf("agmDispatch(el)");
   assert.ok(iGuard !== -1 && iGuard < iGate && iGate < iHold && iHold < iDisp, "порядок: охоронець → воротар відповіді → утримання → відправка");
   assert.match(b, /answerGate\(\{ act: el\.dataset\.agmAct, row, answers: readAnswers\(card\) \}\)/);
@@ -67,9 +67,12 @@ test("перемальовка карток: форма питання (раді
   assert.ok(p.indexOf("snapshotAsks(islCards)") < p.indexOf("islCards.innerHTML = html") && p.indexOf("islCards.innerHTML = html") < p.indexOf("restoreAsks(islCards, picked)"), "знімок ДО перемальовки, повернення — ПІСЛЯ");
   assert.match(p, /const same = cardRefocus\(islCards, fk\);/);
   assert.match(p, /\(same \?\? islandEl\.querySelector\('\[data-island="agent"\]\[data-act="agent"\]'\)\)\?\.focus\(\{ preventScroll: true \}\);/);
-  assert.match(p, /islCardsGuardUntil = holdAfter\(\{ prev: islCardsIds, ids: model\.ids, at: now, until: islCardsGuardUntil \}\);/, "будь-яка зміна набору — утримання для всіх");
-  assert.match(p, /islCardsAt = stampShown\(islCardsAt, model\.ids, now\);/);
-  assert.ok(p.indexOf("holdAfter(") < p.indexOf("islCardsIds = model.ids;"), "утримання рахується до того, як набір запамʼятався");
+  assert.match(p, /const changed = changedIds\(islCardsPrints, model\.rows\);/, "F-4: запит із тим самим ключем, але іншим змістом (id знову `r1` після `reset`), — змінений");
+  assert.match(p, /islCardsGuardUntil = holdAfter\(\{ prev: islCardsIds, ids: model\.ids, at: now, until: islCardsGuardUntil, changed \}\);/, "будь-яка зміна набору чи змісту — утримання для всіх");
+  assert.match(p, /islCardsAt = stampShown\(islCardsAt, model\.ids, now, changed\);/);
+  assert.match(p, /islCardsPrints = printsOf\(model\.rows\);/);
+  assert.ok(p.indexOf("changedIds(") < p.indexOf("holdAfter(") && p.indexOf("holdAfter(") < p.indexOf("islCardsIds = model.ids;") && p.indexOf("islCardsIds = model.ids;") < p.indexOf("islCardsPrints = printsOf("), "утримання рахується до того, як набір і відбитки запамʼятались");
+  assert.match(p, /if \(scope !== islCardsScope\) \{[^}]*islCardsPrints = new Map\(\);/, "інша область — відбитки теж забуті");
 });
 
 test("жива область: створена раз, порожня, лишається в DOM (не display:none), промовляє лише НОВІ запити наявними рядками словника, очищається разом з картками", () => {
