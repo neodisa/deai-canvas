@@ -162,8 +162,9 @@ test("7: F-11/F-17 — композер і картка відкриті: на 6
   await page.setViewportSize({ width: 1280, height: 640 });
   await permShown(page);
   await page.locator(`${TOP} ${FIELD}`).waitFor();
-  await page.evaluate(() => { const d = document.createElement("div"); d.className = "cv-notice"; d.dataset.probe = "cv-notice"; d.textContent = "x"; d.style.visibility = "hidden"; document.body.append(d); });
-  const rects = () => page.evaluate(() => ({ n: document.querySelector("[data-probe=cv-notice]").getBoundingClientRect().toJSON(), c: document.querySelector("#hud #isl-cards").getBoundingClientRect().toJSON(), h: innerHeight }));
+  await page.evaluate(() => { const d = document.createElement("div"); d.className = "cv-notice"; d.dataset.probe = "cv-notice"; d.textContent = "x"; d.style.opacity = "0"; document.body.append(d);   // F-19: проба ВИДИМА для перевірки попадання (opacity:0, не visibility:hidden): інакше накриття кнопки не видно
+    const w = document.createElement("div"); w.className = "ds-toasts"; w.innerHTML = '<div class="ds-toast" data-probe="ds-toast" style="opacity:0">x</div>'; document.body.append(w); });
+  const rects = () => page.evaluate(() => ({ n: document.querySelector("[data-probe=cv-notice]").getBoundingClientRect().toJSON(), t: document.querySelector("[data-probe=ds-toast]").getBoundingClientRect().toJSON(), c: document.querySelector("#hud #isl-cards").getBoundingClientRect().toJSON(), h: innerHeight }));
   let r = await rects();
   assert.ok(r.n.height > 0, "плашка має висоту");
   assert.ok(r.n.top >= 0, `640: плашка вилізла за верх вікна: top ${r.n.top}`);
@@ -188,6 +189,25 @@ test("7: F-11/F-17 — композер і картка відкриті: на 6
   assert.ok(r.c.height >= Math.min(cm.content, floor) - 0.5, `340: картка показана щонайменше на підлогу (або цілком, якщо нижча): ${r.c.height}px, вміст ${cm.content}px`);
   assert.ok(r.n.top >= 0 && r.n.bottom <= r.h, `340: плашка цілком у вікні: top ${r.n.top}, bottom ${r.n.bottom}, вікно ${r.h}`);
   const btn = page.locator(`${PERM} [data-option="allow_once"]`).first();
+  /* F-19: тост і плашка разом не лягають одне на одного, і ЖОДЕН з них не накриває кнопку відповіді (попадання в центр кнопки — сама кнопка), на 340 і ще нижче */
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const hit = async (label) => {
+    await btn.scrollIntoViewIfNeeded();
+    const x = await page.evaluate(() => { const b = document.querySelector("#hud #isl-cards .agc-card--perm [data-option=allow_once]"); const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return { onButton: !!e && b.contains(e), what: e ? `${e.tagName}.${e.className}` : null }; });
+    assert.ok(x.onButton, `${label}: у центрі кнопки відповіді лежить ${x.what}, а не кнопка`);
+  };
+  r = await rects();
+  assert.equal(overlap(r.n, r.t), false, `340: плашка ${JSON.stringify(r.n)} і тост ДС ${JSON.stringify(r.t)} не лежать одне на одному`);
+  await hit("340");
+  await page.setViewportSize({ width: 1280, height: 280 });
+  await page.waitForFunction(() => innerHeight === 280);
+  await page.waitForTimeout(300);
+  r = await rects();
+  assert.equal(overlap(r.n, r.t), false, `280: плашка і тост ДС не лежать одне на одному (${JSON.stringify([r.n, r.t])})`);
+  await hit("280");
+  await page.setViewportSize({ width: 1280, height: 340 });
+  await page.waitForFunction(() => innerHeight === 340);
+  await page.waitForTimeout(300);
   await btn.scrollIntoViewIfNeeded();
   const bb = await btn.boundingBox();
   assert.ok(bb && bb.y >= 0 && bb.y + bb.height <= 340, `340: перша кнопка відповіді в межах вікна: ${JSON.stringify(bb)}`);
