@@ -183,7 +183,9 @@ test("7: F-11/F-17 — композер і картка відкриті: на 6
   await page.waitForTimeout(300);
   r = await rects();
   const floor = await page.evaluate(() => 8 * parseFloat(getComputedStyle(document.documentElement).fontSize));
-  assert.ok(r.c.height >= floor - 0.5, `340: картка не нижча за підлогу ${floor}px, а вона ${r.c.height}px`);
+  const cm = await page.evaluate(() => { const c = document.querySelector("#hud #isl-cards"); return { max: parseFloat(getComputedStyle(c).maxHeight), content: c.scrollHeight }; });
+  assert.ok(cm.max >= floor - 0.5, `340: стеля висоти карток не нижча за підлогу ${floor}px, а вона ${cm.max}px`);
+  assert.ok(r.c.height >= Math.min(cm.content, floor) - 0.5, `340: картка показана щонайменше на підлогу (або цілком, якщо нижча): ${r.c.height}px, вміст ${cm.content}px`);
   assert.ok(r.n.top >= 0 && r.n.bottom <= r.h, `340: плашка цілком у вікні: top ${r.n.top}, bottom ${r.n.bottom}, вікно ${r.h}`);
   const btn = page.locator(`${PERM} [data-option="allow_once"]`).first();
   await btn.scrollIntoViewIfNeeded();
