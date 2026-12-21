@@ -87,3 +87,8 @@
 .agc-res--question .agc-res__s{color:var(--ds-fg-1)}
 .agc-res--back .agc-res__s,.agc-res--deleted .agc-res__s{color:var(--ds-fg-3)}
 .agc-queue-slot:empty{display:none}
+/* картки запитів агента над острівцем (B2b): ті самі `.agc-card`, що в чаті, але без відступів чату; стоять над усім острівцем (також над відкритим композером) */
+.island>.isl-cards{position:absolute;left:50%;bottom:calc(100% + var(--ds-g-3));transform:translateX(-50%);box-sizing:border-box;width:min(35rem,calc(100vw - var(--ds-g-8)));pointer-events:auto}
+.island>.isl-cards:empty{display:none}
+.isl-cards__list{display:flex;flex-direction:column;gap:var(--ds-g-3)}
+.isl-cards .agc-card{margin:0}

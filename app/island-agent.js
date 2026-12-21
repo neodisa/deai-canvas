@@ -79,7 +79,7 @@ export function freshRecent(recent, at, now, windowMs = RECENT_FRESH_MS) {
  * (`count`, мітка «чекають: N» іде в назву пігулки; нуль — нічого). Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки.
  * Чипи лише в `done`. Жива область: у спокої — назва, інакше «назва: слово».
  */
-export function islandAgentModel({ state, t, intro = false, open = false, place = "panel", send = null, count = 0, alert = false, chips = [] }) {
+export function islandAgentModel({ state, t, intro = false, open = false, place = "panel", send = null, count = 0, alert = false, wait = false, chips = [] }) {
   const words = islandWords(t);
   const name = t("agTitle");
   const tip = open ? t("islAgentClose") : place === "island" ? t("islAgentOpenAbove") : t("islAgentOpenPanel");
@@ -89,6 +89,7 @@ export function islandAgentModel({ state, t, intro = false, open = false, place 
     live: state === "idle" ? name : `${name}: ${words[state]}`,
     key: "island", intro: !!intro, pressed: !!open, attrs: 'data-act="agent"', tip, description: tip,
     alert: alert ? t("agNoticed") : null,
+    wait: !!wait && state === "waiting",   // бурштинова крапка (C8): лише коли слово стану «Чекає»; червона `alert` її витісняє в самій ДС
     chips: state === "done" ? chips : [], chipsLabel: t("islChanged"),
   };
   if (send) out.send = send;

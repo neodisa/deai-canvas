@@ -3653,8 +3653,8 @@ MUTATIONS = {
     'wiring-watch-flag-never-reset': ('app/app.js', '} finally { idleWatching = false; }', '} finally { }', U(UPD)),
     'wiring-dialog-cmd-glued': ('app/app.js', '  const h = idleFailHelp(code, latest);\n  return t(h.key, h.code);', '  const h = idleFailHelp(code, latest);\n  return h.command ? `${t(h.key, h.code)} ${h.command}` : t(h.key, h.code);', U(UPD)),
     'wiring-dialog-cmd-not-shown': ('app/app.js', 'idleCmdShow(ctl, idleErrCmd(out.code, info.latest)); ', '', U(UPD)),
-    'wiring-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return agentOpen && !homeOpen', 'function agmCardVisible() { return !homeOpen', U(UPD)),
-    'wiring-card-visible-ignores-home': ('app/app.js', 'agentOpen && !homeOpen && agmAllowed()', 'agentOpen && agmAllowed()', U(UPD)),
+    'wiring-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen', 'function agmCardVisible() { return !homeOpen', U(UPD)),
+    'wiring-card-visible-ignores-home': ('app/app.js', '(agentOpen || islCardsOn) && !homeOpen && agmAllowed()', '(agentOpen || islCardsOn) && agmAllowed()', U(UPD)),
     'wiring-card-visible-ignores-gate': ('app/app.js', '!homeOpen && agmAllowed() && !!agm', '!homeOpen && !!agm', U(UPD)),
     'wiring-card-visible-ignores-way': ('app/app.js', "!!agm && agm.way() === 'inside'; }", '!!agm; }', U(UPD)),
     'app-idle-probe-ignores-phase': ('app/app.js', "return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;", 'return out;', L(22)),
@@ -3677,7 +3677,7 @@ MUTATIONS = {
     'app-asks-first-poll-missing': ('app/app.js', '    await render();\n    agmAsksFirstPoll();', '    await render();', L(8)),
     'app-ask-never-suppressed': ('app/app.js', "agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null", 'null', U(UPD)),
     'app-ask-card-visible-ignores-chat': ('app/app.js', "{ space: sp, task: currentTaskId, chat: agm.state.chatId || '' }", '{ space: sp, task: currentTaskId }', L(8)),
-    'app-ask-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return agentOpen && !homeOpen', 'function agmCardVisible() { return !homeOpen', L(8)),
+    'app-ask-card-visible-ignores-panel': ('app/app.js', 'function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen', 'function agmCardVisible() { return !homeOpen', L(8)),
     'app-ask-card-visible-ignores-way': ('app/app.js', "!!agm && agm.way() === 'inside'; }", '!!agm; }', L(8)),
     'app-ask-title-ignores-tab-space': ('app/app.js', "tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)", 'tabs.find((x) => x.id === a.task)', L(8)),
     # RETIRED 15.12.2026: 'app-ask-title-ignores-list-space' — its target `mine ? … : null` was dead code after `if (!mine) return ''` and was removed (refactor); the guard is the early return, pinned by `wiring-ask-title-other-space`.
@@ -3920,8 +3920,8 @@ if __name__ == '__main__':
 | `wiring-watch-flag-never-reset` | `app/app.js` | `} finally { idleWatching = false; }` | `agent-update-busy.test.mjs` |
 | `wiring-dialog-cmd-glued` | `app/app.js` | `const h = idleFailHelp(code, latest); return t(h.key, h.code);` | `agent-update-busy.test.mjs` |
 | `wiring-dialog-cmd-not-shown` | `app/app.js` | `idleCmdShow(ctl, idleErrCmd(out.code, info.latest));` | `agent-update-busy.test.mjs` |
-| `wiring-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return agentOpen && !homeOpen` | `agent-update-busy.test.mjs` |
-| `wiring-card-visible-ignores-home` | `app/app.js` | `agentOpen && !homeOpen && agmAllowed()` | `agent-update-busy.test.mjs` |
+| `wiring-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen` |
+| `wiring-card-visible-ignores-home` | `app/app.js` | `(agentOpen || islCardsOn) && !homeOpen && agmAllowed()` |
 | `wiring-card-visible-ignores-gate` | `app/app.js` | `!homeOpen && agmAllowed() && !!agm` | `agent-update-busy.test.mjs` |
 | `wiring-card-visible-ignores-way` | `app/app.js` | `!!agm && agm.way() === 'inside'; }` | `agent-update-busy.test.mjs` |
 | `app-idle-probe-ignores-phase` | `app/app.js` | `return out.step === 'wait' ? { ...out, phase: idlePhase(idle) } : out;` | `agent-flows.test.mjs` (live test 22) |
@@ -3944,7 +3944,7 @@ if __name__ == '__main__':
 | `app-asks-first-poll-missing` | `app/app.js` | `await render(); agmAsksFirstPoll();` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-never-suppressed` | `app/app.js` | `agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.c…` | `agent-update-busy.test.mjs` |
 | `app-ask-card-visible-ignores-chat` | `app/app.js` | `{ space: sp, task: currentTaskId, chat: agm.state.chatId \|\| '' }` | `agent-flows.test.mjs` (live test 8) |
-| `app-ask-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return agentOpen && !homeOpen` | `agent-flows.test.mjs` (live test 8) |
+| `app-ask-card-visible-ignores-panel` | `app/app.js` | `function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-card-visible-ignores-way` | `app/app.js` | `!!agm && agm.way() === 'inside'; }` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-title-ignores-tab-space` | `app/app.js` | `tabs.find((x) => x.id === a.task && (x.space ?? '') === a.space)` | `agent-flows.test.mjs` (live test 8) |
 | `app-ask-title-ignores-list-space` | RETIRED 15.12.2026 | its target `mine ? … : null` became dead code after `if (!mine) return ''` and was removed; the guard is the early return, pinned by `wiring-ask-title-other-space` | — |

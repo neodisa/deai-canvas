@@ -46,9 +46,10 @@ import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { createClient as createAgentClient } from './agent-client.js';
 import { createAgentMode, isStale } from './agent-mode.js';
 import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
-import { LOGIN_CMD, composerLabels, errorText } from './agent-views.js';
+import { LOGIN_CMD, composerLabels, errorLineHTML, errorText } from './agent-views.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
-import { BACK_KEY, asksByTask, askToastPlan, askToasts, stashBack, takeBack } from './agent-chat-model.js';
+import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, clickGuard, holdAfter, islandCards, scopeOf, stampShown } from './island-cards.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
@@ -1433,6 +1434,14 @@ const islandBoot = performance.now();
 const islandEnv = browserEnv();
 mountIsland(islandEl, islandAgentModel({ state: 'idle', t, intro: true }));
 const islTools = document.getElementById('isl-tools');
+/* Картки запитів агента над острівцем (B2b, Task 3): вузол стоїть у `.island`, але ПОЗА `.ds-island` (її `clip-path` під час `setIslandTop` обрізав би нащадків); його несе `remountIfLangChanged`. */
+const islCards = document.createElement('div');
+islCards.id = 'isl-cards'; islCards.className = 'isl-cards';
+/* Жива область для читача екрана: створена РАЗ, порожня, лишається в DOM (не `display:none`); промовляє лише НОВІ запити (за ключем), наявними рядками словника. Сама група карток не `aria-live`: її вміст перемальовується. Після острівця в DOM: Tab від пілюлі йде інструментами, потім картками. */
+const islCardsLive = document.createElement('div');
+islCardsLive.id = 'isl-cards-live'; islCardsLive.className = 'ds-island__live'; islCardsLive.setAttribute('role', 'status');
+islandEl.append(islCardsLive);
+let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsScope = '', islCardsSaid = new Set();
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 const cmtMenu = createCmtMenu({ doc: document, mount: (el) => islTools.after(el),
   onPick: ({ kind, value }) => { if (kind === 'mode') BAR_ACTIONS.cmtmode(value); else if (kind === 'freeze') BAR_ACTIONS.cmtfreeze(); else if (kind === 'team') { BAR_ACTIONS.comments(); if (aimShown().aim) aimOff(); } } });   // список — для читання: приціл, що був, знімається (C чи клік по «Коментарі» озброює знову)
@@ -1568,12 +1577,85 @@ function adoptHookState(sid, data) {
   paintIslandAgent();
 }
 /** Стан острівця за таблицею 8.1 і перемальовка НА МІСЦІ (`setIslandAgent`); без змін моделі — нічого не чіпаємо. */
+/** Картки запитів над острівцем: модель — чиста `islandCards`; вузол переписується лише коли розмітка змінилась (кнопка під курсором не перестворюється даремно). Повертає модель. */
+function paintIslandCards() {
+  const inside = !!agm && !homeOpen && agmAllowed() && agm.way() === 'inside';
+  const scope = inside ? scopeOf({ task: currentTaskId, chat: agm.state.chatId }) : '';
+  if (scope !== islCardsScope) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsSaid = new Set(); }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
+  const chatVisible = agentOpen && agm?.tab() === 'chat';
+  islCardsSeenChat = chatVisible;   // картки в чаті, коли чат на екрані (як `composerVisibleOf`): на інших вкладках панелі їх над острівцем видно
+  const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], chatVisible, allowed: inside, scope, prev: islCardsIds });
+  const now = Date.now();
+  islCardsGuardUntil = holdAfter({ prev: islCardsIds, ids: model.ids, at: now, until: islCardsGuardUntil });   // будь-яка зміна набору — утримання для всіх карток
+  islCardsAt = stampShown(islCardsAt, model.ids, now);
+  islCardsIds = model.ids;
+  const html = cardsHTML(model, t('islCardsLabel'));
+  if (html !== islCardsHtml) {
+    islCardsHtml = html;
+    const picked = snapshotAsks(islCards);                          // недообрана форма питання переживає перемальовку (як у чаті)
+    const fk = cardFocusKey(document.activeElement, islCards);      // фокус на кнопці, полі чи радіо картки не має впасти на body
+    islCards.innerHTML = html;
+    if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);
+    restoreAsks(islCards, picked);
+    if (fk) {
+      const same = cardRefocus(islCards, fk);
+      (same ?? islandEl.querySelector('[data-island="agent"][data-act="agent"]'))?.focus({ preventScroll: true });   // той самий елемент, інакше пілюля: ніколи не кнопка дії іншої картки (випадковий Enter відповів би на запит, якого людина не бачила)
+      if (same && fk.custom && fk.start !== null) same.setSelectionRange?.(fk.start, fk.end);
+    }
+  }
+  islCardsOn = model.show;
+  islCardsAnnounce(model);
+  return model;
+}
+/** Сказати читачу екрана: спершу область порожніє, текст стає через мить, тож ТОЙ САМИЙ рядок двічі поспіль теж промовляється (нова картка з тим самим словом після відповіді); застарілий таймер не пише. */
+let islCardsLiveSeq = 0;
+function islCardsSay(text) {
+  const k = ++islCardsLiveSeq;
+  if (islCardsLive.textContent) islCardsLive.textContent = '';
+  if (text) setTimeout(() => { if (k === islCardsLiveSeq) islCardsLive.textContent = text; }, 60);
+}
+/** Нові запити — одним реченням наявними рядками словника (як тост про запит); старі не повторюються; без карток область очищається. */
+function islCardsAnnounce(model) {
+  const fresh = model.rows.filter((r) => !islCardsSaid.has(`${r.kind}:${r.request}`));
+  islCardsSaid = new Set(model.ids);
+  if (!model.show) { islCardsSay(''); return; }
+  if (!fresh.length) return;
+  const sp = spaceNow()?.id ?? '';
+  const plan = askToastPlan(fresh.map((r) => ({ space: sp, task: currentTaskId, request: r.request, type: r.kind })), { titleOf: agmAskTitle, here: sp });
+  islCardsSay(plan ? (plan.key === 'agmAskAway' ? t('islWordWaiting') : t(plan.key, plan.arg)) : '');
+}
+/* Клік по картці над острівцем: той самий `agmDispatch`, що й у чаті, але лише через `clickGuard` (та сама задача й чат, запит ще відкритий, дія — карткова, не «охорона» після попередньої відповіді). */
+/* Рядок «Дайте відповідь на кожне питання» всередині картки зникає, щойно людина щось змінила в цій картці. */
+for (const type of ['change', 'input']) islCards.addEventListener(type, (e) => { const err = e.target.closest?.('.agc-card')?.querySelector('.agc-turn--err'); if (err) { err.remove(); islandEl.__fit?.rebase?.(); } });
+islCards.addEventListener('click', (e) => {
+  const el = e.target.closest?.('[data-agm-act]');
+  if (!el || !agm || !islCards.contains(el)) return;
+  const list = el.closest('.isl-cards__list');
+  const card = el.closest('.agc-card');
+  const request = el.dataset.request;
+  const kind = el.dataset.agmAct === 'perm' ? 'permission' : 'ask';
+  const row = agm.state.chat.byId.get(`${kind}:${request}`);
+  const g = clickGuard({ act: el.dataset.agmAct, request, onCard: list?.dataset.scope, now: scopeOf({ task: currentTaskId, chat: agm.state.chatId }),
+    row, at: Date.now(), shownAt: islCardsAt.get(`${kind}:${request}`), until: islCardsGuardUntil });
+  if (!g.ok) return;
+  const gate = answerGate({ act: el.dataset.agmAct, row, answers: readAnswers(card) });
+  if (!gate.ok) {   // «Відповісти» без вибору: нічого не йде й утримання не починається; ті самі слова, що в панелі, всередині картки
+    card.querySelector('.agc-turn--err')?.remove();
+    card.insertAdjacentHTML('beforeend', errorLineHTML('answer-incomplete'));
+    islandEl.__fit?.rebase?.();   // висота картки змінилась: нова база зсуву без утримання
+    return;
+  }
+  islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS);   // утримання лише тут, коли запит справді йде
+  agmDispatch(el);
+});
 function paintIslandAgent() {
   if (!islandReady) return;
   capSeenVisible = composerVisible();   // торець малюється з цією видимістю: далі `agmSyncCap` кличе повторне малювання лише коли вона змінилась без нього
   ensureHookState();
   const sum = agentSummary();
-  const state = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
+  const cards = paintIslandCards();
+  const state0 = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
+  const state = cards.show && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
   const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
   if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
@@ -1587,7 +1669,7 @@ function paintIslandAgent() {
   /* Число — в одному місці (правило 2): «Тут» — торець «↑ N» над пачкою (`agmCapModel`), інакше нейтральне число в пілюлі (відкриті елементи агента, ті, що чекають відповіді, — першими). */
   const cap = capOf(agmCapModel());
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen, place: agentPlaceNow(),
-    send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, chips });
+    send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, wait: cards.show, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
     islandAgentKey = key;
@@ -3592,6 +3674,7 @@ function agmSchedule(parts) {
 }
 function agmPaintParts(ps) {
   if (!agm) return;
+  if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); }   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
   if (!agm.hostWanted()) { agentHost.replaceChildren(); composerEl.replaceChildren(); composerEl.remove(); agmComposing = false; if (islandCmpOpen) { islandCmpOpen = false; paintIslandTop(); } return; }
@@ -3763,6 +3846,7 @@ function openAgent({ scope, focus } = {}) {
   agentEl.hidden = false;
   document.body.classList.add('with-agent');
   paintAgent(true);
+  paintIslandAgent();                                     // картки запитів: панель відкрита — вони в чаті (одне місце за раз)
   agentBadges(true);
   paintBar();
   if (typeof focus === 'string' && focus !== '') [...agentEl.querySelectorAll('.ag-it.on')].find((c) => c.dataset.key === focus)?.scrollIntoView({ block: 'nearest' });
@@ -3784,6 +3868,7 @@ function closeAgent() {
   document.body.classList.remove('with-agent');
   agentBadges(true);
   paintIsland();
+  paintIslandAgent();                                     // панель закрита — запити знову над острівцем
 }
 /** Пілюля «Агент»: відкрито де завгодно — закрити (друге натискання), фокус — на пілюлю; закрито — відкрити там, де агент відкривався востаннє. */
 function toggleAgent() {
@@ -3809,7 +3894,7 @@ const agmOffersIsland = () => !!agm && agmAllowed() && agm.canCompose();
 /** Куди ставити вузол композера: під чат у панелі (панель-місце) — або нікуди, поки його несе секція острівця (`setIslandTop` тримає вузол сам). */
 /** Видимість композера змінилась (середовище повернулось, місце чи вкладка панелі змінились) — торець капсули перемальовується в ТОМУ Ж кадрі, інакше на екрані дві відправки чи жодної. */
 let capSeenVisible = null;
-function agmSyncCap() { if (composerVisible() !== capSeenVisible) paintIslandAgent(); }
+function agmSyncCap() { if (composerVisible() !== capSeenVisible || (agentOpen && agm?.tab() === 'chat') !== islCardsSeenChat) paintIslandAgent(); }   // вкладка панелі міняє й те, де картки запитів: у чаті чи над острівцем
 function agmPlaceComposer() {
   if (!agm || !agm.hostWanted() || islandCmpOpen || !agentOpen) return;   // панель закрита: вузол лишається там, де стоїть (зокрема в секції, що ще згасає): не вириваємо його з неї (S2)
   if (composerEl.parentNode !== agentHost) { agmComposing = false; moveInto(agentHost, composerEl); agmPaintComposer(); agmSyncCap(); }   // переїзд міняє лише батька й кнопки місця (шматок `top`); поле — той самий вузол
@@ -9979,7 +10064,7 @@ function agmAskTitle(a) {
   return typeof hit?.title === 'string' ? hit.title.trim() : '';
 }
 /** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі й лише для чату, який вона показує (`chat` у запиті до `askToasts`). Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
-function agmCardVisible() { return agentOpen && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
+function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
 async function pollAgentAsks() {
   if (spacesResp?.off || !spaceNow()) return;   // без шару просторів чи простору агентних чатів не буває (`agmAllowed()` потребує шляху простору): опит був би чистим шумом, а A3 живий тест 28 забороняє будь-який `/api/agent/`. `spacesResp` сам може бути порожнім на сторінці, відкритій прямо на задачі, тож шар «вимкнений» лише коли це відомо, а простір береться з `spaceNow()`
   if (agmUiStale) return;

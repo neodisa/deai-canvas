@@ -79,7 +79,9 @@ const labelOf = (agent) => (agent.state === "idle" ? agent.name : `${agent.name}
 /** Бейдж або — `count.cap` — нейтральний торець ПІГУЛКИ («Зовні»: число без стрілки, не кнопка; вся капсула — одна кнопка). */
 const countHTML = (count) => (!count ? "" : count.cap ? `<span class="ds-island__tally">${esc(String(count.text))}</span>`
   : badgeHTML({ text: String(count.text), tone: count.tone ?? "neutral", size: "sm" }));
-const alertHTML = (alert) => (alert ? '<span class="ds-island__alert" aria-hidden="true"></span>' : "");
+/** Одне місце під крапку (рішення C8): червона «полотно помітило» (`alert`) сильніша за бурштинову «чекає відповіді» (`wait`; текст не потрібен — слово стану й так «Чекає»). */
+const alertHTML = (agent) => (agent.alert ? '<span class="ds-island__alert" aria-hidden="true"></span>'
+  : agent.wait ? '<span class="ds-island__alert ds-island__alert--wait" aria-hidden="true"></span>' : "");
 
 /**
  * Які краї рядка чипів гаснуть: `start` / `end` / обидва — лише той, за яким сховано більше за поле рядка (`start`, `end` —
@@ -155,7 +157,7 @@ function agentHTML(agent) {
     + `<button type="button" class="ds-island__pill" data-island="agent"${extra(agent.attrs)} aria-pressed="${!!agent.pressed}" aria-label="${esc(labelOf(agent))}"`
     + ` data-tip="${esc(agent.tip ?? agent.name)}"${agent.description ? ` aria-description="${esc(agent.description)}"` : ""}><span class="ds-island__mark" aria-hidden="true">${agentMarkSlot(markOf(agent), ISLAND_MARK, agent.key ?? "island")}</span>`
     + `<span class="ds-island__word" aria-hidden="true">${reserve}<span class="ds-island__w${busyOf(agent) ? " ds-island__w--busy" : ""}">${esc(wordOf(agent))}</span></span>`
-    + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent.alert)}</button>`
+    + `<span class="ds-island__count">${countHTML(agent.count)}</span>${alertHTML(agent)}</button>`
     + `${add}${agent.send ? sendHTML(agent.send) : ""}</div>`;
 }
 
@@ -253,7 +255,8 @@ export function setIslandAgent(island, agent, env) {
   if (agent.description) pill.setAttribute("aria-description", agent.description); else pill.removeAttribute("aria-description");
   syncCount(pill.querySelector(".ds-island__count"), agent.count);
   pill.querySelector(".ds-island__alert")?.remove();
-  if (agent.alert) pill.insertAdjacentHTML("beforeend", alertHTML(agent.alert));
+  const dot = alertHTML(agent);
+  if (dot) pill.insertAdjacentHTML("beforeend", dot);
   const add = island.querySelector('[data-island="add"]');
   if (add) add.setAttribute("aria-pressed", String(!!agent.add?.pressed));
   syncSend(island, agent);

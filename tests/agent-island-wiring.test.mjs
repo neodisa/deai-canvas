@@ -231,7 +231,7 @@ test("`writeKeepFocus`: перемальовка ряду інструменті
 });
 
 test("порядок малювання: зміна видимості композера перемальовує торець капсули в тому ж кадрі (`agmSyncCap`), а `paintIslandAgent` запамʼятовує видимість", () => {
-  assert.match(src, /let capSeenVisible = null;\nfunction agmSyncCap\(\) \{ if \(composerVisible\(\) !== capSeenVisible\) paintIslandAgent\(\); \}/);
+  assert.match(src, /let capSeenVisible = null;\nfunction agmSyncCap\(\) \{ if \(composerVisible\(\) !== capSeenVisible \|\| \(agentOpen && agm\?\.tab\(\) === 'chat'\) !== islCardsSeenChat\) paintIslandAgent\(\); \}/);
   assert.match(fn("paintIslandAgent"), /capSeenVisible = composerVisible\(\);/);
   assert.match(fn("agmSchedule"), /agmPaintParts\(ps\);\n    agmSyncCap\(\);/, "після кожного кадру малювання");
   assert.match(fn("agmPlaceComposer"), /agmPaintComposer\(\); agmSyncCap\(\);/, "після переїзду вузла");

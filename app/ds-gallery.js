@@ -270,6 +270,7 @@ function islandCases() {
     ...["idle", "reading", "checking", "off"].map((state) => ({ component: "island", variant: "agent", state, html: isl(state, state) })),
     { component: "island", variant: "signals", state: "working", html: isl("working", "working", { count: { text: 3 } }) },
     { component: "island", variant: "signals", state: "waiting", html: isl("waiting", "waiting", { count: { text: 2, tone: "warn" }, alert: "1 canvas check pending" }) },
+    { component: "island", variant: "wait", state: "waiting", html: isl("wait", "waiting", { wait: true }) },
     { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
     { component: "island", variant: "pressed", state: "open", html: isl("open", "idle", { pressed: true, add: { label: "Ask the agent", kbd: "G", pressed: true } }) },
     { component: "island", variant: "done", state: "chips", html: isl("done", "done", {}, ISLAND_CHIPS) },
