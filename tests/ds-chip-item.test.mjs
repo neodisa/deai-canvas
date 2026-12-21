@@ -59,9 +59,15 @@ test("геометрія зони з токенів: кнопка 24, зона 2
   assert.equal(px("ds-h-1") + 2 * px("ds-g-1"), 28);
 });
 
+test("`agent: true` — бульбашка силуетом логотипа; без нього кругла, як було; без номера прапорець нічого не міняє", () => {
+  assert.match(itemChipHTML({ label: "A", pin: 2, agent: true }), /<span class="ds-bubble ds-bubble--agent"><svg/);
+  assert.match(itemChipHTML({ label: "A", pin: 2 }), /^<span class="ds-chip ds-chip--item ds-chip--ro"><span class="ds-bubble"><span class="ds-bubble__n">2<\/span><\/span>/);
+  assert.equal(itemChipHTML({ label: "A", icon: "element", agent: true }), itemChipHTML({ label: "A", icon: "element" }));
+});
+
 test("вітрина: чип-елемент — rest, «×» у hover і focus (примус на кнопці), з піном, довгий, для читання", () => {
   const item = CASES.filter((c) => c.component === "chip" && c.variant.startsWith("item"));
-  assert.deepEqual(item.map((c) => `${c.variant}/${c.state}`), ["item/rest", "item-x/hover", "item-x/focus", "item/pin", "item/long", "item/read-only"]);
+  assert.deepEqual(item.map((c) => `${c.variant}/${c.state}`), ["item/rest", "item-x/hover", "item-x/focus", "item/pin", "item/long", "item/read-only", "item/agent-pin"]);
   assert.match(item[1].html, /class="ds-chip__x" data-ds-force="hover"/);
   assert.match(item[2].html, /class="ds-chip__x" data-ds-force="focus"/);
   assert.doesNotMatch(item[5].html, /<button/);

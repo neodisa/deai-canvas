@@ -206,12 +206,27 @@ test("композер під час ходу: «Стоп» ПОРУЧ із «В
 
 test("чипи: порожня пачка — нічого", () => { assert.equal(chipsHTML([]), ""); assert.equal(chipsHTML(null), ""); });
 
-test("чип пінa, якого знімок ще не знає (без номера): без «#?», лише початок тексту; з номером — «#n текст»", () => {
+test("чип пінa, якого знімок ще не знає (без номера): без бульбашки й без «#?»; з номером — бульбашка агента й початок тексту", () => {
   const h = chipsHTML([{ id: "p1", n: null, text: "Make it blue" }, { id: "p2", n: 4, text: "Two" }]);
   assert.doesNotMatch(h, /#\?/); assert.doesNotMatch(h, /#null|#undefined/);
-  assert.match(h, /ds-chip__label">Make it blue</); assert.match(h, /ds-chip__label">#4 Two</);
-  assert.match(h, /aria-label="Remove from the batch"/); assert.match(h, /aria-label="Remove from the batch: #4"/);
-  assert.match(chipsHTML([{ id: "p3", n: 5, text: "x".repeat(60) }]), new RegExp(`ds-chip__label">#5 x{23}…<`), "довгий текст у чипі обрізано (чип не росте за рядок)");
+  const [first, second] = h.split('<span class="ds-chip ds-chip--item"').slice(1);
+  assert.doesNotMatch(first, /ds-bubble/, "без номера бульбашки нема");
+  assert.match(first, /ds-chip__label" data-tip-overflow>Make it blue</);
+  assert.match(second, /<span class="ds-bubble ds-bubble--agent"><svg[^>]*>.*<span class="ds-bubble__n">4<\/span>/, "номер — бульбашка агента (силует логотипа)");
+  assert.match(second, /ds-chip__label" data-tip-overflow>Two</, "номер у тексті чипа не повторюється");
+  assert.match(first, /aria-label="Remove from the batch: Make it blue"/); assert.match(second, /aria-label="Remove from the batch: #4 Two"/);
+  assert.match(second, /data-agm-act="batch-remove" data-pin="p2"/, "дія — на «×», сам чип не кнопка");
+  assert.match(chipsHTML([{ id: "p3", n: 5, text: "x".repeat(60) }]), new RegExp(`ds-chip__label" data-tip-overflow>x{23}…<`), "довгий текст у чипі обрізано (чип не росте за рядок)");
+  assert.match(chipsHTML([{ id: "p4", n: 6, text: "" }]), /data-tip-overflow>…</, "порожній текст — трикрапка, чип не кидає");
+});
+
+test("композер ДС: група чипів із назвою, поле, смуга; «Стоп» перед кнопкою відправки; без пачки шапки нема; дії лишились `data-agm-act`", () => {
+  const h = composerHTML({ pins: [{ id: "p1", n: 1, text: "A" }], text: "", ready: true, running: true });
+  assert.match(h, /^<div class="agc-cwrap"><div class="ds-composer" data-agm="composer"><div class="ds-composer__head"><div class="ds-composer__lead" data-cp="chips"><div class="ds-composer__chips" role="group" aria-label="Pin batch">/);
+  assert.ok(h.indexOf('data-agm-act="cancel"') < h.indexOf('data-agm-act="send"'), "«Стоп» стоїть перед відправкою");
+  assert.match(h, /<div class="ds-composer__bar"><div class="ds-composer__l" data-cp="left"><\/div><div class="ds-composer__r" data-cp="right">/, "лівий слот порожній: місце вибору не резервується");
+  assert.doesNotMatch(composerHTML({ pins: [], ready: true }), /ds-composer__chips/, "без пачки групи чипів нема (слот порожній)");
+  assert.doesNotMatch(h, /agc-composer|agc-chips|agc-bar/, "старих класів нема");
 });
 
 test("рядок черги за задачею називає чат, чий хід триває (назва; без назви — звичайна назва чату); за слотом лишає старий підпис", () => {

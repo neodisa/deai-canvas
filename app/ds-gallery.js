@@ -8,6 +8,7 @@ import { SPRITE } from "./icons.js";
 import { buttonHTML, splitButtonHTML, BUTTON_KINDS } from "./ds-button.js";
 import { badgeHTML, kbdHTML, chipHTML, itemChipHTML, TONES } from "./ds-tag.js";
 import { promptHTML } from "./ds-prompt.js";
+import { composerShellHTML, composerNoteHTML } from "./ds-composer.js";
 import { fieldHTML } from "./ds-field.js";
 import { segmentHTML, attachSegment } from "./ds-segment.js";
 import { menuHTML, attachMenu } from "./ds-menu.js";
@@ -80,6 +81,7 @@ function tagCases() {
   out.push({ component: "chip", variant: "item", state: "pin", html: itemChipHTML({ label: "Make the header sticky", pin: 3, removeLabel: "Remove: Make the header sticky" }) });
   out.push({ component: "chip", variant: "item", state: "long", html: itemChipHTML({ label: "A very long element name that does not fit", icon: "element", removeLabel: "Remove: A very long element name that does not fit" }) });
   out.push({ component: "chip", variant: "item", state: "read-only", html: itemChipHTML({ label: "Make the header sticky", pin: 3 }) });
+  out.push({ component: "chip", variant: "item", state: "agent-pin", html: itemChipHTML({ label: "Make the header sticky", pin: 3, agent: true, removeLabel: "Remove: Make the header sticky" }) });
   return out;
 }
 
@@ -357,8 +359,27 @@ function replyCases() {
   ];
 }
 
+/** Композер (дошка B, екран 2): порожній, з пачкою, з рядком-приміткою, поки агент працює («Стоп» поруч із кнопкою відправки), з кнопками місця. */
+function composerCases() {
+  const field = (id, value = "") => replyFieldHTML({ id, value, placeholder: "Write to the agent", sendLabel: "Send", cancelLabel: "Stop", open: true });
+  const chips = ["Add the cost", "Leftover", "Food"].map((label, i) => itemChipHTML({ label, pin: i + 1, agent: true, removeLabel: `Remove from the batch: ${label}` })).join("");
+  const mode = buttonHTML({ label: "Edits", icon: "pencil", kind: "ghost", size: "sm" }), model = buttonHTML({ label: "Sonnet 5.5", kind: "ghost", size: "sm" });
+  const stop = buttonHTML({ label: "Stop", icon: "stop", iconOnly: true, kind: "line", size: "sm" });
+  const send = (n) => (n ? buttonHTML({ label: String(n), icon: "up", kind: "primary", size: "sm", attrs: 'aria-label="Send 3"' }) : buttonHTML({ label: "Send", icon: "up", iconOnly: true, kind: "primary", size: "sm", disabled: true }));
+  const head = buttonHTML({ label: "To the panel", icon: "dockpanel", iconOnly: true, kind: "ghost", size: "sm" }) + buttonHTML({ label: "Collapse", icon: "chevdown", iconOnly: true, kind: "ghost", size: "sm" });
+  return [
+    { component: "composer", variant: "empty", state: "rest", html: composerShellHTML({ fieldHTML: field("gc1"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "batch", state: "rest", html: composerShellHTML({ chipsHTML: chips, chipsLabel: "Pin batch", headHTML: head, fieldHTML: field("gc2", "Add it to the batch"), rightHTML: mode + model + send(3) }) },
+    { component: "composer", variant: "busy", state: "rest", html: composerShellHTML({ chipsHTML: chips, chipsLabel: "Pin batch", fieldHTML: field("gc3"), rightHTML: mode + model + stop + send(3) }) },
+    { component: "composer", variant: "left", state: "rest", html: composerShellHTML({ leftHTML: buttonHTML({ label: "Left slot", icon: "element", iconOnly: true, kind: "ghost", size: "sm" }), fieldHTML: field("gc7"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "note", state: "warn", html: composerShellHTML({ noteHTML: composerNoteHTML({ text: "The weekly limit is used up", tone: "warn" }), fieldHTML: field("gc4"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "note", state: "quiet", html: composerShellHTML({ noteHTML: composerNoteHTML({ text: "The weekly limit is almost used up", tone: "quiet" }), fieldHTML: field("gc5"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "note", state: "plain", html: composerShellHTML({ noteHTML: composerNoteHTML({ text: "An agent in your own window is already working" }), fieldHTML: field("gc6"), rightHTML: mode + model + send(0) }) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...promptCases(), ...commentCases(), ...replyCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...promptCases(), ...commentCases(), ...replyCases(), ...composerCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 

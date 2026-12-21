@@ -40,8 +40,10 @@ test("жоден клас agc-* не містить слова pin (запобі
   assert.deepEqual([...used].filter((c) => /pin/i.test(c)), []);
 });
 
-test("чипи пачки мають стелю висоти з прокруткою: пачка без ліміту не виштовхує чат (M4)", () => {
-  assert.match(css, /\.agc-chips\{[^}]*max-height:calc\(var\(--ds-h-2\)\*4\)[^}]*overflow:auto/);
+test("чипи пачки мають стелю висоти з прокруткою: пачка без ліміту не виштовхує чат (M4); правило тепер у ДС (`.ds-composer__chips`)", () => {
+  const ds = read("app/ds.css");
+  assert.match(ds, /\.ds-composer__chips\{--_rows:4;[^}]*max-height:calc\(var\(--ds-h-2\)\*var\(--_rows\)\)[^}]*overflow:auto/);
+  assert.doesNotMatch(css, /\.agc-chips|\.agc-composer|\.agc-bar/, "старі правила композера з панелі прибрано");
 });
 
 test("«Авто» лишає на кнопці режиму постійну тиху позначку: крапка з токенів (спека A3)", () => {

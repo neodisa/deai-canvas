@@ -453,6 +453,25 @@
 .ds-reply__clip{min-height:0;overflow:hidden}
 .ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
 
+/* ───── Композер (дошка B, екран 2): один вигляд над острівцем і в панелі; поле без рамки, кнопки смуги круглі ───── */
+.ds-composer{display:flex;flex-direction:column;gap:var(--ds-g-3);min-width:0;box-sizing:border-box;padding:var(--ds-g-4) var(--ds-g-4) var(--ds-g-3)}
+.ds-composer__head{display:none}
+.ds-composer__head:has(>:not(:empty)){display:flex;align-items:flex-start;gap:var(--ds-g-3)}
+.ds-composer__lead{flex:1;min-width:0}
+.ds-composer__chips{--_rows:4;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-2);min-width:0;min-height:var(--ds-h-1);max-height:calc(var(--ds-h-2)*var(--_rows));overflow:auto}
+.ds-composer__top{display:flex;flex:none;gap:var(--ds-g-1)}
+.ds-composer__notes:empty,.ds-composer__l:empty{display:none}
+.ds-composer__note{display:flex;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);color:var(--ds-fg-2)}
+.ds-composer__note[data-tone="warn"]::before{content:"";flex:none;width:var(--ds-g-2);height:var(--ds-g-2);border-radius:50%;background:var(--ds-warn)}
+.ds-composer__note[data-tone="quiet"]{color:var(--ds-fg-3)}
+.ds-composer__field .ds-reply,.ds-composer__field .ds-reply:is(:hover,[data-ds-force~="hover"]),.ds-composer__field .ds-reply:is(:focus-within,[data-ds-force~="focus"]){background:none;box-shadow:none}
+.ds-composer__field .ds-reply__ta{padding-inline:var(--ds-g-2)}
+.ds-composer__field .ds-reply__foot{display:none}
+.ds-composer__bar{display:flex;align-items:center;gap:var(--ds-g-3)}
+.ds-composer__l,.ds-composer__r{display:flex;align-items:center;gap:var(--ds-g-1);min-width:0}
+.ds-composer__r{flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto}
+.ds-composer__bar .ds-btn{border-radius:var(--ds-r-full)}
+
 /* Посилені кольори системи (`forced-colors`): градієнта в тексті нема (колір дає система), а що трималось на тіні й заливці — справжні рамки: шов торців
    (число «Зовні» і кнопка надсилання) і контур порожнього торця «у черзі» */
 @media (forced-colors:active){

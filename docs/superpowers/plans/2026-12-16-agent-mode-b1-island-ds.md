@@ -6874,7 +6874,7 @@ _ROWS = [
     ('chip-label-no-overflow-tip', 'app/ds-tag.js', '<span class="ds-chip__label" data-tip-overflow>', '<span class="ds-chip__label">', U('ds-chip-item')),
     ('chip-x-no-tip', 'app/ds-tag.js', 'aria-label="${esc(removeLabel)}" data-tip="${esc(removeLabel)}"', 'aria-label="${esc(removeLabel)}"', U('ds-chip-item')),
     ('chip-label-unescaped', 'app/ds-tag.js', 'data-tip-overflow>${esc(label)}</span>', 'data-tip-overflow>${label}</span>', U('ds-chip-item')),
-    ('chip-pin-lost', 'app/ds-tag.js', 'pin != null ? bubbleHTML({ n: pin }) : icon ? ico(icon, 14) : ""', 'icon ? ico(icon, 14) : ""', U('ds-chip-item')),
+    ('chip-pin-lost', 'app/ds-tag.js', 'pin != null ? bubbleHTML({ n: pin, agent: agent === true }) : icon ? ico(icon, 14) : ""', 'icon ? ico(icon, 14) : ""', U('ds-chip-item')),
     ('gallery-chip-x-unnamed', 'app/ds-gallery.js', 'removeLabel: "Remove: Header"', 'removeLabel: "Remove"', U('ds-chip-item')),
     ('css-chip-height', 'app/ds.css', '.ds-chip--item{--_h:var(--ds-h-1);', '.ds-chip--item{--_h:var(--ds-h-2);', U('ds-chip-item')),
     ('css-chip-pointer', 'app/ds.css', 'font-weight:var(--ds-fw-1);cursor:default}', 'font-weight:var(--ds-fw-1);cursor:pointer}', U('ds-chip-item')),
@@ -7281,7 +7281,7 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `chip-label-no-overflow-tip` | `app/ds-tag.js` | `<span class="ds-chip__label" data-tip-overflow>` | `ds-chip-item.test.mjs` |
 | `chip-x-no-tip` | `app/ds-tag.js` | `aria-label="${esc(removeLabel)}" data-tip="${esc(removeLabel)}"` | `ds-chip-item.test.mjs` |
 | `chip-label-unescaped` | `app/ds-tag.js` | `data-tip-overflow>${esc(label)}</span>` | `ds-chip-item.test.mjs` |
-| `chip-pin-lost` | `app/ds-tag.js` | `pin != null ? bubbleHTML({ n: pin }) : icon ? ico(icon, 14) : ""` | `ds-chip-item.test.mjs` |
+| `chip-pin-lost` | `app/ds-tag.js` | `pin != null ? bubbleHTML({ n: pin, agent: agent === true }) : icon ...` | `ds-chip-item.test.mjs` |
 | `gallery-chip-x-unnamed` | `app/ds-gallery.js` | `removeLabel: "Remove: Header"` becomes `removeLabel: "Remove"` | `ds-chip-item.test.mjs` |
 | `css-chip-height` | `app/ds.css` | `.ds-chip--item{--_h:var(--ds-h-1);` | `ds-chip-item.test.mjs` |
 | `css-chip-pointer` | `app/ds.css` | `font-weight:var(--ds-fw-1);cursor:default}` | `ds-chip-item.test.mjs` |

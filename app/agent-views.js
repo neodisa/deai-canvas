@@ -7,7 +7,8 @@ import { esc } from "./esc.js";
 import { buttonHTML } from "./ds-button.js";
 import { menuHTML } from "./ds-menu.js";
 import { segmentHTML } from "./ds-segment.js";
-import { chipHTML } from "./ds-tag.js";
+import { itemChipHTML } from "./ds-tag.js";
+import { composerShellHTML } from "./ds-composer.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
@@ -121,7 +122,7 @@ function shownOf(config, key) {
 const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;
 
 function triggerHTML(id, label, later, extra = "") {
-  return buttonHTML({ label: later ? `${label} · ${tr("agmAfterTurn")}` : label, kind: "ghost", size: "xs", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${extra ? ` ${extra}` : ""}` });
+  return buttonHTML({ label: later ? `${label} · ${tr("agmAfterTurn")}` : label, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${extra ? ` ${extra}` : ""}` });
 }
 
 /** Меню моделі: на кнопці — коротке імʼя поточної моделі (з таблиці Deai); усередині секції «Модель» і «Зусилля»; галочки з події `config`. Швидкого режиму нема (A2 його не шле). */
@@ -150,15 +151,15 @@ export function modeMenuHTML(config) {
     + menuHTML({ id: "agc-menu-mode", label: tr("agmModeMenu"), items });
 }
 
-/** Чипи пачки: `#n` і початок тексту, клік знімає пін із пачки. `pins` — `[{id, n, text}]` (пін береться з джерела `agent-sources`). */
+/** Чипи пачки: номер — бульбашка агента в чипі, далі початок тексту; × знімає пін із пачки. `pins` — `[{id, n, text}]` (пін береться з джерела `agent-sources`).
+ *  Лише чипи, без обгортки: групу з назвою дає `composerShellHTML`. Поки знімок коментарів не знає піна, номера нема — чип без бульбашки. */
 export function chipsHTML(pins) {
-  const list = arr(pins);
-  if (!list.length) return "";
-  /* Поки знімок коментарів не знає піна, номера нема: чип без «#?», лише початок тексту. */
-  return `<div class="agc-chips" role="group" aria-label="${esc(tr("agmChipsLabel"))}">${list.map((p) => chipHTML({
-    label: `${num(p.n) ? `#${num(p.n)} ` : ""}${short(p.text, 24)}`.trim(), icon: "x",
-    attrs: `data-agm-act="batch-remove" data-pin="${esc(p.id)}" aria-label="${esc(tr("agmBatchRemove"))}${num(p.n) ? `: #${num(p.n)}` : ""}"`,
-  })).join("")}</div>`;
+  return arr(pins).map((p) => {
+    const text = short(p.text, 24) || "\u2026";
+    const n = num(p.n);
+    return itemChipHTML({ label: text, pin: n || null, agent: true, removeLabel: `${tr("agmBatchRemove")}: ${n ? `#${n} ` : ""}${text}`,
+      removeAttrs: `data-agm-act="batch-remove" data-pin="${esc(p.id)}"` });
+  }).join("");
 }
 
 /**
@@ -174,14 +175,14 @@ export function composerHTML({ config = null, pins = [], text = "", ready = fals
   const field = replyFieldHTML({ id: "agc", value: text, placeholder: label, sendLabel: tr("agmSend"), cancelLabel: tr("agmStop"), open: true, attrs: 'data-agm="field"' })
     .replace(` placeholder="${esc(label)}"`, "");
   const menus = config ? modelMenuHTML(config) + modeMenuHTML(config) : "";
-  const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", attrs: 'data-agm-act="cancel"' }) : "";
+  const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", size: "sm", attrs: 'data-agm-act="cancel"' }) : "";
   const warn = externalWorking ? tr("agmExternalWarn") : "";
   const sendLabel = n > 0 ? `${tr("agmSend")}: ${n}` : tr("agmSend");
   const send = n > 0
-    ? buttonHTML({ label: String(n), icon: "up", kind: "primary", disabled: !can, attrs: `data-agm-act="send" aria-label="${esc(sendLabel)}" data-tip="${esc(warn || sendLabel)}"` })
-    : buttonHTML({ label: warn ? `${sendLabel}. ${warn}` : sendLabel, icon: "up", iconOnly: true, kind: "primary", disabled: !can, attrs: 'data-agm-act="send"' });
-  return `<div class="agc-cwrap">${queueRowHTML(queued, queuedPins)}<div class="agc-composer" data-agm="composer">${chipsHTML(pins)}${field}`
-    + `<div class="agc-bar">${menus}<span class="agc-bar__sp"></span>${stop}${send}</div></div></div>`;
+    ? buttonHTML({ label: String(n), icon: "up", kind: "primary", size: "sm", disabled: !can, attrs: `data-agm-act="send" aria-label="${esc(sendLabel)}" data-tip="${esc(warn || sendLabel)}"` })
+    : buttonHTML({ label: warn ? `${sendLabel}. ${warn}` : sendLabel, icon: "up", iconOnly: true, kind: "primary", size: "sm", disabled: !can, attrs: 'data-agm-act="send"' });
+  return `<div class="agc-cwrap">${queueRowHTML(queued, queuedPins)}`
+    + composerShellHTML({ chipsHTML: chipsHTML(pins), chipsLabel: tr("agmChipsLabel"), fieldHTML: field, rightHTML: menus + stop + send, attrs: 'data-agm="composer"' }) + "</div>";
 }
 
 /**

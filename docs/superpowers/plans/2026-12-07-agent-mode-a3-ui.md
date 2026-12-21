@@ -7569,7 +7569,7 @@ MUTATIONS = {
     'views-perm-pending-keeps-buttons': ('app/agent-views.js', 'const buttons = row.answered === "pending" ? ""', 'const buttons = false ? ""', U('agent-views')),
     'views-ask-pending-keeps-buttons': ('app/agent-views.js', 'const acts = row.answered === "pending" ? "" : row.answered ?', 'const acts = false ? "" : row.answered ?', U('agent-views')),
     'views-queue-waitingfor-ignored': ('app/agent-views.js', 'key === "agmQueueTask" && wf ?', 'false ?', U('agent-views')),
-    'views-chip-text-uncapped': ('app/agent-views.js', '${short(p.text, 24)}`.trim()', '${p.text}`.trim()', U('agent-views')),
+    'views-chip-text-uncapped': ('app/agent-views.js', 'const text = short(p.text, 24) || "\\u2026";', 'const text = p.text || "\\u2026";', U('agent-views')),
     'views-auto-marker-missing': ('app/agent-views.js', '`data-agm-mode="${esc(shown ?? "")}" aria-label=', '`aria-label=', U('agent-views')),
     'views-held-marker-missing': ('app/agent-views.js', 'label: later ? `${label} · ${tr("agmAfterTurn")}` : label,', 'label,', U('agent-views')),
     'views-raw-title-in-working': ('app/agent-views.js', 'rawTitle(act.title) ? "" : act.title', 'act.title', U('agent-views')),
@@ -7968,7 +7968,7 @@ sys.exit(1 if bad else 0)
 | `views-perm-pending-keeps-buttons` | `app/agent-views.js` | `const buttons = row.answered === "pending" ? ""` | `agent-views.test.mjs` |
 | `views-ask-pending-keeps-buttons` | `app/agent-views.js` | `const acts = row.answered === "pending" ? "" : row.answered ?` | `agent-views.test.mjs` |
 | `views-queue-waitingfor-ignored` | `app/agent-views.js` | `key === "agmQueueTask" && wf ?` | `agent-views.test.mjs` |
-| `views-chip-text-uncapped` | `app/agent-views.js` | `${short(p.text, 24)}`.trim()` | `agent-views.test.mjs` |
+| `views-chip-text-uncapped` | `app/agent-views.js` | `const text = short(p.text, 24) \|\| "\u2026";` | `agent-views.test.mjs` |
 | `views-auto-marker-missing` | `app/agent-views.js` | ``data-agm-mode="${esc(shown ?? "")}" aria-label=` | `agent-views.test.mjs` |
 | `views-held-marker-missing` | `app/agent-views.js` | `label: later ? `${label} · ${tr("agmAfterTurn")}` : label,` | `agent-views.test.mjs` |
 | `views-raw-title-in-working` | `app/agent-views.js` | `rawTitle(act.title) ? "" : act.title` | `agent-views.test.mjs` |
