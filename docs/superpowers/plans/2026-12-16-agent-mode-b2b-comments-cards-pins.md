@@ -597,8 +597,10 @@ test("paintIsland: модель одна на розмітку й меню; пі
   const p = fn("paintIsland");
   assert.match(p, /const toolOpts = \{/);
   assert.match(p, /const html = islandToolsHTML\(toolOpts\);/);
+  assert.match(p, /commentsCount: teamOpenCount\(cmtSnap\)/, "число відкритих командних — з знімка");
+  assert.match(p, /teamCount: toolOpts\.commentsCount/, "меню бере те саме число під своїм іменем `teamCount` (без цього пункт «Коментарі команди» завжди показував би 0)");
   const w = p.indexOf("writeKeepFocus(islTools, html, islHtmlLast)");
-  const s = p.indexOf("cmtMenu.sync(islandMenuModel(toolOpts))");
+  const s = p.indexOf("cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }))");
   const b = p.indexOf("cmtMenu.bind(islTools.querySelector('[data-act=\"cmtmenu\"]'))");
   assert.ok(w > 0 && s > w && b > s, "порядок: запис рядка → пункти → тригер (тригер існує лише після запису)");
   assert.match(p, /cmtTool = cmtToolWanted\(\) \? readTool\(cmtLayer\(\)\) : null;/);
@@ -867,7 +869,7 @@ Replace with:
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) };
   const html = islandToolsHTML(toolOpts);
   if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
-  cmtMenu.sync(islandMenuModel(toolOpts));                                  // постійний вузол меню: пункти на місці, тригер — той, що щойно записано
+  cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));   // число відкритих командних — біля пункту «Коментарі команди» (модель меню зве його `teamCount`); постійний вузол меню: пункти на місці, тригер — той, що щойно записано
   cmtMenu.bind(islTools.querySelector('[data-act="cmtmenu"]'));
 ```
 
@@ -1212,7 +1214,7 @@ const menuOpen = (page) => page.evaluate((sel) => !!document.querySelector(sel)?
 export async function openCmtMenu(page) {
   if (await menuOpen(page)) return;
   await page.click(CMT_TRIGGER);
-  await page.waitForFunction((sel) => document.querySelector(sel)?.matches(":popover-open"), CMT_MENU);
+  await page.waitForFunction((sel) => { const m = document.querySelector(sel); return !!m && m.matches(":popover-open") && m.contains(document.activeElement); }, CMT_MENU);   // фокус в меню ставить подія `toggle` (асинхронна): Esc до цього віддав би ключ оболонці, а вона знімає приціл
 }
 /** Закрити меню (Esc закриває ЛИШЕ меню: приціл лишається). */
 export async function closeCmtMenu(page) {
@@ -1607,14 +1609,14 @@ test("4: лише клавіатурою — Enter відкриває, стрі�
   await aimIs(page, true);
   await page.focus(TRIGGER);
   await page.keyboard.press("Enter");
-  await page.waitForFunction(() => document.querySelector("#isl-cmt-menu").matches(":popover-open"));
+  await page.waitForFunction(() => { const m = document.querySelector("#isl-cmt-menu"); return m.matches(":popover-open") && m.contains(document.activeElement); });   // фокус ставить подія `toggle` (асинхронна)
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-value")), "element", "фокус — на першому пункті");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   assert.equal((await toolOf(frame)).mode, "text");
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-act")), "cmtmenu", "фокус повернувся на тригер");
   await page.keyboard.press("Enter");
-  await page.waitForFunction(() => document.querySelector("#isl-cmt-menu").matches(":popover-open"));
+  await page.waitForFunction(() => { const m = document.querySelector("#isl-cmt-menu"); return m.matches(":popover-open") && m.contains(document.activeElement); });   // фокус ставить подія `toggle` (асинхронна)
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(MENU).evaluate((m) => m.matches(":popover-open")), false);
   assert.equal(await aimOn(page), true, "перший Esc закрив лише меню");
@@ -2894,30 +2896,35 @@ const PANEL = "#cmt-panel";
 
 const triggerShown = (page) => page.locator(CMT_TRIGGER).count().then((n) => n > 0);
 
-/** Відкрити меню групи; щоб тригер зʼявився, за потреби озброює приціл. Повертає `true`, коли озброїв (його треба зняти). */
-async function reachMenu(page) {
-  let armed = false;
-  if (!(await triggerShown(page))) {
-    await page.click(CMT_AIM_BTN);
-    armed = true;
-    await page.waitForSelector(CMT_TRIGGER, { timeout: 8000 });
-  }
-  await openCmtMenu(page);
-  return armed;
-}
 const aimIsOn = (page) => page.evaluate(() => !!window.__dcCmtAim() || (window.__dcAimPending?.() ?? null) !== null);
-/** Зняти приціл, який озброїли заради меню (друге натискання тієї ж кнопки). Пункт списку сам знімає приціл (5a), тож кнопку тиснемо лише коли він ще ввімкнений: інакше друге натискання озброїло б його знову. */
+/** Зняти приціл, який озброїли заради меню (друге натискання тієї ж кнопки). Пункт списку сам знімає приціл (5a), тож кнопку тиснемо лише коли він ще є. */
 async function release(page, armed) {
   if (!armed || !(await aimIsOn(page))) return;
   await page.click(CMT_AIM_BTN);
   await page.waitForFunction(() => (window.__dcAimPending?.() ?? null) === null && !window.__dcCmtAim(), null, { timeout: 8000 });
+}
+/**
+ * Відкрити меню групи. Тригер є, лише коли меню є що показати (приціл озброєно чи панель відкрита, і є пункти): приціл знято — озброюємо його заради меню (`armed`),
+ * приціл уже озброєний — кнопку НЕ тиснемо (вона б його зняла), а чекаємо тригер: шар читає свій інструмент мить. Пунктів нема (простір без команди у «Флоу»: ні режимів,
+ * ні списку) — тригера нема й за 3 с: приціл повертаємо як був, `ok: false`.
+ */
+async function reachMenu(page) {
+  let armed = false;
+  if (!(await triggerShown(page))) {
+    if (!(await aimIsOn(page))) { await page.click(CMT_AIM_BTN); armed = true; }
+    const shown = await page.waitForSelector(CMT_TRIGGER, { timeout: 3000 }).then(() => true, () => false);
+    if (!shown) { await release(page, armed); return { armed: false, ok: false }; }
+  }
+  await openCmtMenu(page);
+  return { armed, ok: true };
 }
 
 export const teamCommentsOpen = (page) => page.evaluate((sel) => { const p = document.querySelector(sel); return !!p && !p.hidden; }, PANEL);
 
 /** Перемкнути список команди (відкрито ↔ закрито) тим самим шляхом, що й людина. */
 export async function toggleTeamComments(page) {
-  const armed = await reachMenu(page);
+  const { armed, ok } = await reachMenu(page);
+  assert.ok(ok && (await page.locator(TEAM_ITEM).count()), "toggleTeamComments: списку команди нема (простір без командного каналу?)");
   await page.click(TEAM_ITEM);
   await release(page, armed);
 }
@@ -2941,7 +2948,8 @@ export async function teamCommentsCount(page) {
     const txt = await page.evaluate((sel) => document.querySelector(sel)?.textContent ?? null, KBD);
     return txt === null ? null : Number(txt);
   }
-  const armed = await reachMenu(page);
+  const { armed, ok } = await reachMenu(page);
+  if (!ok) return null;
   const txt = await page.locator(KBD).first().textContent({ timeout: 2000 }).catch(() => null);
   await closeCmtMenu(page);
   await release(page, armed);
@@ -2972,7 +2980,8 @@ Replace with:
 
 /** Чи є вхід у список команди (пункт меню). Без каналу — ні. Приціл лишається як був. */
 export async function teamEntryPresent(page) {
-  const armed = await reachMenu(page);
+  const { armed, ok } = await reachMenu(page);
+  if (!ok) return false;
   const n = await page.locator(TEAM_ITEM).count();
   await closeCmtMenu(page);
   await release(page, armed);
@@ -3191,13 +3200,34 @@ Replace with:
 Find (exactly once):
 
 ```js
+test("9: інший адресат замінює запит: C, потім «+» — приціл команди, а не нічого", async () => {
+  const { page } = await openTeam();
+  const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("c");                                    // панель закрита — агент
+  assert.deepEqual(await pending(page), { aim: true, aud: "local" });
   await page.click('[data-act="comments"]');                         // панель не залежить від прицілу й запиту не скасовує
+  await page.locator("#cmt-panel").waitFor();
+  const add = page.locator('#cmt-panel .cmt-top [data-act="cmtadd"]');
+  assert.equal(await pillOn(page), "true");
+  assert.equal(await add.getAttribute("aria-pressed"), "false", "«+» адресата-агента не тисне");
 ```
 
 Replace with:
 
 ```js
-  await toggleTeamComments(page);                         // панель не залежить від прицілу й запиту не скасовує
+test("9: список команди (пункт меню) знімає й очікуваний запит; «+» у шапці ставить запит на команду", async () => {
+  const { page } = await openTeam();
+  const release = await toOverviewHeld(page);
+  await focusShell(page);
+  await page.keyboard.press("c");                                    // панель закрита — агент
+  assert.deepEqual(await pending(page), { aim: true, aud: "local" });
+  await toggleTeamComments(page);                         // 5a: список — пункт меню групи, для читання: він знімає приціл, а з ним і запит, що чекає шар
+  await page.locator("#cmt-panel").waitFor();
+  assert.equal(await pending(page), null, "запит на агента знято разом із прицілом");
+  assert.equal(await pillOn(page), "false");
+  const add = page.locator('#cmt-panel .cmt-top [data-act="cmtadd"]');
+  assert.equal(await add.getAttribute("aria-pressed"), "false", "«+» адресата-агента не тисне");
 ```
 
 **Edit 111: `tests/live/comment-goto.test.mjs`**
@@ -3318,6 +3348,50 @@ Replace with:
   await toggleTeamComments(page);       // панель закрито: нема ні панелі, ні прицілу
 ```
 
+
+**Edit 118a: `tests/live/comments-panel.test.mjs`**
+
+Find (exactly once):
+
+```js
+  TEAM_COMMENTS_ENTRY, openTeamComments, startServerWithTeamChannel, teamCommentsCount, teamCommentsEntryState, teamCommentsNewCount, teamCommentsOpen,
+} from "./_comments-entry.mjs";
+```
+
+Replace with:
+
+```js
+  TEAM_COMMENTS_ENTRY, openTeamComments, startServerWithTeamChannel, teamCommentsBadge, teamCommentsEntryState, teamCommentsNewCount, teamCommentsOpen, toggleTeamComments,
+} from "./_comments-entry.mjs";
+```
+
+**Edit 118b: `tests/live/comments-panel.test.mjs`**
+
+Find (exactly once):
+
+```js
+const islCount = teamCommentsCount;
+```
+
+Replace with:
+
+```js
+const islCount = teamCommentsBadge;   // B2b: число — біля входу в список (пункт меню); рядок або `null`, коли відкритих нуль
+```
+
+**Edit 118c: `tests/live/comments-panel.test.mjs`**
+
+Find (exactly once):
+
+```js
+return (await teamCommentsCount(page)) === want;
+```
+
+Replace with:
+
+```js
+return (await teamCommentsBadge(page)) === want;
+```
 **Edit 119: `tests/live/comments-team.test.mjs`**
 
 Find (exactly once):
@@ -4003,6 +4077,21 @@ Replace with:
   assert.equal(await teamEntryPresent(page), false, "входу в список команди без команди нема (кнопка групи є — приціл на агента)");
 ```
 
+
+**Edit 161a: `tests/live/flow-comments.test.mjs`**
+
+Find (exactly once):
+
+```js
+const panelOpen = (page) => page.waitForSelector("#cmt-panel:not([hidden])");
+```
+
+Replace with:
+
+```js
+const panelOpen = (page) => page.waitForSelector("#cmt-panel:not([hidden])");
+const panelShut = (page) => page.waitForSelector("#cmt-panel", { state: "hidden" });
+```
 **Edit 162: `tests/live/flow-mode.test.mjs`**
 
 Find (exactly once):
@@ -4113,6 +4202,25 @@ import { toggleTeamComments } from "./_comments-entry.mjs";
 
 ```
 
+
+**Edit 167a: `tests/live/flow-walk.test.mjs`**
+
+Find (exactly once):
+
+```js
+  await openTeamComments(page);                                                                     // 0.42: панель — кнопкою; приціл вона не знімає
+  assert.equal(await aim(page), true, "панель «Коментарі» приціл не знімає");
+```
+
+Replace with:
+
+```js
+  await openTeamComments(page);                                                                     // 5a: список команди — пункт меню групи, для читання: приціл він знімає
+  assert.equal(await aim(page), false, "пункт «Коментарі команди» приціл знімає (список для читання)");
+  await page.keyboard.press("c");                                                                   // приціл знову озброєно — панель лишається відкритою
+  await page.waitForFunction(() => window.__dcCmtAim() === true);
+  assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), false, "C панель не закриває");
+```
 **Edit 168: `tests/live/frame-nav-commenter.test.mjs`**
 
 Find (exactly once):
@@ -4655,7 +4763,7 @@ Find (exactly once):
 Replace with:
 
 ```js
-  await page.waitForFunction(() => !document.querySelector('#isl-cmt-menu [data-cmt="team"]'), null, { timeout: 8000 });   // входу в список команди нема: простір без команди
+  await page.waitForFunction(() => !document.querySelector('#hud [data-act="cmtmenu"]'), null, { timeout: 8000 });   // входу в список команди нема: меню зникло (панель закрилась, прицілу нема; вузол меню лишається схованим)
 ```
 
 **Edit 197: `tests/live/pin-tools.test.mjs`**
@@ -5191,7 +5299,7 @@ test("фокус на радіо, прапорці й полі «Інше» по
 node --test tests/agent-island-wiring.test.mjs tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `agent-island-wiring.test.mjs` (pass 24, fail 1), `island-cards-wiring.test.mjs` (pass 0, fail 15), `island-cards.test.mjs` (pass 0, fail 1).
+Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `agent-island-wiring.test.mjs` (pass 27, fail 1), `island-cards-wiring.test.mjs` (pass 0, fail 15), `island-cards.test.mjs` (pass 0, fail 1).
 
 - [ ] **Step 3: The code**
 
@@ -5764,7 +5872,7 @@ Replace with:
 node --test tests/agent-island-wiring.test.mjs tests/island-cards-wiring.test.mjs tests/island-cards.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `agent-island-wiring.test.mjs` (pass 25, fail 0), `island-cards-wiring.test.mjs` (pass 15, fail 0), `island-cards.test.mjs` (pass 19, fail 0).
+Expected: no `not ok`; `agent-island-wiring.test.mjs` (pass 28, fail 0), `island-cards-wiring.test.mjs` (pass 15, fail 0), `island-cards.test.mjs` (pass 19, fail 0).
 
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
@@ -5793,7 +5901,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, P, boot as bootKit, goTask } from "./_agent-kit.mjs";
+import { COUNTER, P, boot as bootKit } from "./_agent-kit.mjs";
 
 const PORT_BASE = 48200;   // один на файл (іншим завданням — 48100, 48300…48500): тести йдуть послідовно, кожен піднімає свій сервер на `PORT_BASE + hrtime % 100`
 
@@ -5807,7 +5915,7 @@ const PERM = `${CARDS} .agc-card--perm`;
 const ASKC = `${CARDS} .agc-card--ask`;
 const TOP = "#hud .ds-island__top";
 const FIELD = '[data-agm="composer"] .ds-reply__ta';
-const WORD = "#hud .ds-island__pill .ds-island__w:not([data-reserve])";
+const WORD = "#hud .ds-island__pill .ds-island__w:not([data-reserve]):not([data-leaving])";
 const LIVE = "#hud #isl-cards-live";
 const DOT = "#hud .ds-island__pill .ds-island__alert--wait";
 const panelShown = (page) => page.evaluate(() => !document.getElementById("agent-panel").hidden);
@@ -5816,12 +5924,14 @@ const answers = (page) => { const log = []; page.on("request", (r) => { if (r.me
 /** «Тут» обрано, панель закрита: далі агента відкриває лише пілюля (композер над острівцем). */
 async function chooseInside(page) {
   await page.waitForSelector(COUNTER, { timeout: 15000 });
-  await page.locator(COUNTER).click();
-  await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
-  await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).click();
-  await page.waitForSelector(`${P} ${FIELD}`, { timeout: 20000 });
-  await page.locator(COUNTER).click();
-  await page.waitForSelector(P, { state: "hidden" });
+  await page.waitForFunction(() => window.__dcAgm?.()?.way === "inside", null, { timeout: 15000 });
+}
+/** Перейти в іншу задачу, нічого не відкриваючи (`goTask` кіта відкриває ПАНЕЛЬ). */
+async function switchTask(page, id) {
+  await page.click('#tabs [data-act="home"]');
+  await page.click(`#tasks-home .th-card[data-id="${id}"]`);
+  await page.waitForFunction((v) => document.querySelector(`#tabs [data-act='tab'][data-val='${v}'][aria-current]`) !== null, id, { timeout: 15000 });
+  await page.waitForSelector(COUNTER, { timeout: 15000 });
 }
 /** Надіслати текст із композера над острівцем і закрити композер: далі видно лише картку над острівцем. */
 async function askFromIsland(page, text) {
@@ -5892,6 +6002,7 @@ test("1: запит дозволу при закритій панелі — ка
 
 test("2: одне місце за раз — панель відкрита: картка в чаті, над острівцем нема; закрита — знову над острівцем", async (t) => {
   const { page } = await permOnIsland(t, PORT_BASE);
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));   // місце «в панелі»: пілюля відкриває панель, а не композер над острівцем
   await page.locator(COUNTER).click();
   await page.waitForSelector(`${P}:not([hidden])`);
   assert.equal(await page.locator(PERM).count(), 0, "над острівцем картки нема, поки панель відкрита");
@@ -5941,12 +6052,12 @@ test("5: інша задача — картка першої не відпові
   const { page } = await permOnIsland(t, PORT_BASE, "perm_write", ["t1", "t2"]);
   const request = await page.locator(PERM).first().getAttribute("data-request");
   const log = answers(page);
-  await goTask(page, "t2");
+  await switchTask(page, "t2");
   await page.waitForFunction((sel) => !document.querySelector(sel), `${CARDS} .agc-card`, { timeout: 5000 });   // ключ області змінився: картки першої зникають одразу, не чекаючи опиту
   await page.locator(COUNTER).click().catch(() => {});
   assert.equal(await page.locator(`${CARDS} [data-request="${request}"]`).count(), 0, "картка запиту першої задачі в другій не показується");
   assert.equal(log.length, 0, "жодної відповіді з переходу");
-  await goTask(page, "t1");
+  await switchTask(page, "t1");
   if (await page.locator(P).isVisible()) await page.locator(COUNTER).click();
   await page.locator(`${CARDS} [data-request="${request}"]`).first().waitFor({ timeout: 15000 });
   assert.deepEqual(page.__errors, []);
@@ -6350,12 +6461,12 @@ Replace with:
 });
 
 test("paintPinStates (B2b): тони «Тут» — з пачки агента лише коли він «Тут»; інакше порожні списки, старі поля не міняються", () => {
-  const agm = { way: () => "inside", state: { batch: { pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }] } } };
+  const agm = { way: () => "inside", state: { batch: { pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }], last: { state: "done", pins: ["p0"] } } } };
   const seen = [];
   const pinTones = (x) => { seen.push(x); return { batch: ["p1"], work: ["p2"], done: [] }; };
   const [s] = run({ comments: [agentAsks], agm, pinTones });
   assert.deepEqual([s.batch, s.work, s.done], [["p1"], ["p2"], []]);
-  assert.deepEqual(seen, [{ pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }] }]);
+  assert.deepEqual(seen, [{ pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }], last: { state: "done", pins: ["p0"] } }], "пачка, живі ходи й останній завершений (`last`)");
   assert.deepEqual(s.ask, ["c1"]);
   const [out] = run({ comments: [agentAsks], agm: { ...agm, way: () => "outside" }, pinTones });
   assert.deepEqual([out.batch, out.work, out.done], [[], [], []], "«Зовні» чи без агента — тонів нема");
@@ -6382,6 +6493,7 @@ import { declarations, oklchArgs, stripComments, stripMedia } from "./_ds-eval.m
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const SRC = read("commenter/src/comment-layer.js");
 const APP = read("app/app.js");
+const AGM = read("app/agent-mode.js");
 const TOKENS = declarations(stripMedia(stripComments(read("app/tokens.css"))), [":root"]);
 const hexOf = (token) => toHex(oklchToRgb(...oklchArgs(TOKENS.get(token))));
 const TONE_CSS = /const TONE_CSS = `([\s\S]*?)`;/.exec(SRC)?.[1] ?? "";
@@ -6458,9 +6570,16 @@ test("номер піна — той самий, що в знімку (`n`) і �
 
 test("оболонка: тони «Тут» ідуть у `setPinState` разом зі старими; без агента «Тут» — порожні списки; зміна пачки перемальовує піни", () => {
   const p = fn(APP, "paintPinStates");
-  assert.match(p, /const tones = agm && agm\.way\(\) === 'inside' \? pinTones\(\{ pending: agm\.state\.batch\.pending, turns: agm\.state\.batch\.turns \}\) : \{ batch: \[\], work: \[\], done: \[\] \};/);
+  assert.match(p, /const tones = agm && agm\.way\(\) === 'inside' \? pinTones\(\{ pending: agm\.state\.batch\.pending, turns: agm\.state\.batch\.turns, last: agm\.state\.batch\.last \}\) : \{ batch: \[\], work: \[\], done: \[\] \};/);
   assert.match(p, /L\.setPinState\(\{ fresh: \[\.\.\.fresh\], ask, selected: cmtSel, \.\.\.tones \}\)/);
   assert.match(fn(APP, "agmPaintParts"), /if \(ps\.has\('head'\)\) \{ paintIsland\(\); agentBadges\(\); paintAgent\(true\); paintPinStates\(\); \}/);
+});
+
+test("пачка в контролері агента тримає `last`: сервер віддає в `turns` лише живі ходи, завершений — окремо; без нього «зроблено» не зʼявилось би ніколи", () => {
+  assert.match(AGM, /const batchFrom = \(b\) => \(\{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), last: b\.last && typeof b\.last === "object" && !Array\.isArray\(b\.last\) \? b\.last : null, /);
+  assert.equal((AGM.match(/st\.batch = batchFrom\(b\);/g) ?? []).length, 2, "обидва читання пачки (опит і перше завантаження) беруть `last`");
+  assert.match(AGM, /batch: \{ pending: \[\], turns: \[\], last: null, /, "початковий стан теж має `last`");
+  assert.match(AGM, /l: b\.last \? \[b\.last\.id, b\.last\.state\] : null/, "підпис пачки бачить завершення ходу");
 });
 
 test("збірка: хеш вендорного бандла в штампі (дає `commenter-stamp.test.mjs`); тут — що штамп не порожній і збирав той самий esbuild", () => {
@@ -6541,6 +6660,18 @@ test("успадкована властивість об'єкта результ
     assert.deepEqual(pinTones({ turns: [{ state: "done", pins: ["c9", "a"], results: { a: "done" } }] }).done, ["a"]);
   } finally { delete Object.prototype.c9; }
 });
+
+test("форма відповіді сервера: `turns` — лише живі ходи, завершений — окремо в `last`; галочки лише коли живих ходів нема", () => {
+  const prev = T("done", ["a", "b"], { a: "done", b: "question" });
+  assert.deepEqual(pinTones({ turns: [], last: prev }).done, ["a"], "хід завершився: галочка з `last`");
+  assert.deepEqual(pinTones({ turns: [T("running", ["x"])], last: prev }).done, [], "новий хід іде — галочок нема");
+  assert.deepEqual(pinTones({ turns: [T("queued", ["x"])], last: prev }).done, [], "новий хід у черзі — галочок нема");
+  const again = pinTones({ pending: ["a"], turns: [], last: prev });
+  assert.deepEqual([again.batch, again.done], [["a"], []], "пін знову в пачці — вже не «зроблений»");
+  assert.deepEqual(pinTones({ turns: [], last: T("partial", ["a", "b"], { a: "done", b: "back" }) }).done, ["a"]);
+  for (const state of ["cancelled", "failed"]) assert.deepEqual(pinTones({ turns: [], last: T(state, ["a"], { a: "done" }) }).done, [], state);
+  for (const junk of [null, "x", 3, []]) assert.deepEqual(pinTones({ turns: [], last: junk }), { batch: [], work: [], done: [] }, `сміття в last: ${JSON.stringify(junk)}`);
+});
 ```
 
 
@@ -6550,7 +6681,7 @@ test("успадкована властивість об'єкта результ
 node --test tests/comment-pins-wiring.test.mjs tests/pin-tones-wiring.test.mjs tests/pin-tones.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `comment-pins-wiring.test.mjs` (pass 15, fail 2), `pin-tones-wiring.test.mjs` (pass 2, fail 8), `pin-tones.test.mjs` (pass 0, fail 1).
+Expected, measured on the base of this task with only the tests of Step 1 applied (every file below is red, the new files because the code is not there): `comment-pins-wiring.test.mjs` (pass 15, fail 2), `pin-tones-wiring.test.mjs` (pass 2, fail 9), `pin-tones.test.mjs` (pass 0, fail 1).
 
 - [ ] **Step 3: The code**
 
@@ -6582,7 +6713,7 @@ Find (exactly once):
 Replace with:
 
 ```js
-  const tones = agm && agm.way() === 'inside' ? pinTones({ pending: agm.state.batch.pending, turns: agm.state.batch.turns }) : { batch: [], work: [], done: [] };   // B2b: тони «Тут»; без агента списки порожні — піни такі, як були
+  const tones = agm && agm.way() === 'inside' ? pinTones({ pending: agm.state.batch.pending, turns: agm.state.batch.turns, last: agm.state.batch.last }) : { batch: [], work: [], done: [] };   // B2b: тони «Тут»; без агента списки порожні — піни такі, як були
   try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel, ...tones }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 ```
 
@@ -6600,6 +6731,82 @@ Replace with:
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
 ```
 
+
+The answer of the server to `batch` lists only the LIVE turns in `turns` (`queued`, `running`, `waiting`); the last finished turn is a separate field `last`. Found at CHECK GO by the live row 7 of `island-here` (the check mark never appeared): the controller of the agent must keep `last` and hand it to `pinTones`, which takes the finished turn from there when no live turn is left. Five small edits in `app/agent-mode.js` (the test is in `tests/pin-tones-wiring.test.mjs`):
+
+**Edit 235a: `app/agent-mode.js`**
+
+Find (exactly once):
+
+```js
+const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), e: b.edited });
+```
+
+Replace with:
+
+```js
+const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), l: b.last ? [b.last.id, b.last.state] : null, e: b.edited });
+```
+
+**Edit 235b: `app/agent-mode.js`**
+
+Find (exactly once):
+
+```js
+const arr = (x) => (Array.isArray(x) ? x : []);
+```
+
+Replace with:
+
+```js
+const arr = (x) => (Array.isArray(x) ? x : []);
+/** Пачка з відповіді сервера: `turns` — лише ЖИВІ ходи, `last` — останній завершений хід (його результати дають галочки на пінах, B2b); без нього «зроблено» ніколи б не зʼявилось. */
+const batchFrom = (b) => ({ pending: arr(b.pending), turns: arr(b.turns), last: b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null, external: b.external === true, edited: arr(b.edited) });
+```
+
+**Edit 235c: `app/agent-mode.js`**
+
+Find (exactly once):
+
+```js
+    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] },
+```
+
+Replace with:
+
+```js
+    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], last: null, external: false, edited: [] },
+```
+
+**Edit 235d: `app/agent-mode.js`**
+
+Find (exactly once):
+
+```js
+    if (!disposed && my === batchSeq) st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+```
+
+Replace with:
+
+```js
+    if (!disposed && my === batchSeq) st.batch = batchFrom(b);
+```
+
+**Edit 235e: `app/agent-mode.js`**
+
+Find (exactly once):
+
+```js
+    st.chats = arr(c.chats);
+    st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+```
+
+Replace with:
+
+```js
+    st.chats = arr(c.chats);
+    st.batch = batchFrom(b);
+```
 Create `app/pin-tones.js`:
 
 ```js
@@ -6616,13 +6823,13 @@ const LIVE_WAIT = "queued";
 /** Ходи, чиї піни «зроблені» й видно: лише останній хід задачі, і лише коли він завершився (`done`, `partial`). Наступна відправка додає новий хід — і галочки зникають. */
 const SHOWN_DONE = new Set(["done", "partial"]);
 
-/** `pending` — id пінів пачки, ще не відправлених; `turns` — ходи пачки (`{ state, pins, results }`), старі перші. Повертає `{ batch, work, done }` — масиви id без повторів. */
-export function pinTones({ pending = [], turns = [] } = {}) {
+/** `pending` — id пінів пачки, ще не відправлених; `turns` — ходи пачки (`{ state, pins, results }`), старі перші (від сервера приходять лише живі, у черзі й що йдуть); `last` — останній завершений хід (від сервера він окремо). Повертає `{ batch, work, done }` — масиви id без повторів. */
+export function pinTones({ pending = [], turns = [], last: lastDone = null } = {}) {
   const list = arr(turns).filter((t) => t && typeof t === "object");
   const work = new Set(list.filter((t) => t.state === LIVE_WORK).flatMap((t) => ids(t.pins)));
   const batch = new Set([...ids(pending), ...list.filter((t) => t.state === LIVE_WAIT).flatMap((t) => ids(t.pins))]);
   for (const id of work) batch.delete(id);
-  const last = list.at(-1);
+  const last = list.at(-1) ?? lastDone;   // сервер віддає в `turns` лише ЖИВІ ходи, а завершений — в `last`: живий хід (він у `turns`) галочок не лишає
   const done = new Set();
   if (last && SHOWN_DONE.has(last.state)) {
     const res = last.results && typeof last.results === "object" ? last.results : {};
@@ -6825,7 +7032,7 @@ Expected: both files change, `# fail 0`. The esbuild of `commenter/` is the pinn
 node --test tests/comment-pins-wiring.test.mjs tests/pin-tones-wiring.test.mjs tests/pin-tones.test.mjs 2>&1 | grep -E "^(not ok|# (tests|pass|fail))"
 ```
 
-Expected: no `not ok`; `comment-pins-wiring.test.mjs` (pass 17, fail 0), `pin-tones-wiring.test.mjs` (pass 10, fail 0), `pin-tones.test.mjs` (pass 10, fail 0).
+Expected: no `not ok`; `comment-pins-wiring.test.mjs` (pass 17, fail 0), `pin-tones-wiring.test.mjs` (pass 11, fail 0), `pin-tones.test.mjs` (pass 11, fail 0).
 
 - [ ] **Step 5: The live files** (written now, NOT run here: no browser; the controller's CHECK GO run is the judge)
 
@@ -6903,9 +7110,9 @@ test("А2: batch / work / done / ask на потрібних пінах; бур�
   assert.equal(await page.evaluate(`${SH}.querySelectorAll('style[data-cl-tones]').length`), 1);
   await set(page, { batch: ["a", "b"], work: ["b"], ask: ["b"], fresh: ["a", "b", "c"] });
   await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 3`);
-  assert.deepEqual(await classes(page), [["7", "batch"], ["8", "ask"], ["9", "fresh"]], "бурштин > у роботі > пачка; пін без тону «Тут» лишається «новим»; тон витісняє «нове»");
+  assert.deepEqual(await classes(page), [["7", "batch"], ["8", "ask"], ["9", "fresh+agent"]], "бурштин > у роботі > пачка; пін без тону «Тут» лишається «новим» (і агентським: аудиторія цього шару — агентська); тон витісняє «нове»");
   await set(page, {});
-  assert.deepEqual((await classes(page)).map((x) => x[1]), ["", "", ""], "порожні списки знімають усе, закритий пін зник");
+  assert.deepEqual((await classes(page)).map((x) => x[1]), ["agent", "agent", "agent"], "порожні списки знімають усі тони (лишається агентська позначка аудиторії), закритий пін зник");
   assert.equal(await page.evaluate(`${SH}.querySelectorAll('style[data-cl-tones]').length`), 1, "<style> не плодиться");
   await page.close();
 });
@@ -6914,7 +7121,7 @@ test("А3: зелена крапка лише на `work`, 7 px, токен ДС
   for (const reduced of [false, true]) {
     const page = await layer({ reduced });
     await set(page, { work: ["a"], done: ["d"] });
-    await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 2`);
+    await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 4`);
     const dot = await page.evaluate(`(() => { const p = ${SH}.querySelector('.cp .pin.work'); const s = getComputedStyle(p, '::after'); const d = getComputedStyle(${SH}.querySelector('.cp .pin.done'), '::after'); return { bg: s.backgroundColor, anim: s.animationName, w: s.width, doneDot: d.content }; })()`);
     assert.equal(dot.bg, "rgb(108, 208, 146)", "--ds-ok");
     assert.equal(dot.w, "7px", "розмір крапки як на дошці");
@@ -6953,6 +7160,17 @@ function mcpCall(server, name, args) {
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout.trim().split("\n").at(-1)).result;
 }
+/** Другий пін на тому ж заголовку, але далі праворуч: перший пін уже стоїть у кінці заголовка, і клік туди влучив би в нього (`addPin` кіта клікає на 120 px). */
+async function addPinFar(page, text, y) {
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("g");
+  await page.waitForFunction(() => window.__dcCmtAim() === true);
+  const b = await page.locator("#frame").boundingBox();
+  await page.mouse.move(b.x + 600, b.y + y); await page.mouse.down(); await page.mouse.up();
+  const ta = page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose textarea");
+  await ta.fill(text);
+  await ta.press("Enter");
+}
 const frameTones = (page) => page.locator("#frame").contentFrame().locator("[data-comment-layer] .pin")
   .evaluateAll((pins) => pins.map((p) => [p.textContent.trim(), ["batch", "work", "done", "ask"].filter((k) => p.classList.contains(k)).join("+")]));
 
@@ -6960,7 +7178,10 @@ test("Б1: пачка (контур) → хід іде (чорнило і кра
   const fake = fakeWithLog("hold_release");
   const { server, page } = await bootKit(browser, t, PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
   await openInside(page);
-  await addPin(page, "Перша правка", 60);
+  const box = await page.locator("#frame").boundingBox();
+  const h1 = await page.locator("#frame").contentFrame().locator("h1").boundingBox();
+  const onH1 = Math.round(h1.y - box.y + h1.height / 2);          // пін у порожньому місці сторінки маркера не має: клікаємо по заголовку макета
+  await addPin(page, "Перша правка", onH1);
   await persisted(page, "Перша правка");
   await page.waitForFunction(() => [...document.querySelector("#frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")].some((p) => p.classList.contains("batch")), null, { timeout: 15000 });
   const batchN = (await frameTones(page))[0][0];
@@ -6974,9 +7195,12 @@ test("Б1: пачка (контур) → хід іде (чорнило і кра
   fake.release();
   await page.waitForFunction(() => [...document.querySelector("#frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")].some((p) => p.classList.contains("done")), null, { timeout: 40000 });
   assert.equal((await frameTones(page))[0][0], batchN, "номер на галочці той самий");
-  await addPin(page, "Друга правка", 160);                      // нова пачка: це ще не відправка — галочка лишається
+  await addPinFar(page, "Друга правка", onH1);                      // нова пачка: це ще не відправка — галочка лишається
   await page.waitForFunction(() => [...document.querySelector("#frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")].some((p) => p.classList.contains("batch")), null, { timeout: 15000 });
   assert.ok((await frameTones(page)).some(([, c]) => c === "done"), "галочка живе до відправки");
+  await send(page).click();                                       // наступна відправка: новий хід — і галочка зникає (закритий пін знову не малюється)
+  await page.waitForFunction(() => ![...document.querySelector("#frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")].some((p) => p.classList.contains("done")), null, { timeout: 20000 });
+  assert.ok(!(await frameTones(page)).some(([, c]) => c.includes("done")), "відправка зняла галочку");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -7543,6 +7767,34 @@ test("10: «Флоу» + інструмент модуля на 700 px — сл�
 
 ```
 
+
+**Edit 253a: `tests/live/_agent-kit.mjs`**
+
+Find (exactly once):
+
+```js
+export async function addPin(page, text, y) {
+```
+
+Replace with:
+
+```js
+export async function addPin(page, text, y, x = 120) {
+```
+
+**Edit 253b: `tests/live/_agent-kit.mjs`**
+
+Find (exactly once):
+
+```js
+  await page.mouse.move(b.x + 120, b.y + y); await page.mouse.down(); await page.mouse.up();
+```
+
+Replace with:
+
+```js
+  await page.mouse.move(b.x + x, b.y + y); await page.mouse.down(); await page.mouse.up();
+```
 Create `tests/live/island-narrow.test.mjs`:
 
 ```js
@@ -7575,12 +7827,7 @@ const within = (b, w, h) => b.x >= -0.5 && b.y >= -0.5 && b.x + b.width <= w + 0
 
 async function chooseInside(page) {
   await page.waitForSelector(COUNTER, { timeout: 15000 });
-  await page.locator(COUNTER).click();
-  await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
-  await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).click();
-  await page.waitForSelector(`${P} ${FIELD}`, { timeout: 20000 });
-  await page.locator(COUNTER).click();
-  await page.waitForSelector(P, { state: "hidden" });
+  await page.waitForFunction(() => window.__dcAgm?.()?.way === "inside", null, { timeout: 15000 });
 }
 async function permShown(page) {
   await page.locator(COUNTER).click();
@@ -7590,7 +7837,7 @@ async function permShown(page) {
   await field.press("Enter");
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
 }
-const pillWord = (page) => page.evaluate(() => { const w = document.querySelector("#hud .ds-island__w:not([data-reserve])"); return w ? { display: getComputedStyle(w).display, text: w.textContent.trim() } : null; });
+const pillWord = (page) => page.evaluate(() => { const w = document.querySelector("#hud .ds-island__w:not([data-reserve]):not([data-leaving])"); return w ? { display: getComputedStyle(w.closest(".ds-island__word")).display, text: w.textContent.trim() } : null; });
 const narrowAttr = (page) => page.evaluate(() => document.querySelector("#hud .ds-island").hasAttribute("data-narrow"));
 
 test("1: спокій на 1280, 760 і 420 — `data-narrow` лише на 420; слово «Агент» згортається першим, марка лишається; острівець у межах вікна", async (t) => {
@@ -7628,8 +7875,7 @@ test("2: «Чекає» на 420 — слово не згортається, к�
 test("3: тост, плашка й тост ДС над композером і картками — їхній низ не нижче верху найвищої з частин", async (t) => {
   const { page } = await boot(t, "perm_write");
   await chooseInside(page);
-  await permShown(page);
-  await page.locator(COUNTER).click();                                   // композер над острівцем відкритий: картки стоять над ним
+  await permShown(page);                                                 // композер над острівцем лишається відкритим після відправки: картки стоять над ним
   await page.locator(`${TOP} ${FIELD}`).waitFor();
   await page.evaluate(() => {
     for (const cls of ["cv-toast show", "cv-notice", "ds-toasts"]) { const d = document.createElement("div"); d.className = cls; d.dataset.probe = cls.split(" ")[0]; d.textContent = "x"; d.style.visibility = "hidden"; document.body.append(d); }
@@ -7641,6 +7887,9 @@ test("3: тост, плашка й тост ДС над композером і 
   });
   assert.ok(parseFloat(r.lift) > 0, `--island-lift не виставлено: ${r.lift}`);
   for (const [name, bottom] of r.probes) assert.ok(bottom <= r.top + 0.5, `${name}: низ ${bottom} нижче верху острівця з картками ${r.top}`);
+  await page.locator(COUNTER).click();                                    // композер закрито: картки опускаються, а клік у межах утримання (500 мс) після зсуву відхиляється
+  await page.waitForSelector(TOP, { state: "hidden" });
+  await page.waitForTimeout(700);
   await page.locator(PERM).first().locator('[data-option="allow_once"]').click();
   await page.waitForFunction(() => !document.querySelector("#hud #isl-cards .agc-card"), null, { timeout: 15000 });
   await page.waitForFunction(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--island-lift")) < 100);
@@ -7651,6 +7900,7 @@ test("4: поруч з відкритою панеллю на 1280 — остр�
   const { page } = await boot(t, "perm_write");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForSelector("#hud .ds-island__pill");
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));   // місце «в панелі»: пілюля відкриває панель
   await page.locator(COUNTER).click();
   await page.waitForSelector(`${P}:not([hidden])`);
   const b = await box(page, "#hud .ds-island");
@@ -7665,7 +7915,6 @@ test("5: коротке вікно 1280×420 з композером і карт
   await chooseInside(page);
   await page.setViewportSize({ width: 1280, height: 420 });
   await permShown(page);
-  await page.locator(COUNTER).click();
   await page.locator(`${TOP} ${FIELD}`).waitFor();
   const cards = await box(page, "#hud #isl-cards"), top = await box(page, TOP);
   assert.ok(cards.y >= -0.5, `картки вилізли за верх вікна: ${cards.y}`);
@@ -7737,22 +7986,23 @@ Create `tests/live/island-here.test.mjs`:
  *   1 рядки 1–6 українською (один хід `hold_release`), 1б рядок 7, 1в рядок 8
  *   2 ті самі рядки англійською: слова зі словника `en`, назви без українських літер (2б, 2в — рядки 7 і 8)
  *   3 назви для читача екрана: кожна кнопка острівця має назву; група, меню й картки названі; пілюля називає стан словом, не лише кольором
- *   4 лише клавіатурою: пачка → відправка → відповідь на картку → список команди з меню; жодного кліку мишею
- *   5 менше руху: слово «працює» не мерехтить, крапка «чекає» не пульсує
+ *   4 лише клавіатурою: відправка → відповідь на картку → режим з меню коментарів; жодного кліку мишею
+ *   5 менше руху: крапка «чекає» не пульсує, слово без переливу
  *   6 перезавантаження: картка запиту на місці, приціл знято
  *   7 два вікна: пачка в обох; відповідь у одному закриває картку в другому; число на торці однакове
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright";
 import { DICT } from "../../app/i18n.js";
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, P, addPin, boot as bootKit, persisted } from "./_agent-kit.mjs";
-import { teamCommentsOpen } from "./_comments-entry.mjs";
+import { COUNTER, FAKE, P, addPin, boot as bootKit, persisted } from "./_agent-kit.mjs";
+import { armAim } from "./_island-pill.mjs";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const PORT_BASE = 48500;
@@ -7767,17 +8017,11 @@ const CAP = '#hud [data-island="send"]';
 const PILL = "#hud .ds-island__pill";
 const PERM = "#hud #isl-cards .agc-card--perm";
 
-const word = (page) => page.evaluate(() => document.querySelector("#hud .ds-island__w:not([data-reserve])")?.textContent.trim() ?? null);
+const word = (page) => page.evaluate(() => document.querySelector("#hud .ds-island__w:not([data-reserve]):not([data-leaving])")?.textContent.trim() ?? null);
 const label = (page) => page.getAttribute(PILL, "aria-label");
-const stubStatus = (page, body) => page.route("**/api/claude-status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ note: "", age_s: 4, ...body }) }));
 async function chooseInside(page) {
   await page.waitForSelector(COUNTER, { timeout: 15000 });
-  await page.locator(COUNTER).click();
-  await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
-  await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).click();
-  await page.waitForSelector(`${P} ${FIELD}`, { timeout: 20000 });
-  await page.locator(COUNTER).click();
-  await page.waitForSelector(P, { state: "hidden" });
+  await page.waitForFunction(() => window.__dcAgm?.()?.way === "inside", null, { timeout: 15000 });
 }
 async function setLangTo(page, lang) {
   await page.evaluate((l) => localStorage.setItem("dc-lang", l), lang);
@@ -7785,15 +8029,25 @@ async function setLangTo(page, lang) {
   await waitBarReady(page, 15000);
   await page.waitForSelector(PILL, { timeout: 15000 });
 }
+/** Піни на заголовку макета: пін у порожньому місці сторінки маркера не має (а тони видно лише на маркерах). Точки — на різній відстані праворуч, подалі від маркерів, що вже стоять. */
+async function pinsOnTitle(page, texts, from = 0) {
+  const box = await page.locator("#frame").boundingBox();
+  const h1 = await page.locator("#frame").contentFrame().locator("h1").boundingBox();
+  const y = Math.round(h1.y - box.y + h1.height / 2);
+  for (const [i, text] of texts.entries()) { await addPin(page, text, y, 500 + (from + i) * 150); await persisted(page, text); }
+}
 const SH = "document.querySelector('#frame').contentDocument.querySelector('[data-comment-layer]').shadowRoot";
 const GUARD = 500;   // `GUARD_MS` карток запитів
 /** Тони пінів шару зверху вниз за номером: `batch` (пустий) / `work` (залитий із зеленою точкою) / `done` (приглушений із галочкою) / `ask` (бурштин). */
-const tones = (page) => page.evaluate(`[...${SH}.querySelectorAll('.cp .pin')].map((p) => ['batch', 'work', 'done', 'ask'].filter((k) => p.classList.contains(k)).join('+') || 'plain')`);
+const tones = async (page) => {
+  await page.waitForFunction(`!!document.querySelector('#frame')?.contentDocument?.querySelector('[data-comment-layer]')?.shadowRoot`, null, { timeout: 20000 });   // після перезавантаження (мова) шар ще вантажиться
+  return page.evaluate(`[...${SH}.querySelectorAll('.pin:not(.draft)')].map((p) => ['batch', 'work', 'done', 'ask'].filter((k) => p.classList.contains(k)).join('+') || 'plain')`);
+};
 const count = (list, tone) => list.filter((x) => x === tone).length;
 /** Торець: `null` (нема) або `{ text, primary, pressed }` — «↑ N» primary, «⏲ N» полий (`aria-pressed="true"`, без заливки). */
 const cap = (page) => page.evaluate((sel) => { const b = document.querySelector(sel); return b ? { text: b.querySelector(".ds-island__send-n")?.textContent.trim() ?? "", primary: b.classList.contains("ds-btn--primary"), pressed: b.getAttribute("aria-pressed") } : null; }, CAP);
 const menuOn = (page) => page.locator('#hud [data-act="cmtmenu"]').count().then((n) => n === 1);
-const wordIs = (page, w) => page.waitForFunction((x) => document.querySelector("#hud .ds-island__w:not([data-reserve])")?.textContent.trim().startsWith(x), w, { timeout: 15000 });
+const wordIs = (page, w) => page.waitForFunction((x) => document.querySelector("#hud .ds-island__w:not([data-reserve]):not([data-leaving])")?.textContent.trim().startsWith(x), w, { timeout: 15000 });
 
 /** Вісім рядків таблиці `decision.md` (рішення про островок): ПІЛЮЛЯ · ТОРЕЦЬ · ГРУПА «Коментарі» · ПІНИ. Один рядок — одна перевірка всіх колонок (`spec`). */
 async function row(page, n, dict, spec) {
@@ -7818,8 +8072,10 @@ async function eightStates(t, dict, lang) {
   if (lang !== "uk") await setLangTo(page, lang);
   await chooseInside(page);
   await row(page, 1, dict, { word: dict.agTitle, cap: null, menu: false, pins: {} });
-  for (const [i, y] of [[1, 60], [2, 110], [3, 160]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await pinsOnTitle(page, ["Правка 1", "Правка 2", "Правка 3"]);
+  await armAim(page);                                                      // «коментарі відкриті» таблиці — приціл (C4): після пінів він знятий, меню режимів показується, лише коли приціл озброєно
   await row(page, 2, dict, { word: dict.agTitle, cap: { text: "3", primary: true }, menu: true, pins: { batch: 3 } });
+  await armAim(page);
   await page.locator(COUNTER).click();
   await page.locator(`${TOP} ${FIELD}`).waitFor({ timeout: 10000 });
   assert.equal(await page.getAttribute(PILL, "aria-pressed"), "true", "стан 3: пілюля натиснута");
@@ -7830,25 +8086,42 @@ async function eightStates(t, dict, lang) {
   await page.locator(`${TOP} ${FIELD}`).press("Enter");                   // відправка з композера
   await page.locator(COUNTER).click();
   await row(page, 4, dict, { word: dict.islWordWorking, cap: null, menu: false, pins: { work: 3 } });
-  for (const [i, y] of [[4, 210], [5, 260]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await pinsOnTitle(page, ["Правка 4", "Правка 5"], 3);
+  await armAim(page);
   await row(page, 5, dict, { word: dict.islWordWorking, cap: { text: "2", primary: true, pressed: "false" }, menu: true, pins: { work: 3, batch: 2 } });
   await page.locator(CAP).click();                                         // у чергу
+  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true", CAP, { timeout: 15000 });   // торець стає полим, коли сервер прийняв чергу
   await row(page, 6, dict, { word: dict.islWordWorking, cap: { text: "2", primary: false, pressed: "true" }, menu: true, pins: { work: 3, batch: 2 } });
   assert.match(await page.getAttribute(CAP, "aria-label"), new RegExp(`${dict.islSendQueuedLabel(2).split(":")[0]}`), "стан 6: назва торця — «у черзі»");
   assert.deepEqual(page.__errors, []);
 }
 
-/** 7: справжній короткий хід закінчився — «Готово» (і «Змінені сторінки», коли агент щось змінив), піни приглушені з галочкою. */
+/** 7: хід закінчився, агент закрив усі три піни — «Готово», піни приглушені з галочкою (піни, яких агент не закрив, повернулись би в пачку: «done» лише в закритих). Хід тримає `hold_release`, поки тест не закриє піни. */
 async function doneState(t, dict, lang) {
-  const { page } = await boot(t, "turn_text");
+  const fake = fakeWithLog("hold_release");
+  const { page, server } = await boot(t, null, { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
   if (lang !== "uk") await setLangTo(page, lang);
   await chooseInside(page);
-  for (const [i, y] of [[1, 60], [2, 110], [3, 160]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await pinsOnTitle(page, ["Правка 1", "Правка 2", "Правка 3"]);
   await page.locator(CAP).click();                                         // «↑ 3» на торці: відправка
+  const until = Date.now() + 20000;
+  while (count(await tones(page), "work") < 3 && Date.now() < until) await page.waitForTimeout(150);
+  const ids = (await pinsOf(page)).filter((c) => /Правка [123]/.test(String(c.text))).map((c) => String(c.id).slice(0, 8));
+  assert.equal(ids.length, 3);
+  const r = mcpCall(server, "comment_resolve", { ids, reason: "готово" });
+  assert.equal(r.isError, undefined, r.content?.[0]?.text);
+  fake.release();
   await row(page, 7, dict, { word: dict.islWordDone, cap: null, menu: false, pins: { done: 3 } });
   assert.deepEqual(page.__errors, []);
 }
 
+/** Підробний `claude` із відомим журналом: `release()` створює файл, якого чекає дія `hold` сценарію `hold_release` (як у `pin-tones`). */
+const fakeWithLog = (scenario) => {
+  const cmd = FAKE(scenario);
+  const argv = JSON.parse(cmd);
+  const log = argv[argv.indexOf("--log") + 1];
+  return { cmd, release: () => writeFileSync(`${log}.release`, "") };
+};
 const MCP_INIT = [
   { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "live", version: "1" } } },
   { jsonrpc: "2.0", method: "notifications/initialized" },
@@ -7868,12 +8141,13 @@ async function waitingState(t, dict, lang) {
   const { page, server } = await boot(t, "perm_write");
   if (lang !== "uk") await setLangTo(page, lang);
   await chooseInside(page);
-  for (const [i, y] of [[1, 60], [2, 110], [3, 160]]) { await addPin(page, `Правка ${i}`, y); await persisted(page, `Правка ${i}`); }
+  await pinsOnTitle(page, ["Правка 1", "Правка 2", "Правка 3"]);
   await page.locator(CAP).click();
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
   const first = (await pinsOf(page)).find((c) => String(c.text).includes("Правка 1"));
   const r = mcpCall(server, "comment_reply", { id: String(first.id).slice(0, 8), text: "Уточніть, будь ласка" });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });   // як повернення до вікна: оболонка перечитує коментарі
   const until = Date.now() + 15000;
   while (count(await tones(page), "ask") < 1 && Date.now() < until) await page.waitForTimeout(150);
   await row(page, 8, dict, { word: dict.islWordWaiting, cap: null, menu: false, pins: { work: 2, ask: 1 } });
@@ -7895,7 +8169,6 @@ test("3: назви для читача екрана — кожна кнопка
   await chooseInside(page);
   await page.locator('#hud [data-act="cmtaim"]').click();
   await page.waitForSelector('#hud [data-act="cmtmenu"]');
-  await addPin(page, "Назви", 60).catch(() => {});
   const unnamed = await page.evaluate(() => [...document.querySelectorAll("#hud .island button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent.trim())).map((b) => b.outerHTML.slice(0, 80)));
   assert.deepEqual(unnamed, [], "кнопки без назви");
   assert.equal(await page.getAttribute("#hud .isl-group", "role"), "group");
@@ -7907,7 +8180,7 @@ test("3: назви для читача екрана — кожна кнопка
   assert.deepEqual(page.__errors, []);
 });
 
-test("4: лише клавіатурою — пачка, відправка, відповідь на картку, список команди з меню; жодного кліку мишею", async (t) => {
+test("4: лише клавіатурою — відправка, відповідь на картку, режим з меню коментарів; жодного кліку мишею", async (t) => {
   const { page } = await boot(t, "perm_write");
   await chooseInside(page);
   await page.focus(COUNTER);
@@ -7919,7 +8192,7 @@ test("4: лише клавіатурою — пачка, відправка, в�
   await page.keyboard.press("Enter");                       // Enter у полі шле
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
   await page.locator(`${PERM} [data-option="allow_once"]`).first().focus();
-  await page.waitForTimeout(GUARD + 100);                   // картка доросла до кліку (охорона `GUARD_MS`)
+  await page.waitForTimeout(GUARD * 2);                     // картка доросла до кліку: охорона `GUARD_MS` рахує від першої розмальовки й від останнього зсуву карток (острівець піднімається), тож з запасом
   await page.keyboard.press("Enter");                       // відповідь на картку
   await page.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 15000 });
   await page.keyboard.press("Escape");                      // закрити композер
@@ -7928,24 +8201,19 @@ test("4: лише клавіатурою — пачка, відправка, в�
   await page.waitForSelector('#hud [data-act="cmtmenu"]');
   await page.focus('#hud [data-act="cmtmenu"]');
   await page.keyboard.press("Enter");
-  await page.waitForFunction(() => document.querySelector("#isl-cmt-menu")?.matches(":popover-open"));
-  const team = page.locator('#isl-cmt-menu [data-cmt="team"]');
-  await team.focus();
-  await page.keyboard.press("Enter");                       // пункт «Коментарі команди»
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-  assert.equal(await teamCommentsOpen(page), true);
+  await page.waitForFunction(() => { const m = document.querySelector("#isl-cmt-menu"); return m?.matches(":popover-open") && m.contains(document.activeElement); });   // фокус ставить подія `toggle` (асинхронна)
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");                       // другий пункт меню — інший режим шару
+  const frame = await (await page.waitForSelector("#frame")).contentFrame();
+  const mode = () => frame.evaluate(() => window.CommentLayer.tool().mode);
+  assert.notEqual(await mode(), "element", "режим змінено з клавіатури");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-act")), "cmtmenu", "фокус повернувся на тригер");
   assert.deepEqual(page.__errors, []);
 });
 
-test("5: менше руху — слово «працює» не переливається, крапка «чекає» не пульсує", async (t) => {
+test("5: менше руху — крапка «чекає» не пульсує (слово «працює» в оболонці не переливається взагалі: `shimmer` ставить лише галерея ДС)", async (t) => {
   const { page } = await boot(t, "perm_write");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await stubStatus(page, { state: "working", phase: "dev" });
-  await page.reload();
-  await waitBarReady(page, 15000);
-  await page.waitForSelector("#hud .ds-island__w--busy", { timeout: 15000 });
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#hud .ds-island__w--busy")).animationName), "none", "перелив слова вимкнено");
-  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();
   await waitBarReady(page, 15000);
   await chooseInside(page);
@@ -7957,6 +8225,7 @@ test("5: менше руху — слово «працює» не перелив
   await page.locator(COUNTER).click();
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#hud .ds-island__alert--wait")).animationName), "none", "крапка «чекає» не рухається");
+  assert.equal(await page.locator("#hud .ds-island__w--busy").count(), 0, "слово стану в оболонці без переливу");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -8001,8 +8270,10 @@ test("7: два вікна — пачка в обох, число на торц�
   await field.press("Enter");
   await a.locator(COUNTER).click();
   await a.locator(PERM).first().waitFor({ timeout: 25000 });
+  await b.reload();                                                         // друге вікно відкривають уже коли запит є (як `island-cards` 6): стрічку запитів воно бере при завантаженні
+  await waitBarReady(b, 15000);
   await b.locator(PERM).first().waitFor({ timeout: 25000 });
-  await a.waitForTimeout(GUARD + 100);
+  await a.waitForTimeout(GUARD * 2);
   await a.locator(`${PERM} [data-option="allow_once"]`).first().click();
   await b.waitForFunction((sel) => !document.querySelector(sel), PERM, { timeout: 20000 });
   assert.deepEqual([a.__errors, b.__errors], [[], []]);
@@ -8126,7 +8397,7 @@ _ROWS = [
     ('tool-ignores-open-panel', 'app/app.js', 'return (cmtAim || cmtOpen) && !homeOpen;', 'return cmtAim && !homeOpen;', U('island-cmt-wiring', 'aim-request-wiring', 'comment-aim-wiring')),
     ('tool-from-pending-aim', 'app/app.js', 'return (cmtAim || cmtOpen) && !homeOpen;', 'return (aimShown().aim || cmtOpen) && !homeOpen;', U('island-cmt-wiring', 'aim-request-wiring')),
     ('menu-trigger-not-rebound', 'app/app.js', "  cmtMenu.bind(islTools.querySelector('[data-act=\"cmtmenu\"]'));\n", '', U('island-cmt-wiring')),
-    ('menu-sync-before-write', 'app/app.js', "  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;\n  cmtMenu.sync(islandMenuModel(toolOpts));", "  cmtMenu.sync(islandMenuModel(toolOpts));\n  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;", U('island-cmt-wiring')),
+    ('menu-sync-before-write', 'app/app.js', "  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;\n  cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));", "  cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));\n  if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;", U('island-cmt-wiring')),
     ('menu-lost-on-language-change', 'app/island-host.js', '  if (tools && menu) tools.after(menu);\n', '', U('island-cmt-wiring')),
     ('keys-esc-row-dropped', 'app/shell-palette.js', '  { group: "layout", labelKey: "inspKeyParent", kbd: "Esc" },\n', '', U('shell-palette')),
     ('keys-arrows-row-dropped', 'app/shell-palette.js', '  { group: "layout", labelKey: "inspKeyNeighbour", kbd: "← →" },\n', '', U('shell-palette')),
@@ -8144,6 +8415,7 @@ _ROWS = [
     ('entry-click-5b-never-opens', 'app/cmt-entry.js', 'panel: aimOn ? (panelOpen ? "close" : "keep") : (panelOpen ? "keep" : "open")', 'panel: aimOn ? (panelOpen ? "close" : "keep") : "keep"', U('island-cmt-entry')),
     ('entry-click-5a-opens-panel', 'app/cmt-entry.js', 'if (variant !== "click" || team === false) return { aim: "toggle", panel: "keep" };', 'if (team === false) return { aim: "toggle", panel: "keep" };', U('island-cmt-entry')),
     ('entry-5b-without-channel', 'app/cmt-entry.js', 'if (variant !== "click" || team === false) return { aim: "toggle", panel: "keep" };', 'if (variant !== "click") return { aim: "toggle", panel: "keep" };', U('island-cmt-entry')),
+    ('menu-team-count-not-passed', 'app/app.js', 'cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));', 'cmtMenu.sync(islandMenuModel(toolOpts));', U('island-cmt-wiring')),
     ('menu-team-item-separator-always', 'app/island.js', 'if (ti) { if (items.length) items.push({ type: "sep" }); items.push(ti); }', 'if (ti) { items.push({ type: "sep" }); items.push(ti); }', U('island-cmt-entry')),
     ('menu-team-item-off-overview', 'app/island.js', 'const ti = on ? teamItem(', 'const ti = on && mode !== "overview" ? teamItem(', U('island-cmt-entry')),
     ('menu-team-item-without-aim-or-panel', 'app/island.js', 'const ti = on ? teamItem(', 'const ti = screen === "task" ? teamItem(', U('island-cmt-entry')),
@@ -8251,7 +8523,14 @@ _ROWS = [
     ('tones-work-still-batch', 'app/pin-tones.js', '  for (const id of work) batch.delete(id);\n', '', U('pin-tones')),
     ('tones-queued-not-batch', 'app/pin-tones.js', 'list.filter((t) => t.state === LIVE_WAIT).flatMap', 'list.filter((t) => false).flatMap', U('pin-tones')),
     ('tones-pending-ignored', 'app/pin-tones.js', 'const batch = new Set([...ids(pending), ', 'const batch = new Set([', U('pin-tones')),
-    ('tones-done-from-any-turn', 'app/pin-tones.js', 'const last = list.at(-1);', 'const last = list.findLast((t) => SHOWN_DONE.has(t.state));', U('pin-tones')),
+    ('tones-done-from-any-turn', 'app/pin-tones.js', 'const last = list.at(-1) ?? lastDone;', 'const last = list.findLast((t) => SHOWN_DONE.has(t.state)) ?? lastDone;', U('pin-tones')),
+    ('tones-last-ignored', 'app/pin-tones.js', 'const last = list.at(-1) ?? lastDone;', 'const last = list.at(-1) ?? null;', U('pin-tones')),
+    ('tones-last-over-live', 'app/pin-tones.js', 'const last = list.at(-1) ?? lastDone;', 'const last = lastDone ?? list.at(-1);', U('pin-tones')),
+    ('agent-mode-batch-drops-last', 'app/agent-mode.js', 'last: b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null, ', '', U('pin-tones-wiring')),
+    ('agent-mode-batch-last-garbage', 'app/agent-mode.js', 'last: b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null,', 'last: b.last || null,', U('pin-tones-wiring')),
+    ('agent-mode-sig-ignores-last', 'app/agent-mode.js', ' l: b.last ? [b.last.id, b.last.state] : null,', '', U('pin-tones-wiring')),
+    ('agent-mode-initial-no-last', 'app/agent-mode.js', 'batch: { pending: [], turns: [], last: null,', 'batch: { pending: [], turns: [],', U('pin-tones-wiring')),
+    ('app-tones-last-not-passed', 'app/app.js', ', turns: agm.state.batch.turns, last: agm.state.batch.last })', ', turns: agm.state.batch.turns })', U('comment-pins-wiring')),
     ('tones-done-while-running', 'app/pin-tones.js', 'if (last && SHOWN_DONE.has(last.state)) {', 'if (last) {', U('pin-tones')),
     ('tones-done-cancelled', 'app/pin-tones.js', 'new Set(["done", "partial"])', 'new Set(["done", "partial", "cancelled", "failed"])', U('pin-tones')),
     ('tones-done-any-result', 'app/pin-tones.js', 'res[id] === "done" && !work.has(id)', 'res[id] !== "back" && !work.has(id)', U('pin-tones')),
