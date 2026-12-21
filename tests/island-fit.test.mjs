@@ -190,11 +190,11 @@ test("тости й плашки: нові правила з `--island-lift` П�
     const own = css.filter((r) => r.sel === `html:not(.cv-clean) ${sel}`);
     assert.equal(own.length, 2, sel);
     assert.match(own[0].body, new RegExp(`^bottom:${base}$`), `${sel}: перше правило — старе, 64/106px`);
-    assert.match(own[1].body, new RegExp(`^bottom:min\\(calc\\(${base} \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - 72px\\)\\)$`), `${sel}: F-17 — підйом затиснуто: тост не виходить за верх вікна`);
+    assert.match(own[1].body, new RegExp(`^bottom:min\\(calc\\(${base} \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - var\\(--isl-toast-top\\)${sel === ".cv-notice" ? " - 42px" : ""}\\)\\)$`), `${sel}: F-17/F-19 — підйом затиснуто: тост не виходить за верх вікна, плашка має ВЛАСНУ межу (нижче на свою висоту), тож не лягає на тост`);
     const chips = css.filter((r) => r.sel === `html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) ${sel}`);
     assert.equal(chips.length, 2, `${sel} з чипами`);
     assert.match(chips[0].body, new RegExp(`^bottom:calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\)\\)$`));
-    assert.match(chips[1].body, new RegExp(`^bottom:min\\(calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\) \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - 72px\\)\\)$`), `${sel} з чипами: затиснуто`);
+    assert.match(chips[1].body, new RegExp(`^bottom:min\\(calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\) \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - var\\(--isl-toast-top\\)${sel === ".cv-notice" ? " - 42px" : ""}\\)\\)$`), `${sel} з чипами: затиснуто`);
     assert.ok(css.indexOf(own[1]) > css.indexOf(own[0]) && css.indexOf(chips[1]) > css.indexOf(chips[0]));
   }
 });
@@ -306,4 +306,21 @@ test("tidy: `data-narrow` пишеться лише коли змінюєтьс�
     fit.measure(); fit.measure(); e.fire();
     assert.equal(writes, first, `${w}: розміри ті самі — атрибут не чіпаємо (було ${first} записів на старті)`);
   }
+});
+
+test("F-19: межа затискання визначена ОДИН раз (`--isl-toast-top`); у короткому вікні з картками тости й плашка лежать ПІД шаром HUD (картка завжди вище — кнопка відповіді не накрита), але вище за панелі", () => {
+  const css = rulesOf("app/styles.css");
+  const defs = css.filter((r) => /--isl-toast-top:/.test(r.body));
+  assert.equal(defs.length, 1, "одне визначення");
+  assert.match(defs[0].body, /--isl-toast-top:72px/);
+  assert.equal(defs[0].sel, "html");
+  const raw = strip(read("app/styles.css"));
+  assert.equal((raw.match(/100vh - 72px/g) ?? []).length, 0, "магічного 72px у затисканнях нема");
+  const m = /@media \(max-height:\s*480px\)\s*\{([^@]*?)\}\s*\}/.exec(raw);
+  assert.ok(m, "правило лише для коротких вікон");
+  assert.match(m[1], /html:has\(\.island>\.isl-cards:not\(:empty\)\)[^{]*\.cv-toast[^{]*\.cv-notice[^{]*\.ds-toasts[^{]*\{z-index:var\(--z-widget\)/, "лише коли картки є");
+  const sels = m[1].slice(0, m[1].indexOf("{")).split(",").map((x) => x.trim());
+  assert.deepEqual(sels, [".cv-toast", ".cv-notice", ".ds-toasts"].map((x) => `html:has(.island>.isl-cards:not(:empty)) ${x}`), "кожен з трьох — лише з картками");
+  const hud = /\.cv-hud\{[^}]*z-index:calc\(var\(--z-widget\) \+ 1\)/.test(raw);
+  assert.ok(hud, "HUD вище за `--z-widget`: значить тости з `var(--z-widget)` під ним");
 });
