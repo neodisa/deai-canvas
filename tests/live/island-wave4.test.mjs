@@ -272,7 +272,7 @@ test("G: інструменти поруч із капсулою на місці
   try {
     await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CanvasInspector, null, { timeout: 15000 });
     await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CommentLayer?._inited, null, { timeout: 15000 });   // приціл цілить у шар рамки
-    assert.deepEqual(await acts(page), ["agent", "comments", "inspector", "feedback"]);
+    assert.deepEqual(await acts(page), ["agent", "cmtaim", "inspector", "feedback"]);   // B2b: кнопка групи «Коментарі» — `cmtaim`
     assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, "«+» нема");
     const small = await page.$$eval("#hud button[data-act]", (els) => els.filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.act, Math.min(r.width, r.height)]; }).filter(([, m]) => m < 28));
     assert.deepEqual(small, [], "ціль кліку менша за 28");

@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   armTool, clickAt, elementPoint, openFlowMode, openFlowWithTeam, page0, setupFlowFixture, settleFlow, teardownFlowFixture,
 } from "./_flow-fixture.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 const PORT_BASE = 63400;
 
@@ -25,7 +26,7 @@ const FLOW = { version: 3, flows: [
 
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const WALKBTN = "#flow-head #walkbtn";
-const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
+const BTN_COMMENTS = TEAM_COMMENTS_ENTRY;   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
 
 test.before(async () => { await setupFlowFixture({ portBase: PORT_BASE }); });
 test.after(async () => { await teardownFlowFixture(); });
@@ -96,7 +97,7 @@ test("3 (UI-14): відкриття правої панелі «Коментар
     return { dx: n.left + n.width / 2 - (r.left + r.width / 2), dy: n.top + n.height / 2 - (r.top + r.height / 2), rw: r.width };
   });
   const before = await off();
-  await page.locator(BTN_COMMENTS).click();                              // 0.42: панель відкриває лише кнопка «Коментарі» (C — приціл)
+  await toggleTeamComments(page);                              // 0.42: панель відкриває лише кнопка «Коментарі» (C — приціл)
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await page.waitForTimeout(600);                                       // панель виїхала, ResizeObserver відпрацював
   await settleFlow(page);
@@ -408,12 +409,12 @@ test("11 (UI-13): форма піна на кнопці називає її «к
   await page.close();
 });
 
-test("12 (UI-07c, 0.42): кнопка «Коментарі» острівця — aria-label із числом, без aria-keyshortcuts (C — приціл, не панель), підказка ДС «Коментарі» (data-tip, без title)", async () => {
+test("12 (UI-07c, B2b): кнопка «Коментарі» острівця — aria-label із числом, aria-keyshortcuts C (клік = клавіша C), підказка ДС «Коментарі» з клавішею (data-tip, без title)", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
   const b = await page.locator(BTN_COMMENTS).evaluate((e) => ({ label: e.getAttribute("aria-label"), ks: e.getAttribute("aria-keyshortcuts"), title: e.getAttribute("title"), tip: e.getAttribute("data-tip") }));
   assert.match(b.label, /^Коментарі(, відкритих: \d+)?$/, `aria-label: ${b.label}`);
-  assert.equal(b.ks, null, "0.42: кнопка — лише панель, гарячої клавіші нема");
+  assert.equal(b.ks, "C", "B2b: клік по кнопці = клавіша C");
   assert.equal(b.tip, "Коментарі");
   assert.equal(b.title, null, "дві підказки одночасно: title на кнопці острівця нема");
   assert.deepEqual(page.__errors, []);

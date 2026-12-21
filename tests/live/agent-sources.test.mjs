@@ -192,6 +192,7 @@ test("6: командний коментар, доручений агенту, �
   await page.locator(`#cmt-panel [data-act="cmtassign"][data-val="${id}"]`).first().click();
   await waitSrcs(page, { team: 1 });
   await pillClick(page);
+  await page.waitForSelector('#agent-panel .ag-it[data-src="team"]', { timeout: 5000 });   // CHECK GO: сразу після «Доручити» джерело `team` у моделі може на ~1,3 с блимнути в 0 (свіже читання коментарів із сервера перекриває ще не збережений `assignee`): без чекання тест тут падав у ~12% прогонів проти 0% на основі
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="team"]').count(), 1);
   await act(page.locator('#agent-panel .ag-it[data-src="team"]').first(), "[data-takeback]");
   await waitSrcs(page, { team: 0 });

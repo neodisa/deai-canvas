@@ -6665,7 +6665,7 @@ _ROWS = [
     ('feedback-title', 'app/island.js', '${tipFor(true, t("fbIsland"))}', 'title="${fb}"', U('island')),
     ('inspector-title', 'app/island.js', '${tipFor(ds, t("inspectorKey"))}', 'title="${esc(t("inspectorKey"))}"', U('island')),
     ('inspector-flag-dropped', 'app/island.js', 'parts.push(inspectorBtn(inspectorOn, true));', 'parts.push(inspectorBtn(inspectorOn));', U('island')),
-    ('comments-flag-dropped', 'app/island.js', 'commentsBtn({ commentsOn, commentsCount, commentsNew }, "cmtTitle", true)', 'commentsBtn({ commentsOn, commentsCount, commentsNew }, "cmtTitle")', U('island')),
+    # 'comments-flag-dropped': retired by plan B2b (the comments button is `aimBtn` now and carries its tip through `tipFor(true, …)` in one place; guarded by `aim-btn-tip-without-key`)
     ('css-pressed-base-wrong-state', 'app/styles.css', '.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}', '.isl-btn:where([aria-pressed="false"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}', U('island-wave4-css')),
     ('css-pressed-ds-dropped', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:none}', U('island-wave4-css')),
     ('css-pressed-ds-hover-dropped', 'app/styles.css', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}', '.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:none}', U('island-wave4-css')),
@@ -7078,7 +7078,7 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `feedback-title` | `app/island.js` | `${tipFor(true, t("fbIsland"))}` | `island.test.mjs` |
 | `inspector-title` | `app/island.js` | `${tipFor(ds, t("inspectorKey"))}` | `island.test.mjs` |
 | `inspector-flag-dropped` | `app/island.js` | `parts.push(inspectorBtn(inspectorOn, true));` | `island.test.mjs` |
-| `comments-flag-dropped` | `app/island.js` | `commentsBtn({ commentsOn, commentsCount, commentsNew }, "cmtTitle",...` | `island.test.mjs` |
+| `comments-flag-dropped` | retired by B2b Task 2 | the comments button is `aimBtn` now and carries its tip through `tipFor(true, …)` in one place; guarded by `aim-btn-tip-without-key` | |
 | `css-pressed-base-wrong-state` | `app/styles.css` | `.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:r...` | `island-wave4-css.test.mjs` |
 | `css-pressed-ds-dropped` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){b...` | `island-wave4-css.test.mjs` |
 | `css-pressed-ds-hover-dropped` | `app/styles.css` | `.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):h...` | `island-wave4-css.test.mjs` |

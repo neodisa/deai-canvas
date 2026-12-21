@@ -808,8 +808,9 @@ test("Б17a-11. острівець «Флоу»: порядок [пілюля] |
   const page = await openFlowMode(page0({ team: true }));                                    // LT-1: у порядку є «C» (кнопка «Коментарі») — лише з командним каналом
   try {
     const order = await page.evaluate(() => [...document.querySelectorAll("#hud button[data-act]")].map((b) => b.dataset.act + (b.dataset.val ? `:${b.dataset.val}` : "")));
-    assert.deepEqual(order.filter((x) => x !== "comments" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
-    assert.ok(order.indexOf("comments") > order.indexOf("fxtool:transition") && order.indexOf("agent") === 0 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пілюля] | V H S D A | C | баг: ${order}`);
+    /* B2b: кнопка групи «Коментарі» (`cmtaim`) є на кожній задачі; вона й є «C» порядку */
+    assert.deepEqual(order.filter((x) => x !== "cmtaim" && x !== "feedback"), ["agent", "fxtool:select", "fxtool:hand", "fxtool:screen", "fxtool:decision", "fxtool:transition"]);
+    assert.ok(order.indexOf("cmtaim") > order.indexOf("fxtool:transition") && order.indexOf("agent") === 0 && order.indexOf("agent") < order.indexOf("fxtool:select"), `порядок: [пілюля] | V H S D A | C | баг: ${order}`);
     for (const [v, key] of [["select", "fxToolSelect"], ["hand", "fgToolHand"], ["screen", "fxToolScreen"], ["decision", "fxToolDecision"], ["transition", "fxToolTransition"]]) {
       const want = await page.evaluate((k) => window.__dcT(k), key);
       /* LT-1: з e7919ce0 `aria-label` — назва БЕЗ клавіші (клавішу читає `aria-keyshortcuts`, інакше читач скаже її двічі; `nameFor` в `island.js`); сама клавіша — в підказці ДС нижче. Раніше цей рядок не доходив: сценарій падав на порядку острівця. */

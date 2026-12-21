@@ -19,6 +19,7 @@ import { chromium } from "playwright";
 import { CAPTURE_SRC } from "../../app/figma-capture.js";
 import { hermeticLiga } from "./_liga-supabase.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const PORT_BASE = 28200;
 const NAV = `<script>window.addEventListener('click',function(e){var n=e.target.closest&&e.target.closest('[data-cb-href]');`
@@ -396,7 +397,7 @@ test("(m) сторінка ДЕРЕВА з власним CommentLayer на си
 test("(n) сира сторінка поза деревом із власним CommentLayer скидає картки попередньої: панель «Коментарі» показує «коментатор завантажується» (знімка нема)", async (t) => {
   const env = await boot(t);
   const { page } = env;
-  await page.click('#hud [data-act="comments"]');   // 0.42: кнопка лише відкриває панель «Коментарі»; приціл — пігулка «Агент»
+  await toggleTeamComments(page);   // 0.42: кнопка лише відкриває панель «Коментарі»; приціл — пігулка «Агент»
   await armAim(page);
   /* Командний канал фікстури (`supabase: true`): коментар, залишений у рамці з адресатом «Коментарі», лягає карткою в панель «Коментарі». */
   const f0 = await env.frame();

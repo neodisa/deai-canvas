@@ -15,6 +15,7 @@ import { startServer } from "./fixture.mjs";
 import { startMemo } from "./_memo.mjs";
 import { ANCHOR, t45Task } from "./_t45-fixture.mjs";
 import { VIEW, postJson, sleep, stop } from "./_spaces-kit.mjs";
+import { TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 export { sleep };
 export const MODULE = "memo-comments";
@@ -75,7 +76,7 @@ export const frameOf = async (page) => (await (await page.$("#frame")).contentFr
 /** Оболонку відкрито, рамка підняла шар коментатора. */
 export async function openShell(env) {
   await env.page.goto(`${env.url}/app/`);
-  await env.page.waitForSelector('#hud [data-act="comments"]');
+  await env.page.waitForSelector(TEAM_COMMENTS_ENTRY);
   const frame = await frameOf(env.page);
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   return frame;

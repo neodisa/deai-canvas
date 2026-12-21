@@ -249,7 +249,7 @@ test("8: підказки композера — одна DS-плашка в о�
 test("9: перемальовка ряду інструментів (зміна прицілу, число, місце) не губить фокус кнопки в ряду", async (t) => {
   const { page } = await boot(t, TIPS_PORT_BASE, "turn_text");
   await chooseInside(page);
-  const btn = page.locator('#isl-tools [data-act="inspector"], #isl-tools [data-act="comments"]').first();
+  const btn = page.locator('#isl-tools [data-act="inspector"], #isl-tools [data-act="cmtaim"]').first();
   await btn.focus();
   const act = await btn.getAttribute("data-act");
   await page.evaluate(() => window.dispatchEvent(new Event("storage")));      // не наша подія: нічого не міняє

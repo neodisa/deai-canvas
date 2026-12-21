@@ -33,6 +33,7 @@ import { startServer, taskFixture } from "./fixture.mjs";
 import { startMemo } from "./_memo.mjs";
 import { closeTeamComments, openTeamComments } from "./_comments-entry.mjs";
 import { ANCHOR, TARGETS, shootAll, t45Task } from "./_t45-fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const VIEW = { width: 1440, height: 900 };

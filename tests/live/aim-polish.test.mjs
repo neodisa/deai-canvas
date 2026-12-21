@@ -30,6 +30,7 @@ const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const COMPOSE = "[data-comment-layer] .compose";
 const SUB = "[data-testid=subscribe]";
 import { aimOn, pickMode } from "./_island-pill.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
 const waitAim = (page, want) => page.waitForFunction((w) => window.__dcCmtAim() === w, want, { timeout: 8000 });
 const pickOf = (frame) => frame.locator(`${COMPOSE} .caud .caud-b[aria-pressed="true"]`).getAttribute("data-pick");
@@ -55,7 +56,7 @@ async function openTeam() {
   const page = await openFlowWithTeam(FLOW, { mode: "none" });
   resetComments(page);
   const frame = await toLayout(page);
-  await page.waitForSelector('[data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   return { page, frame };
 }
 async function openSolo() {
@@ -119,7 +120,7 @@ test("3: простір без команди — перемикача нема,
 
 test("4: «+» у панелі — приціл команди на один коментар; коментар іде в командний канал", async () => {
   const { page, frame } = await openTeam();
-  await page.click('[data-act="comments"]');
+  await toggleTeamComments(page);
   await page.locator("#cmt-panel").waitFor();
   const add = page.locator('#cmt-panel .cmt-top [data-act="cmtadd"]');
   assert.equal(await add.getAttribute("aria-pressed"), "false");
@@ -155,7 +156,7 @@ test("5: стартовий адресат — C/G/⌥ за панеллю", asy
   await frame.locator(`${COMPOSE} textarea`).press("Escape");
   await frame.locator(COMPOSE).waitFor({ state: "detached" });
   // панель відкрита → команда (C, G, ⌥)
-  await page.click('[data-act="comments"]');
+  await toggleTeamComments(page);
   await page.locator("#cmt-panel").waitFor();
   for (const k of ["c", "g"]) {
     await openForm(page, frame, k);
@@ -188,7 +189,7 @@ test("6: курсор прицілу — пін адресата (різний �
   await page.keyboard.press("Escape");
   await waitAim(page, false);
   assert.equal(isPin(await cursorOf(frame)), false, "приціл знято — курсор звичайний");
-  await page.click('[data-act="comments"]');
+  await toggleTeamComments(page);
   await page.locator("#cmt-panel").waitFor();
   await page.click('#cmt-panel [data-act="cmtadd"]');
   await waitAim(page, true);
@@ -298,16 +299,17 @@ test("8: те саме натискання вдруге скасовує зап
   await page.close();
 });
 
-test("9: інший адресат замінює запит: C, потім «+» — приціл команди, а не нічого", async () => {
+test("9: список команди (пункт меню) знімає й очікуваний запит; «+» у шапці ставить запит на команду", async () => {
   const { page } = await openTeam();
   const release = await toOverviewHeld(page);
   await focusShell(page);
   await page.keyboard.press("c");                                    // панель закрита — агент
   assert.deepEqual(await pending(page), { aim: true, aud: "local" });
-  await page.click('[data-act="comments"]');                         // панель не залежить від прицілу й запиту не скасовує
+  await toggleTeamComments(page);                         // 5a: список — пункт меню групи, для читання: він знімає приціл, а з ним і запит, що чекає шар
   await page.locator("#cmt-panel").waitFor();
+  assert.equal(await pending(page), null, "запит на агента знято разом із прицілом");
+  assert.equal(await pillOn(page), "false");
   const add = page.locator('#cmt-panel .cmt-top [data-act="cmtadd"]');
-  assert.equal(await pillOn(page), "true");
   assert.equal(await add.getAttribute("aria-pressed"), "false", "«+» адресата-агента не тисне");
   await add.click();
   assert.deepEqual(await pending(page), { aim: true, aud: "project" });

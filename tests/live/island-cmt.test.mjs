@@ -7,12 +7,17 @@
  *   4 лише клавіатурою: Enter відкриває, стрілки ходять, Enter вибирає, Esc закриває меню (приціл лишається), другий Esc знімає приціл.
  *   5 меню відкривається ПЕРЕД тригером, над острівцем (`data-side="above"`), в оболонці немає двох меню.
  *   6 відкрита панель «Коментарі» без прицілу — меню теж є (C4).
+ *   7 клік мишею по «Коментарі» = клавіша C: приціл, кнопка натиснута, меню зʼявилось; другий клік знімає; панель команди НЕ відкривається (5a).
+ *   8 C ДО готовності шару: кнопка групи натиснута одразу (`aimShown()`), а шар озброюється, щойно готовий; повторний C скасовує.
+ *   9 список команди: пункт меню з числом, відкриває й закриває панель; приціл лишається таким, яким був (`_comments-entry.mjs`).
+ *  10 без командного каналу: група й кнопка є (приціл на агента), пункту «Коментарі команди» нема.
  */
 import "./_env.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { openFlowWithTeam, resetComments, setupFlowFixture, teardownFlowFixture } from "./_flow-fixture.mjs";
+import { openFlowSolo, openFlowWithTeam, resetComments, setupFlowFixture, teardownFlowFixture } from "./_flow-fixture.mjs";
+import { CMT_AIM_BTN, closeTeamComments, openTeamComments, teamCommentsCount, teamCommentsOpen, teamEntryPresent } from "./_comments-entry.mjs";
 import { aimOn, armAim } from "./_island-pill.mjs";
 
 const PORT_BASE = 48100;
@@ -142,12 +147,86 @@ test("5: меню відкривається над острівцем, не п�
 
 test("6: панель «Коментарі» відкрита, приціл ні — меню теж є (C4)", async () => {
   const { page } = await open();
-  await page.click('#hud [data-act="comments"]');
-  await page.waitForSelector("#cmt-panel:not([hidden])");
+  await openTeamComments(page);                                // пункт списку: панель відкрита, приціл знято (список для читання)
   await page.waitForSelector(TRIGGER);
   assert.equal(await aimOn(page), false);
-  await page.click('#hud [data-act="comments"]');
+  await closeTeamComments(page);
   await page.waitForFunction((sel) => !document.querySelector(sel), TRIGGER);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("7: клік по «Коментарі» = клавіша C — приціл, кнопка натиснута, меню зʼявилось; другий клік знімає; панель команди не відкривається", async () => {
+  const { page } = await open();
+  assert.equal(await page.getAttribute(CMT_AIM_BTN, "aria-pressed"), "false");
+  await page.click(CMT_AIM_BTN);
+  await aimIs(page, true);
+  assert.equal(await page.getAttribute(CMT_AIM_BTN, "aria-pressed"), "true");
+  await page.waitForSelector(TRIGGER);
+  assert.equal(await teamCommentsOpen(page), false, "5a: клік по кнопці панелі не відкриває");
+  await page.click(CMT_AIM_BTN);
+  await aimIs(page, false);
+  assert.equal(await page.getAttribute(CMT_AIM_BTN, "aria-pressed"), "false");
+  assert.equal(await page.locator(TRIGGER).count(), 0);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("8: C до готовності шару «Огляду» — кнопка групи натиснута одразу; шар озброюється, щойно готовий; повторний C скасовує", async () => {
+  const { page } = await open();
+  let release = () => {};
+  const gate = new Promise((r) => { release = r; });
+  await page.route("**/api/comment-config*", async (route) => { await gate; await route.continue().catch(() => {}); });
+  await page.click(MODE("overview"));
+  await page.locator(".cv-card img").first().waitFor();
+  assert.equal(await aimOn(page), false, "шар ще не готовий");
+  await page.evaluate(() => { document.getElementById("frame")?.blur?.(); window.focus(); });
+  await page.keyboard.press("c");
+  assert.equal(await page.getAttribute(CMT_AIM_BTN, "aria-pressed"), "true", "кнопка відповідає одразу — без цього людина тисне вдруге й скасовує");
+  assert.equal(await aimOn(page), false, "шар ще не озброєно");
+  await page.keyboard.press("c");
+  assert.equal(await page.getAttribute(CMT_AIM_BTN, "aria-pressed"), "false", "другий C скасував запит");
+  await page.keyboard.press("c");
+  release();
+  await aimIs(page, true);
+  assert.equal(await page.getAttribute(CMT_AIM_BTN, "aria-pressed"), "true");
+  await page.keyboard.press("Escape");
+  await aimIs(page, false);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("9: список команди — пункт меню з числом; відкриває й закриває панель; приціл, що був, знімається (список для читання), без прицілу — лишається знятим", async () => {
+  const { page } = await open();
+  assert.equal(await aimOn(page), false);
+  const n = await teamCommentsCount(page);
+  assert.equal(typeof n, "number", "вхід у список є, число — число");
+  assert.equal(await aimOn(page), false, "читання числа приціл не лишило озброєним");
+  await openTeamComments(page);
+  assert.equal(await teamCommentsOpen(page), true);
+  assert.equal(await aimOn(page), false);
+  await closeTeamComments(page);
+  assert.equal(await teamCommentsOpen(page), false);
+  await armAim(page);
+  await aimIs(page, true);
+  await openTeamComments(page);
+  assert.equal(await aimOn(page), false, "приціл, озброєний до відкриття списку, знято: список — для читання, C чи клік по «Коментарі» озброює знову");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("10: без командного каналу — група й кнопка є (приціл на агента), пункту «Коментарі команди» нема", async () => {
+  const page = await openFlowSolo(FLOW, { mode: "none" });
+  resetComments(page);
+  const origin = new URL(page.url()).origin;
+  await page.goto(`${origin}/app/#it=it1&p=holovna`);
+  await page.reload();
+  await page.waitForSelector(MODE("layout"));
+  await page.click(MODE("layout"));
+  await page.waitForSelector(CMT_AIM_BTN);
+  assert.equal(await page.getAttribute("#hud .isl-group", "aria-label"), "Коментарі");
+  assert.equal(await teamEntryPresent(page), false);
+  assert.equal(await aimOn(page), false, "перевірка входу приціл не лишила озброєним");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });

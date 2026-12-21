@@ -57,6 +57,7 @@ import { startMemo } from "./_memo.mjs";
 import { ANCHOR, shootAll, t45Task } from "./_t45-fixture.mjs";
 import { REAL_DEAI, VIEW, guardRealDeai, openCard, postJson, sleep, spacesApi, stop, goTasks } from "./_spaces-kit.mjs";
 import { startServer } from "./fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 /* Своя смуга: `node --test` крутить файли паралельно (`tests/live-ports.test.mjs` стереже, що жодна база не
    збігається з чужою). Тести ЦЬОГО файла йдуть послідовно, тож одна база на всіх. */
@@ -301,7 +302,7 @@ test("a: простір без інтеграцій із модулем коме
   /* Постачальник ролі (`capabilities.comments`), а не `integrations`, робить панель подвійною: сегмент «Кому» з'являється. */
   const caps = (await spacesApi(url)).spaces.find((s) => s.id === SPACE).capabilities;
   assert.equal(caps.comments, MODULE, `capabilities простору: ${JSON.stringify(caps)}`);
-  await page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector('#cmt-panel .ag-top', { timeout: 10000 });
   assert.equal(await page.locator('#cmt-panel [data-act="cmtfilter"]').count(), 0, "вкладок «Кому» нема: адресатів розділено панелями (DВ10)");
   /* 0.42: кнопка «Коментарі» лише відкриває панель — приціл не озброєно; адресата піна обирає перемикач у формі (команда є → дві аудиторії). */

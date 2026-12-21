@@ -23,7 +23,7 @@ import { chromium } from "playwright";
 import { taskFixture } from "./fixture.mjs";
 import { seedPins, shootAll, t45Task } from "./_t45-fixture.mjs";
 import {
-  TEAM_COMMENTS_ENTRY, openTeamComments, startServerWithTeamChannel, teamCommentsCount, teamCommentsEntryState, teamCommentsNewCount, teamCommentsOpen,
+  TEAM_COMMENTS_ENTRY, openTeamComments, startServerWithTeamChannel, teamCommentsBadge, teamCommentsEntryState, teamCommentsNewCount, teamCommentsOpen, toggleTeamComments,
 } from "./_comments-entry.mjs";
 import { CMT_TRIGGER, freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
 
@@ -88,7 +88,7 @@ const rowsN = (page) => page.locator("#cmt-panel .cmt-row").count();
 const agentKeys = (page) => page.evaluate(() => window.__dcAgentItems());
 const pinKeys = async (page) => (await agentKeys(page)).filter((k) => k.startsWith("pin:"));
 const panelText = (page) => page.textContent("#cmt-panel");
-const islCount = teamCommentsCount;
+const islCount = teamCommentsBadge;   // B2b: число — біля входу в список (пункт меню); рядок або `null`, коли відкритих нуль
 const inspectorOn = (page) => page.evaluate(() => !!document.getElementById("frame").contentWindow.CanvasInspector?.on);
 /** Усі посилки коментатора до сторінки оболонки зараховуються з `addInitScript`; чекаємо, поки їх стане більше. */
 const msgCount = (page, ev) => page.evaluate((e) => window.__cmtMsgs.filter((x) => x === e).length, ev);
@@ -124,7 +124,7 @@ test.after(async () => { for (const f of aCleanup.reverse()) { try { await f(); 
 test("1: у острівці є кнопка «Коментарі»; рамка — з host=1; ручка коментатора схована", async () => {
   Object.assign(A, await boot(null, PORT_BASE));
   const { page, frame } = A;
-  assert.equal(await teamCommentsEntryState(page), "idle");
+  assert.equal(await teamCommentsOpen(page), false);
   assert.match(await page.getAttribute("#frame", "src"), /host=1/);
   assert.equal(await shadowShown(frame, ".handle"), "none");
 });
@@ -134,11 +134,12 @@ test("2: клік по кнопці — панель видима, aria-pressed=
   await openTeamComments(page);
   await waitSnap(page);
   assert.equal(await panelOpen(page), true);
-  assert.equal(await teamCommentsEntryState(page), "pressed");
+  assert.equal(await teamCommentsOpen(page), true);
   assert.equal(await page.evaluate(() => document.body.classList.contains("with-cmt")), true);
   await pause(300);
   assert.equal(await modesShown(frame), false, "кнопка «Коментарі» озброїла приціл у рамці");
   assert.equal(await aimOn(page), false);
+  assert.equal(await page.locator(CMT_TRIGGER).count(), 1, "C4: поки відкрита панель, група має меню (там список команди): «панель відкрита» доходить до острівця");   // CHECK GO: вбиває рядок LT-1 `cmt-entry-never-pressed`
 });
 
 test("2б: режими коментування — в меню групи «Коментарі», поки панель відкрита АБО приціл озброєно (C4): 4 режими + заморозка, смужки коментатора нема, острівець не піднімається", async () => {
@@ -255,7 +256,7 @@ test("7: лупа → #cmt-q; пошук #1 → один командний ря
   await page.fill("#cmt-q", "");
   await until(async () => (await rowsN(page)) === 2, "7/14");
   /* LT-1b: число на вході = відкриті КОМАНДНІ коментарі знімка; змінюється, коли один закрито чи додано (піни агента не рахуються — сценарій 3). Знімок підсуваємо знову, як вище. */
-  const withCount = (snap, want, what) => until(async () => { await fromFrame(frame, snap); await pause(150); return (await teamCommentsCount(page)) === want; }, what);
+  const withCount = (snap, want, what) => until(async () => { await fromFrame(frame, snap); await pause(150); return (await teamCommentsBadge(page)) === want; }, what);
   await withCount(team, "2", "7/count-2");
   const closedOne = { ...team, comments: [team.comments[0], { ...team.comments[1], status: "resolved" }] };
   await withCount(closedOne, "1", "7/count-1-after-resolve");
@@ -720,7 +721,7 @@ test("19б: «Огляд» — меню режимів нема (один реж
   await until(async () => !(await modesShown(frame)));
   assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі панель не закрив");
   assert.equal(await n(), 4, "панель відкрита — меню лишається");
-  await page.click('#hud [data-act="comments"]');       // панель закрито: нема ні панелі, ні прицілу
+  await toggleTeamComments(page);       // панель закрито: нема ні панелі, ні прицілу
   await until(async () => (await n()) === 0);
 });
 

@@ -11,6 +11,7 @@ import { aimOn, armAim } from "./_island-pill.mjs";
 import {
   clickAt, elementPoint, openFlowSolo, openFlowWithTeam, openFlowMode, page0, readJson, setupFlowFixture, settleFlow, teardownFlowFixture,
 } from "./_flow-fixture.mjs";
+import { teamEntryPresent, toggleTeamComments } from "./_comments-entry.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
 /** `s → a → d → (Так: t | Ні: h=підфлоу g) → e`; шлях `s a d h e`; `t` — бічна гілка. Підфлоу `g` без підпису вузла: рядок шарів бере назву дочірнього флоу. */
@@ -32,7 +33,6 @@ const FLOW_EN = decisionFlow("en");
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const ICON = '#bar button[data-dd="export"]';
 const ITEM = (k) => `#bar [data-act="export"][data-val="${k}"]`;
-const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
 /* B2a: пілюля «Агент» (`PILL`, `data-act="agent"`) відкриває й закриває панель; приціл на один коментар озброюють клавіші C / G (`armAim`), його стан читає `aimOn`. */
 const PILL = '#hud [data-island="agent"][data-act="agent"]';
 const WALK = ".fv-walk:not([hidden])";
@@ -162,7 +162,7 @@ test("2 (P2): острівець по центру ВІКНА в «Флоу» (�
   const island = () => centreX(page, "#hud .island, #hud #island, .island");
   const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 2, `${what}: ${a} vs ${b}`);
   near(await island(), await win(), "острівець без правої панелі");
-  await page.click(BTN_COMMENTS);
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   near(await island(), await win(), "острівець із «Коментарями»");
   await page.click(PILL);
@@ -180,11 +180,11 @@ test("2 (P2): острівець по центру ВІКНА в «Флоу» (�
   await page.waitForTimeout(250);
   assert.equal(await page.locator("#cv-ctx").count(), 0, "під проходом ПКМ меню не відкриває");
   // «Коментарі» й прохід взаємовиключні (DВ5): відкриття панелі зупиняє прохід — тож третій стан перевіряємо лише на острівці
-  await page.click(BTN_COMMENTS);
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await walkGone(page);
   near(await island(), await win(), "острівець після відкриття «Коментарів» поверх проходу");
-  await page.click(BTN_COMMENTS);
+  await toggleTeamComments(page);
   await page.waitForFunction(() => document.querySelector("#cmt-panel")?.hidden !== false);
   // «Агент» відкритий, потім стартує прохід: панель стискає #flow-root, а центр панельки лишається на острівці
   await page.click(PILL);
@@ -329,7 +329,7 @@ test("4 (P4, B2a): приціл озброюють клавіші C / G (aria-pr
   const solo = await openFlowSolo(FLOW);
   await settleFlow(solo);
   assert.equal(await solo.locator('[data-act="cmtnew"]').count(), 0);
-  assert.equal(await solo.locator(BTN_COMMENTS).count(), 0, "без команди нема й самих «Коментарів»");
+  assert.equal(await teamEntryPresent(solo), false, "без команди нема списку команди (B2b: кнопка групи є — приціл на агента)");
   assert.equal(await solo.locator(PILL).count(), 1, "пілюля «Агент» лишається");
   assert.deepEqual(solo.__errors, []);
   await solo.close();

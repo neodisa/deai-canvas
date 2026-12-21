@@ -8,6 +8,7 @@ import test from "node:test";
 
 import { until } from "./_team-env.mjs";
 import { openFlowMode, openFlowWithTeam, page0, readJson, setupFlowFixture, settleFlow, sOf, teardownFlowFixture, zoomTo } from "./_flow-fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
 /** `s → a → d → (Так: t | Ні: h=підфлоу g) → e`; два ряди — рамці є що брати й що лишати. */
@@ -27,7 +28,6 @@ const FLOW = decisionFlow();
 const FLOW_EN = decisionFlow("en");
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const TOOL = (v) => `#isl-tools [data-act="fxtool"][data-val="${v}"]`;
-const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
 const NO_LBL = '#flow-root .fv-lbl[data-e="3"]';       // підпис гілки «Ні» (d → h): ребро з індексом 3
 const CYR = /[Ѐ-ӿ]/;
 
@@ -226,7 +226,7 @@ test("5: пробіл + тягнення — тимчасова «Рука» н�
 test("7 (0.42): клавіші полотна діють і з відкритою панеллю «Коментарі» (H озброює «Руку», V — «Вибір»; оболонка водночас ховає піни), а під прицілом (C) мовчать", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  await page.click(BTN_COMMENTS);
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await page.evaluate(() => document.activeElement?.blur?.());   // фокус на кнопці оболонки — клавіші полотна не її
   await page.keyboard.press("h");
@@ -247,7 +247,7 @@ test("7 (0.42): клавіші полотна діють і з відкрито�
   await page.keyboard.press("Escape");                              // Esc спершу знімає приціл (панель лишається)
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
   assert.equal(await page.locator("#cmt-panel:not([hidden])").count(), 1, "Esc із прицілом панель не закрив");
-  await page.click(BTN_COMMENTS);
+  await toggleTeamComments(page);
   await page.waitForFunction(() => !document.querySelector("#cmt-panel:not([hidden])"));
   await page.evaluate(() => document.activeElement?.blur?.());
   await page.keyboard.press("h");

@@ -16,11 +16,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { teamCommentsEntryEnabled, teamCommentsEntryState } from "./_comments-entry.mjs";
 import {
   armTool, clickAt, closeCommentsPanel, createPinInFlow, flowLayerReady, openCommentsPanel, elementPoint, openFlow, openFlowSolo, openFlowTwoTasksTeam, openFlowWithTeam, pinPoint, readComments, readLocalComments, readTeamComments, resetComments, resetTeamComments,
   setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, zoomTo,
 } from "./_flow-fixture.mjs";
+import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryEnabled, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
   { id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } },
@@ -31,6 +31,7 @@ const LOCK = "#flow-root .fv-lock-comment";
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const panelOpen = (page) => page.waitForSelector("#cmt-panel:not([hidden])");
+const panelShut = (page) => page.waitForSelector("#cmt-panel", { state: "hidden" });
 
 test.before(async () => { await setupFlowFixture({ portBase: 57100 }); });
 test.after(async () => { await teardownFlowFixture(); });
@@ -62,6 +63,7 @@ test("1: C у «Флоу» (приціл) → клік по кнопці на к
 
 test("2: замок полотна = приціл (0.42): C і G озброюють/знімають без панелі, Esc знімає; кнопка «Коментарі» відкриває лише панель", async () => {
   const page = await openFlowWithTeam(FLOW);                           // LT-1: вхід до «Коментарів» є лише в просторі з командним каналом (DВ4) — тест про нього, тож сервер із командою
+  const btn = page.locator(TEAM_COMMENTS_ENTRY);
   const pill = page.locator('#hud [data-island="agent"][data-act="agent"]');
   await flowLayerReady(page);
   assert.equal(await page.locator(LOCK).count(), 0, "до C замка нема");
@@ -70,7 +72,7 @@ test("2: замок полотна = приціл (0.42): C і G озброюю�
   await page.waitForSelector(LOCK);
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), true);
   assert.equal(await pill.getAttribute("aria-pressed"), "false", "приціл пілюлю «Агент» не натискає (B2a)");
-  assert.equal(await teamCommentsEntryState(page), "idle", "кнопка «Коментарі» від прицілу не натискається");
+  assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи «Коментарі» натиснута, поки приціл");
   assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "C панелі не відкриває");
   assert.equal(await page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")), false, "озброєно шар «Флоу», а не «Огляду»");
   await page.keyboard.press("c");
@@ -82,9 +84,16 @@ test("2: замок полотна = приціл (0.42): C і G озброюю�
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), false);
-  await openCommentsPanel(page);                                      // «Коментарі» — лише панель: замка нема
-  assert.equal(await page.locator(LOCK).count(), 0, "кнопка «Коментарі» приціл не вмикає");
-  await closeCommentsPanel(page);
+  await btn.click();                                                  // B2b: кнопка групи = клавіша C — замок зʼявляється, панель не відкривається
+  await page.waitForSelector(LOCK);
+  assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "кнопка групи панелі не відкриває (5a)");
+  await btn.click();
+  await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
+  await toggleTeamComments(page);                                     // список команди — пункт меню групи; замка він не ставить
+  await panelOpen(page);
+  assert.equal(await page.locator(LOCK).count(), 0, "список команди приціл не вмикає");
+  await toggleTeamComments(page);
+  await panelShut(page);
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -729,7 +738,7 @@ test("без командного каналу клавіша C у «Флоу» 
   assert.equal(await page.evaluate(() => window.__dcCmtAim()), true);
   assert.equal(await page.locator("#agent-panel").isVisible(), false, "0.42: приціл «Агент» не відкриває");
   assert.equal(await page.locator("#cmt-panel").isVisible(), false);
-  assert.equal(await teamCommentsEntryState(page), null, "кнопки «Коментарі» без команди нема");
+  assert.equal(await teamEntryPresent(page), false, "входу в список команди без команди нема (кнопка групи є — приціл на агента)");
   await page.locator('[data-layer-ref="a"]').first().click();
   await settleFlow(page);
   await clickAt(page, await elementPoint(page, "a", SUBSCRIBE));

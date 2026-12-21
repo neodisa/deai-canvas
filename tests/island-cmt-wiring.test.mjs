@@ -60,3 +60,17 @@ test("перебудова острівця (зміна мови) перенос
   assert.match(host, /const menu = host\.querySelector\("#isl-cmt-menu"\);/);
   assert.match(host, /if \(tools\) host\.querySelector\("#isl-tools"\)\?\.replaceWith\(tools\);\n  if \(tools && menu\) tools\.after\(menu\);/);
 });
+
+test("кнопка групи (B2b): `cmtaim` — клавіша C за планом кліку; список команди — пункт меню `team`; вид — з `CMT_ENTRY`, не літерал", () => {
+  assert.match(src, /^import \{ CMT_ENTRY, clickPlan \} from '\.\/cmt-entry\.js';$/m);
+  const m = /\n  cmtaim: \(\) => \{([\s\S]*?)\n  \},/.exec(src);
+  assert.ok(m, "BAR_ACTIONS.cmtaim");
+  assert.match(m[1], /if \(homeOpen \|\| cleanView\) return;/);
+  assert.match(m[1], /clickPlan\(\{ variant: CMT_ENTRY, aimOn: aimShown\(\)\.aim, panelOpen: cmtOpen, team: !noTeamComments\(\) \}\)/, "приціл — показаний (`aimShown`, з очікуваним), не голий cmtAim");
+  assert.ok(m[1].indexOf("clickPlan") < m[1].indexOf("toggleAim()"), "план — ДО перемикання (інакше дивимось на вже змінений приціл)");
+  assert.match(m[1], /plan\.panel === 'open'\) setCommentsOpen\(true\); else if \(plan\.panel === 'close'\) setCommentsOpen\(false\)/);
+  assert.match(src, /else if \(kind === 'team'\) \{ BAR_ACTIONS\.comments\(\); if \(aimShown\(\)\.aim\) aimOff\(\); \}/, "пункт «Коментарі команди» — той самий перемикач панелі, що й був; приціл, що був, знімається (список для читання)");
+  assert.ok(src.indexOf("BAR_ACTIONS.comments(); if (aimShown().aim) aimOff();") !== -1, "приціл знімається ПІСЛЯ перемикання панелі");
+  assert.match(src, /aim: aimShown\(\)\.aim, entry: CMT_ENTRY,/, "острівець малюється з того ж вибору");
+  assert.match(/\n  comments: \(\) => \{[\s\S]*?setCommentsOpen\(!cmtOpen\);/.exec(src)?.[0] ?? "", /noTeamComments\(\)\) return;/, "перемикач панелі без каналу не працює, як і раніше");
+});

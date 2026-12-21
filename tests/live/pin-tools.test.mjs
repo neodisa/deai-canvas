@@ -26,6 +26,7 @@ import {
   clickAt, clickOnFrame, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowTwoTasksTeam, openFlowWithTeam, openMockupMode, pinCenter, readLocalComments, readTeamComments,
   resetComments, setupFlowFixture, settleFlow, sOf, teardownFlowFixture, waitComment, writeLocalComments, zoomTo,
 } from "./_flow-fixture.mjs";
+import { teamCommentsBadge, teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
   { id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } },
@@ -80,7 +81,7 @@ test("G вмикає приціл: жодна панель не відкрива
   assert.equal(await cmtShown(page), false, "приціл не відкриває «Коментарі»");
   assert.equal(String(await aimOn(page)), "true", "пігулка «Агент» притиснута (приціл)");
   assert.equal(await page.locator(COUNTER).getAttribute("aria-pressed"), "false", "лічильник — панель «Агент», не приціл");
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "макет без командного каналу: кнопки «Коментарі» нема (DВ4), приціл її не показує");
+  assert.equal(await teamEntryPresent(page), false, "макет без командного каналу: входу в список команди нема (DВ4); кнопка групи є — це приціл на агента");
   assert.equal(await frameLayer(page), true, "режим коментатора увімкнено");
   await page.keyboard.press("g");
   await waitAim(page, false);
@@ -339,7 +340,7 @@ test("C з командою: приціл без панелей; у формі �
   await waitAim(page, true);
   assert.equal(await cmtShown(page), false, "C не відкриває «Коментарі»");
   assert.equal(await agentShown(page), false);
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').getAttribute("aria-pressed"), "false", "кнопка «Коментарі» — лише панель, не приціл");
+  assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи «Коментарі» — приціл (клавіша C), натиснута");
   assert.equal(String(await aimOn(page)), "true");
   /* Замок comment під прицілом: вузол без кадру — тост. */
   await page.waitForSelector(LOCK);
@@ -359,7 +360,7 @@ test("C з командою: приціл без панелей; у формі �
   const c = await waitComment(page, /Командний пін/);
   assert.equal(readTeamComments(page).some((x) => x.id === c.id), true, "запис пішов у командний канал");
   assert.equal(await page.evaluate((id) => window.__dcCmtSnap().comments.find((x) => x.id === id)._aud, c.id), "project", "знімок несе адресата project (на диск `_aud` не пишеться)");
-  await page.click('#isl-tools [data-act="comments"]');             // панель відкриває лише її кнопка
+  await toggleTeamComments(page);             // панель відкриває лише її кнопка
   await page.waitForSelector(`#cmt-panel .cmt-row[data-cid="${c.id}"]`);
   assert.equal((await page.evaluate(() => window.__dcAgentItems())).some((k) => k.endsWith(c.id)), false, "недоручений командний — не в «Агенті»");
   /* «Доручити агенту» → картка і в «Агенті», і в «Коментарях»; «Забрати» — лише в «Коментарях». */
@@ -381,7 +382,7 @@ test("C з командою: приціл без панелей; у формі �
 test("панелі й приціл незалежні: G при відкритих «Коментарях» панель не закриває (і навпаки), Esc спершу знімає приціл, потім закриває панель; клавіші «Флоу» діють при відкритій панелі; клік по піну агента → «Агент»", async () => {
   const page = await openFlowWithTeam(FLOW);
   resetComments(page);
-  await page.click('#isl-tools [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   assert.equal(await aim(page), false, "відкриття «Коментарів» не озброює приціл");
   assert.equal(String(await aimOn(page)), "false");
@@ -421,7 +422,7 @@ test("число на «Коментарях» — лише відкриті к�
   const page = await openFlowWithTeam(FLOW, { seed: [{ ...SEED("Командний сід"), aud: "project" }, SEED("Агентський сід")] });
   await page.waitForFunction(() => window.__dcCmtSnap()?.comments?.length === 2, null, { timeout: 15000 });
   await page.waitForFunction(() => { const s = window.__dcAgentSources(); return s.pin === 1; });
-  const badge = await page.evaluate(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count, #isl-tools [data-act="comments"] .isl-count--new')?.textContent ?? null);
+  const badge = await teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
   assert.equal(badge, "1", "один командний відкритий; агентський не рахується");
   await page.close();
 });
@@ -461,16 +462,16 @@ test("відповідь агента на пін НЕ рахується на �
   rows[0].replies = [{ id: "r-new-1", author: "Claude", agent: true, text: "Це та кнопка?", ts: "28.11.2026 12:05" }];
   writeLocalComments(page, rows);                                    // агент пише у файл напряму; вікно підхоплює на `focus`
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  const newCount = () => page.evaluate(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count--new')?.textContent ?? null);
+  const newCount = () => page.evaluate(() => document.querySelector('#isl-tools [data-act="cmtaim"] .isl-count--new')?.textContent ?? null);
   const seenText = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("dc-seen")).map((k) => localStorage.getItem(k)).join("|"));
   await page.waitForFunction(() => (window.__dcCmtSnap()?.comments ?? []).some((c) => (c.replies ?? []).length === 1), null, { timeout: 12000 });   // відповідь дійшла до оболонки
   await page.waitForTimeout(500);
   assert.equal(await newCount(), null, "відповідь агента підняла «нове» на «Коментарях»: вона належить пігулці «Агент»");
-  await page.click('#isl-tools [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   assert.equal(await cmtShown(page), true);
   assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Коментарів» позначило відповідь агента «баченою»");
-  await page.click('#isl-tools [data-act="comments"]');              // закрити панель
+  await toggleTeamComments(page);              // закрити панель
   await page.waitForFunction(() => document.getElementById("cmt-panel")?.hidden || getComputedStyle(document.getElementById("cmt-panel")).display === "none");
   await page.click('#hud [data-act="agent"]');
   await page.waitForSelector("#agent-panel:not([hidden])");
@@ -533,7 +534,7 @@ test("М-1: простір без команди — режим коментат
   await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
   await page.click(MODE("layout"));
   await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
-  assert.equal(await page.locator('#isl-tools [data-act="comments"]').count(), 0, "без команди кнопки «Коментарі» нема");
+  assert.equal(await teamEntryPresent(page), false, "без команди входу в список команди нема");
   await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer.setCommentMode(true));   // шар сам вмикає режим (подія `mode` лише оновлює приціл)
   await waitAim(page, true);
   await page.waitForTimeout(700);
@@ -553,7 +554,7 @@ test("М-1 (охорона paintIsland): панель «Коментарі» в�
   await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
   await page.click(MODE("layout"));
   await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
-  await page.click('#isl-tools [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   assert.equal(await cmtShown(page), true, "передумова: «Коментарі» відкриті в просторі з командою");
   /* Простір «втрачає» роль `comments` (модуль вимкнули): сервер віддає задачу вже без `capabilities.comments`; наступний `render()` кладе це в `curTask.space`. */
@@ -564,7 +565,7 @@ test("М-1 (охорона paintIsland): панель «Коментарі» в�
     await route.fulfill({ response: res, json: j });
   });
   await page.evaluate(() => { location.hash = "#it=it1&p=poshuk"; });
-  await page.waitForFunction(() => !document.querySelector('#isl-tools [data-act="comments"]'), null, { timeout: 8000 });   // кнопки нема: простір без команди
+  await page.waitForFunction(() => !document.querySelector('#hud [data-act="cmtmenu"]'), null, { timeout: 8000 });   // входу в список команди нема: меню зникло (панель закрилась, прицілу нема; вузол меню лишається схованим)
   await page.waitForFunction(() => !document.getElementById("cmt-panel") || document.getElementById("cmt-panel").hidden || getComputedStyle(document.getElementById("cmt-panel")).display === "none", null, { timeout: 8000 });
   assert.equal(await cmtShown(page), false, "панель «Коментарі» закрилась: кнопки нема, × нічого б не закрив");
   assert.equal(await aim(page), false, "приціл не озброєно");
@@ -580,7 +581,7 @@ test("«Макет» (команда є): пігулка «Агент» при �
   await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
   await page.click(MODE("layout"));
   await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
-  await page.click('#isl-tools [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await armAim(page);
   await waitAim(page, true);

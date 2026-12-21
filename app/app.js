@@ -101,6 +101,7 @@ import { addPressed, startAudience } from './aim-model.js';
 import { AIM_WAIT_MS, alive, createAimScheduler, pendingView, press, pressKind, requestKey, shownAim, take, takeBlocked } from './aim-request.js';
 import { islandMenuModel, islandToolsHTML } from './island.js';
 import { createCmtMenu } from './island-cmt-menu.js';
+import { CMT_ENTRY, clickPlan } from './cmt-entry.js';
 import { browserEnv } from './motion.js';
 import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandSendModel, islandStateOf } from './island-agent.js';
 import { mountIsland, updateIsland } from './island-host.js';
@@ -1434,7 +1435,7 @@ mountIsland(islandEl, islandAgentModel({ state: 'idle', t, intro: true }));
 const islTools = document.getElementById('isl-tools');
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 const cmtMenu = createCmtMenu({ doc: document, mount: (el) => islTools.after(el),
-  onPick: ({ kind, value }) => { if (kind === 'mode') BAR_ACTIONS.cmtmode(value); else if (kind === 'freeze') BAR_ACTIONS.cmtfreeze(); } });
+  onPick: ({ kind, value }) => { if (kind === 'mode') BAR_ACTIONS.cmtmode(value); else if (kind === 'freeze') BAR_ACTIONS.cmtfreeze(); else if (kind === 'team') { BAR_ACTIONS.comments(); if (aimShown().aim) aimOff(); } } });   // список — для читання: приціл, що був, знімається (C чи клік по «Коментарі» озброює знову)
 /** Скільки px знизу перекриває острівець над прямокутником `r` (рамка чи полотно) — для `host.bottomInset` коментатора. */
 function islandInsetOver(r) {
   const isl = islandEl.getBoundingClientRect();
@@ -1527,7 +1528,7 @@ function paintIsland() {
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
   cmtTool = cmtToolWanted() ? readTool(cmtLayer()) : null;   // C4: режими й заморозка — поки коментарі відкриті АБО приціл ввімкнено
   const toolOpts = { screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
-    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), aim: aimShown().aim,
+    inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), aim: aimShown().aim, entry: CMT_ENTRY,
     commentTool: cmtTool,
     modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) };
   const html = islandToolsHTML(toolOpts);
@@ -4753,6 +4754,13 @@ const BAR_ACTIONS = {
     setCommentsOpen(!cmtOpen);
   },
   /* 0.42: C, G, пігулка «Агент» острівця, ⌘K — приціл на один коментар (адресат — у полі). */
+  /* B2b: кнопка групи «Коментарі» острівця = клавіша C (приціл), на кожній задачі, також без команди; список команди — пункт меню (`kind === 'team'`, 5a) або побічний ефект кліку (5b, `clickPlan`). */
+  cmtaim: () => {
+    if (homeOpen || cleanView) return;
+    const plan = clickPlan({ variant: CMT_ENTRY, aimOn: aimShown().aim, panelOpen: cmtOpen, team: !noTeamComments() });
+    toggleAim();
+    if (plan.panel === 'open') setCommentsOpen(true); else if (plan.panel === 'close') setCommentsOpen(false);
+  },
   askagent: (v) => { toggleAim(v === 'local' ? 'local' : undefined); },   // B2a: пілюля «Агент» прицілу не несе (`data-act="agent"`); C/G/⌘K — без аргументу, `local` лишився для сумісності
   cmtadd: () => { toggleAim('project'); },                                   // «+» у шапці панелі «Коментарі»: приціл на один коментар для команди
   /* flow-2c: П Т-В11 — «▶ Пройти» (кнопка заголовка й ⌘K). */

@@ -13,6 +13,7 @@ import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const PORT_BASE = 35000;
 const SHOTS = process.env.DEAI_SHOTS_DIR || "";
@@ -255,7 +256,7 @@ test("історія: меню рядка → панель із записами
   await page.keyboard.press("Enter");
   await page.waitForSelector("#hist-panel:not([hidden]) .hist-e");
   assert.match(await page.textContent("#hist-panel .panel-title"), /Історія · Іт\.3/, "⌘K відкрив не поточну ітерацію");
-  await page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForFunction(() => document.getElementById("hist-panel").hidden);
   assert.equal(await page.evaluate(() => document.body.classList.contains("with-hist")), false, "історія лишилась поряд із коментарями");
   assert.ok(url);

@@ -19,6 +19,7 @@ import { openTeamComments } from "./_comments-entry.mjs";
 import {
   flowLayerReady, openFlow, openFlowSolo, openFlowTwoTasks, openFlowWithTeam, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
 } from "./_flow-fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
 /** `s → a → d → (Так: t | Ні: h) → e`; шлях `s a d h e`; `t` — бічна гілка. Сторінок у фікстурі дві (`holovna`, `poshuk`), а екран у флоу не повторюється — тож `h` — підфлоу `g`. */
@@ -184,8 +185,11 @@ test("шлях менше 3 вузлів — кнопки нема; C під ч�
   assert.equal(await aim(page), true, "C озброєно приціл після зупинки проходу");
   assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 1, "замок `comment`, не `walk`");
   assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), true, "C панелі не відкриває");
-  await openTeamComments(page);                                                                     // 0.42: панель — кнопкою; приціл вона не знімає
-  assert.equal(await aim(page), true, "панель «Коментарі» приціл не знімає");
+  await openTeamComments(page);                                                                     // 5a: список команди — пункт меню групи, для читання: приціл він знімає
+  assert.equal(await aim(page), false, "пункт «Коментарі команди» приціл знімає (список для читання)");
+  await page.keyboard.press("c");                                                                   // приціл знову озброєно — панель лишається відкритою
+  await page.waitForFunction(() => window.__dcCmtAim() === true);
+  assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), false, "C панель не закриває");
   await page.locator(BTN).click();                                                                  // старт під прицілом і з відкритою панеллю
   await page.waitForSelector(`${WALK}:not([hidden])`);
   assert.equal(await aim(page), false, "прохід зняв приціл");

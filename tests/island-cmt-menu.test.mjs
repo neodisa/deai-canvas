@@ -8,17 +8,18 @@ const MODEL = (over = {}) => ({ show: true, id: "isl-cmt-menu", label: "Mode", i
   items: [{ type: "radio", label: "A", group: "mode", checked: true, attrs: 'data-cmt="mode" data-value="a"' }, { type: "radio", label: "B", group: "mode", checked: false, attrs: 'data-cmt="mode" data-value="b"' },
     { type: "check", label: "Freeze", checked: true, attrs: 'data-cmt="freeze"' }], ...over });
 
-function node(model) {
-  const rows = model.items.map((i) => ({ checked: String(!!i.checked), getAttribute(n) { return n === "aria-checked" ? this.checked : null; }, setAttribute(n, v) { if (n === "aria-checked") this.checked = v; } }));
+function node(model) {   // `node.doc` — подільний «документ» підробки: `activeElement` ставить `focus()` пункту
+  const rows = model.items.map((i) => ({ dataset: Object.fromEntries([...String(i.attrs ?? "").matchAll(/data-(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]])), focus() { node.doc.activeElement = this; }, kbd: { textContent: i.kbd ?? "" }, querySelector(sel) { return sel === ".ds-menu__kbd" && this.kbd.textContent !== "" ? this.kbd : null; }, checked: String(!!i.checked), getAttribute(n) { return n === "aria-checked" ? this.checked : null; }, setAttribute(n, v) { if (n === "aria-checked") this.checked = v; } }));
   return { attrs: { "aria-label": model.label }, rows, popover: false, hides: 0, rebuilt: 0,
     matches(sel) { return sel === ":popover-open" && this.popover; }, hidePopover() { this.popover = false; this.hides++; },
     setAttribute(n, v) { this.attrs[n] = v; }, querySelectorAll() { return this.rows; },
     replaceChildren(...next) { this.rebuilt++; this.rows = next; }, childNodes: rows };
 }
+node.doc = { activeElement: null };
 function kit() {
   const log = { mounted: [], attached: [], destroyed: [], picks: [] };
   const menu = createCmtMenu({
-    doc: null, mount: (el) => log.mounted.push(el), onPick: (p) => log.picks.push(p), build: node,
+    doc: node.doc, mount: (el) => log.mounted.push(el), onPick: (p) => log.picks.push(p), build: node,
     attach: (trigger, el, { onSelect }) => { const h = { trigger, el, onSelect, destroyed: false, destroy() { h.destroyed = true; log.destroyed.push(trigger); } }; log.attached.push(h); return h; },
   });
   const trig = () => ({ attrs: {}, setAttribute(n, v) { this.attrs[n] = v; } });
@@ -49,17 +50,35 @@ test("стан пунктів оновлюється НА МІСЦІ (`aria-chec
   assert.equal(el.rebuilt, 0);
 });
 
-test("структура змінилась (інші пункти чи мова): відкрите меню спершу закривається, потім вузол перебудовується; вузол той самий", () => {
+test("структура змінилась (інші пункти чи мова): вузол той самий; ВІДКРИТЕ меню лишається відкритим, фокус — на тому самому пункті", () => {
   const { menu } = kit();
   menu.sync(MODEL());
   const el = menu.node();
   el.popover = true;
   menu.sync(MODEL({ label: "Режим", items: MODEL().items.slice(0, 2) }));
   assert.equal(menu.node(), el);
-  assert.equal(el.hides, 1);
+  assert.equal(el.hides, 0, "меню не закривається, коли шар прочитав інструмент і зʼявились режими");
+  assert.equal(el.popover, true);
   assert.equal(el.rebuilt, 1);
   assert.equal(el.attrs["aria-label"], "Режим");
   assert.equal(el.rows.length, 2);
+});
+
+test("перебудова відкритого меню повертає фокус на той самий пункт (за `data-cmt` і `data-value`); зник — перший пункт; закрите меню фокуса не краде", () => {
+  const { menu } = kit();
+  menu.sync(MODEL());
+  const el = menu.node();
+  el.popover = true;
+  node.doc.activeElement = el.rows[1];                       // фокус на режимі «B»
+  menu.sync(MODEL({ items: [...MODEL().items, { type: "item", label: "Team", kbd: "2", attrs: 'data-cmt="team"' }] }));
+  assert.equal(node.doc.activeElement.dataset.value, "b", "той самий пункт");
+  node.doc.activeElement = el.rows[1];
+  menu.sync(MODEL({ items: [MODEL().items[0], MODEL().items[2]] }));
+  assert.equal(node.doc.activeElement.dataset.value, "a", "пункт зник — перший");
+  el.popover = false;
+  node.doc.activeElement = null;
+  menu.sync(MODEL({ items: MODEL().items }));
+  assert.equal(node.doc.activeElement, null, "закрите меню не бере фокус");
 });
 
 test("`show: false` закриває відкрите меню й нічого не будує; перша поява після нього будує вузол", () => {
@@ -117,4 +136,16 @@ test("тригер без вузла меню (меню ще не показув
   const { menu, log, trig } = kit();
   menu.bind(trig());
   assert.equal(log.attached.length, 0);
+});
+
+test("число поруч із пунктом команди (kbd) оновлюється на місці: відкрите меню не закривається й не перебудовується", () => {
+  const { menu } = kit();
+  const M = (kbd) => MODEL({ items: [...MODEL().items, { type: "item", label: "Team", kbd, attrs: 'data-cmt="team"' }] });
+  menu.sync(M("3"));
+  const el = menu.node();
+  el.popover = true;
+  menu.sync(M("4"));
+  assert.equal(el.rows.at(-1).kbd.textContent, "4");
+  assert.equal(el.rebuilt, 0);
+  assert.equal(el.hides, 0);
 });

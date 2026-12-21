@@ -36,6 +36,7 @@ import {
   elementPoint, flowLayerReady, openFlowSolo, openFlowWithTeam, readLocalComments as readLocal, readTeamComments as readTeam, resetComments, settleFlow,
   setupFlowFixture, teardownFlowFixture, waitComment,
 } from "./_flow-fixture.mjs";
+import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 /* Власна смуга портів файла (назви `*PORT_BASE` бачить `tests/live-ports.test.mjs`): головний сервер 61100, команда +100 (61200), «solo» +400 (61500) — це дає `_flow-fixture.mjs`; превʼю — 61700 (сервер) і 61800 (статика). */
 const PORT_BASE = 61100;
@@ -94,7 +95,7 @@ async function openTeam() {
   const page = await openFlowWithTeam(FLOW, { mode: "none" });
   resetComments(page);
   const frame = await toLayout(page);
-  await page.waitForSelector('[data-act="comments"]');             // є командний канал: кнопка «Коментарі» в острівці
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);             // є командний канал: кнопка «Коментарі» в острівці
   return { page, frame };
 }
 async function openSolo() {
@@ -309,7 +310,7 @@ test("0.42: коментар «Коментарям» лише в панелі �
   assert.equal(readKind(page, idTeam), "team");
   assert.equal(readKind(page, idAgent), "agent");
   /* «Коментарі»: рядок командного, агентського нема. */
-  await page.locator('[data-act="comments"]').first().click();
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await page.waitForSelector(`#cmt-panel .cmt-row[data-cid="${idTeam}"]`);
   assert.equal(await page.locator(`#cmt-panel .cmt-row[data-cid="${idAgent}"]`).count(), 0, "пін агента потрапив у «Коментарі»");
@@ -335,7 +336,7 @@ function readKind(page, id) {
 
 test("0.42: простір без командного каналу: у формі нема перемикача адресата, пін іде агенту", async () => {
   const { page, frame } = await openSolo();
-  assert.equal(await page.locator('[data-act="comments"]').count(), 0, "кнопка «Коментарі» без команди");
+  assert.equal(await teamEntryPresent(page), false, "вхід у список команди без команди (B2b: кнопка групи є — приціл на агента)");
   const ta = await altClick(frame, SUB);
   await frame.locator(DRAFT).waitFor();
   assert.equal(await frame.locator(`${COMPOSE} .caud`).count(), 0, "перемикач адресата без команди");

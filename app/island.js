@@ -8,6 +8,7 @@ import { esc } from "./esc.js";
 import { ICONS, ico } from "./icons.js";
 import { t } from "./i18n.js";
 import { ariaKeys } from "./key-hint.js";
+import { CMT_ENTRY, teamItem } from "./cmt-entry.js";
 
 /** Режим коментатора → іконка (форми ті самі, що в його власній смужці). Невідомий режим кнопки не отримує. */
 const MODE_ICON = { element: "element", text: "text", multi: "layers", area: "area" };
@@ -63,13 +64,16 @@ export const CMT_MENU_ID = "isl-cmt-menu";
  * на «Огляді» режим один), заморозка сторінки (`canFreeze`). Крапка на тригері — коли сторінку НЕ заморожено (замороження — типове);
  * її текст іде в назву кнопки: колір не єдиний носій. Невідомі режими відкидаються (лише власні ключі `MODE_ICON`).
  */
-export function islandMenuModel({ screen = "task", mode = "layout", aim = false, commentsOn = false, commentTool = null } = {}) {
+export function islandMenuModel({ screen = "task", mode = "layout", aim = false, commentsOn = false, commentTool = null, team = false, teamCount = 0, entry = CMT_ENTRY } = {}) {
   const on = screen === "task" && (aim || commentsOn);
   const modes = on && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)
     ? commentTool.modes.filter((m) => typeof m === "string" && Object.hasOwn(MODE_ICON, m)) : [];
   const items = [];
   if (modes.length > 1) for (const m of modes) items.push({ ...menuRow("radio", `islMode_${m}`, `data-cmt="mode" data-value="${m}"`), group: "mode", checked: commentTool.mode === m });
   if (on && mode !== "overview" && commentTool?.canFreeze) items.push({ ...menuRow("check", "islFreeze", 'data-cmt="freeze"'), checked: !!commentTool.freeze });
+  /* Список команди (5a): окремий пункт під роздільником; без режимів (на «Огляді») лишається єдиним — інакше людині до списку не дістатись. */
+  const ti = on ? teamItem({ variant: entry, team, count: teamCount, label: t("islMenuTeam") }) : null;
+  if (ti) { if (items.length) items.push({ type: "sep" }); items.push(ti); }
   const icon = commentTool && Object.hasOwn(MODE_ICON, commentTool.mode) ? MODE_ICON[commentTool.mode] : "comment";
   const dot = on && commentTool?.canFreeze && !commentTool.freeze ? t("islNotFrozen") : "";
   return { show: on && items.length > 0, id: CMT_MENU_ID, label: t("islModes"), items, icon, dot };
@@ -88,6 +92,17 @@ function commentsBtn({ commentsOn, commentsCount, commentsNew }, tipKey = "cmtKe
   const label = commentsNew > 0 ? t("cmtIslandNew", commentsNew) : t("cmtIsland", commentsCount);
   return `<button class="isl-btn" data-act="comments" aria-pressed="${commentsOn}"`
     + ` aria-label="${esc(label)}" ${tipFor(ds, t(tipKey))}>${ico("comment")}${n}</button>`;
+}
+
+/**
+ * Кнопка групи «Коментарі» в оболонці (B2b, Task 2): клік = клавіша C (приціл), тож вона НАТИСНУТА, поки приціл показано (`aimShown()`), а не поки відкрита панель.
+ * Є на кожній задачі, також без командного каналу (там приціл — на агента). Число відкритих командних тут не стоїть — воно в меню (5a); лишається лише
+ * бурштинове «нових від команди», бо його пропуск мовчки ховав би відповіді. Підказка — «Коментарі · C» (клавіша читається з `aria-keyshortcuts`).
+ */
+function aimBtn({ aim, commentsNew, team, commentsCount }) {
+  const n = commentsNew > 0 ? `<span class="isl-count isl-count--new" aria-hidden="true">${commentsNew > 99 ? "99+" : commentsNew}</span>` : "";
+  const label = !team ? t("cmtTitle") : commentsNew > 0 ? t("cmtIslandNew", commentsNew) : t("cmtIsland", commentsCount);
+  return `<button class="isl-btn" data-act="cmtaim" aria-pressed="${!!aim}" aria-label="${esc(nameFor(true, label))}" ${tipFor(true, t("cmtKey"))}>${ico("comment")}${n}</button>`;
 }
 
 function inspectorBtn(inspectorOn, ds = false) {
@@ -129,7 +144,7 @@ export const PREVIEW_TOOLS = ["cmt", "insp", "clean"];
  * `tools` (0.32.0): явний набір для ЗОВНІШНЬОГО превʼю — `['cmt', 'insp', 'clean']` (невідоме ігнорується). Без нього — набір
  * Deai, як і було (коментарі | інспектор | баг), байт у байт. Роздільник — лише між «коментарі+інспектор» і «сховати».
  */
-export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, aim = false, tools = null, modTools = [], flow = false, flowEdit = null } = {}) {
+export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn = false, commentsOn = false, commentsCount = 0, commentsNew = 0, commentTool = null, team = true, aim = false, entry = CMT_ENTRY, tools = null, modTools = [], flow = false, flowEdit = null } = {}) {
   if (Array.isArray(tools)) {
     const want = PREVIEW_TOOLS.filter((k) => tools.includes(k));
     const head = want.filter((k) => k !== "clean").map((k) => (k === "cmt"
@@ -145,8 +160,8 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
     /* Група «Коментарі» + меню режимів — одна група без роздільника (рішення 07.12): кнопка (з командним каналом, DВ4; 0.42: лише панель) і тригер меню,
        який є лише поки коментарі відкриті або приціл ввімкнено (C4). Сам список лежить у постійному вузлі `island-cmt-menu.js`, а не в цьому рядку:
        рядок переписується на кожну зміну й знищив би відкрите меню. Число — відкриті командні (`teamOpenCount`); превʼю лишає `cmtKey` («Коментарі · C»). */
-    const menu = islandMenuModel({ screen, mode, aim, commentsOn, commentTool });
-    const group = (team !== false ? commentsBtn({ commentsOn, commentsCount, commentsNew }, "cmtTitle", true) : "") + menuTriggerOf(menu);
+    const menu = islandMenuModel({ screen, mode, aim, commentsOn, commentTool, team: team !== false, teamCount: commentsCount, entry });
+    const group = aimBtn({ aim, commentsNew: team !== false ? commentsNew : 0, team: team !== false, commentsCount }) + menuTriggerOf(menu);
     if (group) parts.push(islGroupHTML({ label: t("cmtTitle"), innerHTML: group }));
     if (group && mode === "layout") parts.push('<span class="isl-sep" aria-hidden="true"></span>');   // роздільник стоїть між групою й інспектором; без інспектора (на «Огляді») його дає той, що перед «Баг / ідея»
     if (mode === "layout") {

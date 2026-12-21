@@ -62,10 +62,10 @@ test("невідомі режими відкидаються (лише влас�
 test("рядок: кнопка й тригер — в одній групі без роздільника; кнопок режимів і заморозки в рядку більше нема", () => {
   setLang("uk");
   const h = islandToolsHTML({ screen: "task", mode: "layout", aim: true, commentsOn: true, commentsCount: 3, commentTool: TOOL });
-  assert.match(h, /^<div class="isl-group" role="group" aria-label="Коментарі"><button class="isl-btn" data-act="comments"[^>]*>.*<\/button><button class="isl-btn isl-menu" data-act="cmtmenu"[^>]*>.*<\/button><\/div>/);
+  assert.match(h, /^<div class="isl-group" role="group" aria-label="Коментарі"><button class="isl-btn" data-act="cmtaim"[^>]*>.*<\/button><button class="isl-btn isl-menu" data-act="cmtmenu"[^>]*>.*<\/button><\/div>/);
   const grp = /<div class="isl-group"[^>]*>(.*?)<\/div>/.exec(h)[1];
   assert.doesNotMatch(grp, /isl-sep/, "усередині групи роздільника нема");
-  assert.deepEqual(acts(h), ["comments", "cmtmenu", "inspector", "feedback"]);
+  assert.deepEqual(acts(h), ["cmtaim", "cmtmenu", "inspector", "feedback"]);
   for (const gone of ["cmtmode", "cmtfreeze", "isl-modes", "isl-freeze"]) assert.equal(h.includes(gone), false, gone);
   assert.equal(h.includes('aria-controls="isl-cmt-menu"'), true);
 });
@@ -76,10 +76,11 @@ test("роздільники: після групи — лише перед ін
   assert.equal(lay.match(/<div class="isl-group"[^>]*>.*?<\/div>(.{0,60})<button class="isl-btn" data-act="inspector"/)[1], SEP);
   const ov = islandToolsHTML({ screen: "task", mode: "overview" });
   assert.equal((ov.match(/isl-sep/g) ?? []).length, 1);
-  assert.deepEqual(acts(ov), ["comments", "feedback"]);
+  assert.deepEqual(acts(ov), ["cmtaim", "feedback"]);
   const none = islandToolsHTML({ screen: "task", mode: "layout", team: false });
-  assert.equal(none.includes("isl-group"), false, "без командного каналу й без прицілу — як було (T2 дає групу кожній задачі)");
-  assert.equal((none.match(/isl-sep/g) ?? []).length, 1);
+  assert.match(none, /^<div class="isl-group"[^>]*><button class="isl-btn" data-act="cmtaim"/, "без командного каналу група все одно є: приціл на агента");
+  assert.doesNotMatch(none, /cmtmenu/, "без прицілу й панелі меню нема");
+  assert.equal((none.match(/isl-sep/g) ?? []).length, 2, "між групою й інспектором, між інспектором і «Баг / ідея»");
 });
 
 test("превʼю й «Задачі» групи й меню не мають", () => {
