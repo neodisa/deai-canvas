@@ -8562,7 +8562,7 @@ _ROWS = [
     ('keys-guard-single-key', 'tests/shell-palette.test.mjs', 'for (const part of k.kbd.split(" ")) out.push({ from: `довідка «${t(k.labelKey)}»`, ...parseHint(part) });', 'out.push({ from: `довідка «${t(k.labelKey)}»`, ...parseHint(k.kbd) });', U('shell-palette')),
     ('i18n-menu-hint-en-dropped', 'app/i18n.js', "  islNotFrozen: 'the page is not frozen',\n", '', U('i18n')),
     # ---- Task 2: click = key C, the team list is a menu item (5a), one switch for 5a/5b
-    ('menu-reshape-closes-open-menu', 'app/island-cmt-menu.js', '        const wasOpen = open();\n', '        const wasOpen = open();\n        if (wasOpen) el.hidePopover();\n', U('island-cmt-menu')),
+    ('menu-reshape-closes-open-menu', 'app/island-cmt-menu.js', '        const keep = wasOpen ? keyOf(doc.activeElement) : "";\n', '        if (wasOpen) el.hidePopover();\n        const keep = wasOpen ? keyOf(doc.activeElement) : "";\n', U('island-cmt-menu')),
     ('menu-reshape-focus-lost', 'app/island-cmt-menu.js', '        if (wasOpen) { const rs = [...el.querySelectorAll(ITEM)]; (rs.find((r) => keep && keyOf(r) === keep) ?? rs[0])?.focus(); }\n', '', U('island-cmt-menu')),
     ('menu-reshape-focus-first-only', 'app/island-cmt-menu.js', '(rs.find((r) => keep && keyOf(r) === keep) ?? rs[0])?.focus()', 'rs[0]?.focus()', U('island-cmt-menu')),
     ('entry-default-5b', 'app/cmt-entry.js', 'export const CMT_ENTRY = "menu";', 'export const CMT_ENTRY = "click";', U('island-cmt-entry')),

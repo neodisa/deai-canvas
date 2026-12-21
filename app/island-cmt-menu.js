@@ -34,8 +34,8 @@ export function createCmtMenu({ doc, mount, onPick, build = buildMenu(doc), atta
       if (!el) { el = build(model); mount(el); shape = shapeOf(model); }
       else if (shapeOf(model) !== shape) {
         /* Шар прочитав свій інструмент, меню змінило вигляд (зʼявились режими): відкрите меню ЛИШАЄТЬСЯ відкритим, фокус — на тому самому пункті (інакше людина, що вже тягнеться до пункту, втрачає його). */
-        const wasOpen = open();
-        const keep = wasOpen ? keyOf(doc?.activeElement) : "";
+        const wasOpen = open() && !!doc?.activeElement && el.contains(doc.activeElement);   // F-2: фокус поза меню (клік у рамку) — не чіпаємо; перевірка ДО заміни: старі пункти після неї вже не в вузлі
+        const keep = wasOpen ? keyOf(doc.activeElement) : "";
         el.setAttribute("aria-label", model.label);
         el.replaceChildren(...build(model).childNodes);
         shape = shapeOf(model);

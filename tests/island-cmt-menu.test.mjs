@@ -13,6 +13,7 @@ function node(model) {   // `node.doc` — подільний «документ
   return { attrs: { "aria-label": model.label }, rows, popover: false, hides: 0, rebuilt: 0,
     matches(sel) { return sel === ":popover-open" && this.popover; }, hidePopover() { this.popover = false; this.hides++; },
     setAttribute(n, v) { this.attrs[n] = v; }, querySelectorAll() { return this.rows; },
+    contains(x) { return this.rows.includes(x); },   // як справжній вузол: старі пункти після `replaceChildren` у ньому вже не лежать
     replaceChildren(...next) { this.rebuilt++; this.rows = next; }, childNodes: rows };
 }
 node.doc = { activeElement: null };
@@ -79,6 +80,19 @@ test("перебудова відкритого меню повертає фок
   node.doc.activeElement = null;
   menu.sync(MODEL({ items: MODEL().items }));
   assert.equal(node.doc.activeElement, null, "закрите меню не бере фокус");
+});
+
+test("F-2: відкрите меню перебудовується, а фокус СТОЇТЬ поза ним (клік у рамку не закриває поповер) — меню фокуса не краде", () => {
+  const { menu } = kit();
+  menu.sync(MODEL());
+  const el = menu.node();
+  el.popover = true;
+  const outside = { dataset: {}, focus() { node.doc.activeElement = this; } };   // рамка чи body: `dataset` є, а в меню його нема
+  node.doc.activeElement = outside;
+  menu.sync(MODEL({ items: [...MODEL().items, { type: "item", label: "Team", kbd: "2", attrs: 'data-cmt="team"' }] }));
+  assert.equal(el.rebuilt, 1, "структура справді змінилась");
+  assert.equal(node.doc.activeElement, outside, "фокус поза меню не чіпаємо");
+  assert.equal(el.popover, true, "меню лишилось відкритим");
 });
 
 test("`show: false` закриває відкрите меню й нічого не будує; перша поява після нього будує вузол", () => {
