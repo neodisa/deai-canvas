@@ -43,6 +43,39 @@ export function islMenuTriggerHTML({ label, icon, controls, expanded = false, do
     + ` aria-label="${esc(dot ? `${label}, ${dot}` : label)}" data-tip="${esc(label)}">${ico(icon)}${ico("chevdown", 12)}`
     + `${dot ? '<span class="isl-menu__dot" aria-hidden="true"></span>' : ""}</button>`;
 }
+/** Назва режиму або заморозки без опису: у рядку словника «Назва — опис». Опис іде в `aria-description`, на екрані його нема. */
+function splitDash(text) {
+  const s = String(text ?? ""), i = s.indexOf(" — ");
+  return i < 0 ? { name: s, help: "" } : { name: s.slice(0, i), help: s.slice(i + 3) };
+}
+/** Один пункт меню: назва на екрані, опис — лише для читача екрана (нового підпису нікому не показуємо). */
+const menuRow = (type, key, extra) => {
+  const { name, help } = splitDash(t(key));
+  return { type, label: name, attrs: `${extra}${help ? ` aria-description="${esc(help)}"` : ""}` };
+};
+
+/** `id` постійного вузла меню «Коментарі» (`island-cmt-menu.js`): тригер у рядку інструментів переписується на кожну зміну, меню — ні. */
+export const CMT_MENU_ID = "isl-cmt-menu";
+
+/**
+ * Меню групи «Коментарі» — чиста модель, з якої беруться і розмітка тригера (`islandToolsHTML`), і пункти постійного вузла меню.
+ * Показується, поки коментарі відкриті АБО приціл ввімкнено (рішення C4), і лише коли в ньому є що вибрати: радіо режимів (їх > 1;
+ * на «Огляді» режим один), заморозка сторінки (`canFreeze`). Крапка на тригері — коли сторінку НЕ заморожено (замороження — типове);
+ * її текст іде в назву кнопки: колір не єдиний носій. Невідомі режими відкидаються (лише власні ключі `MODE_ICON`).
+ */
+export function islandMenuModel({ screen = "task", mode = "layout", aim = false, commentsOn = false, commentTool = null } = {}) {
+  const on = screen === "task" && (aim || commentsOn);
+  const modes = on && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)
+    ? commentTool.modes.filter((m) => typeof m === "string" && Object.hasOwn(MODE_ICON, m)) : [];
+  const items = [];
+  if (modes.length > 1) for (const m of modes) items.push({ ...menuRow("radio", `islMode_${m}`, `data-cmt="mode" data-value="${m}"`), group: "mode", checked: commentTool.mode === m });
+  if (on && mode !== "overview" && commentTool?.canFreeze) items.push({ ...menuRow("check", "islFreeze", 'data-cmt="freeze"'), checked: !!commentTool.freeze });
+  const icon = commentTool && Object.hasOwn(MODE_ICON, commentTool.mode) ? MODE_ICON[commentTool.mode] : "comment";
+  const dot = on && commentTool?.canFreeze && !commentTool.freeze ? t("islNotFrozen") : "";
+  return { show: on && items.length > 0, id: CMT_MENU_ID, label: t("islModes"), items, icon, dot };
+}
+const menuTriggerOf = (m) => (m.show ? islMenuTriggerHTML({ label: m.label, icon: m.icon, controls: m.id, dot: m.dot }) : "");
+
 /** Назва кнопки (`aria-label`): оболонка з клавішею, яку читає `aria-keyshortcuts`, — назва без клавіші (інакше читач скаже її двічі); без `aria-keyshortcuts` (кирилиця, превʼю) — рядок як був. */
 const nameFor = (ds, text) => { const p = splitTip(text); return ds && ariaKeys(p.kbd) ? p.name : String(text ?? ""); };
 
@@ -109,29 +142,13 @@ export function islandToolsHTML({ screen = "task", mode = "layout", inspectorOn 
     /* «Флоу» з редагуванням (Т-Б17a): інструменти V H | S D A — першими (капсулу «Агент» і роздільник після неї дає ds-island); `flowEdit` дає лише полотно, де правка дозволена. */
     const fe = flow === true && flowEdit && typeof flowEdit === "object" ? flowEdit : null;
     if (fe) parts.push(flowToolBtns(fe.tool, !!fe.locked), '<span class="isl-sep" aria-hidden="true"></span>');
-    /* «Коментарі» — лише з командним каналом (DВ4) і лише панель (0.42): приціл дають C, G і пігулка «Агент». Число — відкриті командні (`teamOpenCount`). */
-    if (team !== false) parts.push(commentsBtn({ commentsOn, commentsCount, commentsNew }, "cmtTitle", true));   // превʼю лишає `cmtKey` («Коментарі · C»): там C — та сама панель
-    /* Фільтр ПЕРШИМ (лише власні ключі MODE_ICON — не `constructor`/`__proto__`), потім потрібно > 1 відомого режиму.
-       На «Огляді» режим один — кнопок режимів нема за будь-яких даних інструмента. */
-    const known = aim && mode !== "overview" && commentTool && Array.isArray(commentTool.modes)
-      ? commentTool.modes.filter((m) => typeof m === "string" && Object.hasOwn(MODE_ICON, m)) : [];
-    if (known.length > 1) {
-      const modes = known;
-      parts.push('<span class="isl-sep" aria-hidden="true"></span>');
-      parts.push(`<div class="isl-modes" role="group" aria-label="${esc(t("islModes"))}">`
-        + modes.map((m) => {
-          const on = commentTool.mode === m;
-          const tip = esc(nameFor(true, t(`islMode_${m}`)));
-          return `<button class="isl-btn" data-act="cmtmode" data-val="${esc(m)}" aria-pressed="${on}"`
-            + ` aria-label="${tip}" ${tipFor(true, t(`islMode_${m}`))}>${ico(MODE_ICON[m])}</button>`;
-        }).join("") + "</div>");
-      if (commentTool.canFreeze) {
-        const tip = esc(nameFor(true, t("islFreeze")));
-        parts.push(`<button class="isl-btn isl-freeze${commentTool.freeze ? " isl-freeze--on" : ""}" data-act="cmtfreeze"`
-          + ` aria-pressed="${!!commentTool.freeze}" aria-label="${tip}" ${tipFor(true, t("islFreeze"))}>${ico("freeze")}</button>`);
-      }
-      parts.push('<span class="isl-sep" aria-hidden="true"></span>');
-    }
+    /* Група «Коментарі» + меню режимів — одна група без роздільника (рішення 07.12): кнопка (з командним каналом, DВ4; 0.42: лише панель) і тригер меню,
+       який є лише поки коментарі відкриті або приціл ввімкнено (C4). Сам список лежить у постійному вузлі `island-cmt-menu.js`, а не в цьому рядку:
+       рядок переписується на кожну зміну й знищив би відкрите меню. Число — відкриті командні (`teamOpenCount`); превʼю лишає `cmtKey` («Коментарі · C»). */
+    const menu = islandMenuModel({ screen, mode, aim, commentsOn, commentTool });
+    const group = (team !== false ? commentsBtn({ commentsOn, commentsCount, commentsNew }, "cmtTitle", true) : "") + menuTriggerOf(menu);
+    if (group) parts.push(islGroupHTML({ label: t("cmtTitle"), innerHTML: group }));
+    if (group && mode === "layout") parts.push('<span class="isl-sep" aria-hidden="true"></span>');   // роздільник стоїть між групою й інспектором; без інспектора (на «Огляді») його дає той, що перед «Баг / ідея»
     if (mode === "layout") {
       parts.push(inspectorBtn(inspectorOn, true));
       if (Array.isArray(modTools)) for (const x of modTools) parts.push(modToolBtn(x, !!x?.on));

@@ -87,7 +87,8 @@ test("B2a: острівець: пігулка — агент (open), приці�
   assert.doesNotMatch(pa, /aim: (?:cmtAim|aimShown)|panel: agentOpen/, "пігулка більше не знає про приціл");
   assert.doesNotMatch(pa, /addPressed|gArmed/);
   assert.match(fn("paintIsland"), /aim: aimShown\(\)\.aim,/);
-  assert.match(fn("paintComments"), /cmtTool = cmtAim && !homeOpen \? readTool\(cmtLayer\(\)\) : null;/);
+  assert.match(fn("paintComments"), /cmtTool = cmtToolWanted\(\) \? readTool\(cmtLayer\(\)\) : null;/);
+  assert.match(fn("paintIsland"), /cmtTool = cmtToolWanted\(\) \? readTool\(cmtLayer\(\)\) : null;/, "острівець сам читає інструмент перед малюванням: ні панель, ні подія `mode` його не випереджають");
 });
 
 test("0.42: Flow-клавіші не блокує відкрита панель «Коментарі» — лише приціл", () => {

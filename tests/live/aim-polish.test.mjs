@@ -29,7 +29,7 @@ const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const COMPOSE = "[data-comment-layer] .compose";
 const SUB = "[data-testid=subscribe]";
-import { aimOn } from "./_island-pill.mjs";
+import { aimOn, pickMode } from "./_island-pill.mjs";
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
 const waitAim = (page, want) => page.waitForFunction((w) => window.__dcCmtAim() === w, want, { timeout: 8000 });
 const pickOf = (frame) => frame.locator(`${COMPOSE} .caud .caud-b[aria-pressed="true"]`).getAttribute("data-pick");
@@ -96,7 +96,7 @@ test("2: «Кілька» — перемикач угорі форми, підп
   await focusShell(page);
   await page.keyboard.press("c");
   await waitAim(page, true);
-  await page.click(`#bar [data-act="cmtmode"][data-val="multi"], .ds-island [data-act="cmtmode"][data-val="multi"]`);
+  await pickMode(page, "multi");
   const MC = "[data-comment-layer] .mcompose";
   await frame.locator(`${MC}.show`).waitFor({ timeout: 8000 });
   assert.equal(await frame.locator(MC).evaluate((m) => m.firstElementChild.classList.contains("mcaud")), true, ".mcaud — перший у формі");

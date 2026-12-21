@@ -52,64 +52,11 @@ test("нові від команди: isl-count--new із числом нови�
   assert.match(islandToolsHTML({ screen: "task", mode: "layout", commentsNew: 150 }), /isl-count--new" aria-hidden="true">99\+</);
 });
 
-/* ---- T11: режими коментування в острівці ---- */
+/* ---- T11: режими коментування в острівці ----
+   З B2b режими й заморозка живуть у меню групи «Коментарі» (`islandMenuModel`, постійний вузол `island-cmt-menu.js`), а не рядом кнопок: перевірки
+   «лише поки приціл чи панель», «лише відомі режими», «на «Огляді» режимів нема», «заморозка: стан і canFreeze» і «порядок» перенесено в
+   `island-cmt-group.test.mjs` (нова модель, ті самі правила + C4). */
 const TOOL = { mode: "element", freeze: true, modes: ["element", "text", "multi", "area"], canFreeze: true };
-const modeActs = (h) => [...h.matchAll(/data-act="cmtmode" data-val="([a-z]+)"/g)].map((m) => m[1]);
-
-test("режими (0.42): лише поки приціл (aim), є інструмент і режимів > 1; на «Огляді», «Задачах», без інструмента — нема", () => {
-  const base = { screen: "task", mode: "layout", aim: true, commentTool: TOOL };
-  assert.deepEqual(modeActs(islandToolsHTML(base)), ["element", "text", "multi", "area"]);
-  assert.equal(islandToolsHTML({ ...base, aim: false }).includes("cmtmode"), false);
-  assert.equal(islandToolsHTML({ ...base, aim: false, commentsOn: true }).includes("cmtmode"), false, "0.42: відкрита панель «Коментарі» режимів не дає — лише приціл");
-  assert.equal(islandToolsHTML({ ...base, commentTool: null }).includes("cmtmode"), false);
-  assert.equal(islandToolsHTML({ ...base }).includes("cmtmode"), true);
-  const ov = islandToolsHTML({ ...base, mode: "overview", commentTool: { mode: "element", freeze: false, modes: ["element"], canFreeze: false } });
-  assert.equal(ov.includes("cmtmode") || ov.includes("cmtfreeze"), false, "на «Огляді» режимів і заморозки нема");
-  assert.equal(islandToolsHTML({ ...base, screen: "home" }).includes("cmtmode"), false);
-});
-
-test("режими: натиснутий — за mode; невідомий режим у modes відкидається; тільки відомі іконки", () => {
-  const h = islandToolsHTML({ screen: "task", mode: "layout", aim: true,
-    commentTool: { ...TOOL, mode: "multi", modes: ["element", "bogus", "multi"] } });
-  assert.deepEqual(modeActs(h), ["element", "multi"]);
-  assert.match(h, /data-act="cmtmode" data-val="multi" aria-pressed="true"/);
-  assert.doesNotMatch(h, /isl-btn--on/, "натиснутість — лише aria-pressed");
-  assert.match(h, /data-act="cmtmode" data-val="element" aria-pressed="false"/);
-  for (const id of [...h.matchAll(/#i-([a-z]+)/g)].map((m) => m[1])) assert.ok(ICONS[id], `іконки «${id}» нема у спрайті`);
-});
-
-test("режими: лише власні ключі MODE_ICON; фільтр перед порогом > 1; на «Огляді» без режимів", () => {
-  const mk = (modes, over = {}) => islandToolsHTML({ screen: "task", mode: "layout", aim: true, commentTool: { ...TOOL, modes }, ...over });
-  for (const bad of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
-    assert.deepEqual(modeActs(mk(["element", bad, "text"])), ["element", "text"], bad);
-  }
-  /* один відомий + сміття: самотньої кнопки й зайвих роздільників нема */
-  const lone = mk(["element", "bogus"]);
-  assert.equal(lone.includes("cmtmode"), false);
-  assert.equal(lone.includes("isl-modes"), false);
-  assert.equal(mk(["constructor", "__proto__"]).includes("cmtmode"), false);
-  assert.equal(mk(["element", 7, null, {}, "text"]).includes('data-val="7"'), false);
-  /* явно «Огляд»: режими не малюються, навіть якщо інструмент каже 4 */
-  assert.equal(mk(["element", "text", "multi", "area"], { mode: "overview" }).includes("cmtmode"), false);
-  assert.equal(mk(["element", "text", "multi", "area"], { mode: "overview" }).includes("cmtfreeze"), false);
-});
-
-test("заморозка: aria-pressed і isl-freeze--on за freeze; canFreeze:false — кнопки нема", () => {
-  const on = islandToolsHTML({ screen: "task", mode: "layout", aim: true, commentTool: TOOL });
-  assert.match(on, /isl-freeze isl-freeze--on" data-act="cmtfreeze" aria-pressed="true"/);
-  const off = islandToolsHTML({ screen: "task", mode: "layout", aim: true, commentTool: { ...TOOL, freeze: false } });
-  assert.match(off, /data-act="cmtfreeze" aria-pressed="false"/);
-  assert.equal(off.includes("isl-freeze--on"), false);
-  const none = islandToolsHTML({ screen: "task", mode: "layout", aim: true, commentTool: { ...TOOL, canFreeze: false } });
-  assert.equal(none.includes("cmtfreeze"), false);
-  assert.ok(none.includes("cmtmode"));
-});
-
-test("порядок: коментарі, режими, заморозка, інспектор, баг; режими в групі з aria-label", () => {
-  const h = islandToolsHTML({ screen: "task", mode: "layout", aim: true, commentTool: TOOL });
-  assert.deepEqual(acts(h), ["comments", "cmtmode", "cmtmode", "cmtmode", "cmtmode", "cmtfreeze", "inspector", "feedback"]);
-  assert.match(h, /<div class="isl-modes" role="group" aria-label="Режим коментування">/);
-});
 
 /* ---- 0.32.0 Task 2: острівець превʼю (набір кнопок) ---- */
 const SEP = '<span class="isl-sep" aria-hidden="true"></span>';
@@ -122,11 +69,12 @@ const DS_CMT = (on, n) => `<button class="isl-btn" data-act="comments" aria-pres
 const DS_INSP = (on) => `<button class="isl-btn" data-act="inspector" aria-pressed="${on}" aria-label="Інспектор" data-tip="Інспектор" data-tip-kbd="I" aria-keyshortcuts="I" aria-description="Alt — відстані · Esc / ↵ — батько / дочірній · ← → — сусід">${SVG("inspect")}</button>`;
 const DS_BUG = `<button class="isl-btn" data-act="feedback" aria-label="Баг / ідея" data-tip="Баг / ідея">${SVG("bug")}</button>`;
 
-test("Deai без опції `tools` — розмітка байт у байт (0.42: кнопка «Коментарі» з title cmtTitle, без aria-keyshortcuts)", () => {
+const GROUP = (inner) => `<div class="isl-group" role="group" aria-label="Коментарі">${inner}</div>`;
+test("Deai без опції `tools` — розмітка байт у байт (кнопка «Коментарі» — в групі, роздільник між групою й інспектором; без aria-keyshortcuts)", () => {
   assert.equal(islandToolsHTML({ screen: "task", mode: "layout", inspectorOn: true, commentsOn: true, commentsCount: 3 }),
-    DS_CMT(true, 3) + DS_INSP(true) + SEP + DS_BUG);
+    GROUP(DS_CMT(true, 3)) + SEP + DS_INSP(true) + SEP + DS_BUG);
   assert.equal(islandToolsHTML({ screen: "task", mode: "overview", commentsNew: 2 }),
-    `<button class="isl-btn" data-act="comments" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" data-tip="Коментарі"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>` + SEP + DS_BUG);
+    GROUP(`<button class="isl-btn" data-act="comments" aria-pressed="false" aria-label="Коментарі: нових від команди — 2" data-tip="Коментарі"><svg class="ico" width="16" height="16" fill="none" aria-hidden="true"><use href="#i-comment"/></svg><span class="isl-count isl-count--new" aria-hidden="true">2</span></button>`) + SEP + DS_BUG);
   assert.equal(islandToolsHTML({ screen: "home" }), DS_BUG);
 });
 
@@ -201,7 +149,7 @@ test("«Флоу»: кнопка коментарів жива (flow-2c Т-В10b
 test("острівець застосунку: капсулу «Агент» малює ds-island — в інструментах її нема (хвиля 4)", () => {
   const h = islandToolsHTML({ screen: "task", mode: "layout", team: true, gArmed: true, agent: { on: true, open: 3, awaiting: 1, markState: "work", red: true } });
   for (const gone of ['data-act="agent"', 'data-act="askagent"', "isl-agent", "isl-agentgrp", "ap-q", "ap-n", "ap-w", "data-am-slot"]) assert.ok(!h.includes(gone), gone);
-  assert.ok(h.startsWith('<button class="isl-btn'), "після капсули одразу «Коментарі»; роздільник дає ds-island");
+  assert.ok(h.startsWith('<div class="isl-group" role="group"'), "після капсули одразу група «Коментарі»; роздільник дає ds-island");
 });
 
 test("пігулка «Агент»: на екрані «Задачі» й у зовнішньому превʼю (`tools`) її нема", () => {
@@ -270,12 +218,13 @@ test("острівець: приціл (aim) не міняє набір кноп
   assert.doesNotMatch(islandToolsHTML({ tools: ["cmt", "insp", "clean"] }), /askagent/, "превʼю G не отримує");
   assert.doesNotMatch(islandToolsHTML({ screen: "home" }), /askagent/);
 });
-test("острівець (0.42): режими коментатора видно, поки приціл (панель «Коментарі» закрита); без прицілу — нема", () => {
+test("острівець (C4): тригер меню режимів видно, поки приціл АБО панель «Коментарі»; без обох — нема; кнопок режимів у рядку нема ніколи", () => {
   const h = islandToolsHTML({ screen: "task", mode: "layout", aim: true, commentTool: TOOL });
-  assert.equal(modeActs(h).length, 4);
-  assert.equal(islandToolsHTML({ screen: "task", mode: "layout", commentsOn: true, commentTool: TOOL }).includes("cmtmode"), false, "лише панель — без режимів");
-  assert.match(h, /<div class="isl-modes" role="group"/);
-  assert.equal(islandToolsHTML({ screen: "task", mode: "overview", aim: true, commentTool: TOOL }).includes("cmtmode"), false, "на «Огляді» режимів нема й під прицілом");
+  assert.match(h, /data-act="cmtmenu"/);
+  assert.match(islandToolsHTML({ screen: "task", mode: "layout", commentsOn: true, commentTool: TOOL }), /data-act="cmtmenu"/, "панель відкрита, приціл ні: меню є");
+  assert.equal(islandToolsHTML({ screen: "task", mode: "layout", commentTool: TOOL }).includes("cmtmenu"), false);
+  assert.equal(islandToolsHTML({ screen: "task", mode: "overview", aim: true, commentTool: TOOL }).includes("cmtmenu"), false, "на «Огляді» режим один і заморозки нема: вибирати нема з чого");
+  for (const o of [{ aim: true }, { commentsOn: true }, {}]) assert.doesNotMatch(islandToolsHTML({ screen: "task", mode: "layout", commentTool: TOOL, ...o }), /cmtmode|cmtfreeze|isl-modes/);
 });
 
 test("flow-2c Т-В22: `flowEdit.locked` вимикає V S D A (навіть коли стеки непорожні); без нього — як було", () => {

@@ -25,6 +25,7 @@ import { seedPins, shootAll, t45Task } from "./_t45-fixture.mjs";
 import {
   TEAM_COMMENTS_ENTRY, openTeamComments, startServerWithTeamChannel, teamCommentsCount, teamCommentsEntryState, teamCommentsNewCount, teamCommentsOpen,
 } from "./_comments-entry.mjs";
+import { CMT_TRIGGER, freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
 
 const PORT_BASE = 26100;
 const SEEDED_PORT_BASE = 26200;
@@ -140,44 +141,38 @@ test("2: клік по кнопці — панель видима, aria-pressed=
   assert.equal(await aimOn(page), false);
 });
 
-test("2б: режими коментування — в острівці, поки приціл озброєно (4 кнопки + заморозка), смужки коментатора нема, острівець не піднімається", async () => {
+test("2б: режими коментування — в меню групи «Коментарі», поки панель відкрита АБО приціл озброєно (C4): 4 режими + заморозка, смужки коментатора нема, острівець не піднімається", async () => {
   const { page, frame } = A;
   const isl = () => page.evaluate(() => document.querySelector("#hud .island").getBoundingClientRect().bottom);
-  const modes = () => page.$$eval('#hud [data-act="cmtmode"]', (els) => els.map((e) => [e.dataset.val, e.getAttribute("aria-pressed")]));
-  assert.deepEqual(await modes(), [], "режими в острівці при відкритій панелі без прицілу");
+  const MODES = [["element", "true"], ["text", "false"], ["multi", "false"], ["area", "false"]];
+  assert.deepEqual(await modeStates(page), MODES, "C4: панель відкрита, приціл ні — меню з режимами вже є");
   await pressC(page);
   await until(() => modesShown(frame));
   assert.equal(await panelOpen(page), true, "C закрило панель «Коментарі»");
-  await until(async () => (await modes()).length === 4);
-  assert.deepEqual(await modes(), [["element", "true"], ["text", "false"], ["multi", "false"], ["area", "false"]]);
-  assert.equal(await page.getAttribute('#hud [data-act="cmtfreeze"]', "aria-pressed"), "true", "заморозка типово ввімкнена");
+  assert.deepEqual(await modeStates(page), MODES);
+  assert.equal(await freezeState(page), "true", "заморозка типово ввімкнена");
   assert.equal(await shadowShown(frame, ".modes"), "none", "смужка режимів коментатора видима поряд з острівцем");
   const bottomOpen = await isl();
   /* Острівець по центру ВІКНА, хоч права панель коментарів (і ліва шарів) відкриті. */
   const cx = await page.evaluate(() => { const r = document.querySelector("#hud .island").getBoundingClientRect(); return Math.abs((r.left + r.right) / 2 - innerWidth / 2); });
   assert.ok(cx <= 2, `острівець зсунуто від центру вікна на ${cx}px`);
-  await page.click('#hud [data-act="cmtmode"][data-val="text"]');
+  await pickMode(page, "text");
   assert.equal(await frame.evaluate(() => window.CommentLayer.tool().mode), "text");
-  assert.equal(await page.getAttribute('#hud [data-act="cmtmode"][data-val="text"]', "aria-pressed"), "true");
-  assert.equal(await page.getAttribute('#hud [data-act="cmtmode"][data-val="element"]', "aria-pressed"), "false");
-  await page.click('#hud [data-act="cmtfreeze"]');
+  assert.deepEqual(await modeStates(page), [["element", "false"], ["text", "true"], ["multi", "false"], ["area", "false"]]);
+  await toggleFreeze(page);
   assert.equal(await frame.evaluate(() => document.documentElement.classList.contains("cl-freeze")), false);
-  assert.equal(await page.getAttribute('#hud [data-act="cmtfreeze"]', "aria-pressed"), "false");
-  await page.click('#hud [data-act="cmtfreeze"]');
+  assert.equal(await freezeState(page), "false");
+  await toggleFreeze(page);
   assert.equal(await frame.evaluate(() => document.documentElement.classList.contains("cl-freeze")), true);
-  await page.click('#hud [data-act="cmtmode"][data-val="element"]');
+  await pickMode(page, "element");
   assert.equal(await frame.evaluate(() => window.CommentLayer.tool().mode), "element");
-  /* Острівець той самий з прицілом і без нього: підйому (колишній claude-lift) нема. Esc знімає приціл — панель лишається. */
+  /* Острівець той самий з прицілом і без нього: підйому (колишній claude-lift) нема. Приціл знімає C — панель лишається, а з нею й меню (C4). */
   await pressC(page);                                    // C знімає приціл (перемикач)
-  await until(async () => (await modes()).length === 0);
-  assert.equal(await modesShown(frame), false);
-  assert.equal(await panelOpen(page), true, "зняття прицілу закрило панель");
-  assert.equal(await isl(), bottomOpen, "острівець зсунувся між озброєним і знятим прицілом");
-  await pressC(page);
-  await until(async () => (await modes()).length === 4);
-  await page.keyboard.press("Escape");
-  await until(async () => (await modes()).length === 0);
-  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі закрив панель (0.42: спершу знімає приціл)");
+  await until(async () => !(await modesShown(frame)));
+  assert.deepEqual(await modeStates(page), MODES, "панель відкрита — меню лишається й без прицілу");
+  await settle(page);
+  assert.equal(await panelOpen(page), true);
+  assert.equal(await isl(), bottomOpen, "острівець не піднявся");
 });
 
 test("2в: «око» (сховати піни) — натиснуте видно: aria-pressed=true і фон інший, ніж у ненатиснутого; ще клік — як було", async () => {
@@ -704,26 +699,29 @@ test("19: назад у «Макет» — панель лишається ві�
   assert.equal(await panelOpen(page), true);
 });
 
-test("19б: «Огляд» — кнопок режимів нема (один режим); у «Макеті» вони зʼявляються лише при озброєному прицілі й зникають зі зняттям", async () => {
+test("19б: «Огляд» — меню режимів нема (один режим, заморозки нема); у «Макеті» воно є, поки панель відкрита чи приціл озброєно (C4), і зникає, коли нема ні того, ні того", async () => {
   const { page, frame } = D;
-  const n = () => page.$$eval('#hud [data-act="cmtmode"]', (els) => els.length);
-  assert.equal(await n(), 0, "у «Макеті» без прицілу (панель відкрита) режимів нема");
+  const n = async () => (await modeStates(page)).length;
+  assert.equal(await n(), 4, "у «Макеті» панель відкрита — меню є й без прицілу (C4)");
   await pressC(page);
   await until(async () => (await n()) === 4);
   await page.click('[data-act="mode"][data-val="overview"]');
   await page.waitForSelector("#canvas:not([hidden])");
   await until(async () => (await n()) === 0);
-  assert.equal(await page.$$eval('#hud [data-act="cmtfreeze"]', (els) => els.length), 0, "на «Огляді» кнопка заморозки");
+  assert.equal(await freezeState(page), null, "на «Огляді» пункту заморозки нема");
   const ready0 = await msgCount(page, "ready");
   await page.click('[data-act="mode"][data-val="layout"]');
   await page.waitForFunction(() => document.getElementById("canvas").hidden);
   await until(async () => (await msgCount(page, "ready")) > ready0);   // рамка перезавантажується; C до готовності її шару нікуди озброювати
-  await until(async () => (await n()) === 0);            // перемикання виду скинуло приціл
+  await until(async () => (await n()) === 4);            // перемикання виду скинуло приціл, але панель відкрита — меню є
   await pressC(page);
   await until(async () => (await n()) === 4);
   await page.keyboard.press("Escape");
+  await until(async () => !(await modesShown(frame)));
+  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі панель не закрив");
+  assert.equal(await n(), 4, "панель відкрита — меню лишається");
+  await page.click('#hud [data-act="comments"]');       // панель закрито: нема ні панелі, ні прицілу
   await until(async () => (await n()) === 0);
-  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі закрив панель");
 });
 
 /* ───────── Видалення коментаря питає в картці (етап В, 0.28.0) ───────── */

@@ -99,7 +99,8 @@ import { tabsHTML } from './tabs-view.js';
 import { applyRecentTitles, pruneRenamed } from './recent-titles.js';
 import { addPressed, startAudience } from './aim-model.js';
 import { AIM_WAIT_MS, alive, createAimScheduler, pendingView, press, pressKind, requestKey, shownAim, take, takeBlocked } from './aim-request.js';
-import { islandToolsHTML } from './island.js';
+import { islandMenuModel, islandToolsHTML } from './island.js';
+import { createCmtMenu } from './island-cmt-menu.js';
 import { browserEnv } from './motion.js';
 import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandSendModel, islandStateOf } from './island-agent.js';
 import { mountIsland, updateIsland } from './island-host.js';
@@ -1431,6 +1432,9 @@ const islandBoot = performance.now();
 const islandEnv = browserEnv();
 mountIsland(islandEl, islandAgentModel({ state: 'idle', t, intro: true }));
 const islTools = document.getElementById('isl-tools');
+/** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
+const cmtMenu = createCmtMenu({ doc: document, mount: (el) => islTools.after(el),
+  onPick: ({ kind, value }) => { if (kind === 'mode') BAR_ACTIONS.cmtmode(value); else if (kind === 'freeze') BAR_ACTIONS.cmtfreeze(); } });
 /** Скільки px знизу перекриває острівець над прямокутником `r` (рамка чи полотно) — для `host.bottomInset` коментатора. */
 function islandInsetOver(r) {
   const isl = islandEl.getBoundingClientRect();
@@ -1521,11 +1525,15 @@ function paintIsland() {
   islandEl.setAttribute('aria-label', t('islandNav'));
   const screen = homeOpen ? 'home' : 'task';
   const vmode = mode === 'canvas' ? 'overview' : 'layout';
-  const html = islandToolsHTML({ screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
+  cmtTool = cmtToolWanted() ? readTool(cmtLayer()) : null;   // C4: режими й заморозка — поки коментарі відкриті АБО приціл ввімкнено
+  const toolOpts = { screen, mode: vmode, flow: mode3() === 'flow', flowEdit: flowEditIsland(),
     inspectorOn: !!inspectorApi()?.on, commentsOn: cmtOpen, commentsCount: teamOpenCount(cmtSnap), commentsNew: cmtNewsN, team: !noTeamComments(), aim: aimShown().aim,
     commentTool: cmtTool,
-    modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) });
+    modTools: islandModTools(modExtNow(), { screen, mode: vmode }).map((x) => ({ ...x, on: modOpen?.key === x.key })) };
+  const html = islandToolsHTML(toolOpts);
   if (writeKeepFocus(islTools, html, islHtmlLast)) islHtmlLast = html;
+  cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }));   // число відкритих командних — біля пункту «Коментарі команди» (модель меню зве його `teamCount`); постійний вузол меню: пункти на місці, тригер — той, що щойно записано
+  cmtMenu.bind(islTools.querySelector('[data-act="cmtmenu"]'));
   islandReady = true;
   paintIslandAgent();
   if (walk) walkPaintBar();   // flow-2c: П Т-В11 — острівець міг змінити висоту без `resize`: панелька проходу стоїть над ним
@@ -2515,6 +2523,7 @@ function cmtLayer() {
 }
 /** Інструмент коментатора поточного виду (`CommentLayer.tool()`, поправка 19) або `null`. Читаємо в `paintComments`, куди
  *  сходяться `ready`/`mode`/`change`, перемикання виду, відкриття панелі й втрата шару, — тож він ніколи не застаріває. */
+function cmtToolWanted() { return (cmtAim || cmtOpen) && !homeOpen; }   // C4
 function readTool(L) {
   try {
     const v = L && typeof L.tool === 'function' ? L.tool() : null;
@@ -2570,7 +2579,7 @@ function paintComments() {
     replyFieldHTML: cmtReplyField,
     threads: cmtThreads, replying: cmtReplying, replyEdit: cmtReplyEdit, replyDelAsk: cmtReplyDelAsk,
     isOwnReply, canDeleteReply, repliesOff: (c) => repliesOff(c, L), repliesDown: cmtSnap ? repliesBanner(L) : null }) : '';
-  cmtTool = cmtAim && !homeOpen ? readTool(cmtLayer()) : null;   // 0.42: режими коментатора — лише поки приціл
+  cmtTool = cmtToolWanted() ? readTool(cmtLayer()) : null;   // C4: режими коментатора — поки панель відкрита або приціл ввімкнено
   /* Фокус і каретку поля пошуку / редагування — назад після перезапису (той самий прийом, що в `paintInsp`). */
   const act = document.activeElement;
   const cfmSel = act && cmtEl.contains(act) && act.closest('.cmt-acts--cfm')

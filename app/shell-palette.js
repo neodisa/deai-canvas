@@ -636,6 +636,8 @@ export const KEYS = [
   { group: "layout", labelKey: "kInspector", kbd: "I" },
   { group: "layout", labelKey: "inspKeyAlt", kbd: "Alt" },
   { group: "layout", labelKey: "inspKeyChild", kbd: "↵" },
+  { group: "layout", labelKey: "inspKeyParent", kbd: "Esc" },
+  { group: "layout", labelKey: "inspKeyNeighbour", kbd: "← →" },
   { group: "layout", labelKey: "cmtTitle", kbd: "C" },
   { group: "layout", labelKey: "ptAsk", kbd: "G" },
   { group: "layout", labelKey: "cmtPins", kbd: "H" },

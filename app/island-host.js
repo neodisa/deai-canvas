@@ -26,10 +26,12 @@ export function remountIfLangChanged(host, agent) {
   const key = staticKey(agent);
   if (host.__islandKey === undefined || host.__islandKey === key) { host.__islandKey = key; return false; }
   const tools = host.querySelector("#isl-tools");
+  const menu = host.querySelector("#isl-cmt-menu");   // постійний вузол меню «Коментарі» стоїть поруч із рядком інструментів і теж переїжджає
   const isl0 = host.querySelector(".ds-island");
   const top = isl0?.querySelector(":scope > .ds-island__top"), topOpen = !!top && isl0.getAttribute("data-top") === "open";   // секція над острівцем (композер) переживає зміну мови, лише коли стоїть відкритою
   mountIsland(host, { ...agent, intro: false });
   if (tools) host.querySelector("#isl-tools")?.replaceWith(tools);
+  if (tools && menu) tools.after(menu);
   if (topOpen) { const isl = host.querySelector(".ds-island"); isl?.prepend(top); isl?.setAttribute("data-top", "open"); }
   return true;
 }

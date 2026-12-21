@@ -116,7 +116,9 @@ test("M-1: острівець і «+» малюються з aimShown(), а не
   assert.doesNotMatch(fn("paintIslandAgent"), /aim: (?:aimShown|cmtAim)/, "B2a: пігулка відкриває агента й прицілу не показує; приціл показують острівець, «+» і Esc");
   assert.match(fn("paintCmtAdd"), /addPressed\(aimShown\(\)\)/);
   assert.match(fn("paintComments"), /addPressed\(aimShown\(\)\)/);
-  assert.match(fn("paintComments"), /cmtTool = cmtAim && !homeOpen/, "режими коментатора — лише коли шар справді озброєний");
+  assert.match(fn("paintComments"), /cmtTool = cmtToolWanted\(\) \? readTool\(cmtLayer\(\)\) : null;/);
+  assert.match(fn("cmtToolWanted"), /\(cmtAim \|\| cmtOpen\) && !homeOpen/, "режими коментатора — лише коли шар справді озброєний (cmtAim, не показаний приціл) або панель відкрита (C4)");
+  assert.doesNotMatch(fn("cmtToolWanted"), /aimShown|aimReq/, "запит, що чекає шар, інструмента не дає: шару нема");
 });
 
 test("M-1: Esc скасовує й запит, що чекає", () => {

@@ -6652,7 +6652,7 @@ _ROWS = [
     ('split-kbd-unbounded', 'app/island.js', '(.+?) · (\\S{1,3})', '(.+?) · (\\S{1,30})', U('island')),
     ('split-help-dropped', 'app/island.js', 'help: m[3] ?? ""', 'help: ""', U('island')),
     ('split-parens-lost', 'app/island.js', 'if (p) return { name: p[1], kbd: p[2], help: "" };', '', U('island')),
-    ('tipattrs-no-help', 'app/island.js', '${help ? ` aria-description="${esc(help)}"` : ""}', '', U('island')),
+    ('tipattrs-no-help', 'app/island.js', '${help ? ` aria-description="${esc(help)}"` : ""}`;', '`;', U('island')),
     ('tipattrs-no-kbd', 'app/island.js', '${kbd ? ` data-tip-kbd="${esc(kbd)}"` : ""}', '', U('island')),
     ('tipfor-shell-title', 'app/island.js', '(ds ? tipAttrs(splitTip(text)) : `title="${esc(text)}"`)', '`title="${esc(text)}"`', U('island')),
     ('tipfor-preview-ds', 'app/island.js', '(ds ? tipAttrs(splitTip(text)) : `title="${esc(text)}"`)', 'tipAttrs(splitTip(text))', U('island')),
@@ -6660,8 +6660,8 @@ _ROWS = [
     ('modtool-pressed-class', 'app/island.js', '<button class="isl-btn" data-act="modtool"', '<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="modtool"', U('island')),
     ('fxtool-pressed-class', 'app/island.js', '<button class="isl-btn" data-act="fxtool"', '<button class="isl-btn${on ? " isl-btn--on" : ""}" data-act="fxtool"', U('island')),
     ('fxtool-title', 'app/island.js', 'aria-label="${tip}" ${tipFor(true, t(key))}>', 'aria-label="${tip}" title="${tip}">', U('island')),
-    ('cmtmode-title', 'app/island.js', '${tipFor(true, t(`islMode_${m}`))}', 'title="${tip}"', U('island')),
-    ('freeze-title', 'app/island.js', '${tipFor(true, t("islFreeze"))}', 'title="${tip}"', U('island')),
+    # 'cmtmode-title': retired by plan B2b (the mode buttons are rows of the menu now; the same fact is guarded by `menu-item-help-dropped`, `menu-modes-unfiltered` and the DS menu itself)
+    # 'freeze-title': retired by plan B2b (the freeze button is a checkbox row of the menu now; guarded by `menu-freeze-without-capability` and `menu-dot-text-not-in-name`)
     ('feedback-title', 'app/island.js', '${tipFor(true, t("fbIsland"))}', 'title="${fb}"', U('island')),
     ('inspector-title', 'app/island.js', '${tipFor(ds, t("inspectorKey"))}', 'title="${esc(t("inspectorKey"))}"', U('island')),
     ('inspector-flag-dropped', 'app/island.js', 'parts.push(inspectorBtn(inspectorOn, true));', 'parts.push(inspectorBtn(inspectorOn));', U('island')),
@@ -7065,7 +7065,7 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `split-kbd-unbounded` | `app/island.js` | `(.+?) · (\S{1,3})` | `island.test.mjs` |
 | `split-help-dropped` | `app/island.js` | `help: m[3] ?? ""` | `island.test.mjs` |
 | `split-parens-lost` | `app/island.js` | `if (p) return { name: p[1], kbd: p[2], help: "" };` | `island.test.mjs` |
-| `tipattrs-no-help` | `app/island.js` | `${help ? ' aria-description="${esc(help)}"' : ""}` | `island.test.mjs` |
+| `tipattrs-no-help` | `app/island.js` | `${help ? ' aria-description="${esc(help)}"' : ""}';` | `island.test.mjs` |
 | `tipattrs-no-kbd` | `app/island.js` | `${kbd ? ' data-tip-kbd="${esc(kbd)}"' : ""}` | `island.test.mjs` |
 | `tipfor-shell-title` | `app/island.js` | `(ds ? tipAttrs(splitTip(text)) : 'title="${esc(text)}"')` | `island.test.mjs` |
 | `tipfor-preview-ds` | `app/island.js` | `(ds ? tipAttrs(splitTip(text)) : 'title="${esc(text)}"')` | `island.test.mjs` |
@@ -7073,8 +7073,8 @@ Rows (288 in all: 254 unit rows, 34 rows with a live test):
 | `modtool-pressed-class` | `app/island.js` | `<button class="isl-btn" data-act="modtool"` | `island.test.mjs` |
 | `fxtool-pressed-class` | `app/island.js` | `<button class="isl-btn" data-act="fxtool"` | `island.test.mjs` |
 | `fxtool-title` | `app/island.js` | `aria-label="${tip}" ${tipFor(true, t(key))}>` | `island.test.mjs` |
-| `cmtmode-title` | `app/island.js` | `${tipFor(true, t('islMode_${m}'))}` | `island.test.mjs` |
-| `freeze-title` | `app/island.js` | `${tipFor(true, t("islFreeze"))}` | `island.test.mjs` |
+| `cmtmode-title` | retired by B2b Task 1 | the mode buttons are rows of the menu now; the same fact is guarded by `menu-item-help-dropped`, `menu-modes-unfiltered` and the DS menu itself | |
+| `freeze-title` | retired by B2b Task 1 | the freeze button is a checkbox row of the menu now; guarded by `menu-freeze-without-capability` and `menu-dot-text-not-in-name` | |
 | `feedback-title` | `app/island.js` | `${tipFor(true, t("fbIsland"))}` | `island.test.mjs` |
 | `inspector-title` | `app/island.js` | `${tipFor(ds, t("inspectorKey"))}` | `island.test.mjs` |
 | `inspector-flag-dropped` | `app/island.js` | `parts.push(inspectorBtn(inspectorOn, true));` | `island.test.mjs` |

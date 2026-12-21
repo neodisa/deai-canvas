@@ -1,5 +1,5 @@
-/* Острівець, етап B1: група «Коментарі» + меню режимів (`isl-group`, `isl-menu`) — розмітка й стилі; у `islandToolsHTML` їх вмикає B2, тож сьогоднішній
-   вихід острівця тут НЕ змінюється (це доводить `island.test.mjs`). Перелік пунктів меню — `menuHTML` ДС (`ds-menu-radio.test.mjs`). */
+/* Острівець, етап B1: група «Коментарі» + меню режимів (`isl-group`, `isl-menu`) — розмітка й стилі. B1 лишав вихід острівця без змін; з B2b (Task 1)
+   `islandToolsHTML` групу й тригер уживає (`island-cmt-group.test.mjs`). Перелік пунктів меню — `menuHTML` ДС (`ds-menu-radio.test.mjs`). */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -36,10 +36,11 @@ test("екранування: назва, іконка-ключ і id не пу�
   assert.doesNotMatch(islGroupHTML({ label: "<b>", innerHTML: "" }), /<b>/);
 });
 
-test("сьогоднішній острівець групи й меню не має: `islandToolsHTML` їх не вживає", () => {
-  for (const o of [{ screen: "task", mode: "layout", aim: true, team: true, commentTool: { mode: "element", freeze: false, modes: ["element", "text"], canFreeze: true } }, { screen: "home" }]) {
-    assert.doesNotMatch(islandToolsHTML(o), /isl-group|isl-menu|cmtmenu/);
-  }
+test("з B2b `islandToolsHTML` групу й тригер вживає: група — з кнопкою «Коментарі», тригер — поки приціл, з назвою й крапкою; «Задачі» й превʼю — без них", () => {
+  const h = islandToolsHTML({ screen: "task", mode: "layout", aim: true, team: true, commentTool: { mode: "element", freeze: false, modes: ["element", "text"], canFreeze: true } });
+  assert.match(h, /^<div class="isl-group" role="group" aria-label="Коментарі">/);
+  assert.match(h, /<button class="isl-btn isl-menu" data-act="cmtmenu" aria-haspopup="menu" aria-expanded="false" aria-controls="isl-cmt-menu" aria-label="Режим коментування, сторінку не заморожено"/);
+  for (const o of [{ screen: "home" }, { tools: ["cmt", "insp", "clean"], aim: true }]) assert.doesNotMatch(islandToolsHTML(o), /isl-group|isl-menu|cmtmenu/);
 });
 
 test("CSS: група — рядок із проміжком у токен, без роздільника; тригер — кнопка з автоматичною шириною й відступами з токенів; крапка — токен `--ds-warn` на кільці `raised`", () => {

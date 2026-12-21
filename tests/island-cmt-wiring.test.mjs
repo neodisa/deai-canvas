@@ -1,0 +1,62 @@
+/**
+ * Меню групи «Коментарі», проводка в `app/app.js` і `app/island-host.js`, яку юніти не бачать (B2b, Task 1): постійний вузол меню, що живе поза рядком
+ * інструментів, пункти й тригер малюються з однієї моделі, вибір пункту веде в ті самі дії, що були в кнопок режимів і заморозки.
+ * Поведінка наживо — `tests/live/island-cmt.test.mjs`.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+const host = readFileSync(new URL("../app/island-host.js", import.meta.url), "utf8");
+
+function fn(name) {
+  const m = new RegExp(`(?:async )?function ${name}\\(`).exec(src);
+  assert.ok(m, `у app.js нема функції ${name}`);
+  const open = src.indexOf("{", src.indexOf(")", m.index));
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === "{") depth += 1;
+    else if (src[i] === "}") { depth -= 1; if (depth === 0) return src.slice(open, i + 1); }
+  }
+  throw new Error(`не збалансовані дужки ${name}`);
+}
+
+test("меню створюється РАЗ, поруч із рядком інструментів (а не в ньому), і вибір пункту — ті самі дії режиму й заморозки", () => {
+  assert.match(src, /^import \{ islandMenuModel, islandToolsHTML \} from '\.\/island\.js';$/m);
+  assert.match(src, /^import \{ createCmtMenu \} from '\.\/island-cmt-menu\.js';$/m);
+  const m = /const cmtMenu = createCmtMenu\(\{[\s\S]*?\}\);/.exec(src);
+  assert.ok(m, "cmtMenu");
+  assert.match(m[0], /mount: \(el\) => islTools\.after\(el\)/, "поруч із рядком, не всередині: рядок переписується");
+  assert.match(m[0], /kind === 'mode'\) BAR_ACTIONS\.cmtmode\(value\)/);
+  assert.match(m[0], /kind === 'freeze'\) BAR_ACTIONS\.cmtfreeze\(\)/);
+  assert.equal((src.match(/createCmtMenu\(/g) ?? []).length, 1, "меню створюється один раз");
+});
+
+test("paintIsland: модель одна на розмітку й меню; після запису рядка пункти — на місці, тригер — новий", () => {
+  const p = fn("paintIsland");
+  assert.match(p, /const toolOpts = \{/);
+  assert.match(p, /const html = islandToolsHTML\(toolOpts\);/);
+  assert.match(p, /commentsCount: teamOpenCount\(cmtSnap\)/, "число відкритих командних — з знімка");
+  assert.match(p, /teamCount: toolOpts\.commentsCount/, "меню бере те саме число під своїм іменем `teamCount` (без цього пункт «Коментарі команди» завжди показував би 0)");
+  const w = p.indexOf("writeKeepFocus(islTools, html, islHtmlLast)");
+  const s = p.indexOf("cmtMenu.sync(islandMenuModel({ ...toolOpts, teamCount: toolOpts.commentsCount }))");
+  const b = p.indexOf("cmtMenu.bind(islTools.querySelector('[data-act=\"cmtmenu\"]'))");
+  assert.ok(w > 0 && s > w && b > s, "порядок: запис рядка → пункти → тригер (тригер існує лише після запису)");
+  assert.match(p, /cmtTool = cmtToolWanted\(\) \? readTool\(cmtLayer\(\)\) : null;/);
+  assert.ok(p.indexOf("cmtTool = cmtToolWanted()") < p.indexOf("const toolOpts"), "інструмент читається ДО розмітки");
+});
+
+test("інструмент коментатора читається, поки приціл (справжній, не очікуваний) АБО панель відкрита; не на «Задачах»", () => {
+  assert.match(fn("cmtToolWanted"), /return \(cmtAim \|\| cmtOpen\) && !homeOpen;/);
+});
+
+test("дії режиму й заморозки лишились і читають інструмент: заморозка — з поточного `cmtTool`", () => {
+  assert.match(src, /cmtmode: \(m\) => \{ const L = cmtLayer\(\); if \(L && typeof L\.setMode === 'function' && L\.setMode\(m\)\) \{ cmtTool = readTool\(L\); paintIsland\(\); \} \},/);
+  assert.match(src, /cmtfreeze: \(\) => \{ const L = cmtLayer\(\); if \(cmtTool && L && typeof L\.setFreeze === 'function' && L\.setFreeze\(!cmtTool\.freeze\)\) \{ cmtTool = readTool\(L\); paintIsland\(\); \} \},/);
+});
+
+test("перебудова острівця (зміна мови) переносить і вузол меню разом із рядком інструментів", () => {
+  assert.match(host, /const menu = host\.querySelector\("#isl-cmt-menu"\);/);
+  assert.match(host, /if \(tools\) host\.querySelector\("#isl-tools"\)\?\.replaceWith\(tools\);\n  if \(tools && menu\) tools\.after\(menu\);/);
+});
