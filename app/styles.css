@@ -254,8 +254,8 @@ html:not(.cv-clean) .cv-notice{bottom:106px}
 /* Тости ДС (`.ds-toasts`, 0.44, нотатка a675964c): у галереї ДС вони внизу вікна (24px), а в оболонці там острівець (14px + висота) —
    піднімаємо на ту саму висоту, що `.cv-toast`; з рядком чипів — вище на його висоту. Галерея (`ds.html`) styles.css не вантажить. */
 html:not(.cv-clean) .ds-toasts{bottom:64px}
-/* F-19: межа, нижче за яку затиснутий тост не опускається від верху вікна — ОДИН раз (тост ≈40px + відступ); плашка стоїть ще нижче на свою висоту (42px), щоб затиснуті тост і плашка не лягали на одну лінію. */
-html{--isl-toast-top:72px}
+/* F-19/F-20: межа, вище за яку затиснутий тост не підіймається, — ОДИН раз і ВІД верхніх смуг (`--h-top`: вкладки + панель, z 100): нижній край тосту на `--h-top` + 48px (тост 40px + відступ), тож його верх не заходить під смуги; на `body`, бо без вкладок `--h-top` перевизначено саме там. Плашка стоїть ще на `--isl-notice-off` (висота плашки з кнопками ≈48px + відступ) нижче, щоб затиснуті тост і плашка не лягали на одну лінію. Пріоритет у короткому вікні: (1) кнопка відповіді картки завжди видима й клікабельна; (2) тост/плашка ніколи не під смугами; (3) коли місця нема для обох — тост може сховатись ПІД карткою (він тимчасовий). */
+body{--isl-toast-top:calc(var(--h-top) + 48px);--isl-notice-off:50px}
 /* F-19: у дуже короткому вікні з картками запитів затиснутий тост може лягти на картку; запит агента важливіший — тости, плашка й тост ДС лежать на шарі `--z-widget`, ПІД HUD (`--z-widget` + 1), тож кнопка відповіді завжди видима й клікабельна (тост лише частково ховається за карткою); вище за панелі (`--z-panel`) вони лишаються. */
 @media (max-height:480px){
   html:has(.island>.isl-cards:not(:empty)) .cv-toast,html:has(.island>.isl-cards:not(:empty)) .cv-notice,html:has(.island>.isl-cards:not(:empty)) .ds-toasts{z-index:var(--z-widget)}
@@ -263,10 +263,10 @@ html{--isl-toast-top:72px}
 /* B2b, Task 5: картки запитів і композер над острівцем піднімають тост і плашку ще вище (`--island-lift`, його міряє `watchIsland`; без нього — 0, тож усе як було). Правила вище не чіпаємо:
    ці — пізніші й накривають їх. F-17: підйом затиснуто `min(…, 100vh - 72px)` — у дуже короткому вікні тост не виходить за верх вікна (72px = тост ≈40px + відступ), а ЛИШЕ може лягти на верх карток, які завжди лишаються придатними (підлога висоти в `agent-mode.css`). */
 html:not(.cv-clean) .cv-toast{bottom:min(calc(64px + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
-html:not(.cv-clean) .cv-notice{bottom:min(calc(106px + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top) - 42px))}
+html:not(.cv-clean) .cv-notice{bottom:min(calc(106px + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top) - var(--isl-notice-off)))}
 html:not(.cv-clean) .ds-toasts{bottom:min(calc(64px + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
 html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:min(calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
-html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-notice{bottom:min(calc(106px + var(--ds-h-island-chips) + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top) - 42px))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-notice{bottom:min(calc(106px + var(--ds-h-island-chips) + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top) - var(--isl-notice-off)))}
 html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .ds-toasts{bottom:min(calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
 /* «Змінено щойно» в рядках панелі. */
 .row-recent-dot{width:6px;height:6px;border-radius:50%;background:var(--sel);flex:none;margin-left:4px}
@@ -1003,7 +1003,7 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
      вікна, і задачі внизу списку були недосяжні — прокрутки не було. Той самий
      прийом, що вже стоїть у палітри (`.pal-list`). 72px — смуга зверху плюс
      зазор, щоб і нижній край списку не впирався в край вікна. */
-  max-height:calc(100vh - var(--isl-toast-top));overflow-y:auto;overscroll-behavior:contain;
+  max-height:calc(100vh - 72px);overflow-y:auto;overscroll-behavior:contain;
   animation:dd var(--dur) var(--ease)}
 /* Пункти НЕ стискаються (скрин 09.10.2026, 31 задача): у flex-колонці з
    max-height вони за замовчуванням flex-shrink:1, і замість прокрутки flex

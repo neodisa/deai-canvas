@@ -190,11 +190,11 @@ test("тости й плашки: нові правила з `--island-lift` П�
     const own = css.filter((r) => r.sel === `html:not(.cv-clean) ${sel}`);
     assert.equal(own.length, 2, sel);
     assert.match(own[0].body, new RegExp(`^bottom:${base}$`), `${sel}: перше правило — старе, 64/106px`);
-    assert.match(own[1].body, new RegExp(`^bottom:min\\(calc\\(${base} \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - var\\(--isl-toast-top\\)${sel === ".cv-notice" ? " - 42px" : ""}\\)\\)$`), `${sel}: F-17/F-19 — підйом затиснуто: тост не виходить за верх вікна, плашка має ВЛАСНУ межу (нижче на свою висоту), тож не лягає на тост`);
+    assert.match(own[1].body, new RegExp(`^bottom:min\\(calc\\(${base} \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - var\\(--isl-toast-top\\)${sel === ".cv-notice" ? " - var\\(--isl-notice-off\\)" : ""}\\)\\)$`), `${sel}: F-17/F-19 — підйом затиснуто: тост не виходить за верх вікна, плашка має ВЛАСНУ межу (нижче на свою висоту), тож не лягає на тост`);
     const chips = css.filter((r) => r.sel === `html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) ${sel}`);
     assert.equal(chips.length, 2, `${sel} з чипами`);
     assert.match(chips[0].body, new RegExp(`^bottom:calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\)\\)$`));
-    assert.match(chips[1].body, new RegExp(`^bottom:min\\(calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\) \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - var\\(--isl-toast-top\\)${sel === ".cv-notice" ? " - 42px" : ""}\\)\\)$`), `${sel} з чипами: затиснуто`);
+    assert.match(chips[1].body, new RegExp(`^bottom:min\\(calc\\(${withChips} \\+ var\\(--ds-h-island-chips\\) \\+ var\\(--island-lift,0px\\)\\), calc\\(100vh - var\\(--isl-toast-top\\)${sel === ".cv-notice" ? " - var\\(--isl-notice-off\\)" : ""}\\)\\)$`), `${sel} з чипами: затиснуто`);
     assert.ok(css.indexOf(own[1]) > css.indexOf(own[0]) && css.indexOf(chips[1]) > css.indexOf(chips[0]));
   }
 });
@@ -312,10 +312,18 @@ test("F-19: межа затискання визначена ОДИН раз (`-
   const css = rulesOf("app/styles.css");
   const defs = css.filter((r) => /--isl-toast-top:/.test(r.body));
   assert.equal(defs.length, 1, "одне визначення");
-  assert.match(defs[0].body, /--isl-toast-top:72px/);
-  assert.equal(defs[0].sel, "html");
+  assert.match(defs[0].body, /--isl-toast-top:calc\(var\(--h-top\) \+ 48px\)/, "F-20: межа відлічується від верхніх смуг (`--h-top`), тост не лягає під них");
+  assert.equal(defs[0].sel, "body", "на `body`: там `--h-top` може бути перевизначений (без вкладок)");
+  const offs = css.filter((r) => /--isl-notice-off:/.test(r.body));
+  assert.equal(offs.length, 1, "зсув плашки — одне визначення");
+  assert.match(offs[0].body, /--isl-notice-off:50px/);
+  assert.equal(strip(read("app/styles.css")).split("\n").filter((l) => /isl-toast-top/.test(l) && /42px/.test(l)).length, 0, "жорсткого 42px у затисканнях нема");
   const raw = strip(read("app/styles.css"));
-  assert.equal((raw.match(/100vh - 72px/g) ?? []).length, 0, "магічного 72px у затисканнях нема");
+  const dd = css.find((r) => /overscroll-behavior:contain/.test(r.body) && /max-height:calc\(100vh - /.test(r.body) && /animation:dd/.test(r.body));
+  assert.ok(dd, "випадний список");
+  assert.match(dd.body, /max-height:calc\(100vh - 72px\)/, "F-20: випадний список має СВОЄ значення, не змінну тостів");
+  assert.doesNotMatch(dd.body, /isl-toast-top/);
+  assert.equal((raw.match(/100vh - 72px/g) ?? []).length, 1, "72px лишився лише в списку");
   const m = /@media \(max-height:\s*480px\)\s*\{([^@]*?)\}\s*\}/.exec(raw);
   assert.ok(m, "правило лише для коротких вікон");
   assert.match(m[1], /html:has\(\.island>\.isl-cards:not\(:empty\)\)[^{]*\.cv-toast[^{]*\.cv-notice[^{]*\.ds-toasts[^{]*\{z-index:var\(--z-widget\)/, "лише коли картки є");
