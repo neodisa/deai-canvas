@@ -29,17 +29,18 @@ test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser.close(); });
 
 /** Шар на порожній сторінці: піни a, b, c відкриті (a — агентський, `lg`), d закритий; кожен має своє місце від постачальника полотна. */
-async function layer({ host = true, reduced = false } = {}) {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, reducedMotion: reduced ? "reduce" : "no-preference" });
+async function layer({ host = true, reduced = false, round = false, scale = 1 } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: scale, reducedMotion: reduced ? "reduce" : "no-preference" });
   await page.setContent(PAGE);
   await page.addScriptTag({ content: BUNDLE });
-  await page.evaluate((host) => {
+  await page.evaluate(({ host, round }) => {
     const mk = (id, n, status, aud) => ({ id, author: "Т", text: id, status, fp: { tag: "p" }, meta: { seq: n, iteration: "2", version: "2" }, ts: "13.12.2026 10:00", _aud: aud });
     const mem = [mk("a", 7, "open", "local"), mk("b", 8, "open", "local"), mk("c", 9, "open", "local"), mk("d", 10, "resolved", "local")];
+    if (round) mem.push(mk("e", 11, "open", "project"), mk("f", 12, "open", "project"), mk("g", 13, "open", "project"), mk("h", 14, "resolved", "project"));   // круглі піни (аудиторія без позначки-логотипа)
     const anchors = { place: (pins) => pins.map((c, i) => ({ key: c.id, ids: [c.id], x: 100 + i * 60, y: 100, vis: true })), subscribe: () => {}, active: () => true, armed: () => {} };
     window.CommentLayer.init({ projectId: "t", storage: { load: () => mem.slice(), save: () => {} }, version: "2", user: { name: "Т" }, anchors, host: host ? {} : undefined,
-      audiences: [{ id: "local", label: "L", mark: "agent" }] });
-  }, host);
+      audiences: round ? [{ id: "local", label: "L", mark: "agent" }, { id: "project", label: "P" }] : [{ id: "local", label: "L", mark: "agent" }] });
+  }, { host, round });
   await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length >= 3`);
   return page;
 }
@@ -86,6 +87,36 @@ test("А3: зелена крапка лише на `work`, 7 px, токен ДС
     assert.equal(dot.anim === "none", reduced, `анімація: ${dot.anim} (reduced=${reduced})`);
     await page.close();
   }
+});
+
+const BOX = async (page, id) => { await page.waitForTimeout(450); return boxOf(page, id); };   // перехід фону пина — 0.32 с: читаємо, коли він скінчився
+const boxOf = (page, id) => page.evaluate((id) => { const p = [...document.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".cp .pin")].find((x) => x.textContent.trim() === id); const c = getComputedStyle(p); return { lg: p.classList.contains("lg"), bg: c.backgroundColor, shadow: c.boxShadow, color: c.color }; }, id);
+const CLEAR = "rgba(0, 0, 0, 0)";
+
+test("А5 (F-8): піни-логотипи в batch, work, done лишаються без коробки (фон прозорий, box-shadow none); круглі мають свої тони; вибраний пін у ask, work, batch, done зберігає кільце", async () => {
+  const page = await layer({ round: true });
+  await set(page, { batch: ["a", "e"], work: ["b", "f"], done: ["d", "h"], ask: ["c"] });
+  await page.waitForFunction(`${SH}.querySelectorAll('.cp .pin').length === 8`);
+  for (const [id, tone] of [["a", "batch"], ["b", "work"], ["d", "done"]]) {
+    const b = await BOX(page, { a: "7", b: "8", d: "10" }[id]);
+    assert.equal(b.lg, true, `${id}: пін-логотип`);
+    assert.equal(b.bg, CLEAR, `${tone} на логотипі: фон прозорий (жодної коробки за логотипом)`);
+    assert.equal(b.shadow, "none", `${tone} на логотипі: box-shadow none`);
+    if (tone === "batch") assert.equal(b.color, "rgb(24, 24, 24)", "номер на контурному логотипі — чорнило (заливки нема, білий зник би)");
+  }
+  const e = await BOX(page, "11"), f = await BOX(page, "12"), h = await BOX(page, "14");
+  assert.equal(e.lg || f.lg || h.lg, false, "e, f, h — круглі");
+  assert.equal(e.bg, CLEAR, "batch: фон порожній");
+  assert.match(e.shadow, /inset/, "batch: контур");
+  assert.equal(f.bg, "rgb(24, 24, 24)", "work: чорнило");
+  assert.equal(h.bg, "rgb(253, 253, 253)", "done: папір");
+  for (const [tone, id, n] of [["ask", "g", "13"], ["work", "f", "12"], ["batch", "e", "11"], ["done", "h", "14"]]) {
+    await set(page, { batch: ["e"], work: ["f"], done: ["h"], ask: ["g"], selected: id });
+    await page.waitForFunction((id) => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".cp .pin.sel") !== null, id);
+    const b = await BOX(page, n);
+    assert.match(b.shadow, /3\.5px/, `вибраний пін у ${tone} зберігає кільце: ${b.shadow}`);
+  }
+  await page.close();
 });
 
 test("А4: номер на піні — `n` знімка (одне джерело з чипами й списком)", async () => {

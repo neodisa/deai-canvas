@@ -109,3 +109,14 @@ test("збірка: хеш вендорного бандла в штампі (д
   const sha = createHash("sha256").update(readFileSync(new URL("../app/vendor/comment-layer.min.js", import.meta.url))).digest("hex");
   assert.equal(stamp.out["comment-layer.min.js"], sha);
 });
+
+test("F-8: коробка тону (фон, box-shadow) — лише для круглих пінів (`:not(.lg)`): пін-логотип тонується лише `.lgf`; вибраний тонований пін тримає кільце `.pin.sel`", () => {
+  for (const tone of ["batch", "work", "done"]) {
+    assert.equal(new RegExp(`\\.pin\\.${tone}\\{[^}]*(background|box-shadow):`).test(TONE_CSS), false, `.pin.${tone}{…} не малює фон і тінь для кожного піна (логотип дістав би коробку)`);
+    assert.match(TONE_CSS, new RegExp(`\\.pin\\.${tone}:not\\(\\.lg\\)\\{`), `.pin.${tone}:not(.lg){…}`);
+  }
+  assert.match(TONE_CSS, /\.pin\.batch\{color:var\(--pi\)\}/, "колір номера — для всіх, і для логотипа (контур без заливки)");
+  assert.match(TONE_CSS, /\.pin\.work\{color:var\(--pp\)\}/);
+  assert.match(TONE_CSS, /\.pin\.batch\.sel:not\(\.lg\),\.pin\.work\.sel:not\(\.lg\),\.pin\.done\.sel:not\(\.lg\)\{box-shadow:0 0 0 2px var\(--pp\),0 0 0 3\.5px var\(--pt\),0 6px 16px -4px rgba\(0,0,0,\.3\)\}/, "кільце вибраного: те саме, що `.pin.sel` в основному STYLE");
+  assert.match(STYLE, /\.pin\.sel,\.pin\.sel:hover\{transform:translate\(0,-100%\) scale\(1\.17\);box-shadow:0 0 0 2px var\(--pp\),0 0 0 3\.5px var\(--pt\),0 6px 16px -4px rgba\(0,0,0,\.3\)\}/, "еталонне кільце в STYLE (його копія в тонах мусить збігатись)");
+});

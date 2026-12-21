@@ -222,10 +222,14 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
      (золоті еталони). --po — копія токена ДС --ds-ok у hex (як --pp, --pi, --pa; копію звіряє tests/commenter-pin-palette.test.mjs). */
   const TONE_CSS = `
     .root{--po:#6CD092}
-    .pin.batch{background:none;color:var(--pi);box-shadow:inset 0 0 0 1.5px var(--pi),0 0 0 1.5px var(--pp)}
-    .pin.work{background:var(--pi);color:var(--pp);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
+    .pin.batch{color:var(--pi)}
+    .pin.batch:not(.lg){background:none;box-shadow:inset 0 0 0 1.5px var(--pi),0 0 0 1.5px var(--pp)}
+    .pin.work{color:var(--pp)}
+    .pin.work:not(.lg){background:var(--pi);box-shadow:0 0 0 1.5px var(--pp),0 1px 2px rgba(0,0,0,.18),0 6px 16px -4px rgba(0,0,0,.3)}
     .pin.work::after{content:"";position:absolute;top:-2px;right:-2px;width:7px;height:7px;border-radius:50%;background:var(--po);box-shadow:0 0 0 1.5px var(--pp)}
-    .pin.done{background:var(--pp);color:color-mix(in srgb,var(--pi) 55%,var(--pp))}
+    .pin.done{color:color-mix(in srgb,var(--pi) 55%,var(--pp))}
+    .pin.done:not(.lg){background:var(--pp)}
+    .pin.batch.sel:not(.lg),.pin.work.sel:not(.lg),.pin.done.sel:not(.lg){box-shadow:0 0 0 2px var(--pp),0 0 0 3.5px var(--pt),0 6px 16px -4px rgba(0,0,0,.3)}
     .pin.done::before{content:"";position:absolute;z-index:1;top:-1px;right:-1px;width:2.5px;height:5px;box-sizing:border-box;border:solid var(--pi);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
     .pin.lg.batch .lgf{fill:none;stroke:var(--pi);stroke-width:1.5px}
     .pin.lg.work .lgf{fill:var(--pi)}
