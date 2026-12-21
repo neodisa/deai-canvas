@@ -154,19 +154,21 @@ test("6: вміст острівця не вміщається при широк
   assert.deepEqual(page.__errors, []);
 });
 
-test("7: F-11 — коротке вікно 1280×340, композер і картка відкриті: плашка (найвища з тостів) ЦІЛКОМ у вікні й не перекриває картку", async (t) => {
+test("7: F-11/F-17 — композер і картка відкриті: на 640 плашка цілком у вікні й не перекриває картку, чипи зменшують картки; на 340 картка не нижча за підлогу, її кнопка в межах вікна й справжнім кліком дає РІВНО ОДНУ відповідь, плашка цілком у вікні", async (t) => {
   const { page } = await boot(t, "perm_write");
+  const answers = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/permission(\?|$)/.test(new URL(r.url()).pathname)) answers.push(r.url()); });
   await chooseInside(page);
-  await page.setViewportSize({ width: 1280, height: 340 });
+  await page.setViewportSize({ width: 1280, height: 640 });
   await permShown(page);
   await page.locator(`${TOP} ${FIELD}`).waitFor();
   await page.evaluate(() => { const d = document.createElement("div"); d.className = "cv-notice"; d.dataset.probe = "cv-notice"; d.textContent = "x"; d.style.visibility = "hidden"; document.body.append(d); });
-  const r = await page.evaluate(() => ({ n: document.querySelector("[data-probe]").getBoundingClientRect().toJSON(), c: document.querySelector("#hud #isl-cards").getBoundingClientRect().toJSON() }));
+  const rects = () => page.evaluate(() => ({ n: document.querySelector("[data-probe=cv-notice]").getBoundingClientRect().toJSON(), c: document.querySelector("#hud #isl-cards").getBoundingClientRect().toJSON(), h: innerHeight }));
+  let r = await rects();
   assert.ok(r.n.height > 0, "плашка має висоту");
-  assert.ok(r.n.top >= 0, `плашка вилізла за верх вікна: top ${r.n.top}`);
-  assert.ok(r.n.bottom <= r.c.top + 0.5, `плашка перекриває картки: низ ${r.n.bottom} > верх карток ${r.c.top}`);
+  assert.ok(r.n.top >= 0, `640: плашка вилізла за верх вікна: top ${r.n.top}`);
+  assert.ok(r.n.bottom <= r.c.top + 0.5, `640: плашка перекриває картки: низ ${r.n.bottom} > верх карток ${r.c.top}`);
   /* Рядок чипів («змінені сторінки») зсуває тости вище на свою висоту, тож і з картками разом місце під тост рахується без нього: max-height карток падає рівно на `--ds-h-island-chips`. */
-  await page.setViewportSize({ width: 1280, height: 640 });                 // на 340 px max-height і без чипів майже 0 (мінус стискається до 0): різницю видно лише у вищому вікні
   const mh = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#hud #isl-cards")).maxHeight));
   const chipsH = await page.evaluate(() => { const d = document.createElement("div"); d.style.cssText = "position:fixed;visibility:hidden;height:var(--ds-h-island-chips)"; document.body.append(d); const h = d.offsetHeight; d.remove(); return h; });
   assert.ok(chipsH > 0, "токен висоти рядка чипів визначений");
@@ -175,6 +177,23 @@ test("7: F-11 — коротке вікно 1280×340, композер і ка�
   assert.equal(await mh(), without - chipsH, `із рядком чипів max-height карток менший на ${chipsH}px (було ${without})`);
   await page.evaluate(() => document.querySelector("[data-probe=chips]").remove());
   assert.equal(await mh(), without, "без рядка чипів — як було");
+  /* F-17: у дуже короткому вікні картки ЗАВЖДИ придатні (підлога 8rem), плашка лишається у вікні й лише може лягти на верх карток. */
+  await page.setViewportSize({ width: 1280, height: 340 });
+  await page.waitForFunction(() => innerHeight === 340);
+  await page.waitForTimeout(300);
+  r = await rects();
+  const floor = await page.evaluate(() => 8 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+  assert.ok(r.c.height >= floor - 0.5, `340: картка не нижча за підлогу ${floor}px, а вона ${r.c.height}px`);
+  assert.ok(r.n.top >= 0 && r.n.bottom <= r.h, `340: плашка цілком у вікні: top ${r.n.top}, bottom ${r.n.bottom}, вікно ${r.h}`);
+  const btn = page.locator(`${PERM} [data-option="allow_once"]`).first();
+  await btn.scrollIntoViewIfNeeded();
+  const bb = await btn.boundingBox();
+  assert.ok(bb && bb.y >= 0 && bb.y + bb.height <= 340, `340: перша кнопка відповіді в межах вікна: ${JSON.stringify(bb)}`);
+  /* справжній клік; охорона `GUARD_MS` відхиляє клік у перші мілісекунди після зсуву (він нічого не шле), тож повторюємо, поки картка не закриється */
+  const until = Date.now() + 15000;
+  while (await page.locator(PERM).count() > 0 && Date.now() < until) { await btn.click({ timeout: 1000 }).catch(() => {}); await page.waitForTimeout(250); }
+  assert.equal(await page.locator(PERM).count(), 0, "340: запит закрився справжнім кліком");
+  assert.equal(answers.length, 1, `рівно одна відповідь дійшла до сервера (повтори не дублюють): ${JSON.stringify(answers)}`);
   assert.deepEqual(page.__errors, []);
 });
 
