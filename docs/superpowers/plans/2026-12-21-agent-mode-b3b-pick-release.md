@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax.
 
-> **Status of the checks: pending.** Static form complete: every block applies to a fresh copy of the reference tree (the code of B2b with plan B3a applied) with 0 bad anchors, each task's tests are red without its code and green with it, and every unit mutation row is `killed`. A cold review of the first version returned changes; all of them are folded into the tasks (this text is the reviewed one). NOT run: any browser (the live files `agent-command` and `agent-pick` are written and syntax-checked only), the whole node and Python suites, the live mutation rows, the real `claude`. B3a was still in its last browser check when this plan was written, so its fixes may move an anchor: re-apply this plan on the commit that carries B3a before Task 1.
+> **Status of the checks: pending.** Static form complete: every block applies to a fresh copy of the reference tree (the code of B2b with plan B3a applied) with 0 bad anchors, each task's tests are red without its code and green with it, and every unit mutation row is `killed`. A cold review of the first version returned changes; the re-review approved them with minor notes, and those are folded in too. NOT run: any browser (the live files `agent-command` and `agent-pick` are written and syntax-checked only), the whole node and Python suites, the live mutation rows, the real `claude`. B3a was still in its last browser check when this plan was written, so its fixes may move an anchor: re-apply this plan on the commit that carries B3a before Task 1.
 
 **Goal:** Finish stage B and ship it. (1) A «/» command from the menu really runs as a command, goes alone and shows its result. (2) The designer picks an element on the mockup from the composer: it becomes a chip in the message to the agent, with no pin and no comment form. (3) Release 0.44.0 carries stages A and B.
 
@@ -36,11 +36,13 @@
 | A click on another task's or page's frame adds nothing | the pick remembers the task and page it began on | unit `composer-pick` |
 | Only one aim at a time, Esc cancels | a cancelled pick returns the focus to the button; starting a pick ends the comment aim, the inspector and a module's pick; any of them, a module tool, «Огляд», «Флоу», «Задачі», clean view or a vanished composer ends the pick | unit `composer-pick`; live `agent-pick` 2, 3, 5 |
 | What was typed, hidden or secret does not leave | one walk for the label and the snapshot; editable blocks, `textarea`, query strings, free-form `data-*` values are dropped by one rule per side, pinned equal by a shared fixture | `pick-snapshot`, `test_agent_context` |
+| A message over 64 KiB is refused by name and nothing leaves the composer | the client measures the body before the request (`message-too-large`, «Повідомлення завелике»); the server's 413 stays behind it (`test_body_over_the_cap_is_413`) | unit `agent-context-chips` |
+| A command in the batch file is not trusted | `_prompt` sends a string only when the text itself is that command | `test_agent_command` |
 | Half an emoji does not break a send | cut by code points; `clean_text` drops lone surrogates | `pick-snapshot`, `test_agent_context` |
 | The batch file never enters the mockup's history | the `.gitignore` rules are appended before the first write; a folder where that fails still sends | `test_agent_context` |
 | Page text cannot pass for the designer's words or a line of the prompt | cleaned on both sides, one JSON value per element on one line, a header that says it is quoted page content | python `test_agent_context`; reviewer |
 | Nothing is cut silently | a shortened snapshot is marked `trimmed` (chip tooltip and prompt); over a cap the client and the server refuse by name and change nothing | `pick-snapshot`, `test_agent_context` |
-| A chip leaves only when the send was accepted, and survives what a draft survives | per-task store in `sessionStorage`; removal of exactly the sent objects; a cancelled turn and «Зупинити й оновити» give them back without pushing any out (over the cap the send refuses, and says how many are queued when they are the reason). An element belongs to one message: «Повторити» resends the pin only | unit `agent-context-chips`; live `agent-pick` 4 |
+| A chip leaves only when the send was accepted, and survives what a draft survives | per-task store in `sessionStorage`; removal of exactly the sent objects; a cancelled turn and «Зупинити й оновити» give them back without pushing any out (over the cap the send refuses, and says how many are queued when they are the reason; a refusal of the pick itself names the composer's limit). An element belongs to one message: «Повторити» resends the pin only | unit `agent-context-chips`; live `agent-pick` 4 |
 | «Зовні» has no pick | it has no composer | unit `composer-pick` |
 
 ## What this plan changes in the tree (and where it departs from the outline)
@@ -50,7 +52,7 @@
 - **Where the elements live:** composer chips in `sessionStorage` per task; queued turn in `.dc-agent-batch.json` (git-ignored since stage A) with the snapshot; a finished, failed or recovered turn keeps only selector, label and page; the chat event and the journal never carry the snapshot.
 - **Caps** (one set of numbers in `pick-snapshot.js` and `agent_context.py`, pinned equal): 5 elements, 2500 characters of markup each, selector 300, label 80, page 120, 16 KiB of compact JSON for the whole list (under the 64 KiB body limit even with a 20 000 character Cyrillic text).
 - **What leaves a snapshot:** `script`, `style`, `template`, `noscript`, `iframe`, `object`, `embed` with their content; comments; `on*` handlers; `javascript:` URLs; values of `value`, `checked`, `selected`, `srcdoc`, `nonce`, `integrity`; the content of `textarea`; hidden inputs and `hidden` elements; our own overlay. An attribute holding a `data:` URI becomes `data:(removed)`. The reason in one line: what a person typed, code, and bulk that is not what the element looks like.
-- **Also dropped:** the content of editable blocks (`contenteditable`), with everything inside; the query of `href`, `src`, `action`, `formaction`, `poster`, `srcset`, `xlink:href`, and the fragment unless the whole value is a fragment; a `data-*` value that is not `[A-Za-z0-9_-]{1,32}` (the name stays); our own layers and highlight classes at any depth. The chip label comes from the same walk as the snapshot; text hidden by `display:none` is left out of the label only. The server cannot know what a person typed in the label, so the client is the only guard there.
+- **Also dropped:** the content of editable blocks (`contenteditable`), with everything inside; the query of `href`, `src`, `action`, `formaction`, `poster`, `srcset`, `xlink:href`, and the fragment unless the whole value is a fragment; a `data-*` value that is not `[A-Za-z0-9_-]{1,32}` (the name stays; `data-testid`, `data-test`, `data-qa`, `data-cy` keep `[A-Za-z0-9_.:-]{1,64}`); a `#/…` route stays without its own query; `ping` is dropped; the query inside `url(…)` of `style` is cut; our own layers and highlight classes at any depth. The chip label comes from the same walk as the snapshot; text hidden by `display:none` is left out of the label only. The server cannot know what a person typed in the label, so the client is the only guard there.
 - **A command and the queue:** a command is its own turn; it never merges with an ordinary one, in either order; an ordinary send after a queued command starts a new turn behind it. The send button shows no batch number for a command and is named «Надіслати команду. Пачка лишиться». A command cancelled from the queue returns to the field only when the field is empty.
 - **`autocompact` leaves both allow-lists** with its hint key and two strings. The on/off switch is stage C, through our own process settings. Older tests re-aimed: `slash-menu` (hint keys), live `agent-outside` (header, 6б: two commands, not three). B3a hand check H2 is replaced by item 3 of the hand list.
 
@@ -64,7 +66,7 @@ A live file that was not run against a changed place has been missed before. "Ga
 | rows of the «/» menu (two, not three; Task 1) | `agent-command`, `agent-outside` | Task 1 |
 | the end of the capsule with a queued command (Task 1) | `agent-flows`, `agent-interaction` | Task 1 |
 | chat and queue rows (element names, Task 4; the divider, Task 1) | `agent-mode`, `agent-flows`, `island-cards`, `island-here` | Task 4 |
-| the pick itself | `agent-pick` | Task 6 |
+| the pick itself, its focus, clean view and «Задачі» | `agent-pick` (tests 1 to 7) | Task 6 |
 | other composers and DS specimens these files open | `comments-panel`, `comments-team`, `preview-comments`, `ds-gallery`, `ds-motion` | Task 8 only |
 
 ## File map
@@ -113,7 +115,7 @@ awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}
 
 **What the designer gets:** `/compact` and `/context` work; the batch stays; the chat shows «Стискаю розмову», the divider, or the reason.
 
-**Design.** The server recognises an allowed command at the very start of the trimmed text (`command_of`). Such a turn takes no pins and no elements, never merges, and its content is the string itself. The runner passes `compact_boundary` with `trigger` and `pre_tokens` only; a command turn that ended with no text and no boundary shows the cleaned `result` text (not for auth, limit or billing errors, which have their own cards). The fake `claude` learns the documented behaviour, so the old mistake (a list of blocks or a prefix before the slash) now fails. The command is decided on the text as it will be sent. Any other text that starts with «/» gets `Message from the designer:` before it in the prompt; the fake takes the worst case for a list of blocks and logs `list-command`. `stop_all` drains each task's queue (bounded), because commands never merge and one task can hold several turns.
+**Design.** The server recognises an allowed command at the very start of the trimmed text (`command_of`). Such a turn takes no pins and no elements, never merges, and its content is the string itself. The runner passes `compact_boundary` with `trigger` and `pre_tokens` only; a command turn that ended with no text and no boundary shows the cleaned `result` text (not for auth, limit or billing errors, which have their own cards). The fake `claude` learns the documented behaviour, so the old mistake (a list of blocks or a prefix before the slash) now fails. The command is decided on the text as it will be sent. Any other text that starts with «/» gets `Message from the designer:` before it in the prompt; the fake takes the worst case for a list of blocks and logs `list-command`. `stop_all` drains each task's queue (bounded), because commands never merge and one task can hold several turns. A command mark read from the batch file is obeyed only when the text itself is that command.
 
 - [ ] **Step 1: The tests**
 
@@ -473,6 +475,7 @@ import json
 import os
 import shutil
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -563,6 +566,20 @@ class NotOnTheList(unittest.TestCase):
         self.addCleanup(shutil.rmtree, d, True)
         t = agent_batch.BatchStore(d).queue('k', '\u200b /compact')
         self.assertEqual((t.get('command'), t['text']), ('compact', '/compact'))
+
+
+class StoredCommand(Base):
+    """Файл пачки лежить у теці задачі: позначці «команда» в ньому не віримо, поки з нею не згоден сам текст."""
+
+    def test_a_stored_command_with_another_text_goes_out_as_an_ordinary_message(self):
+        hub = self.make('turn_text')
+        self.host.skills_line = lambda space: 'Use these skills: one.'
+        e = types.SimpleNamespace(space='s', task='t')
+        got = hub._prompt(e, {'text': '/autocompact 1', 'command': 'compact'}, [], 'blocks')
+        self.assertEqual([b['text'] for b in got], ['Use these skills: one.', 'Message from the designer:\n/autocompact 1'])
+        self.assertEqual(hub._prompt(e, {'text': 'hello', 'command': 'compact'}, [], 'blocks')[-1]['text'], 'hello')
+        self.assertEqual(hub._prompt(e, {'text': '/context', 'command': 'compact'}, [], 'blocks')[-1]['text'], 'Message from the designer:\n/context')
+        self.assertEqual(hub._prompt(e, {'text': '/compact now', 'command': 'compact'}, [], 'blocks'), '/compact now')
 
 
 class Turns(Base):
@@ -677,7 +694,7 @@ env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m uni
 HOME="$(mktemp -d)" node --test tests/agent-command.test.mjs tests/slash-menu.test.mjs
 ```
 
-Expected: python `tests.test_agent_command`: Ran 20, FAILED (failures=15, errors=1); node `tests/agent-command.test.mjs tests/slash-menu.test.mjs`: pass 14, fail 2
+Expected: python `tests.test_agent_command`: Ran 21, FAILED (failures=17, errors=1); node `tests/agent-command.test.mjs tests/slash-menu.test.mjs`: pass 14, fail 2
 
 - [ ] **Step 3: The code**
 
@@ -1145,7 +1162,7 @@ Replace with:
 ```python
         """Вміст рядка користувача: рядок навичок простору (`host.skills_line`; порожній, коли нічого не вибрано) першим блоком, текст, пронумеровані піни, знімки.
         Хід-команда — сам рядок, що починається з `/назва`: будь-що перед ним (навички, піни, знімки) зробило б із команди звичайний текст."""
-        if turn.get('command'):
+        if turn.get('command') and agent_events.command_of(turn['text']) == turn['command']:      # файл пачки міг переписати будь-хто з доступом до теки: рядком іде лише те, що й текст називає командою
             return turn['text']
 ```
 
@@ -1414,7 +1431,7 @@ export function isCommandText(text, commands) {
 
 - [ ] **Step 4: Green**
 
-Run the block of Step 2 again. Expected: python `tests.test_agent_command`: Ran 20, OK; node `tests/agent-command.test.mjs tests/slash-menu.test.mjs`: pass 22, fail 0
+Run the block of Step 2 again. Expected: python `tests.test_agent_command`: Ran 21, OK; node `tests/agent-command.test.mjs tests/slash-menu.test.mjs`: pass 22, fail 0
 
 Regression, each `OK`:
 
@@ -1422,11 +1439,11 @@ Regression, each `OK`:
 env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_runner tests.test_agent_hub tests.test_agent_batch tests.test_agent_journal tests.test_fake_claude tests.test_agent_routes
 ```
 
-- [ ] **Step 5: Mutation rows** (32 unit, 2 live)
+- [ ] **Step 5: Mutation rows** (33 unit, 2 live)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
-python3 -B "$MUT/b3b-mutate.py" cmd-autocompact-back cmd-runner-list-drifts cmd-name-mid-text cmd-name-prefix-passes cmd-takes-the-batch cmd-merges-into-ordinary cmd-ordinary-merges-into-command cmd-prefixed-by-prompt cmd-empty-send-merges cmd-names-the-chat cmd-user-event-silent cmd-boundary-dropped cmd-boundary-leaks-metadata cmd-event-trigger-open cmd-event-not-kept cmd-result-text-lost cmd-result-text-for-every-turn cmd-result-text-twice cmd-web-anywhere cmd-button-keeps-count cmd-queue-row-empty cmd-type-not-subscribed cmd-divider-not-drawn cmd-compacting-word cmd-cap-merges-into-command cmd-button-not-repainted cmd-back-glued-to-typed cmd-slash-off-list-first cmd-decided-before-trim cmd-stop-takes-one-turn cmd-stop-order-reversed cmd-stop-unbounded
+python3 -B "$MUT/b3b-mutate.py" cmd-autocompact-back cmd-runner-list-drifts cmd-name-mid-text cmd-name-prefix-passes cmd-takes-the-batch cmd-merges-into-ordinary cmd-ordinary-merges-into-command cmd-prefixed-by-prompt cmd-empty-send-merges cmd-names-the-chat cmd-user-event-silent cmd-boundary-dropped cmd-boundary-leaks-metadata cmd-event-trigger-open cmd-event-not-kept cmd-result-text-lost cmd-result-text-for-every-turn cmd-result-text-twice cmd-web-anywhere cmd-button-keeps-count cmd-queue-row-empty cmd-type-not-subscribed cmd-divider-not-drawn cmd-compacting-word cmd-cap-merges-into-command cmd-button-not-repainted cmd-back-glued-to-typed cmd-slash-off-list-first cmd-decided-before-trim cmd-stop-takes-one-turn cmd-stop-order-reversed cmd-stop-unbounded cmd-stored-mark-trusted
 python3 -B "$MUT/b3b-mutate.py" lv-cmd-hint-lost      # live, one at a time
 python3 -B "$MUT/b3b-mutate.py" lv-cmd-skills-first      # live, one at a time
 ```
@@ -1457,7 +1474,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **What the designer gets:** The message carries the elements; a refusal names what is over the limit.
 
-**Design.** `POST /api/agent/send` takes `context: [{selector, label, page, html, trimmed?}]`. Checked before anything moves (a refusal starts no chat and takes no pins), merged into a queued turn (same page and selector replaces), written as one block after the pins. One rule per attribute (`attr_value`, pinned to the client by `tests/fixtures/pick-attr-cases.json`); editable blocks are emptied; `agent_policy.clean_text` drops lone surrogates and turns U+2028/2029 into line breaks. Before any write of the batch file the task's `.gitignore` rules are appended (`host.ensure_ignored`, the existing append-only function); a failure there does not fail the send.
+**Design.** `POST /api/agent/send` takes `context: [{selector, label, page, html, trimmed?}]`. Checked before anything moves (a refusal starts no chat and takes no pins), merged into a queued turn (same page and selector replaces), written as one block after the pins. One rule per attribute (`attr_value`, pinned to the client by `tests/fixtures/pick-attr-cases.json`); editable blocks are emptied; `agent_policy.clean_text` drops lone surrogates and turns U+2028/2029 into line breaks. Before any write of the batch file the task's `.gitignore` rules are appended (`host.ensure_ignored`, the existing append-only function); a failure there does not fail the send. `data-testid` and its kin keep their names of nodes, a `#/` route stays without its query, `ping` is dropped and `url(…)` in `style` loses its query.
 
 - [ ] **Step 1: The tests**
 
@@ -1508,7 +1525,23 @@ Create `tests/fixtures/pick-attr-cases.json`:
  ["class", "card cl-hl cl-msel big", "card big"],
  ["class", "cl-el-flash", null],
  ["class", "card  big", "card  big"],
- ["alt", "a?b#c", "a?b#c"]
+ ["alt", "a?b#c", "a?b#c"],
+ ["data-testid", "card.row:2", "card.row:2"],
+ ["data-test", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+ ["data-qa", "x.y", "x.y"],
+ ["data-cy", "a:b", "a:b"],
+ ["data-testid", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ""],
+ ["data-testid", "two words", ""],
+ ["data-other", "x.y", ""],
+ ["href", "#/route?token=SECRET", "#/route"],
+ ["href", "#/route", "#/route"],
+ ["href", "/app?s=SECRET#/route?t=SECRET", "/app#/route"],
+ ["href", "#pricing?x", "#pricing?x"],
+ ["ping", "/track?u=SECRET", null],
+ ["style", "background:url(/a.png?sig=SECRET) no-repeat", "background:url(/a.png) no-repeat"],
+ ["style", "background:URL( \"/a(1).png?sig=SECRET\" )", "background:URL( \"/a(1).png\" )"],
+ ["style", "mask:url('/m.svg?k=SECRET#frag'),url(#grad)", "mask:url('/m.svg'),url(#grad)"],
+ ["style", "width:2px;color:red", "width:2px;color:red"]
 ]
 ```
 
@@ -1764,6 +1797,15 @@ class Turns(Base):
         hub.send('s', 't', 'second', context=[el(1)])
         back = hub.stop_all()
         self.assertEqual([(b['text'], [x['selector'] for x in b['context']]) for b in back], [('second', ['#a1'])])
+
+    def test_update_stop_gives_back_a_queued_turn_that_has_elements_and_no_text(self):
+        hub = self.make('long')
+        self.host.pins = [pin('c-1')]
+        self.going(hub)
+        hub.store(self.host.task_dir('s', 't')).add(['c-1'])
+        hub.send('s', 't', '', context=[el(1)])
+        back = hub.stop_all()
+        self.assertEqual([(b['text'], [x['selector'] for x in b['context']]) for b in back], [('', ['#a1'])])
 
     def test_the_route_passes_the_elements_and_names_the_refusal(self):
         for c in ('bad-context', 'context-count', 'context-element', 'context-total'):
@@ -2068,11 +2110,15 @@ TOTAL_MAX = 16 * 1024                      # байтів UTF-8 компактн
 DROP_TAGS = frozenset({'script', 'style', 'template', 'noscript', 'iframe', 'object', 'embed'})
 VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'})
 #: Значення форм і стан вибору — те, що людина НАБРАЛА, а не те, як елемент виглядає; решта — службове.
-DROP_ATTRS = frozenset({'value', 'srcdoc', 'nonce', 'integrity', 'checked', 'selected'})
+DROP_ATTRS = frozenset({'value', 'srcdoc', 'nonce', 'integrity', 'checked', 'selected', 'ping'})
 _DATA = re.compile(r'(^|[\s("\'=,])data:', re.I)        # вбудований ресурс: значення цілком міняється на позначку
 #: Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`).
 URL_ATTRS = frozenset({'href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href'})
 _PLAIN = re.compile(r'[A-Za-z0-9_-]{1,32}')              # значення `data-*` лишається лише таким; інакше імʼя без значення
+#: Гачки тестів — імена вузлів, а не дані: довші й з крапкою чи двокрапкою.
+TEST_HOOKS = frozenset({'data-testid', 'data-test', 'data-qa', 'data-cy'})
+_HOOK = re.compile(r'[A-Za-z0-9_.:-]{1,64}')
+_CSS_URL = re.compile(r'''(url\(\s*)("[^"]*"|'[^']*'|[^)"'\s]*)''', re.I)
 #: Наші класи підсвітки на сторінці (дзеркало `agent_batch.CL_OWN_CLASSES`; рівність пінить тест).
 OWN_CLASSES = frozenset({'cl-hl', 'cl-msel', 'cl-el-flash'})
 _NAME = re.compile(r'[a-zA-Z][a-zA-Z0-9_:.-]*$')
@@ -2091,18 +2137,35 @@ def _text(s, cap):
     return agent_policy.clean_text(s, cap)
 
 
+def cut_url(value):
+    """Адреса без запиту й фрагмента. Лишаються фрагмент на все значення (`#pricing`) і маршрут `#/…` — без його власного запиту."""
+    if value.strip().startswith('#') and not value.strip().startswith('#/'):
+        return value
+    head, _, frag = value.partition('#')
+    head = head.split('?', 1)[0]
+    return head + '#' + frag.split('?', 1)[0] if frag.startswith('/') else head
+
+
+def _css_url(m):
+    inner = m.group(2)
+    quote = inner[:1] if inner[:1] in ('"', "'") else ''
+    return m.group(1) + quote + cut_url(inner[1:-1] if quote else inner) + quote
+
+
 def attr_value(name, value):
     """Одне правило для атрибута (те саме — `attrValue` у `app/pick-snapshot.js`; рівність пінить спільна фікстура). → значення чи `None` (атрибут геть)."""
     if not _NAME.match(name) or name in DROP_ATTRS or name.startswith('on') or re.match(r'\s*(javascript|vbscript):', value, re.I):
         return None
     if name.startswith('data-'):
-        return value if _PLAIN.fullmatch(value) else ''
+        return value if (_HOOK if name in TEST_HOOKS else _PLAIN).fullmatch(value) else ''
     if _DATA.search(value):
         return 'data:(removed)'
     if name == 'srcset':
         return re.sub(r'[?#]\S*', '', value)
     if name in URL_ATTRS:
-        return value if value.strip().startswith('#') else re.split(r'[?#]', value, maxsplit=1)[0]
+        return cut_url(value)
+    if name == 'style':
+        return _CSS_URL.sub(_css_url, value)
     if name == 'class':
         words = value.split()
         if any(w in OWN_CLASSES for w in words):
@@ -2550,15 +2613,15 @@ Replace with:
 
 - [ ] **Step 4: Green**
 
-Run the block of Step 2 again. Expected: python `tests.test_agent_context`: Ran 32, OK; node `tests/agent-context-errors.test.mjs`: pass 2, fail 0
+Run the block of Step 2 again. Expected: python `tests.test_agent_context`: Ran 33, OK; node `tests/agent-context-errors.test.mjs`: pass 2, fail 0
 
 Regression: `env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_hub tests.test_agent_routes tests.test_agent_batch` is `OK`; no older test changes.
 
-- [ ] **Step 5: Mutation rows** (47 unit)
+- [ ] **Step 5: Mutation rows** (53 unit)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
-python3 -B "$MUT/b3b-mutate.py" ctx-count-open ctx-field-cap-open ctx-escaped-grows ctx-total-open ctx-code-tags-kept ctx-handlers-kept ctx-values-kept ctx-textarea-kept ctx-hidden-kept ctx-data-kept ctx-script-url-kept ctx-line-separator-kept ctx-control-chars-kept ctx-prompt-not-quoted ctx-prompt-no-warning ctx-merge-duplicates ctx-merge-uncapped ctx-block-not-sent ctx-only-context-cancelled ctx-finished-keeps-snapshot ctx-restart-keeps-snapshot ctx-file-trusted ctx-cancel-loses-elements ctx-journal-gets-snapshot ctx-prompt-without-elements ctx-stop-loses-elements ctx-route-drops-field ctx-route-status-lost ctx-error-generic ctx-surrogate-kept ctx-editable-kept ctx-editable-false-dropped ctx-muted-never-closed ctx-url-query-kept ctx-srcset-query-kept ctx-fragment-link-cut ctx-data-attr-kept ctx-own-class-kept ctx-nested-skip ctx-service-attrs-kept ctx-stored-raw ctx-public-unclean ctx-label-newline ctx-ignore-after-write ctx-ignore-failure-breaks-send ctx-ignore-not-wired ctx-ignore-host-deaf
+python3 -B "$MUT/b3b-mutate.py" ctx-count-open ctx-field-cap-open ctx-escaped-grows ctx-total-open ctx-code-tags-kept ctx-handlers-kept ctx-values-kept ctx-textarea-kept ctx-hidden-kept ctx-data-kept ctx-script-url-kept ctx-line-separator-kept ctx-control-chars-kept ctx-prompt-not-quoted ctx-prompt-no-warning ctx-merge-duplicates ctx-merge-uncapped ctx-block-not-sent ctx-only-context-cancelled ctx-finished-keeps-snapshot ctx-restart-keeps-snapshot ctx-file-trusted ctx-cancel-loses-elements ctx-journal-gets-snapshot ctx-prompt-without-elements ctx-stop-loses-elements ctx-route-drops-field ctx-route-status-lost ctx-error-generic ctx-surrogate-kept ctx-editable-kept ctx-editable-false-dropped ctx-muted-never-closed ctx-url-query-kept ctx-srcset-query-kept ctx-fragment-link-cut ctx-data-attr-kept ctx-own-class-kept ctx-nested-skip ctx-service-attrs-kept ctx-stored-raw ctx-public-unclean ctx-label-newline ctx-ignore-after-write ctx-ignore-failure-breaks-send ctx-ignore-not-wired ctx-ignore-host-deaf ctx-test-hook-emptied ctx-route-query-kept ctx-route-dropped ctx-ping-kept ctx-style-query-kept ctx-stop-elements-only
 ```
 
 Expected: every row `killed`, `orphans: 0`.
@@ -2827,11 +2890,15 @@ export const LIMITS = Object.freeze({ elements: 5, html: 2500, selector: 300, la
 
 const DROP_TAGS = new Set(["script", "style", "template", "noscript", "iframe", "object", "embed"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-const DROP_ATTRS = new Set(["value", "srcdoc", "nonce", "integrity", "checked", "selected"]);
+const DROP_ATTRS = new Set(["value", "srcdoc", "nonce", "integrity", "checked", "selected", "ping"]);
 const DATA = /(^|[\s("'=,])data:/i;
 /** Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`). */
 const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "srcset", "xlink:href"]);
 const PLAIN = /^[A-Za-z0-9_-]{1,32}$/;                                     // значення `data-*` лишається лише таким; інакше імʼя без значення
+/** Гачки тестів — імена вузлів, а не дані: довші й з крапкою чи двокрапкою. */
+const TEST_HOOKS = new Set(["data-testid", "data-test", "data-qa", "data-cy"]);
+const HOOK = /^[A-Za-z0-9_.:-]{1,64}$/;
+const CSS_URL = /(url\(\s*)("[^"]*"|'[^']*'|[^)"'\s]*)/gi;
 const OWN_CLASSES = new Set(["cl-hl", "cl-msel", "cl-el-flash"]);          // наші класи підсвітки (дзеркало сервера)
 /** Наші шари на сторінці (той самий перелік, що `OURS` у `page-agent.js`). */
 const OUR_MARKS = ["data-deai-marks", "data-comment-layer", "data-canvas-inspector"];
@@ -2863,13 +2930,24 @@ function typed(el) {
 /** ЄДИНИЙ обхід умісту: і знімок, і назва беруть дітей лише звідси, тож сховане, службове й набране не може потрапити ні в те, ні в те. */
 const content = (el) => (skipped(el) || typed(el) ? [] : Array.from(el.childNodes || []).filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !skipped(n) && NAME.test(n.localName))));
 
+/** Адреса без запиту й фрагмента. Лишаються фрагмент на все значення (`#pricing`) і маршрут `#/…` — без його власного запиту. */
+function cutUrl(value) {
+  if (value.trim().startsWith("#") && !value.trim().startsWith("#/")) return value;
+  const at = value.indexOf("#");
+  const head = (at < 0 ? value : value.slice(0, at)).split("?")[0];
+  const frag = at < 0 ? "" : value.slice(at + 1);
+  return frag.startsWith("/") ? `${head}#${frag.split("?")[0]}` : head;
+}
+const cssUrl = (all, open, inner) => { const q = inner[0] === '"' || inner[0] === "'" ? inner[0] : ""; return `${open}${q}${cutUrl(q ? inner.slice(1, -1) : inner)}${q}`; };
+
 /** Одне правило для атрибута (те саме — `attr_value` у `agent_context.py`; рівність пінить спільна фікстура). → значення чи `null` (атрибут геть). */
 export function attrValue(name, value) {
   if (!NAME.test(name) || DROP_ATTRS.has(name) || name.startsWith("on") || /^\s*(javascript|vbscript):/i.test(value)) return null;
-  if (name.startsWith("data-")) return PLAIN.test(value) ? value : "";
+  if (name.startsWith("data-")) return (TEST_HOOKS.has(name) ? HOOK : PLAIN).test(value) ? value : "";
   if (DATA.test(value)) return "data:(removed)";
   if (name === "srcset") return value.replace(/[?#]\S*/g, "");
-  if (URL_ATTRS.has(name)) return value.trim().startsWith("#") ? value : value.split(/[?#]/)[0];
+  if (URL_ATTRS.has(name)) return cutUrl(value);
+  if (name === "style") return value.replace(CSS_URL, cssUrl);
   if (name === "class") {
     const words = value.split(/\s+/).filter(Boolean);
     if (words.some((w) => OWN_CLASSES.has(w))) return words.filter((w) => !OWN_CLASSES.has(w)).join(" ") || null;
@@ -2965,11 +3043,11 @@ Run the block of Step 2 again. Expected: node `tests/pick-snapshot.test.mjs`: pa
 
 
 
-- [ ] **Step 5: Mutation rows** (36 unit)
+- [ ] **Step 5: Mutation rows** (41 unit)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
-python3 -B "$MUT/b3b-mutate.py" pick-limit-drifts pick-sel-no-nth pick-sel-odd-id pick-sel-cuts-the-target pick-snap-code-tags pick-snap-handlers pick-snap-values pick-snap-textarea pick-snap-hidden pick-snap-own-marks pick-snap-data pick-snap-trim-unmarked pick-snap-over-cap pick-label-long pick-list-count pick-list-total pick-list-duplicates pick-store-not-persisted pick-store-sent-clears-all pick-label-second-walk pick-skipped-root-walked pick-editable-kept pick-editable-ancestors pick-editable-false-dropped pick-label-hidden-by-style pick-url-query-kept pick-data-attr-kept pick-srcset-query-kept pick-own-class-kept pick-data-case pick-service-attrs pick-label-half-emoji pick-snap-half-emoji pick-lone-surrogate pick-restore-capped pick-restore-old-wins
+python3 -B "$MUT/b3b-mutate.py" pick-limit-drifts pick-sel-no-nth pick-sel-odd-id pick-sel-cuts-the-target pick-snap-code-tags pick-snap-handlers pick-snap-values pick-snap-textarea pick-snap-hidden pick-snap-own-marks pick-snap-data pick-snap-trim-unmarked pick-snap-over-cap pick-label-long pick-list-count pick-list-total pick-list-duplicates pick-store-not-persisted pick-store-sent-clears-all pick-label-second-walk pick-skipped-root-walked pick-editable-kept pick-editable-ancestors pick-editable-false-dropped pick-label-hidden-by-style pick-url-query-kept pick-data-attr-kept pick-srcset-query-kept pick-own-class-kept pick-data-case pick-service-attrs pick-label-half-emoji pick-snap-half-emoji pick-lone-surrogate pick-restore-capped pick-restore-old-wins pick-test-hook-emptied pick-route-query-kept pick-route-dropped pick-ping-kept pick-style-query-kept
 ```
 
 Expected: every row `killed`, `orphans: 0`.
@@ -2987,7 +3065,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **What the designer gets:** A chip with the element name and ✕; the queue row and the sent message list the names.
 
-**Design.** Chips are DS item chips with the `pick` icon; the selector (and «знімок скорочено») is the tooltip. Only the composer send carries them, never a command and never the capsule. They leave after the server accepted the send; queue cancel and «Зупинити й оновити» bring them back. A refusal for too many or too large elements names how many are already queued when they are the reason.
+**Design.** Chips are DS item chips with the `pick` icon; the selector (and «знімок скорочено») is the tooltip. Only the composer send carries them, never a command and never the capsule. They leave after the server accepted the send; queue cancel and «Зупинити й оновити» bring them back. A refusal for too many or too large elements names how many are already queued when they are the reason. A refusal of the pick itself names the composer's limit, never the queue. A body over 64 KiB is measured before the request and refused by name.
 
 - [ ] **Step 1: The tests**
 
@@ -3023,11 +3101,11 @@ test("черга й відправлене повідомлення показу
   assert.match(h, /agc-ubr__t">p «&lt;1&gt;»</);
 });
 
-async function boot({ fail = null, back = null, pending = [], answer = {} } = {}) {
+async function boot({ fail = null, back = null, pending = [], answer = {}, turns = [] } = {}) {
   const sent = [];
   const client = {
     machineGet: async () => ({ state: "ready", ready: true }), machinePost: async () => ({}),
-    taskGet: async (task, p) => (p === "chats" ? { chats: [], current: "c1", way: "inside", commands: [{ name: "compact" }] } : { pending, turns: [] }),
+    taskGet: async (task, p) => (p === "chats" ? { chats: [], current: "c1", way: "inside", commands: [{ name: "compact" }] } : { pending, turns }),
     taskPost: async (task, path, body) => { sent.push([path, body]); if (path === "send" && fail) throw Object.assign(new Error("no"), { code: fail }); if (path === "queue") return { back }; return answer; },
     stream: () => () => {},
   };
@@ -3100,6 +3178,37 @@ for (const lang of ["uk", "en"]) test(`${lang}: коли елементи вже
   }
   assert.match(composerParts({ ready: true, error: "context-count", queued }).note, /3/);
 });
+
+for (const lang of ["uk", "en"]) test(`${lang}: відмова самого вибору називає межу композера, а не чергу`, async () => {
+  setLang(lang);
+  const { ctl } = await boot({ turns: [{ id: "t-0", state: "queued", reason: "slot", context: [item(9)] }] });
+  for (let i = 0; i < 6; i++) ctl.addContext(item(i));
+  const { note } = ctl.composerParts({ place: "panel" });
+  assert.ok(note.includes(t("agmErrContextCount")), note);
+  assert.ok(!note.includes(t("agmErrContextCountQueued", 1)), note);
+});
+
+for (const lang of ["uk", "en"]) test(`${lang}: тіло понад 64 КіБ — названа відмова, запит не йде, набране й чипи лишаються`, async () => {
+  setLang(lang);
+  const { ctl, contexts, sent } = await boot();
+  ctl.addContext(item(1));
+  const long = "ї".repeat(33000);
+  ctl.setText(long);
+  await ctl.act("send", {});
+  assert.deepEqual(sends(sent), []);
+  assert.ok(ctl.composerParts({ place: "panel" }).note.includes(t("agmErrTooLarge")));
+  assert.deepEqual([ctl.state.text, contexts.get("s|t1").length], [long, 1]);
+  ctl.setText("ї".repeat(20000));
+  await ctl.act("send", {});
+  assert.equal(sends(sent).length, 1, "чесне повідомлення проходить");
+});
+
+test("межа тіла та сама, що на сервері", () => {
+  const num = (src, re) => Function(`return ${re.exec(src)[1]}`)();
+  const py = readFileSync(new URL("../app/agent_routes.py", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../app/agent-mode.js", import.meta.url), "utf8");
+  assert.equal(num(js, /const BODY_MAX = ([0-9 *]+);/), num(py, /^BODY_MAX = ([0-9 *]+)$/m));
+});
 ```
 
 - [ ] **Step 2: Red** (measured with only Step 1 applied)
@@ -3108,7 +3217,7 @@ for (const lang of ["uk", "en"]) test(`${lang}: коли елементи вже
 HOME="$(mktemp -d)" node --test tests/agent-context-chips.test.mjs
 ```
 
-Expected: node `tests/agent-context-chips.test.mjs`: pass 0, fail 10
+Expected: node `tests/agent-context-chips.test.mjs`: pass 0, fail 15
 
 - [ ] **Step 3: The code**
 
@@ -3162,12 +3271,19 @@ import { createContextStore } from "./context-store.js";
 Find (exactly once):
 
 ```js
+export function createAgentMode({
+  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
   sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 ```
 
 Replace with:
 
 ```js
+/** Стеля тіла маршруту (`agent_routes.BODY_MAX`; рівність пінить тест). */
+const BODY_MAX = 64 * 1024;
+
+export function createAgentMode({
+  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
   contexts = createContextStore(), sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 ```
 
@@ -3215,7 +3331,8 @@ Replace with:
     /** Елемент, вибраний на макеті, стає чипом повідомлення; понад межу — названа відмова в примітці композера, перелік не міняється. */
     addContext(item) {
       if (!key || disposed) return;
-      st.sendError = contexts.add(key, item);
+      const refused = contexts.add(key, item);
+      st.sendError = refused && refused.replace("context-", "pick-");   // відмова самого вибору: про межу композера, черга тут ні до чого
       changed(["composer"]);
     },
     /** Текст, що повернувся з зупиненої черги («Зупинити й оновити»): лягає в поле ПЕРЕД тим, що вже набрано. */
@@ -3248,7 +3365,9 @@ Find (exactly once):
 Replace with:
 
 ```js
-          const reply = await client.taskPost(task, "send", { text, chat: st.chatId, ...(elements.length ? { context: elements } : {}) });
+          const body = { text, chat: st.chatId, ...(elements.length ? { context: elements } : {}) };
+          if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
+          const reply = await client.taskPost(task, "send", body);
           if (elements.length && !reply?.turn?.command) contexts.sent(key, elements);   // команда елементів не бере: чипи зникають, лише коли сервер не назвав хід командою
 ```
 
@@ -3302,6 +3421,21 @@ import { ico } from "./icons.js";
 Find (exactly once):
 
 ```js
+  "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
+```
+
+Replace with:
+
+```js
+  "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
+  "pick-count": "agmErrContextCount", "pick-total": "agmErrContextBig", "message-too-large": "agmErrTooLarge",
+```
+
+**Edit 97: `app/agent-views.js`**
+
+Find (exactly once):
+
+```js
 export const errorText = (code) => tr(own(ROUTE_ERRORS, code, "agmErrGeneric"));
 ```
 
@@ -3316,7 +3450,7 @@ export const errorText = (code) => {
 };
 ```
 
-**Edit 97: `app/agent-views.js`**
+**Edit 98: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3339,7 +3473,7 @@ const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">$
 export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [] } = {}) {
 ```
 
-**Edit 98: `app/agent-views.js`**
+**Edit 99: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3355,7 +3489,7 @@ Replace with:
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
 ```
 
-**Edit 99: `app/agent-views.js`**
+**Edit 100: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3369,7 +3503,7 @@ Replace with:
     : arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("") + contextRows(turn.context, "agc-q-row");
 ```
 
-**Edit 100: `app/agent-views.js`**
+**Edit 101: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3384,7 +3518,7 @@ Replace with:
       ? `<div class="agc-ub">${contextRows(row.context, "agc-ubr")}</div>` : ""}${row.pins && row.pins.length
 ```
 
-**Edit 101: `app/app.js`**
+**Edit 102: `app/app.js`**
 
 Find (exactly once):
 
@@ -3399,7 +3533,7 @@ import { createPageAgent } from './page-agent.js';
 import { createContextStore } from './context-store.js';
 ```
 
-**Edit 102: `app/app.js`**
+**Edit 103: `app/app.js`**
 
 Find (exactly once):
 
@@ -3414,7 +3548,7 @@ Replace with:
 const agmContextStore = createContextStore({ storage: (() => { try { return sessionStorage; } catch (e) { return null; } })() });   // B3b: вибрані елементи — на задачу, як чернетка
 ```
 
-**Edit 103: `app/app.js`**
+**Edit 104: `app/app.js`**
 
 Find (exactly once):
 
@@ -3429,7 +3563,7 @@ Replace with:
     contexts: agmContextStore,
 ```
 
-**Edit 104: `app/app.js`**
+**Edit 105: `app/app.js`**
 
 Find (exactly once):
 
@@ -3444,7 +3578,7 @@ Replace with:
   if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(localStorage.getItem(BACK_KEY), r?.back)); } catch (e) { const b = (Array.isArray(r?.back) ? r.back : []).find((x) => `${x.space}|${x.task}` === agm?.key); if (b?.text) agm.prefill(b.text); /* без сховища зберегти можна лише текст відкритої задачі: він іде просто в її поле, чужі не збережуть */ } }
 ```
 
-**Edit 105: `app/app.js`**
+**Edit 106: `app/app.js`**
 
 Find (exactly once):
 
@@ -3458,7 +3592,7 @@ Replace with:
   if (spaceId) agmDraftStore.drop(`${spaceId}|${id}`); if (spaceId) agmContextStore.drop(`${spaceId}|${id}`);   // чернетка видаленої задачі не оживає, коли її повертають з кошика (після скидання стану: `agmDrop` міг її щойно зберегти)
 ```
 
-**Edit 106: `app/i18n.js`**
+**Edit 107: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -3472,11 +3606,12 @@ Replace with:
   agmContextRemove: 'Прибрати елемент',
   agmContextTrimmed: 'знімок скорочено',
   agmErrContextCount: 'Забагато елементів: не більше 5',
+  agmErrTooLarge: 'Повідомлення завелике. Скоротіть текст',
   agmErrContextCountQueued: (n) => `Забагато елементів: не більше 5, а в черзі вже ${n}`,
   agmErrContextBigQueued: (n) => `Разом із тими, що в черзі (${n}), елементи завеликі. Приберіть один із вибраних`,
 ```
 
-**Edit 107: `app/i18n.js`**
+**Edit 108: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -3490,21 +3625,22 @@ Replace with:
   agmContextRemove: 'Remove the element',
   agmContextTrimmed: 'snapshot shortened',
   agmErrContextCount: 'Too many elements: 5 at most',
+  agmErrTooLarge: 'The message is too large. Shorten the text',
   agmErrContextCountQueued: (n) => `Too many elements: 5 at most, and ${n} already queued`,
   agmErrContextBigQueued: (n) => `Too large together with the queued elements (${n}). Remove one of the picked ones`,
 ```
 
 - [ ] **Step 4: Green**
 
-Run the block of Step 2 again. Expected: node `tests/agent-context-chips.test.mjs`: pass 10, fail 0
+Run the block of Step 2 again. Expected: node `tests/agent-context-chips.test.mjs`: pass 15, fail 0
 
 Regression: `HOME="$(mktemp -d)" node --test tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs` is `# fail 0`.
 
-- [ ] **Step 5: Mutation rows** (17 unit)
+- [ ] **Step 5: Mutation rows** (21 unit)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
-python3 -B "$MUT/b3b-mutate.py" chip-no-selector-tip chip-trim-unsaid chip-not-painted chip-queue-silent chip-message-silent chip-model-drops-context chip-not-sent chip-stays-after-accept chip-leaves-before-accept chip-goes-with-cap chip-goes-with-command chip-remove-dead chip-cancel-loses chip-task-delete-keeps chip-update-stop-loses chip-lost-on-command-answer chip-refusal-hides-queued
+python3 -B "$MUT/b3b-mutate.py" chip-no-selector-tip chip-trim-unsaid chip-not-painted chip-queue-silent chip-message-silent chip-model-drops-context chip-not-sent chip-stays-after-accept chip-leaves-before-accept chip-goes-with-cap chip-goes-with-command chip-remove-dead chip-cancel-loses chip-task-delete-keeps chip-update-stop-loses chip-lost-on-command-answer chip-refusal-hides-queued chip-pick-refusal-blames-queue chip-too-large-sent chip-too-large-unnamed chip-body-cap-drifts
 ```
 
 Expected: every row `killed`, `orphans: 0`.
@@ -3677,7 +3813,7 @@ Expected: node `tests/composer-pick.test.mjs`: pass 0, fail 1
 
 - [ ] **Step 3: The code**
 
-**Edit 108: `app/agent-mode.js`**
+**Edit 109: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3691,7 +3827,7 @@ Replace with:
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
 ```
 
-**Edit 109: `app/agent-mode.js`**
+**Edit 110: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3705,7 +3841,7 @@ Replace with:
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
 ```
 
-**Edit 110: `app/agent-views.js`**
+**Edit 111: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3719,7 +3855,7 @@ Replace with:
 export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null } = {}) {
 ```
 
-**Edit 111: `app/agent-views.js`**
+**Edit 112: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3734,7 +3870,7 @@ Replace with:
     right: menus + stop + send, field, text };
 ```
 
-**Edit 112: `app/app.js`**
+**Edit 113: `app/app.js`**
 
 Find (exactly once):
 
@@ -3750,7 +3886,7 @@ import { createComposerPick, pickBlocked } from './composer-pick.js';
 import { contextItem } from './pick-snapshot.js';
 ```
 
-**Edit 113: `app/app.js`**
+**Edit 114: `app/app.js`**
 
 Find (exactly once):
 
@@ -3765,7 +3901,7 @@ let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 let composerPick = null;   // B3b: вибір елемента кнопкою композера (створюється нижче; до того перемальовки його просто не бачать)
 ```
 
-**Edit 114: `app/app.js`**
+**Edit 115: `app/app.js`**
 
 Find (exactly once):
 
@@ -3779,7 +3915,7 @@ Replace with:
 const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk && !pageAgent?.picking && !composerPick?.active;
 ```
 
-**Edit 115: `app/app.js`**
+**Edit 116: `app/app.js`**
 
 Find (exactly once):
 
@@ -3794,7 +3930,7 @@ Replace with:
   composerPick?.sync();                                   // B3b: інший приціл, інструмент модуля, «Огляд»/«Флоу», «Задачі», чистий перегляд, зниклий композер — вибір знімається
 ```
 
-**Edit 116: `app/app.js`**
+**Edit 117: `app/app.js`**
 
 Find (exactly once):
 
@@ -3809,7 +3945,7 @@ Replace with:
   if (!agm.hostWanted()) { agentHost.replaceChildren(); composerEl.replaceChildren(); composerEl.remove(); agmComposing = false; if (islandCmpOpen && !outWay()) { islandCmpOpen = false; paintIslandTop(); } return; }   // «Зовні»: картка над острівцем лишається
 ```
 
-**Edit 117: `app/app.js`**
+**Edit 118: `app/app.js`**
 
 Find (exactly once):
 
@@ -3826,7 +3962,7 @@ Replace with:
   if (!parts) composerPick?.cancel();          // композер ховається: вибирати нема куди
 ```
 
-**Edit 118: `app/app.js`**
+**Edit 119: `app/app.js`**
 
 Find (exactly once):
 
@@ -3862,7 +3998,7 @@ composerPick = createComposerPick({
 /** Клавіатурний фокус переживає перемальовку (C-I4): перед нею запамʼятовуємо, ЩО саме було у фокусі (сегмент, меню, кнопка картки), після неї — повертаємо його на такий самий новий вузол. Поле композера має власне збереження виділення. */
 ```
 
-**Edit 119: `app/app.js`**
+**Edit 120: `app/app.js`**
 
 Find (exactly once):
 
@@ -3877,7 +4013,7 @@ Replace with:
   if (el.dataset.agmAct === 'pick') { composerPick?.toggle(); return; }
 ```
 
-**Edit 120: `app/app.js`**
+**Edit 121: `app/app.js`**
 
 Find (exactly once):
 
@@ -3892,7 +4028,7 @@ Replace with:
   if (ev.key === 'Escape' && composerPick?.active) { ev.preventDefault(); ev.stopImmediatePropagation(); composerPick.cancel({ refocus: true }); }
 ```
 
-**Edit 121: `app/app.js`**
+**Edit 122: `app/app.js`**
 
 Find (exactly once):
 
@@ -3907,7 +4043,7 @@ Replace with:
   if (on) composerPick?.cancel();              // композер зникає без перемальовки острівця
 ```
 
-**Edit 122: `app/app.js`**
+**Edit 123: `app/app.js`**
 
 Find (exactly once):
 
@@ -3922,7 +4058,7 @@ frame.addEventListener('load', () => { if (modOpen) pageAttach(); else pageDetac
 frame.addEventListener('load', () => { composerPick?.cancel(); if (agm) agmPaintComposer(); });   // документ замінили: вибирати нема на чому; кнопка — за новим
 ```
 
-**Edit 123: `app/app.js`**
+**Edit 124: `app/app.js`**
 
 Find (exactly once):
 
@@ -3990,7 +4126,7 @@ export function createComposerPick({ getDoc, makeAgent, onPicked, onChange, befo
 }
 ```
 
-**Edit 124: `app/i18n.js`**
+**Edit 125: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -4005,7 +4141,7 @@ Replace with:
   agmPick: 'Вибрати елемент на макеті',
 ```
 
-**Edit 125: `app/i18n.js`**
+**Edit 126: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -4020,7 +4156,7 @@ Replace with:
   agmPick: 'Pick an element on the mockup',
 ```
 
-**Edit 126: `app/page-agent.js`**
+**Edit 127: `app/page-agent.js`**
 
 Find (exactly once):
 
@@ -4038,7 +4174,7 @@ Replace with:
 .pk.own{border:0;outline:2px solid #FBBC55;outline-offset:2px;background:transparent}
 ```
 
-**Edit 127: `app/page-agent.js`**
+**Edit 128: `app/page-agent.js`**
 
 Find (exactly once):
 
@@ -4053,7 +4189,7 @@ Replace with:
   function startPick(own = false) {
 ```
 
-**Edit 128: `app/page-agent.js`**
+**Edit 129: `app/page-agent.js`**
 
 Find (exactly once):
 
@@ -4071,7 +4207,7 @@ Replace with:
       const cap = doc.createElement("span"); if (!own) pk.appendChild(cap);
 ```
 
-**Edit 129: `app/page-agent.js`**
+**Edit 130: `app/page-agent.js`**
 
 Find (exactly once):
 
@@ -4085,7 +4221,7 @@ Replace with:
         finishPick(el ? (own ? el : describe(el)) : null);
 ```
 
-**Edit 130: `app/page-agent.js`**
+**Edit 131: `app/page-agent.js`**
 
 Find (exactly once):
 
@@ -4145,7 +4281,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **What the designer gets:** Proof in a browser of the arrow, the outline, the chip, Esc, the aims and the reload.
 
-**Design.** Ports 50500 to 50900, one per test; the fake `claude` with a log.
+**Design.** Ports 50500 to 50900, 51100 and 51200, one per test; the fake `claude` with a log. Tests 6 and 7 cover what only a browser shows: the focus after Esc and a pick left behind by clean view or «Задачі». The close of the pick on those two screens is reached by more than one path (the island repaint too), so the live row of test 7 breaks the removal of the cover itself; the single lines have unit rows.
 
 - [ ] **Step 1: The tests**
 
@@ -4159,6 +4295,8 @@ Create `tests/live/agent-pick.test.mjs`:
  *   3 `C` під час вибору: вибір знято, увімкнено приціл коментаря; кнопка вибору знімає приціл
  *   4 чип переживає переїзд в панель і перезавантаження; ✕ його прибирає
  *   5 «Огляд» знімає вибір і вимикає кнопку
+ *   6 композер над острівцем: Esc під час вибору вертає фокус на кнопку, другий Esc закриває секцію
+ *   7 чистий перегляд і «Задачі» посеред вибору: покриття не лишається, чипа нема
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -4175,6 +4313,8 @@ const ESC_PORT_BASE = 50600;
 const AIM_PORT_BASE = 50700;
 const KEEP_PORT_BASE = 50800;
 const MODE_PORT_BASE = 50900;
+const FOCUS_PORT_BASE = 51100;
+const AWAY_PORT_BASE = 51200;
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
@@ -4302,6 +4442,43 @@ test("5: «Огляд» знімає вибір, і вибирати там не
   assert.equal(await page.locator(PICK).getAttribute("aria-pressed"), "false");
 });
 
+test("6: Esc під час вибору вертає фокус на кнопку, і другий Esc закриває композер над острівцем", async (t) => {
+  const a = claude("handshake");
+  const { page } = await boot(t, FOCUS_PORT_BASE, a);
+  await openInside(page);
+  await page.locator('[data-agm-act="place"][data-place="island"]').click();
+  await page.waitForSelector("#hud .ds-island__top .ds-reply__ta");
+  await page.locator(PICK).click();
+  await COVER(page).waitFor({ timeout: 10000 });
+  await page.keyboard.press("Escape");                       // фокус не чіпаємо: він у макеті
+  await COVER(page).waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.matches('[data-agm-act="pick"]'), null, { timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#hud .ds-island__top .ds-reply__ta", { state: "detached", timeout: 5000 });
+});
+
+test("7: чистий перегляд і «Задачі» посеред вибору не лишають ні покриття, ні чипа", async (t) => {
+  const a = claude("handshake");
+  const { page } = await boot(t, AWAY_PORT_BASE, a);
+  await openInside(page);
+  await page.locator(PICK).click();
+  await COVER(page).waitFor({ timeout: 10000 });
+  await page.keyboard.press("ControlOrMeta+Shift+Backslash");
+  await page.waitForFunction(() => document.documentElement.classList.contains("cv-clean"));
+  await COVER(page).waitFor({ state: "detached" });
+  await page.locator("#cv-unclean").click();
+  await openInside(page);
+  await page.locator(PICK).click();
+  await COVER(page).waitFor({ timeout: 10000 });
+  await page.click('#tabs [data-act="home"]');
+  await page.click('#tasks-home .th-card[data-id="t1"]');
+  await openInside(page);
+  assert.equal(await COVER(page).count(), 0);
+  assert.equal(await page.locator(PICK).getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator(CHIP).count(), 0);
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();
 ```
 
@@ -4314,7 +4491,7 @@ node --check tests/live/agent-pick.test.mjs
 
 Expected: node `tests/live-ports.test.mjs`: pass 2, fail 0; node --check rc=0
 
-- [ ] **Step 3: Mutation rows** (0 unit, 6 live)
+- [ ] **Step 3: Mutation rows** (0 unit, 8 live)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
@@ -4324,6 +4501,8 @@ python3 -B "$MUT/b3b-mutate.py" lv-pick-outline-blue      # live, one at a time
 python3 -B "$MUT/b3b-mutate.py" lv-pick-c-ignored      # live, one at a time
 python3 -B "$MUT/b3b-mutate.py" lv-pick-mode-keeps      # live, one at a time
 python3 -B "$MUT/b3b-mutate.py" lv-pick-chip-lost-on-reload      # live, one at a time
+python3 -B "$MUT/b3b-mutate.py" lv-pick-esc-loses-focus      # live, one at a time
+python3 -B "$MUT/b3b-mutate.py" lv-pick-cover-left-behind      # live, one at a time
 ```
 
 Expected: every row `killed`, `orphans: 0`.
@@ -4666,7 +4845,7 @@ Expected: node `tests/release-044.test.mjs tests/whats-new-data.test.mjs`: pass 
 
 - [ ] **Step 3: The code**
 
-**Edit 131: `CHANGELOG.md`**
+**Edit 132: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -4687,7 +4866,7 @@ the right panel, watch the agent work, answer its questions and see, pin by pin,
 card. Deai runs your own `claude`, installs nothing and never touches your Claude login.
 ```
 
-**Edit 132: `CHANGELOG.md`**
+**Edit 133: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -4703,7 +4882,7 @@ Replace with:
   in your own window). A status line «Чат · Відкриті · В роботі · Готові» sits under the head; «Відкриті», «В роботі» and «Готові» are today's cards, filtered by state.
 ```
 
-**Edit 133: `CHANGELOG.md`**
+**Edit 134: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -4718,7 +4897,7 @@ Replace with:
   The batch is a file in the task folder; Deai adds it to the task's `.gitignore` before it writes it.
 ```
 
-**Edit 134: `CHANGELOG.md`**
+**Edit 135: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -4749,7 +4928,7 @@ Replace with:
   Any other text that starts with «/» goes to the agent behind a line that marks it as your message, so that it is not taken for a command.
 ```
 
-**Edit 135: `CHANGELOG.md`**
+**Edit 136: `CHANGELOG.md`**
 
 Find (exactly once):
 
@@ -4764,7 +4943,7 @@ Replace with:
   picked for it; a «/» command that was still waiting is dropped). An update that cannot be
 ```
 
-**Edit 136: `README.md`**
+**Edit 137: `README.md`**
 
 Find (exactly once):
 
@@ -4778,7 +4957,7 @@ Replace with:
 **Beta.** Version 0.44.0 (21.12.2026), pre-1.0, [FSL-1.1-MIT](#license). Expect rough edges; the «Баг / ідея»
 ```
 
-**Edit 137: `app/whats-new.json`**
+**Edit 138: `app/whats-new.json`**
 
 Find (exactly once):
 
@@ -4917,7 +5096,7 @@ Replace with:
 }
 ```
 
-**Edit 138: `package.json`**
+**Edit 139: `package.json`**
 
 Find (exactly once):
 
@@ -4957,7 +5136,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 1. Node: every `tests/*.test.mjs`, then the commenter suite. `# fail 0`.
 2. Python: `tests/test_*.py` in two sorted halves, then `bin` and `app` suites. Compare failures BY NAME with a clean export of `main`; no new name.
-3. Mutation tables: this one (`unit`, then the 8 live rows one at a time) and the older ones as in Appendix B.
+3. Mutation tables: this one (`unit`, then the 10 live rows one at a time) and the older ones as in Appendix B.
 4. Live: every `tests/live/*.test.mjs`, ONE file at a time, names of failures against the controller's list of known failing names; a new name is re-run alone on this tree and on a clean export before it is judged.
 5. Hygiene: `tests/test_no_internal_addresses.py`; the controller's pre-push scan of new blobs and messages; identities: `git log --format='%an <%ae> | %cn <%ce>' origin/main..HEAD | sort -u` prints only the noreply identity.
 6. Fresh install and update from 0.43.1. Export both with `git archive`, make an empty `HOME` and `DEAI_HOME`, start each with `PORT=<free port, not 8765, 4317 or 8795> DC_NO_OVERVIEW=1 DEAI_AGENT_RUNTIME_FAKE=no-claude python3 -B app/serve.py`, stop it by its PID. (a) 0.44.0 on an empty `DEAI_HOME` starts and creates a space. (b) 0.43.1 creates a space and a task with a pin; 0.44.0 on the same `DEAI_HOME` shows both unchanged. It migrates nothing; it ADDS `agent.json`, `agent/` (chats and journals), `logs/agent-*.log`, the keys `way`, `hooks`, `skills` of a space in `spaces.json`, and `.dc-agent-batch.json` in a task, whose `.gitignore` gets its rules before that file is written. (c) 0.43.1 again on that home: the space and the pins open; the new files are ignored, and `git status` in the task does not list the batch file.
@@ -5011,7 +5190,8 @@ These need the real `claude`, a real window or a person's eye. They replace the 
 6. Picked elements are not used for the chat's title; a command is not either. Recommendation: keep.
 7. A link whose whole value is a fragment stays as written, also when the fragment carries a token (`#access_token=…`); a user name inside an address stays too. Recommendation: accept for 0.44 (a mockup, the designer's own agent).
 8. The contract script does not check the permission-tool formats or SIGINT (spec A9 names them): hand items 4, 5 and 7 do. Recommendation: extend the script when the permission bridge next changes.
-9. The behaviour of the real CLI for commands is taken from the documentation; hand items 1 and 3 are its proof. What it does with a list of blocks that starts with «/» is unknown: Deai assumes the worst, and the script records the answer.
+9. With two windows of the canvas, the elements of a turn stopped by «Зупинити й оновити» return to the window that pressed the button. Recommendation: accept; the text returns there too.
+10. The behaviour of the real CLI for commands is taken from the documentation; hand items 1 and 3 are its proof. What it does with a list of blocks that starts with «/» is unknown: Deai assumes the worst, and the script records the answer.
 
 ## Self-review
 
@@ -5029,7 +5209,7 @@ These need the real `claude`, a real window or a person's eye. They replace the 
 
 ## Appendix A: The mutation script (outside the repo: `$MUT/b3b-mutate.py`)
 
-Run from the root of the tree with the plan applied: `--anchors` (no tests), `unit`, or row names. 169 rows, 8 of them live (`lv-…`), one at a time.
+Run from the root of the tree with the plan applied: `--anchors` (no tests), `unit`, or row names. 187 rows, 10 of them live (`lv-…`), one at a time.
 
 ````python
 """Мутаційний прогін плану B3b (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B3b). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -5063,7 +5243,7 @@ _ROWS = [
     ('cmd-takes-the-batch', 'app/agent_batch.py', 'if command is None:\n                pins, d', 'if True:\n                pins, d', P('test_agent_command')),
     ('cmd-merges-into-ordinary', 'app/agent_batch.py', "if command is not None or (q is not None and q.get('command')):", "if q is not None and q.get('command'):", P('test_agent_command')),
     ('cmd-ordinary-merges-into-command', 'app/agent_batch.py', "if command is not None or (q is not None and q.get('command')):", 'if command is not None:', P('test_agent_command')),
-    ('cmd-prefixed-by-prompt', 'app/agent_hub.py', "if turn.get('command'):\n            return turn['text']\n", "if False:\n            return turn['text']\n", P('test_agent_command')),
+    ('cmd-prefixed-by-prompt', 'app/agent_hub.py', "if turn.get('command') and agent_events.command_of(turn['text']) == turn['command']:", 'if False:', P('test_agent_command')),
     ('cmd-empty-send-merges', 'app/agent_hub.py', ["any(t['state'] == 'queued' and not t.get('command') for t in snap['turns'])", "any(t['state'] == 'queued' and t['id'] not in sealed and not t.get('command') for t in snap['turns'])"],
      ["any(t['state'] == 'queued' for t in snap['turns'])", "any(t['state'] == 'queued' and t['id'] not in sealed for t in snap['turns'])"], P('test_agent_command')),
     ('cmd-names-the-chat', 'app/agent_hub.py', "if not turn.get('command') and not (self.index.get(e.id)", 'if not (self.index.get(e.id)', P('test_agent_command')),
@@ -5089,6 +5269,7 @@ _ROWS = [
     ('cmd-stop-takes-one-turn', 'app/agent_hub.py', '                    taken.insert(0, got)                  # знімаються від найновішого, а вертаються в тому порядку, як писались\n', '                    taken.insert(0, got)\n                    break\n', P('test_agent_command')),
     ('cmd-stop-order-reversed', 'app/agent_hub.py', 'taken.insert(0, got)', 'taken.append(got)', P('test_agent_command')),
     ('cmd-stop-unbounded', 'app/agent_hub.py', 'for _ in range(agent_batch.TURNS_KEPT):', 'for _ in iter(int, 1):', P('test_agent_command')),
+    ('cmd-stored-mark-trusted', 'app/agent_hub.py', " and agent_events.command_of(turn['text']) == turn['command']:", ':', P('test_agent_command')),
     # ---- Task 2: the elements on the server
     ('ctx-count-open', 'app/agent_context.py', ["    if len(raw) > MAX_ELEMENTS:\n        raise ContextError('context-count')\n    return check", "    if len(items) > MAX_ELEMENTS:\n"], ['    return check', '    if False:\n'], P('test_agent_context')),
     ('ctx-field-cap-open', 'app/agent_context.py', 'if len(html) > HTML_MAX or len(sel)', 'if len(sel)', P('test_agent_context')),
@@ -5123,10 +5304,10 @@ _ROWS = [
     ('ctx-editable-kept', 'app/agent_context.py', "('contenteditable' in d and (d['contenteditable'] or '').lower() != 'false')", 'False', P('test_agent_context')),
     ('ctx-editable-false-dropped', 'app/agent_context.py', " and (d['contenteditable'] or '').lower() != 'false')", ')', P('test_agent_context')),
     ('ctx-muted-never-closed', 'app/agent_context.py', "            self.out.append(f'</{self.muted}>')\n", '            pass\n', P('test_agent_context')),
-    ('ctx-url-query-kept', 'app/agent_context.py', "return value if value.strip().startswith('#') else re.split(r'[?#]', value, maxsplit=1)[0]", 'return value', P('test_agent_context')),
+    ('ctx-url-query-kept', 'app/agent_context.py', '        return cut_url(value)\n', '        return value\n', P('test_agent_context')),
     ('ctx-srcset-query-kept', 'app/agent_context.py', "return re.sub(r'[?#]\\S*', '', value)", 'return value', P('test_agent_context')),
-    ('ctx-fragment-link-cut', 'app/agent_context.py', "value if value.strip().startswith('#') else ", '', P('test_agent_context')),
-    ('ctx-data-attr-kept', 'app/agent_context.py', "return value if _PLAIN.fullmatch(value) else ''", 'return value', P('test_agent_context')),
+    ('ctx-fragment-link-cut', 'app/agent_context.py', "if value.strip().startswith('#') and not value.strip().startswith('#/'):", 'if False:', P('test_agent_context')),
+    ('ctx-data-attr-kept', 'app/agent_context.py', "return value if (_HOOK if name in TEST_HOOKS else _PLAIN).fullmatch(value) else ''", 'return value', P('test_agent_context')),
     ('ctx-own-class-kept', 'app/agent_context.py', 'if any(w in OWN_CLASSES for w in words):', 'if False:', P('test_agent_context')),
     ('ctx-nested-skip', 'app/agent_context.py', '                self.skip.append(tag)\n            return\n        d = dict', '                pass\n            return\n        d = dict', P('test_agent_context')),
     ('ctx-service-attrs-kept', 'app/agent_context.py', "'value', 'srcdoc', 'nonce', 'integrity', 'checked', 'selected'", "'value', 'checked', 'selected'", P('test_agent_context')),
@@ -5137,6 +5318,12 @@ _ROWS = [
     ('ctx-ignore-failure-breaks-send', 'app/agent_batch.py', '            except Exception:  # noqa: BLE001 — `.gitignore`', '            except ZeroDivisionError:  # noqa: BLE001 — `.gitignore`', P('test_agent_context')),
     ('ctx-ignore-not-wired', 'app/serve.py', 'ignore=ensure_task_gitignore, ', '', P('test_agent_context')),
     ('ctx-ignore-host-deaf', 'app/agent_host.py', '        self._ignore(task_dir)\n', '        pass\n', P('test_agent_context')),
+    ('ctx-test-hook-emptied', 'app/agent_context.py', '(_HOOK if name in TEST_HOOKS else _PLAIN)', '_PLAIN', P('test_agent_context')),
+    ('ctx-route-query-kept', 'app/agent_context.py', "head + '#' + frag.split('?', 1)[0] if", "head + '#' + frag if", P('test_agent_context')),
+    ('ctx-route-dropped', 'app/agent_context.py', "if frag.startswith('/') else head", 'if False else head', P('test_agent_context')),
+    ('ctx-ping-kept', 'app/agent_context.py', ", 'checked', 'selected', 'ping'", ", 'checked', 'selected'", P('test_agent_context')),
+    ('ctx-style-query-kept', 'app/agent_context.py', '        return _CSS_URL.sub(_css_url, value)\n', '        return value\n', P('test_agent_context')),
+    ('ctx-stop-elements-only', 'app/agent_hub.py', 'if text or context:', 'if text:', P('test_agent_context')),
     # ---- Task 3: selector, snapshot and the store of picked elements
     ('pick-limit-drifts', 'app/pick-snapshot.js', 'elements: 5, html: 2500', 'elements: 6, html: 2500', U('pick-snapshot')),
     ('pick-sel-no-nth', 'app/pick-snapshot.js', 'same.length > 1 ?', 'false ?', U('pick-snapshot')),
@@ -5163,8 +5350,8 @@ _ROWS = [
     ('pick-editable-ancestors', 'app/pick-snapshot.js', 'for (let n = el; n && n.nodeType === 1; n = n.parentElement) {\n    if (n.localName', 'for (let n = el; n && n.nodeType === 1; n = null) {\n    if (n.localName', U('pick-snapshot')),
     ('pick-editable-false-dropped', 'app/pick-snapshot.js', 'return String(own).toLowerCase() !== "false";', 'return true;', U('pick-snapshot')),
     ('pick-label-hidden-by-style', 'app/pick-snapshot.js', 'shown(n) ? wordsOf(n) : ""', 'wordsOf(n)', U('pick-snapshot')),
-    ('pick-url-query-kept', 'app/pick-snapshot.js', 'return value.trim().startsWith("#") ? value : value.split(/[?#]/)[0];', 'return value;', U('pick-snapshot')),
-    ('pick-data-attr-kept', 'app/pick-snapshot.js', 'return PLAIN.test(value) ? value : "";', 'return value;', U('pick-snapshot')),
+    ('pick-url-query-kept', 'app/pick-snapshot.js', 'if (URL_ATTRS.has(name)) return cutUrl(value);', 'if (URL_ATTRS.has(name)) return value;', U('pick-snapshot')),
+    ('pick-data-attr-kept', 'app/pick-snapshot.js', 'return (TEST_HOOKS.has(name) ? HOOK : PLAIN).test(value) ? value : "";', 'return value;', U('pick-snapshot')),
     ('pick-srcset-query-kept', 'app/pick-snapshot.js', 'return value.replace(/[?#]\\S*/g, "");', 'return value;', U('pick-snapshot')),
     ('pick-own-class-kept', 'app/pick-snapshot.js', 'if (words.some((w) => OWN_CLASSES.has(w)))', 'if (false)', U('pick-snapshot')),
     ('pick-data-case', 'app/pick-snapshot.js', 'const DATA = /(^|[\\s("\'=,])data:/i;', 'const DATA = /(^|[\\s("\'=,])data:/;', U('pick-snapshot')),
@@ -5174,6 +5361,11 @@ _ROWS = [
     ('pick-lone-surrogate', 'app/pick-snapshot.js', '\\p{Cc}\\p{Cf}\\p{Cs}', '\\p{Cc}\\p{Cf}', U('pick-snapshot')),
     ('pick-restore-capped', 'app/context-store.js', 'set(key, [...back, ...now]);', 'set(key, [...back, ...now].slice(-5));', U('pick-snapshot')),
     ('pick-restore-old-wins', 'app/context-store.js', ' && !now.some((y) => y.page === x.page && y.selector === x.selector)', '', U('pick-snapshot')),
+    ('pick-test-hook-emptied', 'app/pick-snapshot.js', '(TEST_HOOKS.has(name) ? HOOK : PLAIN)', 'PLAIN', U('pick-snapshot')),
+    ('pick-route-query-kept', 'app/pick-snapshot.js', '`${head}#${frag.split("?")[0]}`', '`${head}#${frag}`', U('pick-snapshot')),
+    ('pick-route-dropped', 'app/pick-snapshot.js', 'return frag.startsWith("/") ?', 'return false ?', U('pick-snapshot')),
+    ('pick-ping-kept', 'app/pick-snapshot.js', '"checked", "selected", "ping"', '"checked", "selected"', U('pick-snapshot')),
+    ('pick-style-query-kept', 'app/pick-snapshot.js', 'if (name === "style") return value.replace(CSS_URL, cssUrl);', '', U('pick-snapshot')),
     # ---- Task 4: chips and the send
     ('chip-no-selector-tip', 'app/agent-views.js', 'attrs: `data-tip="${esc(x.trimmed ?', 'attrs: `data-x="${esc(x.trimmed ?', U('agent-context-chips')),
     ('chip-trim-unsaid', 'app/agent-views.js', 'x.trimmed ? `${x.selector} · ${tr("agmContextTrimmed")}` : x.selector', 'x.selector', U('agent-context-chips')),
@@ -5192,6 +5384,10 @@ _ROWS = [
     ('chip-update-stop-loses', 'app/app.js', 'agmContextStore.restore(`${b.space}|${b.task}`, b.context);', ';', U('agent-context-chips')),
     ('chip-lost-on-command-answer', 'app/agent-mode.js', ' && !reply?.turn?.command', '', U('agent-context-chips')),
     ('chip-refusal-hides-queued', 'app/agent-views.js', 'if (held && Object.hasOwn(QUEUED_ERRORS, error))', 'if (false)', U('agent-context-chips')),
+    ('chip-pick-refusal-blames-queue', 'app/agent-mode.js', 'st.sendError = refused && refused.replace("context-", "pick-");', 'st.sendError = refused;', U('agent-context-chips')),
+    ('chip-too-large-sent', 'app/agent-mode.js', 'if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX)', 'if (false)', U('agent-context-chips')),
+    ('chip-too-large-unnamed', 'app/agent-views.js', '"message-too-large": "agmErrTooLarge",', '', U('agent-context-chips')),
+    ('chip-body-cap-drifts', 'app/agent-mode.js', 'const BODY_MAX = 64 * 1024;', 'const BODY_MAX = 65 * 1024;', U('agent-context-chips')),
     # ---- Task 5: the pick button and its interlocks
     ('cp-overview-allowed', 'app/composer-pick.js', '!layout || home', 'home', U('composer-pick')),
     ('cp-tool-allowed', 'app/composer-pick.js', ' || module || !visible', ' || !visible', U('composer-pick')),
@@ -5226,13 +5422,15 @@ _ROWS = [
     ('rel-news-internal-name', 'app/whats-new.json', '"/compact стискає розмову, /context показує, скільки зайнято. Пачка пінів лишається."', '"/autocompact стискає."', U('release-044')),
     # ---- live (Chromium), one at a time at the gate
     ('lv-cmd-hint-lost', 'app/agent_hub.py', "said['command'] = agent_events.COMMAND_HINTS.get(turn['command'], '')", 'pass', L('agent-command', '3: поки команда йде')),
-    ('lv-cmd-skills-first', 'app/agent_hub.py', "if turn.get('command'):\n            return turn['text']\n", "if False:\n            return turn['text']\n", L('agent-command', '2: у просторі з увімкненими навичками')),
+    ('lv-cmd-skills-first', 'app/agent_hub.py', "if turn.get('command') and agent_events.command_of(turn['text']) == turn['command']:", 'if False:', L('agent-command', '2: у просторі з увімкненими навичками')),
     ('lv-pick-describes', 'app/page-agent.js', '(own ? el : describe(el))', 'describe(el)', L('agent-pick', '1: вибір дає чип')),
     ('lv-pick-crosshair', 'app/page-agent.js', '.cv.own{cursor:default}', '.cv.own{}', L('agent-pick', '1: вибір дає чип')),
     ('lv-pick-outline-blue', 'app/page-agent.js', 'outline:2px solid #FBBC55;', 'outline:2px solid #3D8BFF;', L('agent-pick', '1: вибір дає чип')),
     ('lv-pick-c-ignored', 'app/app.js', '  rival: () => cmtAim || !!aimReqShown() || !!inspectorApi()?.on,', '  rival: () => false,', L('agent-pick', '3: один приціл')),
     ('lv-pick-mode-keeps', 'app/app.js', "pickBlocked({ layout: mode3() === 'layout',", 'pickBlocked({ layout: true,', L('agent-pick', '5: «Огляд»')),
     ('lv-pick-chip-lost-on-reload', 'app/app.js', 'const agmContextStore = createContextStore({ storage: (() => { try { return sessionStorage; }', 'const agmContextStore = createContextStore({ storage: (() => { try { return null; }', L('agent-pick', '4: чип переживає')),
+    ('lv-pick-esc-loses-focus', 'app/composer-pick.js', '    if (!el) onCancelled();', '    if (false) onCancelled();', L('agent-pick', '6: Esc під час вибору')),
+    ('lv-pick-cover-left-behind', 'app/composer-pick.js', '    end(r.agent);\n', '', L('agent-pick', '7: чистий перегляд')),
 ]
 
 MUTATIONS = {n: (f, o, nw, c) for n, f, o, nw, c in _ROWS}
@@ -5350,8 +5548,8 @@ if __name__ == '__main__':
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
-python3 -B "$MUT/b3b-mutate.py" --anchors      # rows: 169, bad anchors: 0
-python3 -B "$MUT/b3b-mutate.py" unit           # 161 rows, all killed, orphans: 0
+python3 -B "$MUT/b3b-mutate.py" --anchors      # rows: 187, bad anchors: 0
+python3 -B "$MUT/b3b-mutate.py" unit           # 177 rows, all killed, orphans: 0
 ```
 
 Anchor-check every older table on the applied tree (A1, A2, A3, A4, A5, B1, B2a, B2b, B3a, the aim fix, LT-1, the two fix tables). Rows that lose their anchor BECAUSE OF THIS PLAN are the eleven below; each was repointed and the repointed row was run and is `killed`. A2, B2a and B3a already had bad anchors on the reference tree (3, 11 and 2 rows): those are listed by the earlier plans.
