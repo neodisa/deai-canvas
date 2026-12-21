@@ -1587,7 +1587,8 @@ function adoptHookState(sid, data) {
 function paintIslandCards() {
   const inside = !!agm && !homeOpen && agmAllowed() && agm.way() === 'inside';
   const scope = inside ? scopeOf({ task: currentTaskId, chat: agm.state.chatId }) : '';
-  if (scope !== islCardsScope) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
+  const scopeChanged = scope !== islCardsScope;   // F-5: форма й фокус старих карток в нові не переходять (id `r1` є в кожному чаті)
+  if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
   const chatVisible = agentOpen && agm?.tab() === 'chat';
   islCardsSeenChat = chatVisible;   // картки в чаті, коли чат на екрані (як `composerVisibleOf`): на інших вкладках панелі їх над острівцем видно
   const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], chatVisible, allowed: inside, scope, prev: islCardsIds });
@@ -1600,8 +1601,10 @@ function paintIslandCards() {
   const html = cardsHTML(model, t('islCardsLabel'));
   if (html !== islCardsHtml) {
     islCardsHtml = html;
-    const picked = snapshotAsks(islCards);                          // недообрана форма питання переживає перемальовку (як у чаті)
-    const fk = cardFocusKey(document.activeElement, islCards);      // фокус на кнопці, полі чи радіо картки не має впасти на body
+    const here = scopeChanged ? {} : snapshotAsks(islCards);          // недообрана форма питання переживає перемальовку (як у чаті); у новій області старої нема
+    const picked = here;
+    const fk = scopeChanged ? null : cardFocusKey(document.activeElement, islCards);      // фокус на кнопці, полі чи радіо картки не має впасти на body; зі старої області — на пілюлю
+    const focusLeft = scopeChanged && islCards.contains(document.activeElement);
     islCards.innerHTML = html;
     if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);
     restoreAsks(islCards, picked);
@@ -1609,7 +1612,7 @@ function paintIslandCards() {
       const same = cardRefocus(islCards, fk);
       (same ?? islandEl.querySelector('[data-island="agent"][data-act="agent"]'))?.focus({ preventScroll: true });   // той самий елемент, інакше пілюля: ніколи не кнопка дії іншої картки (випадковий Enter відповів би на запит, якого людина не бачила)
       if (same && fk.custom && fk.start !== null) same.setSelectionRange?.(fk.start, fk.end);
-    }
+    } else if (focusLeft) islandEl.querySelector('[data-island="agent"][data-act="agent"]')?.focus({ preventScroll: true });
   }
   islCardsOn = model.show;
   islCardsAnnounce(model);

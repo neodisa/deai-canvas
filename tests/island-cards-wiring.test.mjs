@@ -41,7 +41,7 @@ test("модель карток: чат на екрані → їх нема; л�
   assert.match(p, /scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
   assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat';/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат»), а не щоразу, коли панель відкрита");
   assert.match(p, /islandCards\(\{ rows: inside \? openAsks\(agm\.state\.chat\) : \[\], chatVisible, allowed: inside, scope, prev: islCardsIds \}\)/);
-  assert.match(p, /if \(scope !== islCardsScope\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsPrints = new Map\(\); islCardsSaid = new Set\(\); \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
+  assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsPrints = new Map\(\); islCardsSaid = new Set\(\); \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
 });
 
 test("клік: лише через `clickGuard` з ПОТОЧНИМИ задачею й чатом, живим рядком запиту і ВІКОМ картки; потім воротар відповіді; утримання — лише коли запит справді йде", () => {
@@ -61,8 +61,8 @@ test("клік: лише через `clickGuard` з ПОТОЧНИМИ зада�
 
 test("перемальовка карток: форма питання (радіо, прапорці, текст «Інше») і фокус переживають її; набір і вік карток ведуться на кожен малюнок", () => {
   const p = fn("paintIslandCards");
-  assert.match(p, /const picked = snapshotAsks\(islCards\);/);
-  assert.match(p, /const fk = cardFocusKey\(document\.activeElement, islCards\);/);
+  assert.match(p, /const here = scopeChanged \? \{\} : snapshotAsks\(islCards\);/);
+  assert.match(p, /const fk = scopeChanged \? null : cardFocusKey\(document\.activeElement, islCards\);/);
   assert.match(p, /restoreAsks\(islCards, picked\);/);
   assert.ok(p.indexOf("snapshotAsks(islCards)") < p.indexOf("islCards.innerHTML = html") && p.indexOf("islCards.innerHTML = html") < p.indexOf("restoreAsks(islCards, picked)"), "знімок ДО перемальовки, повернення — ПІСЛЯ");
   assert.match(p, /const same = cardRefocus\(islCards, fk\);/);
@@ -72,7 +72,7 @@ test("перемальовка карток: форма питання (раді
   assert.match(p, /islCardsAt = stampShown\(islCardsAt, model\.ids, now, changed\);/);
   assert.match(p, /islCardsPrints = printsOf\(model\.rows\);/);
   assert.ok(p.indexOf("changedIds(") < p.indexOf("holdAfter(") && p.indexOf("holdAfter(") < p.indexOf("islCardsIds = model.ids;") && p.indexOf("islCardsIds = model.ids;") < p.indexOf("islCardsPrints = printsOf("), "утримання рахується до того, як набір і відбитки запамʼятались");
-  assert.match(p, /if \(scope !== islCardsScope\) \{[^}]*islCardsPrints = new Map\(\);/, "інша область — відбитки теж забуті");
+  assert.match(p, /if \(scopeChanged\) \{[^}]*islCardsPrints = new Map\(\);/, "інша область — відбитки теж забуті");
 });
 
 test("жива область: створена раз, порожня, лишається в DOM (не display:none), промовляє лише НОВІ запити наявними рядками словника, очищається разом з картками", () => {
@@ -145,7 +145,7 @@ test("пілюля в ДС на місці: стара крапка знімає
 
 test("фокус у картці переживає перемальовку: той самий елемент → пілюля, НІКОЛИ кнопка дії іншої картки; не падає на body", () => {
   const p = fn("paintIslandCards");
-  assert.match(p, /const fk = cardFocusKey\(document\.activeElement, islCards\);/);
+  assert.match(p, /const fk = scopeChanged \? null : cardFocusKey\(document\.activeElement, islCards\);/);
   assert.match(p, /\(same \?\? islandEl\.querySelector\('\[data-island="agent"\]\[data-act="agent"\]'\)\)\?\.focus\(\{ preventScroll: true \}\);/);
   assert.ok(p.indexOf("const fk") < p.indexOf("islCards.innerHTML = html"), "фокус запамʼятовується ДО перемальовки");
   assert.match(p, /if \(fk\) \{/, "відновлення — лише коли фокус був у картці");
@@ -156,4 +156,16 @@ test("рядок «Дайте відповідь на кожне питання�
   assert.match(src, /for \(const type of \['change', 'input'\]\) islCards\.addEventListener\(type, \(e\) => \{ const err = e\.target\.closest\?\.\('\.agc-card'\)\?\.querySelector\('\.agc-turn--err'\); if \(err\) \{ err\.remove\(\); islandEl\.__fit\?\.rebase\?\.\(\); \} \}\);/);
   const click = /islCards\.addEventListener\('click', \(e\) => \{([\s\S]*?)\n\}\);/.exec(src)[1];
   assert.match(click, /errorLineHTML\('answer-incomplete'\)\);\n    islandEl\.__fit\?\.rebase\?\.\(\);/, "рядок додано й база зсуву перебрана (висота картки не є зсувом під курсор)");
+});
+
+test("F-5: інша задача чи чат — НЕ переносимо ні півзаповнену форму, ні фокус зі СТАРИХ карток у нові (id `r1` є в кожному чаті); фокус зі старих карток іде на пілюлю", () => {
+  const p = fn("paintIslandCards");
+  const sc = p.indexOf("const scopeChanged = scope !== islCardsScope;"), rs = p.indexOf("if (scopeChanged) {");
+  assert.ok(sc > 0 && rs > sc, "зміну області визначено ДО скидання стану");
+  assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope;[^}]*islCardsSaid = new Set\(\); \}/, "зміна області знімає й збережену форму");
+  assert.match(p, /const here = scopeChanged \? \{\} : snapshotAsks\(islCards\);/, "форма старих карток нових не торкається");
+  assert.match(p, /const fk = scopeChanged \? null : cardFocusKey\(document\.activeElement, islCards\);/, "фокус старої картки в нову не переходить");
+  assert.match(p, /const focusLeft = scopeChanged && islCards\.contains\(document\.activeElement\);/);
+  assert.match(p, /\} else if \(focusLeft\) islandEl\.querySelector\('\[data-island="agent"\]\[data-act="agent"\]'\)\?\.focus\(\{ preventScroll: true \}\);/, "фокус зі старих карток — на пілюлю, не на body");
+  assert.ok(p.indexOf("const focusLeft") < p.indexOf("islCards.innerHTML = html"), "фокус запамʼятовується ДО перемальовки");
 });
