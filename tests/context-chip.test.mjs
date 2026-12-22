@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chipHTML, chipPopHTML, chipRows, chipWarns, createContextChip, CHIP_MIN_MS } from "../app/context-chip.js";
+import { chipHTML, chipPopHTML, chipRows, chipScope, chipWarns, createChipView, createContextChip, CHIP_MIN_MS } from "../app/context-chip.js";
 import { setLang } from "../app/i18n.js";
 
 const DATA = {
@@ -91,7 +91,7 @@ test("«Зовні»: передано, не передано, змінено п
   assert.equal(chipRows(own({ at: AT, changed: false }), { now: AT * 1000 })[0].note, "to the session at 14:02");
   assert.equal(chipRows(own({ at: AT, changed: false }), { now: AT * 1000 + 90000000 })[0].note, "to the session on 22/12");
   setLang("uk");
-  assert.match(chipPopHTML(own(null)), /<ul class="ag-ctxpop__l ag-ctxpop__l--top"><li[^]*?Не передано[^]*?<\/ul><ul class="ag-ctxpop__l">/);
+  assert.match(chipPopHTML(own(null)), /<ul id="ag-ctxpop-top" class="ag-ctxpop__l ag-ctxpop__l--top"><li[^]*?Не передано[^]*?<\/ul><ul id="ag-ctxpop-list"/);
   assert.match(chipPopHTML(own(null)), /data-state="idle"><svg/);
   assert.equal(names(own(null)).at(-1)[2], "1 з 1");
 });
@@ -117,7 +117,7 @@ test("дані читаються на зміну розмови, способу
   let clock = 0, painted = 0;
   const asked = [];
   let answer = DATA;
-  const chip = createContextChip({ read: async (task, chat) => { asked.push([task, chat]); return answer; }, onChange: () => painted++, now: () => clock });
+  const chip = createContextChip({ get: async (task, path) => { asked.push([task, path]); return answer; }, onChange: () => painted++, now: () => clock });
   const scope = { key: "p|t", task: "t", chat: "c1", way: "inside", turn: "idle" };
   await chip.sync(scope);
   await chip.sync(scope);
@@ -129,7 +129,7 @@ test("дані читаються на зміну розмови, способу
   await chip.sync({ ...scope, turn: "running" });
   assert.deepEqual([asked.length, painted, chip.data.pending], [3, 2, true]);
   await chip.sync({ ...scope, chat: "c2", turn: "running" });
-  assert.deepEqual(asked.at(-1), ["t", "c2"]);
+  assert.deepEqual(asked.at(-1), ["t", "context?chat=c2"]);
   await chip.sync(null);
   assert.equal(asked.length, 4);
   chip.stale();
@@ -144,7 +144,7 @@ test("дані читаються на зміну розмови, способу
 test("інша задача гасить показане одразу, а спізніла й невдала відповіді нічого не міняють", async () => {
   const waits = [];
   let painted = 0;
-  const chip = createContextChip({ read: () => new Promise((ok, no) => waits.push({ ok, no })), onChange: () => painted++ });
+  const chip = createContextChip({ get: () => new Promise((ok, no) => waits.push({ ok, no })), onChange: () => painted++ });
   const a = { key: "p|a", task: "a", chat: "", way: "inside", turn: "" };
   chip.sync(a);
   waits[0].ok(DATA);
@@ -162,4 +162,204 @@ test("інша задача гасить показане одразу, а сп�
   waits[3].no(new Error("x"));
   await later();
   assert.equal(chip.data.tokens, 7800);
+});
+
+/** Керований запит: кожне читання чекає, поки тест його не розвʼяже. */
+function wire() {
+  const reads = [];
+  const get = (task, path) => new Promise((ok, no) => reads.push({ task, path, ok, no }));
+  return { reads, get };
+}
+
+test("інша розмова: «Зміниться з наступного ходу» зникає одразу, спізніле й невдале читання його не вертають", async () => {
+  const { reads, get } = wire();
+  let painted = 0;
+  const chip = createContextChip({ get, onChange: () => painted++ });
+  const c1 = { key: "p|t", task: "t", chat: "a b", way: "inside", turn: "" };
+  chip.sync(c1);
+  assert.equal(reads[0].path, "context?chat=a%20b");
+  reads[0].ok(data({ pending: true }));
+  await later();
+  chip.sync({ ...c1, chat: "c2" });
+  assert.deepEqual([chip.data.pending, chip.data.tokens, painted], [false, 7800, 2]);
+  reads[1].no(new Error("x"));
+  await later();
+  chip.sync({ ...c1, chat: "c2" });
+  assert.deepEqual([reads.length, chip.data.pending], [2, false]);
+  chip.sync({ ...c1, chat: "c3" });
+  reads[2].ok(data({ pending: true }));
+  await later();
+  assert.equal(chip.data.pending, true, "нова розмова каже своє");
+});
+
+test("нікому дивитись — не читається; коли знову видно, читає одразу; чужа задача даних не бачить", async () => {
+  const { reads, get } = wire();
+  let seen = true, clock = 0;
+  const chip = createContextChip({ get, visible: () => seen, now: () => clock });
+  const scope = { key: "p|t", task: "t", chat: "c1", way: "inside", turn: "" };
+  chip.sync(scope);
+  reads[0].ok(data({ pending: true }));
+  await later();
+  assert.equal(chip.dataFor("p|t").tokens, 7800);
+  assert.deepEqual([chip.dataFor("p|other"), chip.dataFor(undefined)], [null, null]);
+  seen = false;
+  clock += CHIP_MIN_MS * 3;
+  chip.sync(scope);
+  chip.sync({ ...scope, chat: "c2" });
+  assert.equal(reads.length, 1);
+  assert.equal(chip.data.pending, false, "слова попередньої розмови гаснуть і наосліп");
+  seen = true;
+  chip.sync({ ...scope, chat: "c2" });
+  assert.equal(reads.length, 2);
+  seen = false;
+  chip.sync({ ...scope, chat: "c2" });
+  seen = true;
+  chip.sync({ ...scope, chat: "c2" });
+  assert.equal(reads.length, 3, "сховали й показали без змін — все одно читає заново");
+});
+
+test("межі читання: задача, розмова, спосіб і стан ходів — із контролера; без нього нема", () => {
+  const agm = { key: "p|t", way: () => "outside", state: { chatId: "c1", chat: { turnOpen: false }, batch: { turns: [{ state: "queued" }] } } };
+  const one = chipScope(agm, "t");
+  assert.deepEqual([one.key, one.task, one.chat, one.way], ["p|t", "t", "c1", "outside"]);
+  agm.state.chat.turnOpen = true;
+  const two = chipScope(agm, "t");
+  agm.state.batch.turns[0].state = "running";
+  assert.equal(new Set([one.turn, two.turn, chipScope(agm, "t").turn]).size, 3, "хід почався й зрушив з черги — читати заново");
+  agm.state.chatId = null;
+  assert.equal(chipScope(agm, "t").chat, "");
+  assert.equal(chipScope(null, "t"), null);
+});
+
+/** Оболонка з підставними вузлами: що саме робить вигляд чипа, видно без браузера. */
+function shell({ loaded = true, history = false } = {}) {
+  const st = { open: false, hidden: 0, repaints: 0, setups: 0, focused: [], placed: [], attrs: {}, history, loaded, panelOpen: true };
+  const handlers = {}, docHandlers = {};
+  const body = {};
+  const doc = { hidden: false, body, activeElement: body, addEventListener: (type, f) => { docHandlers[type] = f; } };
+  const setup = { focus: () => { doc.activeElement = setup; st.focused.push("setup"); } };
+  const btn = { focus: () => { doc.activeElement = btn; st.focused.push("chip"); }, getBoundingClientRect: () => ({ x: 1133, left: 1133 }) };
+  const fire = (type, e) => handlers[type]?.(e);
+  const hide = () => {
+    if (!st.open) return;
+    fire("beforetoggle", { newState: "closed" });
+    st.open = false;
+    st.hidden++;
+    if (pop.contains(doc.activeElement)) doc.activeElement = body;
+    fire("toggle", { newState: "closed" });
+  };
+  const pop = {
+    id: "ag-ctxpop", innerHTML: "", style: {},
+    matches: () => st.open, hidePopover: hide, contains: (x) => x === setup,
+    querySelector: () => setup, setAttribute: (k, v) => { st.attrs[k] = v; },
+    addEventListener: (type, f) => { handlers[type] = f; },
+  };
+  const agm = { key: "p|t", way: () => "inside", loaded: () => st.loaded, historyOpen: () => st.history, state: { chatId: "c1", chat: { turnOpen: false }, batch: { turns: [] } } };
+  const { reads, get } = wire();
+  const cards = { button: btn, querySelector: () => cards.button };
+  const view = createChipView({ get, agm: () => (st.gone ? null : agm), task: () => "t", open: () => st.panelOpen, doc, pop, cards,
+    panel: { getBoundingClientRect: () => ({ left: 1120, right: 1440 }) }, place: (el, anchor, o) => st.placed.push([anchor === btn, o.side]),
+    repaint: () => st.repaints++, onSetup: () => st.setups++ });
+  const openPop = () => { fire("beforetoggle", { newState: "open" }); st.open = true; fire("toggle", { newState: "open" }); };
+  return { st, view, reads, pop, doc, btn, setup, cards, body, fire, hide, openPop, docHandlers, agm };
+}
+const answer = async (s, d = DATA) => { s.reads.at(-1).ok(d); await later(); };
+
+test("вигляд: дані перемальовують чип і відкритий поповер, той стоїть вниз від чипа шириною панелі, з описом своїми переліками", async () => {
+  setLang("uk");
+  const s = shell();
+  assert.equal(s.view.html(), "");
+  s.view.sync();
+  await answer(s);
+  assert.equal(s.st.repaints, 1);
+  assert.match(s.view.html(), /data-agm-act="context" popovertarget="ag-ctxpop"/);
+  assert.equal(s.pop.innerHTML, "", "закритий не малюють");
+  s.openPop();
+  assert.equal(s.reads.length, 2, "відкрили — читає заново");
+  assert.match(s.pop.innerHTML, /united-web/);
+  assert.deepEqual([s.pop.style.width, s.st.placed.at(-1)], ["294px", [true, "below"]]);
+  assert.deepEqual([s.st.attrs["aria-label"], s.st.attrs["aria-describedby"]], ["Контекст простору", "ag-ctxpop-list"]);
+  assert.match(s.pop.innerHTML, /<ul id="ag-ctxpop-list"/);
+  assert.equal(s.doc.activeElement, s.setup);
+  await answer(s, data({ way: "outside", tokens: 100 }));
+  assert.match(s.pop.innerHTML, /Не передано/);
+  assert.equal(s.st.attrs["aria-describedby"], "ag-ctxpop-top ag-ctxpop-list");
+  assert.equal(s.doc.activeElement, s.setup, "перемальовка вмісту фокус не губить");
+});
+
+test("вигляд: нема що показувати чи нема чипа — поповер закривається", async () => {
+  for (const gone of ["data", "button"]) {
+    const s = shell();
+    s.view.sync();
+    await answer(s);
+    s.openPop();
+    if (gone === "button") s.cards.button = null;
+    await answer(s, gone === "data" ? { ok: true, has: false } : data({ tokens: 100 }));
+    assert.equal(s.st.open, false, gone);
+  }
+});
+
+test("вигляд: у переліку розмов і до першого читання чатів чипа нема", async () => {
+  const s = shell();
+  s.view.sync();
+  await answer(s);
+  assert.notEqual(s.view.html(), "");
+  s.st.history = true;
+  assert.equal(s.view.html(), "");
+  s.st.history = false;
+  s.st.loaded = false;
+  assert.equal(s.view.html(), "");
+  s.st.loaded = true;
+  s.st.gone = true;
+  assert.equal(s.view.html(), "");
+});
+
+test("вигляд: «Налаштувати» закриває поповер і веде в розділ; інший натиск — ні", async () => {
+  const s = shell();
+  s.view.sync();
+  await answer(s);
+  s.openPop();
+  s.fire("click", { target: { closest: () => null } });
+  assert.deepEqual([s.st.setups, s.st.open], [0, true]);
+  s.fire("click", { target: { closest: (sel) => (sel === "[data-ctx-set]" ? s.setup : null) } });
+  assert.deepEqual([s.st.setups, s.st.open], [1, false]);
+  assert.doesNotMatch(s.st.focused.join(), /chip/, "фокус іде в налаштування, не на чип");
+});
+
+test("вигляд: фокус вертається на чип лише коли був у поповері", async () => {
+  const s = shell();
+  s.view.sync();
+  await answer(s);
+  s.openPop();
+  s.hide();
+  assert.equal(s.doc.activeElement, s.btn, "Escape з поповера");
+  s.openPop();
+  s.doc.activeElement = s.body;                         // натиск повз: фокус уже пішов із поповера
+  s.st.focused.length = 0;
+  s.hide();
+  assert.deepEqual(s.st.focused, []);
+});
+
+test("вигляд: закрита панель і схована вкладка нічого не читають; повернулись — читає одразу; `leave` закриває поповер", async () => {
+  const s = shell();
+  s.view.sync();
+  await answer(s);
+  s.st.panelOpen = false;
+  s.view.sync();
+  assert.equal(s.reads.length, 1);
+  s.st.panelOpen = true;
+  s.view.sync();
+  assert.equal(s.reads.length, 2);
+  s.doc.hidden = true;
+  s.docHandlers.visibilitychange();
+  assert.equal(s.reads.length, 2);
+  s.doc.hidden = false;
+  s.docHandlers.visibilitychange();
+  assert.equal(s.reads.length, 3, "вкладка знову видима — сама читає");
+  s.openPop();
+  s.view.leave();
+  assert.equal(s.st.open, false);
+  const n = s.reads.length;
+  s.view.sync();
+  assert.equal(s.reads.length, n + 1, "панель відкрили знову — не чекає свого часу");
 });

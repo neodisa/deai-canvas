@@ -18,33 +18,40 @@ test("панель: чип стоїть окремим рядком одразу
   assert.doesNotMatch(panelHTML(model, t, newUiState()), /ag-ctxbar/);
 });
 
-test("app.js: чип в обох способах лише в шапці — не в композері; поки відкритий перелік розмов, його нема; поповер — поза панеллю", () => {
-  assert.match(SRC, /agentUi\.ctxHTML = agm\?\.loaded\(\) && !agm\.historyOpen\(\) \? chipHTML\(agmChipData\(\), 'ag-ctxpop'\) : '';/);
-  assert.equal(SRC.match(/chipHTML\(/g).length, 1);
+test("app.js: вигляд чипа зібраний з живих джерел оболонки; чип лише в шапці; поповер — поза панеллю", () => {
+  assert.match(SRC, /get: \(task, path\) => agmClient\.taskGet\(task, path\), agm: \(\) => agm, task: \(\) => currentTaskId, open: \(\) => agentOpen,/);
+  assert.match(SRC, /doc: document, pop: document\.getElementById\('ag-ctxpop'\), panel: agentEl, cards: agentCards, place: placeEl, repaint: \(\) => paintAgent\(\),/);
+  assert.match(SRC, /onSetup: \(\) => \{ setConnSec\('ctx'\); navigating\(\(\) => enterConnections\(\)\); \},/);
+  assert.match(SRC, /agentUi\.ctxHTML = ctxView\.html\(\);/);
   assert.match(SRC, /const sig = `[^`]*\$\{agentUi\.ctxHTML\}[^`]*`;/, "зміна чипа перемальовує шапку");
   assert.match(SRC, /agentUi\.lead = ''; agentUi\.statusHTML = ''; agentUi\.ctxHTML = '';/);
   assert.match(read("index.html"), /<\/aside>\n<div id="ag-ctxpop" class="ag-ctxpop" popover="auto" role="dialog"/, "Escape і натиск поза ним закриває сам браузер");
 });
 
-test("app.js: дані читаються з перемальовкою й тіком, зміна перемальовує обидва місця й відкритий поповер", () => {
-  assert.match(SRC, /onChange: \(\) => \{ paintAgent\(\); agmChipPaint\(\); \},/);
-  assert.match(SRC, /agm\.poll\(\); agmChipSync\(\);/);
-  assert.match(SRC, /ctxChip\.stale\(\); agmChipSync\(\);/);
-  assert.match(SRC, /agmPress\.settle\(\);[^\n]*\n {2}agmChipSync\(\);/);
-  assert.match(SRC, /task: currentTaskId, chat: agm\.state\.chatId \|\| '', way: agm\.way\(\)/);
-  assert.match(SRC, /const agmChipData = \(\) => \(agm && ctxChip\.key === agm\.key \? ctxChip\.data : null\);/, "дані іншої задачі не показуються й до першого читання");
+test("app.js: читання чипа — з перемальовкою, тіком і відкриттям панелі", () => {
+  assert.match(SRC, /agmPress\.settle\(\);[^\n]*\n {2}ctxView\.sync\(\);/);
+  assert.match(SRC, /agm\.poll\(\); ctxView\.sync\(\);/);
+  const open = SRC.slice(SRC.indexOf("function openAgent("), SRC.indexOf("function closeAgentRivals("));
+  assert.ok(open.indexOf("ctxView.sync();") > open.indexOf("agentOpen = true;"));
 });
 
-test("app.js: вернувся з налаштувань — читає одразу, не чекаючи свого часу", () => {
-  const leave = SRC.slice(SRC.indexOf("async function leaveHome()"), SRC.indexOf("let homeRefreshedAt"));
-  assert.match(leave, /if \(homeOpen\) return;\n[^]*?ctxChip\.stale\(\); agmChipSync\(\);/);
-});
+/** `closeAgent` з `app.js` з підставними вузлами. */
+function closing(agentOpen) {
+  const i = SRC.indexOf("function closeAgent()"), j = SRC.indexOf("\n}\n", i);
+  const left = [];
+  const noop = () => {};
+  const deps = { agentOpen, disposeAgentPanel: noop, agentCards: {}, agmDestroySegs: noop, agm: null, islandCmpOpen: false, agentEl: {}, agentPainted: 1,
+    document: { body: { classList: { remove: noop } } }, agentBadges: noop, paintIsland: noop, paintIslandAgent: noop, ctxView: { leave: () => left.push(1) } };
+  new Function(...Object.keys(deps), `${SRC.slice(i, j + 3)}closeAgent();`)(...Object.values(deps));
+  return left.length;
+}
 
-test("app.js: фокус вертається на чип, «Налаштувати» веде в розділ контексту, поповер — шириною панелі вниз від чипа й не переживає задачу", () => {
-  assert.match(SRC, /if \(!document\.activeElement \|\| document\.activeElement === document\.body\) agmChipButton\(\)\?\.focus/);
-  assert.match(SRC, /setConnSec\('ctx'\);\n {2}navigating\(\(\) => enterConnections\(\)\);/);
-  assert.match(SRC, /ctxPop\.style\.width = `\$\{Math\.round\(panel\.right - at\.left - \(at\.left - panel\.left\)\)\}px`;\n {2}placeEl\(ctxPop, btn, \{ side: 'below' \}\);/);
-  assert.match(SRC, /if \(ctxPop\.matches\(':popover-open'\)\) ctxPop\.hidePopover\(\);/);
+test("app.js: панель закрили — поповер закривається; і клавішею чи пілюлею, і виходом на «Задачі»", () => {
+  assert.equal(closing(true), 1);
+  assert.equal(closing(false), 0);
+  const part = (from, len) => SRC.slice(SRC.indexOf(from), SRC.indexOf(from) + len);
+  assert.match(part("function toggleAgent()", 300), /if \(at === 'panel'\) \{ closeAgent\(\); focusPill\(\); \}/);
+  assert.match(part("function enterHome(", 900), /\n  closeAgent\(\);/);
 });
 
 test("стилі: рядок чипа не стискається; поповер — токени ДС, довга назва теки — трикрапкою", () => {

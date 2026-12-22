@@ -81,24 +81,32 @@ const rowHTML = (r) => `<li class="ag-ctxrow" data-state="${r.state}">${ico(ICON
 export function chipPopHTML(d, opts) {
   if (!d || d.has !== true) return "";
   const rows = chipRows(d, opts);
-  const group = (items, cls) => (items.length ? `<ul class="ag-ctxpop__l${cls}">${items.map(rowHTML).join("")}</ul>` : "");
+  const group = (items, id, cls) => (items.length ? `<ul id="${id}" class="ag-ctxpop__l${cls}">${items.map(rowHTML).join("")}</ul>` : "");
   const size = num(d.tokens) > 0 ? `<span>${esc(tokensText(d.tokens))}</span>` : "";
   return `<div class="ag-ctxpop__h"><b>${esc(t("chipTitle"))}</b>${size}</div>`
-    + group(rows.filter((r) => r.top), " ag-ctxpop__l--top") + group(rows.filter((r) => !r.top), "")
+    + group(rows.filter((r) => r.top), "ag-ctxpop-top", " ag-ctxpop__l--top") + group(rows.filter((r) => !r.top), "ag-ctxpop-list", "")
     + `<div class="ag-ctxpop__f">${buttonHTML({ label: t("chipSetup"), icon: "gear", kind: "line", size: "sm", attrs: "data-ctx-set" })}</div>`;
 }
 
+/** Межі одного читання — з контролера панелі; контролера нема — читати нема про що. */
+export function chipScope(agm, task) {
+  if (!agm) return null;
+  return { key: agm.key, task, chat: agm.state.chatId || "", way: agm.way(),
+    turn: [agm.state.chat.turnOpen, ...agm.state.batch.turns.map((x) => x.state)].join() };
+}
+
 /**
- * Дані чипа. `read(task, chat)` — запит `GET context`; `sync(scope)` — кличе оболонка на кожну перемальовку й тік:
- * `{key, task, chat, way, turn}`; `null` — панелі нема. Читає заново, коли змінився ключ, розмова, спосіб чи стан ходу, і не
- * частіше ніж раз на `CHIP_MIN_MS` інакше. Відповідь чужого ключа не приймається; збій лишає показане.
+ * Дані чипа. `get(task, path)` — запит до агента; `sync(scope)` — на кожну перемальовку й тік. Читає заново, коли змінився ключ,
+ * розмова, спосіб чи стан ходу, і не частіше ніж раз на `CHIP_MIN_MS` інакше. Поки `visible()` каже, що дивитись нікому, не
+ * читає, а перше читання після цього йде одразу. Інша розмова одразу гасить «зміниться з наступного ходу»: то слова попередньої.
+ * Відповідь чужого ключа чи розмови не приймається; збій лишає показане.
  */
-export function createContextChip({ read, onChange = () => {}, now = () => Date.now(), minMs = CHIP_MIN_MS }) {
-  let data = null, key = "", sig = "", at = -Infinity, seq = 0;
+export function createContextChip({ get, onChange = () => {}, visible = () => true, now = () => Date.now(), minMs = CHIP_MIN_MS }) {
+  let data = null, key = "", chat = "", sig = "", at = -Infinity, seq = 0;
   async function load(scope) {
     const mine = ++seq;
     let got;
-    try { got = await read(scope.task, scope.chat || ""); } catch (e) { return; }
+    try { got = await get(scope.task, `context?chat=${encodeURIComponent(scope.chat)}`); } catch (e) { return; }
     if (mine !== seq || !got || typeof got !== "object") return;
     const next = got.has === true ? got : null;
     if (JSON.stringify(next) === JSON.stringify(data)) return;
@@ -107,18 +115,84 @@ export function createContextChip({ read, onChange = () => {}, now = () => Date.
   }
   return {
     get data() { return data; },
-    /** Чиї дані тримає чип: оболонка не показує їх під контролером іншої задачі. */
     get key() { return key; },
-    /** Наступний `sync` читає заново (дизайнер відкрив поповер). */
+    /** Дані лише тій задачі, чиї вони: до першого читання нової — порожньо. */
+    dataFor: (k) => (k === key ? data : null),
+    /** Наступний `sync` читає заново. */
     stale() { at = -Infinity; },
     sync(scope) {
       if (!scope) return Promise.resolve();
-      if (scope.key !== key) { key = scope.key; sig = ""; at = -Infinity; seq++; if (data) { data = null; onChange(); } }
+      if (scope.key !== key) {
+        key = scope.key; chat = scope.chat; sig = ""; at = -Infinity; seq++;
+        if (data) { data = null; onChange(); }
+      } else if (scope.chat !== chat) {
+        chat = scope.chat; seq++;
+        if (data?.pending) { data = { ...data, pending: false }; onChange(); }
+      }
+      if (!visible()) { at = -Infinity; return Promise.resolve(); }
       const next = JSON.stringify([scope.chat, scope.way, scope.turn]);
       if (next === sig && now() - at < minMs) return Promise.resolve();
       sig = next;
       at = now();
       return load(scope);
+    },
+  };
+}
+
+/**
+ * Чип і поповер у сторінці. Оболонка дає вузли й живі джерела (`agm()`, `task()`, `open()` — чи відкрита панель), а кличе лише
+ * `html()` (чип для шапки), `sync()` і `leave()` (панель закрили чи контролер знято). Перемальовку шапки робить `repaint`,
+ * перехід у налаштування — `onSetup`, місце поповера — `place`.
+ */
+export function createChipView({ get, agm, task, open, doc, pop, panel, cards, place, repaint, onSetup }) {
+  const chip = createContextChip({ get, visible: () => open() && !doc.hidden, onChange: () => { repaint(); paint(); } });
+  const data = () => chip.dataFor(agm()?.key);
+  const button = () => cards.querySelector('[data-agm-act="context"]');
+  const setup = () => pop.querySelector("[data-ctx-set]");
+  const sync = () => chip.sync(chipScope(agm(), task()));
+  let held = false, leaving = false;   // фокус був у поповері, коли той закривався; `leaving` — закрито переходом, фокус піде туди
+
+  /** Вміст відкритого поповера й його місце; показувати нема чого чи нема від чого — закривається. */
+  function paint() {
+    pop.setAttribute("aria-label", t("chipLabel"));
+    if (!pop.matches(":popover-open")) return;
+    const d = data(), btn = d && button();
+    if (!btn) { pop.hidePopover(); return; }
+    const focused = pop.contains(doc.activeElement);
+    const html = chipPopHTML(d);
+    pop.innerHTML = html;
+    pop.setAttribute("aria-describedby", [...html.matchAll(/<ul id="([^"]+)"/g)].map((m) => m[1]).join(" "));
+    if (focused) setup()?.focus({ preventScroll: true });
+    const box = panel.getBoundingClientRect(), from = btn.getBoundingClientRect();
+    pop.style.width = `${Math.round(box.right - from.left - (from.left - box.left))}px`;   // праве поле — як ліве
+    place(pop, btn, { side: "below" });
+  }
+  pop.addEventListener("beforetoggle", (e) => { if (e.newState === "closed") held = !leaving && pop.contains(doc.activeElement); });
+  pop.addEventListener("toggle", (e) => {
+    if (e.newState === "open") { chip.stale(); sync(); paint(); setup()?.focus({ preventScroll: true }); return; }
+    const a = doc.activeElement;
+    if (held && (!a || a === doc.body || pop.contains(a))) button()?.focus({ preventScroll: true });
+    held = false;
+  });
+  pop.addEventListener("click", (e) => {
+    if (!e.target.closest("[data-ctx-set]")) return;
+    leaving = true;
+    pop.hidePopover();
+    leaving = false;
+    onSetup();
+  });
+  doc.addEventListener("visibilitychange", () => { sync(); });
+
+  return {
+    sync,
+    /** Чип — про розмову: поки відкрито їх перелік чи чати ще не прочитані, його нема. */
+    html() {
+      const m = agm();
+      return m && m.loaded() && !m.historyOpen() ? chipHTML(data(), pop.id) : "";
+    },
+    leave() {
+      if (pop.matches(":popover-open")) pop.hidePopover();
+      chip.stale();
     },
   };
 }

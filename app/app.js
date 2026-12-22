@@ -95,7 +95,7 @@ import { KIT_VARS } from './module-kit/kit-vars.js';
 import { connMenuHTML, connPageHTML, drawerHTML, modName, roleTitle, toolMenuHTML } from './connections-view.js';
 import { createContext } from './context-settings.js';
 import { placeEl } from './ds-place.js';
-import { createContextChip, chipHTML, chipPopHTML } from './context-chip.js';
+import { createChipView } from './context-chip.js';
 import { toolCards } from './modules-grid.js';
 import { cardModel } from './modules-grid.js';
 import { catalogGroups, ownPrompt } from './catalog-model.js';
@@ -233,7 +233,12 @@ const agentHost = agentEl.querySelector('.agc-host');
 const composerEl = document.createElement('div');
 composerEl.className = 'agc-cmp';
 composerEl.dataset.agm = 'composer-slot';
-const ctxPop = document.getElementById('ag-ctxpop');   // поповер чипа «Контекст»; тут, а не біля чипа: скидання контролера його закриває
+/* Чип «Контекст» (D2): свій рядок одразу під шапкою панелі; поповер — поза панеллю, щоб перемальовка шапки його не стирала. Тут, а не нижче: скидання контролера його закриває. */
+const ctxView = createChipView({
+  get: (task, path) => agmClient.taskGet(task, path), agm: () => agm, task: () => currentTaskId, open: () => agentOpen,
+  doc: document, pop: document.getElementById('ag-ctxpop'), panel: agentEl, cards: agentCards, place: placeEl, repaint: () => paintAgent(),
+  onSetup: () => { setConnSec('ctx'); navigating(() => enterConnections()); },
+});
 let islandCmpOpen = false;   // композер над острівцем відкрито (стан цієї вкладки; запамʼятовується лише МІСЦЕ, не відкритість)
 const agmPress = createPressWait({ known: () => agmPlaceKnown(), open: () => agmOpenNow(), repaint: () => agmPressPaint() });   // натискання «Агента», поки місце ще невідоме
 const agmMenuBound = new WeakSet();
@@ -3706,7 +3711,7 @@ function agmDrop() {
   agmComposing = false;
   if (agm) agm.dispose();
   agm = null; agmHeadSig = '';
-  if (ctxPop.matches(':popover-open')) ctxPop.hidePopover();   // поповер — про простір і задачу, яких уже нема на екрані
+  ctxView.leave();   // поповер — про простір і задачу, яких уже нема на екрані
   agmParts.clear();
   if (agmFrame) { cancelAnimationFrame(agmFrame); agmFrame = 0; }
   agmDestroySegs();
@@ -3746,7 +3751,7 @@ function agmSchedule(parts) {
 function agmPaintParts(ps) {
   if (!agm) return;
   agmPress.settle();   // читання (чати, середовище чи його збій) могло щойно сказати, де відкривати агента
-  agmChipSync();
+  ctxView.sync();
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
@@ -3765,7 +3770,7 @@ function agmHead(model) {
   agentUi.lead = agm ? agm.leadHTML() : '';
   agentUi.tail = agm ? agm.headHTML() : '';
   agentUi.statusHTML = inside ? agm.statusBarHTML() : '';
-  agentUi.ctxHTML = agm?.loaded() && !agm.historyOpen() ? chipHTML(agmChipData(), 'ag-ctxpop') : '';   // чип «Контекст» — про розмову: поки відкрито їх перелік, його нема
+  agentUi.ctxHTML = ctxView.html();
   agentUi.tab = inside ? agm.tab() : undefined;
   if (inside) agentEl.dataset.agcTab = agm.tab(); else delete agentEl.dataset.agcTab;
   if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail = '1'; else delete agentEl.dataset.agcFail;   // перше читання не вдалось: хост з рядком помилки видно навіть у «Зовні»
@@ -3972,43 +3977,8 @@ function agmReconcile() {
 }
 /** Чужий агент (вікно дизайнера) працює в цій задачі — композер попереджає: прапорець дає сервер (`external` у пачці), опит іде на тому ж таймері, що й острівець. */
 function agmExternalSync() {
-  if (agm && agentOpen) { agm.poll(); agmChipSync(); }
+  if (agm && agentOpen) { agm.poll(); ctxView.sync(); }
 }
-/* Чип «Контекст» (D2): свій рядок одразу під шапкою панелі, в обох способах; поповер — поза панеллю, щоб перемальовка шапки його не стирала. */
-const ctxChip = createContextChip({
-  read: (task, chat) => agmClient.taskGet(task, `context?chat=${encodeURIComponent(chat)}`),
-  onChange: () => { paintAgent(); agmChipPaint(); },
-});
-const agmChipData = () => (agm && ctxChip.key === agm.key ? ctxChip.data : null);
-function agmChipSync() {
-  ctxChip.sync(agm ? { key: agm.key, task: currentTaskId, chat: agm.state.chatId || '', way: agm.way(), turn: [agm.state.chat.turnOpen, ...agm.state.batch.turns.map((x) => x.state)].join() } : null);
-}
-const agmChipButton = () => agentCards.querySelector('[data-agm-act="context"]');
-/** Вміст відкритого поповера й його місце; показувати нема чого — закривається. */
-function agmChipPaint() {
-  ctxPop.setAttribute('aria-label', t('chipLabel'));
-  if (!ctxPop.matches(':popover-open')) return;
-  const data = agmChipData();
-  if (!data) { ctxPop.hidePopover(); return; }
-  const held = ctxPop.contains(document.activeElement);
-  ctxPop.innerHTML = chipPopHTML(data);
-  if (held) ctxPop.querySelector('[data-ctx-set]')?.focus({ preventScroll: true });
-  const btn = agmChipButton();
-  if (!btn) { ctxPop.hidePopover(); return; }   // чипа на екрані нема (відкрито перелік розмов)
-  const panel = agentEl.getBoundingClientRect(), at = btn.getBoundingClientRect();
-  ctxPop.style.width = `${Math.round(panel.right - at.left - (at.left - panel.left))}px`;
-  placeEl(ctxPop, btn, { side: 'below' });
-}
-ctxPop.addEventListener('toggle', (e) => {
-  if (e.newState === 'open') { ctxChip.stale(); agmChipSync(); agmChipPaint(); ctxPop.querySelector('[data-ctx-set]')?.focus({ preventScroll: true }); return; }
-  if (!document.activeElement || document.activeElement === document.body) agmChipButton()?.focus({ preventScroll: true });
-});
-ctxPop.addEventListener('click', (e) => {
-  if (!e.target.closest('[data-ctx-set]')) return;
-  ctxPop.hidePopover();
-  setConnSec('ctx');
-  navigating(() => enterConnections());
-});
 window.__dcAgm = () => (agm ? { key: agm.key, task: currentTaskId, way: agm.way() } : null);   // живі тести: контролер якої задачі тримає панель
 window.__dcAgmPaint = () => paintAgent();
 window.__dcAgmChat = () => agmPaintChat();   // живі тести: перемальовка чату без події (недообрана відповідь мусить пережити її)
@@ -4070,6 +4040,7 @@ function openAgent({ scope, focus } = {}) {
   paintIslandAgent();                                     // картки запитів: панель відкрита — вони в чаті (одне місце за раз)
   agentBadges(true);
   paintBar();
+  ctxView.sync();   // панель щойно відкрили (зокрема повернулись із «Налаштувань»): чип читає одразу
   if (typeof focus === 'string' && focus !== '') [...agentEl.querySelectorAll('.ag-it.on')].find((c) => c.dataset.key === focus)?.scrollIntoView({ block: 'nearest' });
 }
 /** Права панель одна: коментарі й інспектор відступають перед «Агентом». */
@@ -4081,6 +4052,7 @@ function closeAgentRivals() {
 function closeAgent() {
   if (!agentOpen) return;
   agentOpen = false;
+  ctxView.leave();
   disposeAgentPanel(agentCards);
   agmDestroySegs();
   if (agm) agm.setShown(islandCmpOpen);
@@ -7381,7 +7353,6 @@ async function leaveHome() {
   /* Поки `render()` дочитувався, людина знову відкрила «Задачі»: хвіст нижче вже не про неї — фокус на вкладку забрав би
      його з картки екрана, а повтор синку `enterHome` щойно скасував свідомо. */
   if (homeOpen) return;
-  ctxChip.stale(); agmChipSync();   // у «Налаштуваннях» контекст могли змінити: чип читає одразу, не чекаючи свого часу
   /* Вернулись до задачі, а статус синку лишився «зайнято» без відкладеного повтору (його скасував `enterHome`) — повертаємо. */
   if (glCache?.busy && !glBusyTimer) scheduleGlRetry(glKeyNow());
   /* Фокус вертається на активну вкладку (чи логотип) — те, чим екран відкривали: вузол, на якому він
