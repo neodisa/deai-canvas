@@ -100,7 +100,7 @@ def _imports(path, home):
     return out
 
 
-def _memory_bytes(folder, home):
+def _memory_bytes(folder, home, confine=False):
     """`(байти пам'яті теки, відносний шлях її CLAUDE.md чи None)`: `CLAUDE.md`, його імпорти й `.claude/rules/*.md` без `paths`."""
     seen, total, main = set(), 0, None
 
@@ -109,6 +109,8 @@ def _memory_bytes(folder, home):
         if size is None:
             return False
         real = os.path.realpath(path)
+        if confine and not sc.inside(real, os.path.realpath(folder)):
+            return False                  # посилання з теки назовні: не читаємо й не рахуємо
         if real in seen:
             return False
         seen.add(real)
@@ -143,12 +145,12 @@ def _has_rules(folder):
         return False
 
 
-def folder_info(path, env):
-    """Усе про одну теку проєкту: стан і, коли `ok`, `CLAUDE.md`, скіли й оцінка."""
+def folder_info(path, env, confine=False):
+    """Усе про одну теку проєкту: стан і, коли `ok`, `CLAUDE.md`, скіли й оцінка. `confine` — файли памʼяті лише з самої теки."""
     out = {'path': path, 'state': sc.folder_state(path, env), 'claudeMd': None, 'rules': False, 'skills': [], 'skillsCut': False, 'tokens': 0}
     if out['state'] != 'ok':
         return out
-    size, out['claudeMd'] = _memory_bytes(path, env.home)
+    size, out['claudeMd'] = _memory_bytes(path, env.home, confine)
     out['rules'] = _has_rules(path)
     out['skills'] = skills_in(os.path.join(path, '.claude', 'skills'), '', path)
     out['skillsCut'] = out['skills'].cut

@@ -1,0 +1,742 @@
+"""Що «Знайти контекст» пропонує й що відмічає наперед (D3 T2). Кожен рядок таблиць — тест. Лише вигадана домівка й теки."""
+import json
+import os
+import random
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'app'))
+
+import context_find as cf  # noqa: E402
+import context_projects as cp  # noqa: E402
+import context_scan  # noqa: E402
+import space_context as sc  # noqa: E402
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.home = os.path.realpath(tempfile.mkdtemp(prefix='ctx find '))
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patched = mock.patch.dict(os.environ, {'HOME': self.home})
+        patched.start()
+        self.addCleanup(patched.stop)
+        #: Тека тесту лежить у спільному тимчасовому каталозі машини: там перегляд батьків буває повільним, а тут не про час.
+        patient = mock.patch.object(sc, 'PROBE_S', 30)
+        patient.start()
+        self.addCleanup(patient.stop)
+        os.environ.pop('CLAUDE_CONFIG_DIR', None)
+        self.space = self.dir('spaces/p')
+        self.where = sc.Env(self.home, self.space, ())
+        self.projects = []
+
+    def dir(self, rel):
+        d = os.path.join(self.home, *rel.split('/'))
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def put(self, path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(data)
+
+    def project(self, rel, claude='# x\n', days=None, skills=()):
+        d = self.dir(rel)
+        if claude is not None:
+            self.put(os.path.join(d, 'CLAUDE.md'), claude)
+        for s in skills:
+            self.put(os.path.join(d, '.claude', 'skills', s, 'SKILL.md'), f'---\nname: {s}\ndescription: d\n---\n')
+        if days is not None:
+            f = os.path.join(cp.sessions_dir(self.home), cp.dir_name(d), 'a.jsonl')
+            self.put(f, 'x')
+            when = time.time() - days * 86400
+            os.utime(f, (when, when))
+        self.record(d)
+        return d
+
+    def record(self, *paths):
+        self.projects += paths
+        self.put(os.path.join(self.home, '.claude.json'), json.dumps({'projects': {p: {} for p in self.projects}}))
+
+    def mine(self, *names):
+        for s in names:
+            self.put(os.path.join(self.home, '.claude', 'skills', s, 'SKILL.md'), f'---\nname: {s}\ndescription: d\n---\n')
+
+    def find(self, text='', ctx=None):
+        return cf.find(sc.norm(ctx), self.where, text, timeout=60)
+
+    def names(self, got):
+        return [f['name'] for f in got['folders']]
+
+    def ticked(self, rows):
+        return [r['name'] for r in rows if r['tick']]
+
+
+class Offered(Case):
+    def test_a_folder_needs_claude_md_or_a_skill(self):
+        self.project('Work/with-md', days=1)
+        self.project('Work/with-skill', claude=None, days=2, skills=['a-skill'])
+        self.project('Work/bare', claude=None, days=1)
+        got = self.find()
+        self.assertEqual(self.names(got), ['with-md', 'with-skill'])
+        self.assertEqual(got['seen'], 3)
+        self.assertEqual(got['folders'][1]['skills'], 1)
+        self.assertEqual(got['folders'][0]['short'], '~/Work/with-md')
+
+    def test_only_what_folder_add_would_accept_and_is_not_added_yet(self):
+        added = self.project('Work/added', days=1)
+        self.project('.hidden', days=1)
+        self.project('spaces/p', days=1)
+        task = self.project('Work/task', days=1)
+        outside = os.path.realpath(tempfile.mkdtemp(prefix='ctx tmp '))
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.put(os.path.join(outside, 'CLAUDE.md'), 'x')
+        self.record(outside, os.path.join(self.home, 'Work', 'gone'), self.home)
+        self.project('Work/good', days=1)
+        self.where = sc.Env(self.home, self.space, (task,))
+        self.assertEqual(self.names(self.find(ctx={'folders': [added]})), ['good'])
+
+    def test_a_worktree_of_an_offered_repository_is_not_offered(self):
+        repo = self.project('Work/repo', days=3)
+        os.makedirs(os.path.join(repo, '.git', 'worktrees', 'wt'))
+        wt = self.project('Work/repo-wt', days=1)
+        self.put(os.path.join(wt, '.git'), f'gitdir: {repo}/.git/worktrees/wt\n')
+        lone = self.project('Work/lone-wt', days=2)
+        self.put(os.path.join(lone, '.git'), f'gitdir: {self.home}/Work/elsewhere/.git/worktrees/lone\n')
+        got = self.find('Use lone-wt.')
+        self.assertEqual(sorted(self.names(got)), ['lone-wt', 'repo'])
+        self.assertEqual(self.ticked(got['folders']), ['repo'], 'worktree наперед не відмічається')
+        self.assertEqual(self.names(self.find(ctx={'folders': [repo]})), ['lone-wt'], 'репозиторій уже доданий')
+
+    def test_a_worktree_of_any_listed_repository_is_not_offered(self):
+        bare = self.project('Work/main', claude=None, days=1)             # у переліку Claude, але пропонувати нічого
+        rel = self.project('Work/wt-rel', days=1)
+        self.put(os.path.join(rel, '.git'), 'gitdir: ../main/.git/worktrees/wt-rel\n')
+        self.assertEqual(self.names(self.find()), [], bare)
+
+    def test_order_is_ticked_first_then_by_day_then_by_name_and_the_list_is_short(self):
+        self.project('Work/b-undated')
+        self.project('Work/a-undated')
+        self.project('Work/old-one', days=30)
+        self.project('Work/named-one', days=60)
+        self.project('Work/new-one', days=1)
+        self.assertEqual(self.names(self.find('див. named-one')), ['new-one', 'named-one', 'old-one', 'a-undated', 'b-undated'])
+        with mock.patch.object(cf, 'OFFER_MAX', 2):
+            self.assertEqual(self.names(self.find()), ['new-one', 'old-one'])
+
+    def test_only_the_newest_projects_are_looked_at(self):
+        self.project('Work/a-old', days=9)
+        self.project('Work/z-new', days=1)
+        with mock.patch.object(cf, 'PROJECTS_MAX', 1):
+            got = self.find()
+        self.assertEqual((self.names(got), got['seen']), (['z-new'], 1))
+
+    def test_gone_and_temporary_folders_do_not_eat_the_cap(self):
+        self.project('Work/real', days=5)
+        outside = os.path.realpath(tempfile.mkdtemp(prefix='ctx tmp '))
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.put(os.path.join(outside, 'CLAUDE.md'), 'x')
+        for i, d in enumerate((outside, os.path.join(self.home, 'Work', 'gone'))):
+            f = os.path.join(cp.sessions_dir(self.home), cp.dir_name(d), 'a.jsonl')
+            self.put(f, 'x')
+            self.record(d)
+        with mock.patch.object(cf, 'PROJECTS_MAX', 1):
+            got = self.find()
+        self.assertEqual((self.names(got), got['seen']), (['real'], 1))
+
+    def test_folders_that_hang_cost_only_themselves(self):
+        paths = [self.project(f'Work/p{i:02d}') for i in range(64)]
+        hung = {paths[0], paths[16], paths[32]}
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = context_scan.folder_info
+        with mock.patch.object(context_scan, 'folder_info', lambda p, *a, **k: release.wait(60) if p in hung else real(p, *a, **k)), \
+                mock.patch.object(sc, 'PROBE_S', 3), mock.patch.object(cf, 'OFFER_MAX', 100):
+            got = cf.find(sc.norm(None), self.where, '', timeout=8)
+        self.assertEqual((len(got['folders']), got['slow']), (61, 3))
+
+    def test_a_silent_folder_gives_its_place_away(self):
+        hung = self.project('Work/a-hung', days=0)
+        self.project('Work/b-next', days=1)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = context_scan.folder_info
+        with mock.patch.object(context_scan, 'folder_info', lambda p, *a, **k: release.wait(30) if p == hung else real(p, *a, **k)), \
+                mock.patch.object(sc, 'PROBE_S', 1), mock.patch.object(cf, 'WINDOW', 1):
+            got = cf.find(sc.norm(None), self.where, '', timeout=6)
+        self.assertEqual((self.names(got), got['slow']), (['b-next'], 1))
+
+    def test_a_folder_that_does_not_answer_holds_no_other(self):
+        slow = self.project('Work/slow', days=1)
+        self.project('Work/quick', days=1)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = context_scan.folder_info
+        with mock.patch.object(context_scan, 'folder_info', lambda p, *a, **k: release.wait(30) if p == slow else real(p, *a, **k)), \
+                mock.patch.object(sc, 'PROBE_S', 0.3):
+            before = time.monotonic()
+            got = self.find()
+        self.assertLess(time.monotonic() - before, 2.0)
+        self.assertEqual((self.names(got), got['slow']), (['quick'], 1))
+
+    def test_slow_dates_lose_no_folder(self):
+        self.project('Work/kept', days=1)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(cp, 'used_days', lambda *a: release.wait(30)):
+            got = self.find()
+        self.assertEqual((self.names(got), got['folders'][0]['days'], got['folders'][0]['tick']), (['kept'], None, False))
+
+    def test_a_link_out_of_the_folder_is_not_read(self):
+        secret = os.path.join(self.home, 'private.md')
+        self.put(secret, 'uses my-skill ' + 'x' * 8000)
+        d = self.project('Work/linked', claude=None, days=1, skills=['z-own'])
+        os.symlink(secret, os.path.join(d, 'CLAUDE.md'))
+        self.mine('my-skill')
+        got = self.find()
+        self.assertEqual([s['name'] for s in got['skills']], ['z-own'])
+        self.assertEqual((got['folders'][0]['claudeMd'], got['folders'][0]['tokens'] < 100), (False, True))
+
+    def test_nothing_recorded_nothing_offered(self):
+        self.assertEqual(self.find(), {'seen': 0, 'slow': 0, 'folders': [], 'skills': [], 'pipeline': None})
+
+
+class FolderTicks(Case):
+    """Таблиця: згадана в AGENTS.md — так; працювали за останні 7 днів — так; інакше ні."""
+
+    def test_table(self):
+        self.project('Work/named-old', days=90)
+        self.project('Work/week', days=7)
+        self.project('Work/eight', days=8)
+        self.project('Work/undated')
+        got = self.find('Дивись у named-old.')
+        by = {f['name']: (f['tick'], f['why'], f['days']) for f in got['folders']}
+        self.assertEqual(by, {'named-old': (True, 'agents', 90), 'week': (True, '', 7), 'eight': (False, '', 8), 'undated': (False, '', None)})
+
+    def test_a_part_of_a_word_is_not_a_name_and_a_one_word_name_needs_a_mark(self):
+        for rel in ('Work/web-kit', 'Work/docs'):
+            self.project(rel, days=90)
+        self.assertEqual(self.ticked(self.find('my-web-kit web-kits read the docs')['folders']), [])
+        self.assertEqual(self.ticked(self.find('see `docs` and Web-Kit')['folders']), ['docs', 'web-kit'])
+        self.assertEqual(self.ticked(self.find('code in ~/Work/docs, please')['folders']), ['docs'])
+        self.assertEqual(self.ticked(self.find('code in ~/Work/docs-old')['folders']), [])
+
+    def test_a_path_counts_for_exactly_that_folder(self):
+        self.project('Work', days=90)
+        self.project('Work/web-kit', days=90)
+        self.project('Work/other', days=90)
+        for text in ('Code lives in ~/Work/other/src.', 'see ~/Work/other-2 and x/web-kit/src', f'{self.home}/Work/other/a.txt'):
+            self.assertEqual(self.ticked(self.find(text)['folders']), [], text)
+        for text in ('Code lives in ~/Work/other/.', 'Code: ~/Work/other.', f'`{self.home}/Work/other`'):
+            self.assertEqual(self.ticked(self.find(text)['folders']), ['other'], text)
+
+    def test_a_slash_command_does_not_name_a_folder(self):
+        self.project('Work/design', days=90)
+        self.assertEqual(self.ticked(self.find('Run the /design command.')['folders']), [])
+        self.assertEqual(self.ticked(self.find('Tokens live in `design`.')['folders']), ['design'])
+
+    def test_a_folder_that_holds_another_project_and_the_common_folders_are_never_ticked(self):
+        for rel in ('Work', 'Work/site', 'Work/site/packages/ui', 'Documents', 'Desktop', 'Downloads'):
+            self.project(rel, days=0)
+        repo = self.project('Work/repo', days=0)
+        self.record(os.path.join(repo, '.claude', 'worktrees', 'wt'), os.path.join(repo, '.worktrees', 'wt2'))       # свої worktree — той самий репозиторій
+        got = self.find('Use Documents. See ~/Work/site and `Work`.')
+        self.assertEqual(sorted(self.ticked(got['folders'])), ['repo', 'ui'])
+        self.assertEqual(sorted(self.names(got)), ['Desktop', 'Documents', 'Downloads', 'Work', 'repo', 'site', 'ui'])
+
+    def test_a_project_listed_through_a_link_still_lies_inside(self):
+        self.project('Work/outer', days=0)
+        inner = self.dir('Work/outer/pkg')                                  # без CLAUDE.md: кандидатом не стає
+        os.symlink(inner, os.path.join(self.home, 'link'))
+        self.record(os.path.join(self.home, 'link'))
+        got = self.find()
+        self.assertEqual((self.names(got), self.ticked(got['folders'])), (['outer'], []))
+
+    def test_a_volume_is_never_ticked(self):
+        self.assertTrue(cf.too_wide('/Volumes/disk', self.home))
+        self.assertTrue(cf.too_wide(self.home, self.home))
+        self.assertTrue(cf.too_wide(os.path.join(self.home, 'documents'), self.home))
+        self.assertFalse(cf.too_wide('/Volumes/disk/repo', self.home))
+        self.assertFalse(cf.too_wide(os.path.join(self.home, 'Documents', 'repo'), self.home))
+
+    def test_no_more_ticks_than_free_places(self):
+        for i in range(3):
+            self.project(f'Work/p-{i}', days=1)
+        full = {'folders': [self.dir(f'Work/added-{i}') for i in range(9)]}
+        got = self.find(ctx=full)
+        self.assertEqual([f['tick'] for f in got['folders']], [True, False, False])
+
+
+class Skills(Case):
+    def test_table(self):
+        self.project('Work/app', days=1, claude='Use dev-pipeline and `check`. Not prototypes.\n', skills=['widget-list', 'e2e-smoke'])
+        self.project('Work/old', days=90, claude='Use old-skill.\n')
+        self.mine('dev-pipeline', 'check', 'old-skill', 'said-in-agents', 'proto', 'unused-one')
+        got = self.find('Працюй через said-in-agents і dev-pipeline.')
+        by = {s['name']: (s['tick'], s['why']) for s in got['skills']}
+        self.assertEqual(by, {
+            'said-in-agents': (True, {'kind': 'agents', 'folder': ''}),
+            'dev-pipeline': (True, {'kind': 'agents', 'folder': ''}),
+            'check': (True, {'kind': 'claude', 'folder': 'app'}),
+            'old-skill': (False, {'kind': 'claude', 'folder': 'old'}),
+            'e2e-smoke': (False, {'kind': 'folder', 'folder': 'app'}),
+            'widget-list': (False, {'kind': 'folder', 'folder': 'app'}),
+        })
+        self.assertEqual(got['pipeline'], {'name': 'dev-pipeline', 'from': 'user'})
+
+    def test_a_skill_of_a_folder_is_ticked_only_with_its_folder(self):
+        self.project('Work/shop-app', days=30, skills=['deploy-shop'])
+        got = self.find('Use deploy-shop to ship.')
+        self.assertEqual(self.ticked(got['folders']), [])
+        self.assertEqual([(s['name'], s['tick'], s['why']['kind']) for s in got['skills']], [('deploy-shop', False, 'agents')])
+
+    def test_one_name_in_two_places_ticks_the_one_of_a_ticked_folder_or_none(self):
+        self.project('Work/a-repo', days=1, skills=['review-kit', 'two-kit'])
+        self.project('Work/b-repo', days=1, skills=['two-kit'])
+        self.project('Work/c-repo', days=90, skills=['cold-kit', 'had-kit'])
+        self.mine('review-kit', 'cold-kit', 'had-kit')
+        got = self.find('Use review-kit, two-kit, cold-kit and had-kit.', {'skills': [{'name': 'had-kit', 'from': 'plugin:x'}]})
+        ticked = [(s['name'], s['from']) for s in got['skills'] if s['tick']]
+        self.assertEqual(ticked, [('review-kit', os.path.join(self.home, 'Work', 'a-repo'))])
+
+    def test_a_line_that_forbids_ticks_nothing(self):
+        self.project('Work/old-site', days=90)
+        self.mine('old-pipeline', 'good-kit', 'list-kit', 'head-kit', 'wrap-kit')
+        for text in ('Do not use old-site and never run old-pipeline.', "Don't use old-site, old-pipeline.", 'Don\u2019t touch old-site or old-pipeline.',
+                     'Avoid old-site; work without old-pipeline.', 'Не чіпай old-site, без old-pipeline.', 'Ніколи не запускай old-pipeline у old-site.',
+                     'Никогда не запускай old-pipeline в old-site.', 'Нельзя old-pipeline и old-site.'):
+            got = self.find(text)
+            self.assertEqual((self.ticked(got['folders']), self.ticked(got['skills']), got['pipeline']), ([], [], None), text)
+        text = 'Do not use:\n- list-kit\n- old-site\n\n## Never\n\n1. head-kit\n\n## Work\n\nUse good-kit.\nNever, under any circumstances, run the\nwrap-kit skill.'
+        self.assertEqual(self.ticked(self.find(text)['skills']), ['good-kit'])
+        self.assertEqual(self.ticked(self.find(text)['folders']), [])
+
+    def test_other_plain_words_that_forbid(self):
+        self.mine('old-kit')
+        for text in ('Ignore old-kit.', 'You must not run old-kit.', 'You should not run old-kit.', "You shouldn't run old-kit.", "You mustn't run old-kit.",
+                     'We cannot use old-kit.', "We can't use old-kit.", 'old-kit is forbidden.', 'old-kit заборонено.', 'old-kit запрещено.',
+                     'Ігноруй old-kit.', 'Игнорируй old-kit.'):
+            self.assertEqual(self.ticked(self.find(text)['skills']), [], text)
+
+    def test_a_comment_inside_a_code_block_is_not_a_heading(self):
+        self.mine('good-kit', 'bad-kit')
+        text = 'Setup:\n\n```bash\n# never commit the key\nmake run\n```\n\nUse good-kit.\n'
+        self.assertEqual(self.ticked(self.find(text)['skills']), ['good-kit'])
+
+    def test_a_forbidding_word_is_a_whole_word_and_only_its_own_line(self):
+        self.mine('good-kit')
+        for text in ('Нехай good-kit.', 'Neverland uses good-kit.', 'Мене good-kit влаштовує.', 'Without any doubt here.\nUse good-kit.', '- не чіпати old\n- good-kit'):
+            self.assertEqual(self.ticked(self.find(text)['skills']), ['good-kit'], text)
+
+    def test_a_forbidding_line_of_a_claude_md_ticks_nothing(self):
+        self.project('Work/app', days=1, claude='Use a-kit.\n\nNever use b-kit.\n')
+        self.mine('a-kit', 'b-kit')
+        self.assertEqual([(s['name'], s['tick']) for s in self.find()['skills']], [('a-kit', True), ('b-kit', False)])
+
+    def test_the_pipeline_comes_from_the_space_instructions_only(self):
+        self.project('Work/app', days=1, claude='Use dev-pipeline.\n')
+        self.mine('dev-pipeline')
+        got = self.find()
+        self.assertEqual((self.ticked(got['skills']), got['pipeline']), (['dev-pipeline'], None))
+
+    def test_a_one_word_name_in_a_path_or_a_sentence_is_not_named(self):
+        self.project('Work/app', days=1, claude='Run the check in src/check, then review.\n')
+        self.mine('check', 'review')
+        self.assertEqual(self.find()['skills'], [])
+
+    def test_a_plugin_skill_only_by_its_full_name(self):
+        self.project('Work/app', days=1, claude='brainstorming, then pack:planning\n')
+        rows = context_scan.Skills([{'name': f'pack:{n}', 'from': 'plugin:pack', 'desc': '', 'file': '/x'} for n in ('brainstorming', 'planning')])
+        with mock.patch.object(context_scan, 'plugin_skills', lambda env: rows):
+            got = self.find()
+        self.assertEqual([(s['name'], s['tick']) for s in got['skills']], [('pack:planning', True)])
+
+    def test_added_skills_are_not_offered_and_ticks_stop_at_the_limit(self):
+        self.project('Work/app', days=1, claude='one-skill two-skill\n')
+        self.mine('one-skill', 'two-skill')
+        got = self.find(ctx={'skills': [{'name': 'one-skill', 'from': 'user'}]})
+        self.assertEqual([s['name'] for s in got['skills']], ['two-skill'])
+        full = {'skills': [{'name': f's-{i}', 'from': 'user'} for i in range(20)]}
+        self.assertEqual(self.ticked(self.find(ctx=full)['skills']), [])
+
+    def test_the_pipeline_is_proposed_only_when_it_is_one_and_none_is_set(self):
+        self.project('Work/app', days=1, claude='dev-pipeline and ci-pipeline\n')
+        self.mine('dev-pipeline', 'ci-pipeline')
+        self.assertIsNone(self.find('dev-pipeline, ci-pipeline')['pipeline'])
+        os.remove(os.path.join(self.home, '.claude', 'skills', 'ci-pipeline', 'SKILL.md'))
+        self.assertEqual(self.find('dev-pipeline')['pipeline']['name'], 'dev-pipeline')
+        held = {'skills': [{'name': 'x-y', 'from': 'user'}], 'pipeline': {'name': 'x-y', 'from': 'user'}}
+        self.assertIsNone(self.find('dev-pipeline', held)['pipeline'])
+
+    def test_the_skill_list_is_short(self):
+        self.project('Work/app', days=1, skills=[f'sk-{i:02}' for i in range(20)])
+        self.assertEqual(len(self.find()['skills']), cf.SKILLS_SHOWN)
+
+
+class Text(Case):
+    """Що саме в тексті забороняє, а що лише згадує."""
+    def got(self, text, *names):
+        self.mine(*names)
+        return self.ticked(self.find(text)['skills'])
+
+    def test_stems_forbid(self):
+        for text in ('Запрещается запускать old-kit.', 'Заборонені скіли: old-kit.', 'Під запретом old-kit.', 'Запрет на old-kit.', 'Заборона: old-kit.',
+                     'Ігноруйте old-kit.', 'Игнорируйте old-kit.', 'old-kit is ignored.', 'We are ignoring old-kit.', 'He avoids old-kit.',
+                     'Avoiding old-kit.', 'It does not use old-kit.', "It doesn't use old-kit.", 'old-kit is prohibited.', 'old-kit: out of scope.',
+                     'old-kit вне скоупа.'):
+            self.assertEqual(self.got(text, 'old-kit'), [], text)
+
+    def test_a_forbidding_line_takes_the_list_code_or_table_after_it(self):
+        for block in ('- old-pipeline\n- x', '```\nold-pipeline\n```', '```sh\nrun\nold-pipeline\n```', '| скіл |\n|---|\n| old-pipeline |'):
+            for gap in ('\n', '\n\n', '\n\n\n'):
+                got = self.find_with('Never run:' + gap + block + '\n\nUse good-kit.')
+                self.assertEqual((self.ticked(got['skills']), got['pipeline']), (['good-kit'], None), (block, gap))
+
+    def find_with(self, text):
+        self.mine('old-pipeline', 'good-kit')
+        return self.find(text)
+
+    def test_a_table_under_a_forbidding_header_row(self):
+        text = '| Не чіпати | Чому |\n|---|---|\n| old-kit | старе |\n\nUse good-kit.'
+        self.assertEqual(self.got(text, 'old-kit', 'good-kit'), ['good-kit'])
+
+    def test_a_heading_silences_its_section_only_when_it_starts_with_the_prohibition(self):
+        for head in ('## Не чіпати', '## Без цього', '## Заборонені скіли', '## Запрещено', '## Never', '## Do not use', "## Don't forget", '## Avoid',
+                     '## ⚠️ **Never**', '## 3. _Не_ запускати', '## Чого не робити', '## Що не брати', '## Что не трогать', '## What not to run',
+                     '## Things not to do', '## Out of scope', '## Не тільки код'):
+            self.assertEqual(self.got(f'{head}\n- old-kit\n\n## Далі\ngood-kit', 'old-kit', 'good-kit'), ['good-kit'], head)
+        for head in ('## Дизайн без Figma', '## Робота, яку не видно', '## Нещодавнє', '## Безпека', '## Neverland'):
+            self.assertEqual(self.got(f'{head}\n- old-kit', 'old-kit'), ['old-kit'], head)
+        self.assertEqual(self.got('## old-kit без прикрас\n- good-kit', 'old-kit', 'good-kit'), ['good-kit'], 'сам рядок заголовка — рядок')
+
+    def test_lines_are_joined_only_into_one_sentence(self):
+        self.assertEqual(self.got('Не чіпай нічого в a-kit\nРобота йде в b-kit', 'a-kit', 'b-kit'), ['b-kit'])
+        self.assertEqual(self.got('Never touch a-kit\n**Work** goes to b-kit', 'a-kit', 'b-kit'), ['b-kit'])
+        self.assertEqual(self.got('Never touch a-kit\n«b-kit» is fine', 'a-kit', 'b-kit'), ['b-kit'])
+        self.assertEqual(self.got('Never, ever, run the\nwrap-kit skill.', 'wrap-kit'), [])
+        self.assertEqual(self.got('Не чіпай x-kit разом із\nold-kit', 'x-kit', 'old-kit'), [], 'перенесене речення')
+        self.assertEqual(self.got('- a-kit не чіпати\n- b-kit', 'a-kit', 'b-kit'), ['b-kit'])
+
+    def test_a_prohibition_that_names_nothing_takes_what_comes_next(self):
+        for text in ('Ніколи не чіпай\nOld-Kit і legacy', 'Ніколи не чіпай\n\nOld-Kit', '**Never**\nOld-Kit', 'Не чіпай\n- old-kit\n- x',
+                     'Не чіпай\n\n```\nold-kit\n```', 'Never run\nThese:\n- old-kit', '- Ніколи не чіпай\n  - old-kit'):
+            self.assertEqual(self.got(text + '\n\n## Далі\ngood-kit', 'old-kit', 'good-kit'), ['good-kit'], text)
+        self.assertEqual(self.got('Не чіпай a-kit\nB-Line: b-kit', 'a-kit', 'b-kit'), ['b-kit'], 'назване — далі не бере')
+
+    def test_a_name_on_the_line_after_a_colon_or_a_hanging_end(self):
+        for text in ('Не запускати:\nold-kit', 'Never run:\nold-kit', 'Не чіпати x-kit, а також:\n\nold-kit', 'Do not use x-kit,\nOld-Kit',
+                     'Не чіпай x-kit і\nOld-Kit', 'Never touch the\nOld-Kit folder.', 'Не чіпай x-kit —\nOld-Kit', 'Ніколи не чіпай\nx-kit,\nOld-Kit'):
+            self.assertEqual(self.got(text + '\n\n## Далі\ngood-kit', 'old-kit', 'x-kit', 'good-kit'), ['good-kit'], text)
+
+    def test_a_bare_prohibition_under_a_name_takes_it_back(self):
+        for text in ('Стара тека old-kit\nНе чіпати', '- old-kit\n  Не запускати!', 'old-kit\nNever.'):
+            self.assertEqual(self.got(text + '\n\ngood-kit', 'old-kit', 'good-kit'), ['good-kit'], text)
+        self.assertEqual(self.got('Скіл good-kit обовʼязковий\nСтару теку не чіпати.', 'good-kit'), ['good-kit'], 'має свій предмет')
+        self.assertEqual(self.got('old-kit — старий.\nНе запускати.', 'old-kit'), [], 'крапка не рятує: хибна позначка гірша')
+        self.assertEqual(self.got('Беремо good-kit.\n\nНе чіпати.', 'good-kit'), ['good-kit'], 'окремий абзац')
+        self.assertEqual(self.got('ЗАБОРОНЕНО.\nold-kit', 'old-kit'), [])
+
+    def test_items_beside_a_forbidding_item(self):
+        for text in ('- Never:\n- old-kit', '- Не чіпати\n- old-kit', '- Не запускати:\n\n- old-kit'):
+            self.assertEqual(self.got(text + '\n\n## Далі\ngood-kit', 'old-kit', 'good-kit'), ['good-kit'], text)
+        self.assertEqual(self.got('- не чіпати old\n- good-kit', 'good-kit'), ['good-kit'])
+
+    def test_a_trailing_slash_is_a_mention(self):
+        for rel in ('Work/web-kit', 'Work/app', 'Work/src'):
+            self.project(rel, days=90)
+        self.assertEqual(sorted(self.ticked(self.find('Code: `web-kit/` and app/.')['folders'])), ['app', 'web-kit'])
+        self.assertEqual(sorted(self.ticked(self.find('See `app/`, web-kit/')['folders'])), ['app', 'web-kit'])
+        self.assertEqual(self.ticked(self.find('x/web-kit/src and src/app')['folders']), [])
+
+    def test_a_skill_named_only_where_it_is_forbidden_is_listed_unticked(self):
+        self.project('Work/app', days=1, claude='Never use c-kit.\n')
+        self.mine('a-pipeline', 'b-kit', 'c-kit', 'unused')
+        got = self.find('Do not run a-pipeline.\n\n## Never\n- b-kit')
+        self.assertEqual({s['name']: (s['tick'], s['why']['kind']) for s in got['skills']},
+                         {'a-pipeline': (False, ''), 'b-kit': (False, ''), 'c-kit': (False, '')})
+        self.assertIsNone(got['pipeline'])
+
+    def test_a_folder_named_only_where_it_is_forbidden_stays_listed(self):
+        for i in range(12):
+            self.project(f'Work/p-{i:02}', days=1)
+        self.project('Work/old-site', days=90)
+        rows = self.find('Never touch old-site.')['folders']
+        self.assertEqual([f['tick'] for f in rows if f['name'] == 'old-site'], [False])
+
+
+    def test_what_the_space_forbids_is_not_ticked_for_any_other_reason(self):
+        self.project('Work/old-site', days=1)
+        self.project('Work/app', days=1, claude='Use old-kit and b-kit.\n')
+        self.mine('old-kit', 'b-kit')
+        got = self.find('Never touch old-site. Do not run old-kit.')
+        self.assertEqual({f['name']: f['tick'] for f in got['folders']}, {'old-site': False, 'app': True})
+        self.assertEqual({k['name']: k['tick'] for k in got['skills']}, {'old-kit': False, 'b-kit': True})
+        got = self.find('Never touch old-site. Do not run old-kit.\n\nSometimes old-site/ and old-kit.')
+        self.assertEqual({f['name']: f['tick'] for f in got['folders']}, {'old-site': True, 'app': True}, 'названа й там, де не забороняють')
+
+
+    def test_things_to_avoid_forbid(self):
+        for text in ('Уникай old-kit.', 'Уникайте old-kit.', 'Избегай old-kit.', 'Избегайте old-kit.', '## Things to avoid\n- old-kit',
+                     '## What to avoid\nold-kit.', '## Чого уникати\n- old-kit', '## Що уникати\n- old-kit', '## Чего избегать\n- old-kit',
+                     '## Что избегать\n- old-kit', '## ⚠️ **What to avoid**\n\nold-kit'):
+            self.assertEqual(self.got(text + '\n\n## Далі\ngood-kit', 'old-kit', 'good-kit'), ['good-kit'], text)
+
+    def test_a_one_word_folder_on_a_forbidding_line_is_a_mention(self):
+        for rel in ('Work/app', 'Work/web'):
+            self.project(rel, days=1)
+        for text in ('Never touch the app folder', 'Не чіпай App.', 'Не чіпати:\n- app', '## Never\n- app', 'Old stuff:\napp\nНе чіпати.',
+                     '| Не чіпати |\n|---|\n| app |'):
+            self.assertEqual(self.ticked(self.find(text)['folders']), ['web'], text)
+        for text in ('Never touch app-kit, my-app or x/app/src.', 'The app is great.', 'Never touch app.\n\nWork happens in app/.'):
+            self.assertEqual(sorted(self.ticked(self.find(text)['folders'])), ['app', 'web'], text)
+
+    def test_a_one_word_folder_on_an_ordinary_line_still_needs_marks(self):
+        self.project('Work/app', days=90)
+        self.assertEqual(self.ticked(self.find('The app is great.')['folders']), [])
+        self.assertEqual(self.ticked(self.find('The `app` is great.')['folders']), ['app'])
+
+    def test_a_bare_prohibition_below_a_list_takes_back_the_whole_list(self):
+        for text in ('- old-kit\n- x-kit\nНе чіпати', '1. old-kit\n\n2. x-kit\nНе чіпати.', '- old-kit\n  - deeper\n- x-kit\n  Never!',
+                     'Старі:\n* old-kit\n* x-kit\n**Заборонено**', '| old-kit |\n| x-kit |\nНе чіпати'):
+            self.assertEqual(self.got(text + '\n\n## Далі\ngood-kit', 'old-kit', 'x-kit', 'good-kit'), ['good-kit'], text)
+        self.assertEqual(self.got('- good-kit\n\nТекст про інше.\n- x-kit\nНе чіпати', 'good-kit', 'x-kit'), ['good-kit'], 'лише той список')
+        self.assertEqual(self.got('Беремо good-kit.\n- x-kit\nНе чіпати', 'good-kit', 'x-kit'), ['good-kit'], 'текст над списком лишається')
+
+
+#: П'ять вигаданих файлів інструкцій: (текст, відмічені теки, відмічені скіли, скіли в переліку без позначки).
+ORDINARY = {
+    'uk headings': ("""# Дизайн кабінету
+## Теки
+- ~/Work/web-kit — бібліотека компонентів, не дублюй їх у макетах
+- ~/Work/shop-app — застосунок магазину
+- `admin-panel` — адмінка
+## Скіли
+- ui-check: перед здачею, без нього макет не приймаємо
+- ux-review
+- design-pipeline — веди кожну задачу через нього
+## Важливо
+Не чіпати ~/Work/old-site. Не запускати old-pipeline.
+""", ['shop-app', 'admin-panel'], ['ux-review', 'design-pipeline'], ['ui-check', 'old-pipeline']),
+    'uk prose': ("""Компоненти беремо з web-kit
+Екрани магазину лежать у shop-app
+Перед здачею проганяй ui-check, не пропускай.
+Задачі веди через design-pipeline
+Стару теку old-site ніколи не відкривай.
+""", ['web-kit', 'shop-app'], ['design-pipeline'], ['ui-check']),
+    'ru tables': ("""## Проекты
+| Папка | Зачем |
+|---|---|
+| ~/Work/web-kit | компоненты |
+| ~/Work/landing | лендинг, без бэкенда |
+| `admin-panel` | админка |
+## Скиллы
+| Скилл | Когда |
+|---|---|
+| ui-check | всегда |
+| figma-sync | если макет не из Figma |
+| old-pipeline | не использовать |
+""", ['web-kit', 'admin-panel'], ['ui-check'], ['figma-sync', 'old-pipeline']),
+    'en code block': ("""# Project setup
+Components live in `web-kit/`, the shop in `shop-app/`.
+Use ux-review before handoff and deploy-app to publish.
+```
+# publish
+deploy-app --prod
+```
+## Don't forget
+Run ui-check on every screen.
+## Out of scope
+- old-site
+""", ['web-kit', 'shop-app'], ['ux-review', 'deploy-app'], ['ui-check']),
+    'uk heading with без': ("""## Дизайн без Figma
+Макети робимо в коді: ~/Work/web-kit і ~/Work/landing.
+Скіли: ux-review, design-pipeline.
+## Не тільки код
+- figma-sync
+## Чого не робити
+- old-site
+- old-pipeline
+""", ['web-kit', 'landing'], ['ux-review', 'design-pipeline'], ['figma-sync', 'old-pipeline']),
+    'nothing but prohibitions': ("""Заборонені теки:
+- old-site
+Запрещается запускать old-pipeline
+Never run:
+```
+old-pipeline
+```
+Не використовувати:
+
+| скіл |
+|---|
+| deploy-app |
+""", [], [], ['old-pipeline', 'deploy-app']),
+}
+
+
+class Ordinary(Case):
+    def test_the_five_files(self):
+        for rel in ('web-kit', 'shop-app', 'admin-panel', 'landing', 'old-site'):
+            self.project(f'Work/{rel}', days=40)
+        self.mine('ui-check', 'ux-review', 'design-pipeline', 'deploy-app', 'old-pipeline', 'figma-sync')
+        ticks = 0
+        for title, (text, folders, skills, quiet) in ORDINARY.items():
+            with self.subTest(title):
+                got = self.find(text)
+                self.assertEqual(sorted(self.ticked(got['folders'])), sorted(folders))
+                self.assertEqual({s['name']: s['tick'] for s in got['skills']}, {**{n: True for n in skills}, **{n: False for n in quiet}})
+                self.assertEqual(len(got['folders']), 5)
+                ticks += len(self.ticked(got['folders'])) + len(self.ticked(got['skills']))
+        self.assertEqual(ticks, 18, 'з 25 очікуваних; решту семеро рядки забороняють за правилами')
+
+
+#: Ще три вигадані файли: (текст, відмічені теки, відмічені скіли, скіли в переліку без позначки).
+LONGER = {
+    'uk': ("""# Кабінет клієнта
+Робимо макети для CRM. Відповідай українською.
+
+## Де що лежить
+| Тека | Що там |
+| --- | --- |
+| `crm-front` | фронтенд, дивись токени тут |
+| ~/Work/brand-assets | логотипи й шрифти |
+| billing-api | контракти API (тільки читання) |
+
+## Як працюємо
+1. Перед макетом запусти `wireframe`.
+2. Тексти проганяй через copy-review.
+3. Доступність — a11y-check, обовʼязково.
+4. Здавай через handoff
+
+Випуск веди через release-pipeline.
+
+## Не чіпати
+- legacy-crm
+- old-export
+""", ['crm-front', 'brand-assets', 'billing-api'], ['wireframe', 'copy-review', 'a11y-check', 'release-pipeline'], ['old-export']),
+    'ru': ("""Проект: портал документации.
+
+**Важно!** Отвечай коротко, без воды.
+
+Компоненты берём из crm-front, ассеты — из brand-assets.
+Сам портал: `docs-portal/`.
+
+Скиллы:
+* screenshot-diff — после каждой правки
+* token-sync, если менялись токены
+* copy-review (не забывай про Ё)
+
+Перед релизом:
+```bash
+# прогон
+release-pipeline --dry
+```
+
+Что не трогаем: legacy-crm и sandbox-x.
+Экспорт через old-export запрещён.
+""", ['crm-front', 'brand-assets', 'docs-portal'], ['screenshot-diff', 'token-sync', 'release-pipeline'], ['copy-review', 'old-export']),
+    'en': ("""# Mobile redesign
+
+Primary code lives in ~/Work/mobile. The API contract is in ~/Work/billing-api.
+Brand assets: [brand-assets](~/Work/brand-assets).
+
+## Workflow
+- Start with the `wireframe` skill
+- Run a11y-check before every handoff
+- Use handoff to publish
+- Screenshots: screenshot-diff (don't skip on tablets)
+
+Never commit secrets.
+Use token-sync to pull the latest tokens.
+
+## Things to avoid
+legacy-crm, old-export.
+""", ['mobile', 'billing-api', 'brand-assets'], ['wireframe', 'a11y-check', 'token-sync'], ['screenshot-diff', 'old-export']),
+}
+
+
+class Longer(Case):
+    def test_the_three_longer_files(self):
+        for rel in ('crm-front', 'billing-api', 'brand-assets', 'docs-portal', 'legacy-crm', 'mobile', 'sandbox-x'):
+            self.project(f'Work/{rel}', days=40)
+        self.mine('a11y-check', 'copy-review', 'release-pipeline', 'token-sync', 'screenshot-diff', 'old-export', 'wireframe', 'handoff')
+        ticks = 0
+        for title, (text, folders, skills, quiet) in LONGER.items():
+            with self.subTest(title):
+                got = self.find(text)
+                self.assertEqual(sorted(self.ticked(got['folders'])), sorted(folders))
+                self.assertEqual({s['name']: s['tick'] for s in got['skills']}, {**{n: True for n in skills}, **{n: False for n in quiet}})
+                self.assertEqual(len(got['folders']), 7)
+                ticks += len(self.ticked(got['folders'])) + len(self.ticked(got['skills']))
+        self.assertEqual(ticks, 19, "з 23 очікуваних; handoff (одне слово без лапок) у переліку нема")
+
+
+class Forbidding(Case):
+    """Випадкові інструкції з заборонами всіх видів: назване лише в забороні не відмічається й пайплайном не стає."""
+    NO = ('Не використовуй {a}.', 'Never run {a}.', 'Запрещается запускать {a}', 'Заборонені:\n- {a}\n- {b}', 'Do not run:\n```\n{a}\n{b}\n```',
+          'Не використовувати:\n\n| що |\n|---|\n| {a} |\n| {b} |', '## Never\n- {a}\n- {b}\n\n## Work', "## 🚫 Don't\n{a}/\n\n## Work",
+          '## Заборонено\n\n```\n{a}\n```\n\n## Work', 'Ніколи не чіпай\n{a} і {b}', 'Не чіпай\n\n- {a}\n- {b}', 'Never use the\n{a} skill.',
+          'Out of scope:\n- {a}', 'Avoid `{a}/`, {b}/.', '| Не чіпати |\n|---|\n| {a} |', 'Ignored, `{a}`.',
+          'Уникай {a}.', '## Things to avoid\n- {a}\n- {b}\n\n## Work', '- {a}\n- {b}\nНе чіпати', 'Never touch the {a} folder')
+    YES = ('Use {a}.', 'Code: `{a}/`', '## Дизайн без Figma\n{a}, {b}', 'Run {a} before\nhandoff.', '- {a}\n- {b}', '| {a} | {b} |', 'Теки: {a}/ і `{b}`')
+    FOLDERS = ('web-kit', 'shop-app', 'admin-panel', 'old-site', 'app')
+    THINGS = FOLDERS + ('ui-check', 'ux-review', 'design-pipeline', 'deploy-app', 'old-pipeline', 'figma-sync')
+
+    def test_nothing_forbidden_is_ticked(self):
+        for name in self.FOLDERS:
+            self.project(f'Work/{name}', days=40 if name in ('web-kit', 'shop-app') else 1)
+        self.mine(*self.THINGS[len(self.FOLDERS):])
+        ticks = 0
+        for seed in range(400):
+            rnd = random.Random(seed)
+            blocks, said, banned = [], set(), set()
+            for _ in range(rnd.randint(1, 8)):
+                forbids = rnd.random() < 0.5
+                a, b = rnd.sample(self.THINGS, 2)
+                template = rnd.choice(self.NO if forbids else self.YES)
+                blocks.append(template.format(a=a, b=b))
+                (banned if forbids else said).update(n for n, mark in ((a, '{a}'), (b, '{b}')) if mark in template)
+            text = '\n\n'.join(blocks) + '\n'
+            got = self.find(text)
+            ticked = set(self.ticked(got['folders'])) | set(self.ticked(got['skills']))
+            self.assertEqual(ticked & (banned - said), set(), (seed, text))
+            if got['pipeline']:
+                self.assertNotIn(got['pipeline']['name'], banned - said, (seed, text))
+            ticks += len(ticked)
+        self.assertGreater(ticks, 500, 'генератор щось відмічає')
+
+
+class Unread(Case):
+    def test_without_the_instructions_nothing_is_ticked(self):
+        self.project('Work/app', days=1, claude='Use a-pipeline.\n')
+        self.mine('a-pipeline')
+        got = self.find(None)
+        self.assertEqual(([f['tick'] for f in got['folders']], [s['tick'] for s in got['skills']], got['pipeline']), ([False], [False], None))
+
+
+class Long(unittest.TestCase):
+    def test_a_long_run_without_spaces_does_not_stall_the_search(self):
+        started = time.monotonic()
+        self.assertEqual(cf.words('x' * 100000 + ' a/b'), 'x' * 100000 + '  ')
+        self.assertLess(time.monotonic() - started, 3)
+
+
+    def test_many_short_lines_do_not_stall_it_either(self):
+        started = time.monotonic()
+        self.assertEqual(cf.allowed('a\n' * 60000).count('a'), 60000)
+        self.assertLess(time.monotonic() - started, 3)
+
+
+class Checked(unittest.TestCase):
+    def test_every_path_is_checked_by_the_function_of_folder_add(self):
+        where = sc.Env('/nowhere', '', ())
+        with mock.patch.object(sc, 'check_path', lambda p, e: (p, None) if p == '/a' else (None, 'path-missing')):
+            self.assertEqual(cf.check_many(['/a', '/b'], where), (['/a'], [{'path': '/b', 'code': 'path-missing'}]))
+
+
+if __name__ == '__main__':
+    unittest.main()

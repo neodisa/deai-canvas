@@ -267,6 +267,10 @@ def _check(path, env):
     return (None, code) if code else (real, None)
 
 
+#: Та сама перевірка, що й у `folder-add`, — для «Знайти контекст» (під власним лімітом часу).
+check_path = _check
+
+
 def check_folder(raw, env, timeout=PROBE_S):
     """Нова тека від людини → `(канонічний шлях, None)` чи `(None, код)`."""
     path = expand(raw, env.home)
