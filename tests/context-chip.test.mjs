@@ -96,6 +96,11 @@ test("«Зовні»: передано, не передано, змінено п
   assert.equal(names(own(null)).at(-1)[2], "1 з 1");
 });
 
+test("прокручуються лише переліки: заголовок і «Налаштувати» лишаються на місці", () => {
+  setLang("uk");
+  assert.match(chipPopHTML(DATA), /^<div class="ag-ctxpop__h">.*?<\/div><div class="ag-ctxpop__b"><ul .*<\/ul><\/div><div class="ag-ctxpop__f">/);
+});
+
 test("чужі назви лишаються текстом і мають повний вигляд у підказці; обидві мови мають усі слова", () => {
   const evil = data({ folders: [{ name: '<img src=x>"', state: "ok", claudeMd: false, skills: 0 }], pipeline: { name: "<i>", found: true } });
   for (const lang of ["uk", "en"]) {
@@ -247,7 +252,7 @@ function shell({ loaded = true, history = false } = {}) {
   const body = {};
   const doc = { hidden: false, body, activeElement: body, addEventListener: (type, f) => { docHandlers[type] = f; } };
   const setup = { focus: () => { doc.activeElement = setup; st.focused.push("setup"); } };
-  const btn = { focus: () => { doc.activeElement = btn; st.focused.push("chip"); }, getBoundingClientRect: () => ({ x: 1133, left: 1133 }) };
+  const btn = { focus: () => { doc.activeElement = btn; st.focused.push("chip"); }, getBoundingClientRect: () => ({ x: 1133, left: 1133, bottom: 162 }) };
   const fire = (type, e) => handlers[type]?.(e);
   const hide = () => {
     if (!st.open) return;
@@ -267,7 +272,7 @@ function shell({ loaded = true, history = false } = {}) {
   const { reads, get } = wire();
   const cards = { button: btn, querySelector: () => cards.button };
   const view = createChipView({ get, agm: () => (st.gone ? null : agm), task: () => "t", open: () => st.panelOpen, doc, pop, cards,
-    panel: { getBoundingClientRect: () => ({ left: 1120, right: 1440 }) }, place: (el, anchor, o) => st.placed.push([anchor === btn, o.side]),
+    panel: { getBoundingClientRect: () => ({ left: 1120, right: 1440, bottom: 480 }) }, place: (el, anchor, o) => st.placed.push([anchor === btn, o.side]),
     repaint: () => st.repaints++, onSetup: () => st.setups++ });
   const openPop = () => { fire("beforetoggle", { newState: "open" }); st.open = true; fire("toggle", { newState: "open" }); };
   return { st, view, reads, pop, doc, btn, setup, cards, body, fire, hide, openPop, docHandlers, agm };
@@ -287,6 +292,7 @@ test("вигляд: дані перемальовують чип і відкри
   assert.equal(s.reads.length, 2, "відкрили — читає заново");
   assert.match(s.pop.innerHTML, /united-web/);
   assert.deepEqual([s.pop.style.width, s.st.placed.at(-1)], ["294px", [true, "below"]]);
+  assert.equal(s.pop.style.maxHeight, "304px", "від чипа до низу панелі: вгору на чип не лізе, прокручується перелік");
   assert.deepEqual([s.st.attrs["aria-label"], s.st.attrs["aria-describedby"]], ["Контекст простору", "ag-ctxpop-list"]);
   assert.match(s.pop.innerHTML, /<ul id="ag-ctxpop-list"/);
   assert.equal(s.doc.activeElement, s.setup);

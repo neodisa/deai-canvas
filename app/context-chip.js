@@ -1,6 +1,7 @@
 /* Чип «Контекст» (план D2): окремий рядок одразу під шапкою панелі агента (в обох способах), крапка, поповер «що агент знає про
    простір» і їхні дані. Розмітка чиста; мережу й «зараз» дає викликач. Шляхів тут нема: сервер віддає лише назви. */
 import { buttonHTML } from "./ds-button.js";
+import { PLACE_GAP, PLACE_PAD } from "./ds-place.js";
 import { stateWord, tokensText } from "./context-view.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
@@ -84,7 +85,7 @@ export function chipPopHTML(d, opts) {
   const group = (items, id, cls) => (items.length ? `<ul id="${id}" class="ag-ctxpop__l${cls}">${items.map(rowHTML).join("")}</ul>` : "");
   const size = num(d.tokens) > 0 ? `<span>${esc(tokensText(d.tokens))}</span>` : "";
   return `<div class="ag-ctxpop__h"><b>${esc(t("chipTitle"))}</b>${size}</div>`
-    + group(rows.filter((r) => r.top), "ag-ctxpop-top", " ag-ctxpop__l--top") + group(rows.filter((r) => !r.top), "ag-ctxpop-list", "")
+    + `<div class="ag-ctxpop__b">${group(rows.filter((r) => r.top), "ag-ctxpop-top", " ag-ctxpop__l--top")}${group(rows.filter((r) => !r.top), "ag-ctxpop-list", "")}</div>`
     + `<div class="ag-ctxpop__f">${buttonHTML({ label: t("chipSetup"), icon: "gear", kind: "line", size: "sm", attrs: "data-ctx-set" })}</div>`;
 }
 
@@ -165,6 +166,7 @@ export function createChipView({ get, agm, task, open, doc, pop, panel, cards, p
     if (focused) setup()?.focus({ preventScroll: true });
     const box = panel.getBoundingClientRect(), from = btn.getBoundingClientRect();
     pop.style.width = `${Math.round(box.right - from.left - (from.left - box.left))}px`;   // праве поле — як ліве
+    pop.style.maxHeight = `${Math.round(box.bottom - from.bottom - PLACE_GAP - PLACE_PAD)}px`;   // лише вниз: чип не накриває
     place(pop, btn, { side: "below" });
   }
   pop.addEventListener("beforetoggle", (e) => { if (e.newState === "closed") held = !leaving && pop.contains(doc.activeElement); });
