@@ -13,7 +13,7 @@ test("вибирати можна лише в «Макеті» живої зад
   for (const over of [{ layout: false }, { home: true }, { presenting: true }, { module: true }, { visible: false }, { doc: false }]) assert.equal(pickBlocked({ ...ok, ...over }), true, JSON.stringify(over));
 });
 
-function rig({ blocked = false } = {}) {
+function rig({ blocked = false, doc = {} } = {}) {
   const seen = { agents: [], picked: [], changes: 0, before: 0, back: 0 };
   const state = { blocked, rival: false, at: "s|t it1 p1" };
   const makeAgent = () => {
@@ -22,7 +22,7 @@ function rig({ blocked = false } = {}) {
     seen.agents.push(a);
     return a;
   };
-  const pick = createComposerPick({ getDoc: () => ({}), makeAgent, onPicked: (el) => seen.picked.push(el), onChange: () => seen.changes++,
+  const pick = createComposerPick({ getDoc: () => doc, makeAgent, onPicked: (el) => seen.picked.push(el), onChange: () => seen.changes++,
     before: () => seen.before++, blocked: () => state.blocked, rival: () => state.rival, scope: () => state.at, onCancelled: () => seen.back++ });
   return { pick, seen, state };
 }
@@ -59,6 +59,30 @@ test("заблокований — не починає; `sync` без вибор
   r.seen.agents[0].choose(null);
   await tick();
   assert.deepEqual([r.pick.active, r.seen.picked], [false, []]);
+});
+
+test("документ макета йде (`pagehide`) — вибір знімається разом із ним, а не на `load` нового: інакше кнопка натиснута над новою сторінкою, клік по якій іде в сам макет", async () => {
+  const on = new Map();
+  const doc = { defaultView: { addEventListener: (type, f) => on.set(type, f), removeEventListener: (type, f) => { if (on.get(type) === f) on.delete(type); } } };
+  const r = rig({ doc });
+  r.pick.start();
+  on.get("pagehide")();
+  await tick();
+  assert.deepEqual([r.pick.active, r.seen.picked, r.seen.agents[0].destroyed, on.size], [false, [], 1, 0]);
+  r.pick.start();
+  r.seen.agents[1].choose("EL");
+  await tick();
+  assert.deepEqual([r.seen.picked, on.size], [["EL"], 0], "після вибору слухача не лишається");
+});
+
+test("оболонка повела рамку на іншу сторінку чи задачу: наступна перемальовка острівця знімає вибір, старий документ ще на екрані", async () => {
+  const r = rig();
+  r.pick.start();
+  r.pick.sync();
+  assert.equal(r.pick.active, true);
+  r.state.at = "s|t it1 p2";
+  r.pick.sync();
+  assert.deepEqual([r.pick.active, r.seen.agents[0].destroyed], [false, 1]);
 });
 
 for (const lang of ["uk", "en"]) test(`${lang}: кнопка ліворуч у композері — натиснута під час вибору, вимкнена, коли вибирати нема на чому; без вибору її нема`, () => {

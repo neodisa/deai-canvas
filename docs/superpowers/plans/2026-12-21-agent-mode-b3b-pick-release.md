@@ -3744,7 +3744,7 @@ test("вибирати можна лише в «Макеті» живої зад
   for (const over of [{ layout: false }, { home: true }, { presenting: true }, { module: true }, { visible: false }, { doc: false }]) assert.equal(pickBlocked({ ...ok, ...over }), true, JSON.stringify(over));
 });
 
-function rig({ blocked = false } = {}) {
+function rig({ blocked = false, doc = {} } = {}) {
   const seen = { agents: [], picked: [], changes: 0, before: 0, back: 0 };
   const state = { blocked, rival: false, at: "s|t it1 p1" };
   const makeAgent = () => {
@@ -3753,7 +3753,7 @@ function rig({ blocked = false } = {}) {
     seen.agents.push(a);
     return a;
   };
-  const pick = createComposerPick({ getDoc: () => ({}), makeAgent, onPicked: (el) => seen.picked.push(el), onChange: () => seen.changes++,
+  const pick = createComposerPick({ getDoc: () => doc, makeAgent, onPicked: (el) => seen.picked.push(el), onChange: () => seen.changes++,
     before: () => seen.before++, blocked: () => state.blocked, rival: () => state.rival, scope: () => state.at, onCancelled: () => seen.back++ });
   return { pick, seen, state };
 }
@@ -3790,6 +3790,30 @@ test("заблокований — не починає; `sync` без вибор
   r.seen.agents[0].choose(null);
   await tick();
   assert.deepEqual([r.pick.active, r.seen.picked], [false, []]);
+});
+
+test("документ макета йде (`pagehide`) — вибір знімається разом із ним, а не на `load` нового: інакше кнопка натиснута над новою сторінкою, клік по якій іде в сам макет", async () => {
+  const on = new Map();
+  const doc = { defaultView: { addEventListener: (type, f) => on.set(type, f), removeEventListener: (type, f) => { if (on.get(type) === f) on.delete(type); } } };
+  const r = rig({ doc });
+  r.pick.start();
+  on.get("pagehide")();
+  await tick();
+  assert.deepEqual([r.pick.active, r.seen.picked, r.seen.agents[0].destroyed, on.size], [false, [], 1, 0]);
+  r.pick.start();
+  r.seen.agents[1].choose("EL");
+  await tick();
+  assert.deepEqual([r.seen.picked, on.size], [["EL"], 0], "після вибору слухача не лишається");
+});
+
+test("оболонка повела рамку на іншу сторінку чи задачу: наступна перемальовка острівця знімає вибір, старий документ ще на екрані", async () => {
+  const r = rig();
+  r.pick.start();
+  r.pick.sync();
+  assert.equal(r.pick.active, true);
+  r.state.at = "s|t it1 p2";
+  r.pick.sync();
+  assert.deepEqual([r.pick.active, r.seen.agents[0].destroyed], [false, 1]);
 });
 
 for (const lang of ["uk", "en"]) test(`${lang}: кнопка ліворуч у композері — натиснута під час вибору, вимкнена, коли вибирати нема на чому; без вибору її нема`, () => {
@@ -4143,12 +4167,12 @@ export const pickBlocked = ({ layout = false, home = false, presenting = false, 
  */
 export function createComposerPick({ getDoc, makeAgent, onPicked, onChange, before = () => {}, blocked = () => false, rival = () => false, scope = () => "", onCancelled = () => {} }) {
   let run = null;
-  const end = (agent) => { try { agent.destroy(); } catch (e) { /* документ рамки вже вивантажено */ } };
+  const end = (r) => { try { r.off(); r.agent.destroy(); } catch (e) { /* документ рамки вже вивантажено */ } };
   const cancel = ({ refocus = false } = {}) => {
     const r = run;
     if (!r) return false;
     run = null;
-    end(r.agent);
+    end(r);
     onChange();
     if (refocus) onCancelled();
     return true;
@@ -4160,21 +4184,24 @@ export function createComposerPick({ getDoc, makeAgent, onPicked, onChange, befo
     const doc = getDoc();
     if (!doc) return;
     const agent = makeAgent(doc);
-    const mine = run = { agent, at: scope() };
+    const win = doc.defaultView;
+    const gone = () => { if (run === mine) cancel(); };   // документ іде: вибір разом із ним, не чекаючи `load` нового
+    const mine = run = { agent, at: scope(), off: () => win?.removeEventListener?.("pagehide", gone) };
+    win?.addEventListener?.("pagehide", gone);
     onChange();
     let el = null;
     try { el = await agent.pickElement(); } catch (e) { el = null; }
     if (run !== mine) return;                 // скасовано, поки вибирали: `cancel` уже прибрав помічника
     run = null;
-    try { if (el && scope() === mine.at) onPicked(el); } finally { end(agent); onChange(); }
+    try { if (el && scope() === mine.at) onPicked(el); } finally { end(mine); onChange(); }
     if (!el) onCancelled();                   // Esc у самому макеті чи клік повз елементи
   }
   return {
     get active() { return !!run; },
     start, cancel,
     toggle() { return run ? cancel({ refocus: true }) : start(); },
-    /** Кличе оболонка після кожної перемальовки острівця: інший приціл чи зниклий макет знімають вибір. */
-    sync() { if (run && (blocked() || rival())) cancel(); },
+    /** Кличе оболонка після кожної перемальовки острівця: інший приціл, зниклий макет чи інше місце (сторінка, задача) знімають вибір. */
+    sync() { if (run && (blocked() || rival() || scope() !== run.at)) cancel(); },
   };
 }
 ```
@@ -4291,15 +4318,15 @@ Replace with:
 
 - [ ] **Step 4: Green**
 
-Run the block of Step 2 again. Expected: node `tests/composer-pick.test.mjs`: pass 11, fail 0
+Run the block of Step 2 again. Expected: node `tests/composer-pick.test.mjs`: pass 13, fail 0
 
 Regression: `HOME="$(mktemp -d)" node --test tests/page-rules.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-drop.test.mjs tests/island-cards-wiring.test.mjs tests/aim-request-wiring.test.mjs tests/comment-aim-wiring.test.mjs` is `# fail 0`.
 
-- [ ] **Step 5: Mutation rows** (22 unit)
+- [ ] **Step 5: Mutation rows** (25 unit)
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
-python3 -B "$MUT/b3b-mutate.py" cp-overview-allowed cp-tool-allowed cp-no-composer-allowed cp-starts-while-blocked cp-other-aims-stay cp-agent-leaked cp-cancelled-still-picks cp-rival-ignored cp-not-synced cp-alt-click-comments cp-esc-closes-section cp-module-pick-stays cp-frame-change-keeps cp-button-dead cp-button-always-on cp-old-page-picks cp-cancel-no-focus cp-miss-no-focus cp-clean-view-keeps cp-home-keeps cp-hidden-composer-keeps cp-removed-composer-keeps
+python3 -B "$MUT/b3b-mutate.py" cp-overview-allowed cp-tool-allowed cp-no-composer-allowed cp-starts-while-blocked cp-other-aims-stay cp-agent-leaked cp-cancelled-still-picks cp-rival-ignored cp-not-synced cp-alt-click-comments cp-esc-closes-section cp-module-pick-stays cp-frame-change-keeps cp-button-dead cp-button-always-on cp-old-page-picks cp-cancel-no-focus cp-miss-no-focus cp-clean-view-keeps cp-home-keeps cp-hidden-composer-keeps cp-removed-composer-keeps cp-document-gone-keeps cp-document-listener-left cp-page-change-keeps
 ```
 
 Expected: every row `killed`, `orphans: 0`.
@@ -5262,7 +5289,7 @@ These need the real `claude`, a real window or a person's eye. They replace the 
 
 ## Appendix A: The mutation script (outside the repo: `$MUT/b3b-mutate.py`)
 
-Run from the root of the tree with the plan applied: `--anchors` (no tests), `unit`, or row names. 191 rows, 10 of them live (`lv-…`), one at a time.
+Run from the root of the tree with the plan applied: `--anchors` (no tests), `unit`, or row names. 194 rows, 10 of them live (`lv-…`), one at a time.
 
 ````python
 """Мутаційний прогін плану B3b (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B3b). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -5451,9 +5478,9 @@ _ROWS = [
     ('cp-no-composer-allowed', 'app/composer-pick.js', ' || !visible || !doc', ' || !doc', U('composer-pick')),
     ('cp-starts-while-blocked', 'app/composer-pick.js', 'if (blocked()) return;', '', U('composer-pick')),
     ('cp-other-aims-stay', 'app/composer-pick.js', '    before();\n', '', U('composer-pick')),
-    ('cp-agent-leaked', 'app/composer-pick.js', 'onPicked(el); } finally { end(agent); onChange(); }', 'onPicked(el); } finally { onChange(); }', U('composer-pick')),
+    ('cp-agent-leaked', 'app/composer-pick.js', 'onPicked(el); } finally { end(mine); onChange(); }', 'onPicked(el); } finally { onChange(); }', U('composer-pick')),
     ('cp-cancelled-still-picks', 'app/composer-pick.js', 'if (run !== mine) return;', '', U('composer-pick')),
-    ('cp-rival-ignored', 'app/composer-pick.js', 'if (run && (blocked() || rival())) cancel();', 'if (run && blocked()) cancel();', U('composer-pick')),
+    ('cp-rival-ignored', 'app/composer-pick.js', 'if (run && (blocked() || rival() || scope() !== run.at)) cancel();', 'if (run && (blocked() || scope() !== run.at)) cancel();', U('composer-pick')),
     ('cp-not-synced', 'app/app.js', '  composerPick?.sync();                                   // B3b', '                                                          // B3b', U('composer-pick')),
     ('cp-alt-click-comments', 'app/app.js', ' && !composerPick?.active;', ';', U('composer-pick')),
     ('cp-esc-closes-section', 'app/app.js', "  if (ev.key === 'Escape' && composerPick?.active) { ev.preventDefault(); ev.stopImmediatePropagation(); composerPick.cancel({ refocus: true }); }\n", '', U('composer-pick')),
@@ -5468,6 +5495,9 @@ _ROWS = [
     ('cp-home-keeps', 'app/app.js', '  composerPick?.cancel();                // і вибір', '                // і вибір', U('composer-pick')),
     ('cp-hidden-composer-keeps', 'app/app.js', '  if (!parts) composerPick?.cancel();', '  ', U('composer-pick')),
     ('cp-removed-composer-keeps', 'app/app.js', '  if (!agm.hostWanted()) composerPick?.cancel();\n', '', U('composer-pick')),
+    ('cp-document-gone-keeps', 'app/composer-pick.js', 'win?.addEventListener?.("pagehide", gone);', '', U('composer-pick')),
+    ('cp-document-listener-left', 'app/composer-pick.js', 'off: () => win?.removeEventListener?.("pagehide", gone)', 'off: () => {}', U('composer-pick')),
+    ('cp-page-change-keeps', 'app/composer-pick.js', ' || scope() !== run.at)) cancel();', ')) cancel();', U('composer-pick')),
     # ---- Task 7: the contract script (the fake claude only)
     ('contract-starts-unasked', 'ops/claude_contract.py', '    if not a.run:', '    if False:', P('test_claude_contract')),
     ('contract-compact-blind', 'ops/claude_contract.py', "return bool(clean) and clean['compact_metadata'].get('trigger') == 'manual'", 'return True', P('test_claude_contract')),
@@ -5487,7 +5517,7 @@ _ROWS = [
     ('lv-pick-mode-keeps', 'app/app.js', "pickBlocked({ layout: mode3() === 'layout',", 'pickBlocked({ layout: true,', L('agent-pick', '5: «Огляд»')),
     ('lv-pick-chip-lost-on-reload', 'app/app.js', 'const agmContextStore = createContextStore({ storage: (() => { try { return sessionStorage; }', 'const agmContextStore = createContextStore({ storage: (() => { try { return null; }', L('agent-pick', '4: чип переживає')),
     ('lv-pick-esc-loses-focus', 'app/composer-pick.js', '    if (!el) onCancelled();', '    if (false) onCancelled();', L('agent-pick', '6: Esc під час вибору')),
-    ('lv-pick-cover-left-behind', 'app/composer-pick.js', '    end(r.agent);\n', '', L('agent-pick', '7: чистий перегляд')),
+    ('lv-pick-cover-left-behind', 'app/composer-pick.js', '    end(r);\n', '', L('agent-pick', '7: чистий перегляд')),
 ]
 
 MUTATIONS = {n: (f, o, nw, c) for n, f, o, nw, c in _ROWS}
@@ -5605,8 +5635,8 @@ if __name__ == '__main__':
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-b3b-mut"
-python3 -B "$MUT/b3b-mutate.py" --anchors      # rows: 191, bad anchors: 0
-python3 -B "$MUT/b3b-mutate.py" unit           # 181 rows, all killed, orphans: 0
+python3 -B "$MUT/b3b-mutate.py" --anchors      # rows: 194, bad anchors: 0
+python3 -B "$MUT/b3b-mutate.py" unit           # 184 rows, all killed, orphans: 0
 ```
 
 Anchor-check EVERY older table on the applied tree (A1, A2, A3, A4, A5, the aim table, B1, B2a, B2b, B3a, LT-1, the two fix tables). The A3 script has no `--anchors` mode: load its `MUTATIONS` and count each old fragment in its file (a run without that reports nothing and looks clean). On the base 17 rows are already bad on purpose (A2 3, B1 2, B2a 11, A3 1): Appendix B of plan B3a lists them with their new forms, and all 17 new forms still anchor after this plan. Rows that lose their anchor BECAUSE OF THIS PLAN are the twenty-one below (A2 11, A3 7, B2a 1, B3a 2); each was repointed, and the repointed row was run on the applied tree and is `killed`. A1, A4, A5, the aim table, B1, B2b, LT-1 and the two fix tables lose nothing.
