@@ -335,6 +335,32 @@ class OpeningCommands(Base):
             self.assertLess(types.index('commands'), types.index('config'))
 
 
+class ContextView(Base):
+    """Чип «Контекст» на справжньому хабі (план D2): розмова, яка вже чула контекст, і той, що змінився."""
+
+    def pack(self, path):
+        snap = {'folders': [{'path': path, 'state': 'ok', 'claudeMd': None}], 'skills': [], 'pipeline': None}
+        return {'snap': snap, 'folders': [path], 'answered': [path], 'held': [path], 'allow': [f'Read(/{path}/**)'], 'deny': []}
+
+    def test_the_view_follows_what_the_conversation_was_told(self):
+        hub = self.make('turn_text')
+        now = [self.pack('/w/a')]
+        asked = []
+        self.host.context = lambda space: asked.append(space) or now[0]
+        self.host.context_panel = lambda space, found: {'has': True, 'skills': []}
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        d = hub.context_view('s', 't', cid)
+        self.assertEqual((d['has'], d['pending'], d['way']), (True, False, hub.way('s')))
+        self.assertTrue(hub.index.get(cid).get('ctx'), 'що сказано розмові, лежить у переліку чатів')
+        now[0] = self.pack('/w/b')
+        self.assertTrue(hub.context_view('s', 't', cid)['pending'])
+        with self.assertRaises(agent_hub.HubError):
+            hub.context_view('s', 't', 'a-000000000000')
+        self.assertEqual(set(asked), {'s'}, 'контекст — простору цієї розмови')
+
+
 class Persistence(Base):
     def test_the_session_id_and_preview_are_stored_and_a_second_hub_reopens_the_chat_with_resume_and_the_journal(self):
         hub = self.make('turn_text')

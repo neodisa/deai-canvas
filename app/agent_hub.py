@@ -129,6 +129,37 @@ class Hub:
             raise HubError('not-found')
         return d
 
+    def context_of(self, space):
+        """Пакунок контексту простору (D2) чи `None`; вузол без джерела контексту — `None`."""
+        src = getattr(self.host, 'context', None)
+        return src(space) if src else None
+
+    def context_view(self, space, task, chat_id=''):
+        """Дані чипа «Контекст»: те, що на диску (вузол), плюс що з цього знає розмова. `pending` — розмова ще не чула того, що є
+        зараз: дістане з наступним ходом. Диск читається один раз на запит."""
+        src = getattr(self.host, 'context_panel', None)
+        if not src:
+            return {'has': False}
+        try:
+            found = self.context_of(space)
+        except Exception:  # noqa: BLE001 — не прочитався: це видно в чипі, а не мовчання
+            return {'has': True, 'unread': True, 'way': self.way(space), 'pending': False}
+        data = src(space, found)
+        if not data.get('has'):
+            return {'has': False}
+        out = dict(data, way=self.way(space), pending=False)
+        if not chat_id:
+            return out
+        chat = self._chat_of(self._entry(space, task, chat_id))
+        st, ctx = chat.context_state(), chat.launch_context(found)
+        if ctx is agent_runner.UNKNOWN:
+            return out
+        now = ctx['sig'] if ctx else ''
+        out['pending'] = bool((st['busy'] and st['used'] != now) or (not st['busy'] and st['started'] and st['told'] != now))
+        if ctx:
+            out['cut'] = ctx['cut']
+        return out
+
     def hooks_off(self, space):
         """Хуки `claude` у агентах цього простору вимкнено? (A1: `--settings '{"disableAllHooks":true}'`; A5, спека A3a: вибір дизайнера «Вимкнені» / «Усі»).
         Питається щоразу, коли стартує процес чату (`Chat` кличе `Deps.hooks_off`). Лише відповідь `False` від мосту канваса лишає хуки; нема джерела
@@ -193,11 +224,12 @@ class Hub:
             row = self.index.get(e.id) or e.row
             spec = agent_runner.ChatSpec(chat_id=e.id, space=e.space, task=e.task, task_dir=e.task_dir, session_id=row.get('sessionId'),
                                          mode=row.get('mode') or agent_policy.DEFAULT_MODE, model=row.get('model'), effort=row.get('effort'),
-                                         autoCompact=row.get('autoCompact') or 'on', always=tuple(row.get('always') or ()))
+                                         autoCompact=row.get('autoCompact') or 'on', always=tuple(row.get('always') or ()), ctx=row.get('ctx') or '')
             extra = {k: v for k, v in (('interrupt_wait_s', self.interrupt_wait_s), ('bridge_script', self.bridge_script)) if v is not None}
             deps = agent_runner.Deps(home=self.home, launch_argv=self.runtime.launch_argv, claude_path=self.runtime.claude_path,
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task),
-                                     canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space), version=self.version, snapshot_s=self.snapshot_s,
+                                     canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space), context=lambda: self.context_of(e.space),
+                                     version=self.version, snapshot_s=self.snapshot_s,
                                      grace_s=self.grace_s, **extra)
             e.chat = agent_runner.Chat(spec, deps, lambda kind, payload: self._sink(e, kind, payload))
         return e.chat
@@ -423,6 +455,9 @@ class Hub:
         if sess and e.row.get('sessionId') != sess:
             e.row['sessionId'] = sess
             self.index.update(e.id, sessionId=sess)
+        if e.chat.spec.ctx != (e.row.get('ctx') or ''):
+            e.row['ctx'] = e.chat.spec.ctx
+            self.index.update(e.id, ctx=e.chat.spec.ctx)
         always = e.chat.always()
         if always != sorted(e.row.get('always') or []):
             e.row['always'] = always

@@ -7,6 +7,11 @@ import agent_batch
 import agent_behaviour
 import agent_discover
 import agent_clients
+import agents_md
+import context_block
+import context_launch
+import context_scan
+import space_context
 import agent_counts
 import agent_state
 import spaces
@@ -111,6 +116,32 @@ class CanvasHost:
         return False
 
     # ---------- «Хуки» і «Скіли» (A3a) ----------
+
+    def context(self, space):
+        """Контекст простору для агента «Тут» (D2): пакунок запуску чи `None`."""
+        entry = self._entry(space)
+        return context_launch.pack(entry) if entry else None
+
+    def context_panel(self, space, found):
+        """Що агент знає про простір — для чипа «Контекст»: назви, стани й числа; шляхів тут нема. `found` — пакунок `context` цього
+        ж запиту."""
+        entry = self._entry(space)
+        if not entry or not found:
+            return {'has': False}
+        ctx, snap = space_context.norm(entry.get('context')), found['snap']
+        notes = os.path.join(entry['path'], agents_md.NAME)
+        loaded = sum(f['tokens'] for f in snap['folders'] if f['state'] == 'ok')
+        block, cut = context_launch.fit(snap, context_block.BLOCK_MAX)
+        sent = context_launch.sent(space)
+        return {'has': True,
+                'instructions': bool(agents_md.status(entry['path'], version='0')['own'].strip()),
+                'folders': [{'name': os.path.basename(f['path']), 'state': 'timeout' if f.get('stale') else f['state'], 'claudeMd': bool(f['claudeMd']),
+                             'skills': len(f['skills'])} for f in snap['folders']],
+                'skills': [{'name': s['name'], 'found': s['found']} for s in snap['skills']],
+                'pipeline': {'name': snap['pipeline']['name'], 'found': snap['pipeline']['found']} if snap['pipeline'] else None,
+                'cut': cut,
+                'tokens': loaded + (len(block.encode('utf-8')) + context_scan.file_bytes(notes)) // context_scan.BYTES_PER_TOKEN,
+                'sent': {'at': sent['at'], 'changed': sent['rev'] != ctx['rev']} if sent else None}
 
     def hooks_off(self, space):
         """Хуки дизайнера вимкнено в цьому просторі? Типово так; лише збережене `all` їх лишає."""

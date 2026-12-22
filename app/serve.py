@@ -50,6 +50,7 @@ import agent_guide  # живий гайд агента й автооновлен
 import space_context  # «Контекст» простору (D1): дані, шляхи тек, ліміт часу
 import context_scan  # що лежить на диску за контекстом: скіли, CLAUDE.md, оцінка токенів
 import context_block  # блок контексту, з яким стартує сесія агента
+import context_launch  # контекст для агента «Тут» і відмітка про передачу «Зовні»
 import context_settings  # теки проєктів у `.claude/settings.local.json` простору (лише наші елементи)
 import claude_hook  # Stop-хук Claude Code простору: правки AI в історії без скіла власника (23.11.2026)
 import agent_clients  # «Підключити» агентів: пакет хуків, сервера MCP і вказівника для кожного клієнта (план В)
@@ -7577,7 +7578,7 @@ class Handler(SimpleHTTPRequestHandler):
                 d = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))      # «Оновити, коли агенти закінчать» показується, лише коли є що чекати
         else:
             tid, _task = self._current_task()
-            st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path)
+            st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path, chat=(q.get('chat') or [''])[0])
         self._send_json(dict(d, ok=st == 200), status=st)
 
     def _agent_safe(self, run):
@@ -10984,6 +10985,8 @@ class Handler(SimpleHTTPRequestHandler):
                 room = min(context_block.BLOCK_MAX, agent_state.block_room(guide))
                 block = _context_block(entry, CONTEXT_HOOK_S, room) if Handler._own_agent(self) is None else ''
                 text = agent_state.start_text(guide, text, block)
+                if block and text.startswith(block):              # чип «Контекст»: коли сесія «Зовні» дістала контекст востаннє
+                    context_launch.record_sent(entry['id'], space_context.norm(entry.get('context'))['rev'])
         except Exception as e:  # noqa: BLE001 — хук мовчить (`curl -f`), а причина лишається в журналі
             print(f'agent-state: {client}/{event}: {type(e).__name__}', file=sys.stderr)
             self._send_json({'ok': False, 'error': 'agent-state failed'}, status=500)

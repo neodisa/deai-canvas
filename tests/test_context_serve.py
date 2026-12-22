@@ -353,6 +353,19 @@ class Start(Case):
         self.assertLessEqual(len(block), serve.context_block.BLOCK_MAX)
         self.assertEqual(render.call_args.args[1], serve.context_block.BLOCK_MAX, 'розділ міряє тим самим, що й хук')
 
+    def test_a_start_that_carried_the_context_is_remembered(self):
+        with mock.patch.object(serve.context_launch, 'SENT', f'sent-{self.id()}.json'):
+            self.remembered()
+
+    def remembered(self):
+        self.assertIsNone(serve.context_launch.sent(self.p_id))
+        with mock.patch.object(serve, '_context_block', return_value=''):
+            self.start(sid='h0')
+        self.assertIsNone(serve.context_launch.sent(self.p_id), 'нема блоку — нема й передачі')
+        self.fill()
+        self.start(sid='h1')
+        self.assertEqual(serve.context_launch.sent(self.p_id)['rev'], self.context()['rev'])
+
     def test_a_slow_folder_is_named_in_the_start_text(self):
         self.fill()
         release = threading.Event()

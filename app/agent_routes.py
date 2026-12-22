@@ -175,7 +175,7 @@ def post_behaviour(hub, body):
         return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
 
 
-def get(hub, runtime, space, task, path, fresh=False):
+def get(hub, runtime, space, task, path, fresh=False, chat=''):
     """GET `/api/agent/<path>` (крім `events`) → `(status, dict)`. `runtime?fresh=1` — повторна перевірка без кешу."""
     try:
         if path == 'runtime':
@@ -187,6 +187,8 @@ def get(hub, runtime, space, task, path, fresh=False):
             return 200, hub.batch_view(space, task)
         if path == 'asks':
             return 200, {'asks': hub.asks()}
+        if path == 'context':
+            return 200, hub.context_view(space, task, chat)
     except agent_hub.HubError as e:
         return CODES.get(e.code, 500), {'error': e.code}
     return 404, {'error': 'not-found'}
