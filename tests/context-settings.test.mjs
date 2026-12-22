@@ -803,6 +803,21 @@ test("«Підключити» в банері веде в розділ, де п
   assert.equal(sv.own.p.text, "набране");
 });
 
+test("понад 64 КБ: без «Повторити», а набір далі зберігає сам", async () => {
+  const sv = server();
+  const h = harness(sv);
+  await h.c.load();
+  sv.breakWith = "too-big";
+  h.type("задовгий текст");
+  await h.tick();
+  assert.match(h.shownText("status"), /Понад 64 КБ/);
+  assert.doesNotMatch(h.painted.status, /notes-retry/);
+  sv.breakWith = null;
+  h.type("коротший");
+  await h.tick();
+  assert.equal(sv.own.p.text, "коротший");
+});
+
 test("два вікна, один ключ чернетки: вдалий запис прибирає лише те, що це вікно щойно зберегло", async () => {
   const sv = server();
   const storage = new Map();

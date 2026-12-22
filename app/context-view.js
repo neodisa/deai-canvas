@@ -110,7 +110,8 @@ export function statusWordHTML(v) {
 export function statusActsHTML(v) {
   const state = saveState(v);
   let out = "";
-  if (state === "failed") out = dsBtn("notes-retry", t("retry"), { icon: "refresh" });
+  /* Понад 64 КБ той самий текст не запишеться і вдруге: кнопки нема, подальший набір зберігає сам. */
+  if (state === "failed" && !SAVE_BIG.includes(v.saveErr)) out = dsBtn("notes-retry", t("retry"), { icon: "refresh" });
   else if (state === "conflict") out = dsBtn("notes-take", t("ctxTakeFile")) + dsBtn("notes-keep", t("ctxKeepMine"));
   if (state !== "conflict") out += dsBtn("open-agents", "AGENTS.md", { kind: "ghost", icon: "doc" });
   return `<span class="ctx-acts" data-ctx="acts">${out}</span>`;

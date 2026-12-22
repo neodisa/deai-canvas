@@ -127,11 +127,16 @@ test("нічого не мовчить: файл налаштувань, ско�
   assert.equal(errorText("щось"), "Не вдалося зберегти");
 });
 
+test("інші відмови збереження «Повторити» лишають", () => {
+  for (const code of ["unwritable", "boom", null]) assert.match(PARTS.acts(view({ notesState: "failed", saveErr: code })), /data-v="notes-retry"/, String(code));
+});
+
 test("усі коди сервера мають слова: великий набраний текст, зниклий пайплайн, невідомий стан файла", () => {
   for (const code of ["too-big", "body-too-large"]) {
     const h = PARTS.status(view({ notesState: "failed", saveErr: code }));
     assert.match(text(h), /Понад 64 КБ: не збережено/, code);
     assert.doesNotMatch(text(h), /лише читання/, "поле лишається редагованим");
+    assert.doesNotMatch(PARTS.acts(view({ notesState: "failed", saveErr: code })), /notes-retry/, "повтор того самого тексту знову не вдасться");
   }
   assert.match(text(PARTS.status(view({ ins: { readonly: "too-big", path: "/p" } }))), /лише читання/);
   assert.equal(errorText("bad-pipeline"), "Скіл не знайдено");
