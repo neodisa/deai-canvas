@@ -222,6 +222,13 @@ test("4: поповер скілів живе під час набору й ви
   assert.deepEqual(errors, []);
 });
 
+/* Прокручується не документ, а `#tasks-home`: ширину міряємо в нього й у рядків. */
+const fits = (page) => page.evaluate(() => {
+  const home = document.getElementById("tasks-home");
+  return home.scrollWidth <= home.clientWidth
+    && [...document.querySelectorAll("[data-ctx] .set-row, .set-main")].every((r) => r.scrollWidth <= r.clientWidth + 1);
+});
+
 for (const width of [1280, 1440]) {
   test(`5: ${width}px, uk і en — без горизонтальної прокрутки; довгий список`, async (t) => {
     const { open, errors, home } = await boot(t, { viewport: { width, height: 800 } });
@@ -233,15 +240,13 @@ for (const width of [1280, 1440]) {
     }
     assert.match(await page.locator('[data-ctx="main"]').textContent(), /10 \/ 10/);
     assert.equal(await page.locator('[data-v="folder-open"]').isDisabled(), true);
-    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth
-      && [...document.querySelectorAll("[data-ctx] .set-row")].every((r) => r.scrollWidth <= r.clientWidth + 1));
-    assert.equal(await fits(), true, "uk");
+    assert.equal(await fits(page), true, "uk");
     await page.click('.set-nav [data-v="app"]');
     await page.click('[data-th="lang"][data-v="en"]');
     await page.click('.set-nav [data-v="ctx"]');
     await page.waitForSelector("#ctx-notes");
     assert.equal(await page.locator("#cn-title").textContent(), "Context");
-    assert.equal(await fits(), true, "en");
+    assert.equal(await fits(page), true, "en");
     assert.deepEqual(errors, []);
   });
 }
@@ -317,12 +322,14 @@ test("8: дві зміни тек поспіль ідуть по черзі; ч�
 
   await addFolder(page, repo);
   const late = gate();
+  let taken = false;
   let held = 0;
   let answered = 0;
   await page.route(isContext, async (route) => {
-    if (route.request().method() !== "GET" || held) return route.continue();
-    held += 1;
+    if (route.request().method() !== "GET" || taken) return route.continue();
+    taken = true;
     const response = await route.fetch();           // сервер відповів ДО видалення
+    held += 1;                                      // лише тепер: видаляти можна, коли стара відповідь уже є
     await late.wait;
     await route.fulfill({ response });
     answered += 1;
@@ -439,7 +446,6 @@ test("12: 200 знаків у назві теки й найдовше імʼя �
   await page.waitForSelector('[data-v="skill-remove"]');
   await page.keyboard.press("Escape");
   assert.equal(registry().skills[0].name, LONG_SKILL);
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth
-    && [...document.querySelectorAll("[data-ctx] .set-row, .set-main")].every((r) => r.scrollWidth <= r.clientWidth + 1)), true, "розділ");
+  assert.equal(await fits(page), true, "розділ");
   assert.deepEqual(errors, []);
 });
