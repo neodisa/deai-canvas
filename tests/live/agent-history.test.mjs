@@ -17,6 +17,7 @@ const DELETE_PORT_BASE = 65300;
 const ASK_PORT_BASE = 65400;
 const RING_PORT_BASE = 65100;
 const FOCUS_PORT_BASE = 64400;
+const PLACE_PORT_BASE = 58800;
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
@@ -158,6 +159,39 @@ test("5: фокус на кошику третього рядка пережив
   assert.equal(await page.locator(LIST).count(), 1, "перелік лишився: другий клік нікуди не повів");
   assert.equal(await page.locator(`${LIST} .agc-hrow`).count(), 3, "і нічого не видалив");
   assert.equal(await page.locator(`${LIST} .cfm`).count(), 1);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("6: місце читача в чаті переживає перелік; ріст поля не рухає переліку, а перелік не вирішує, де відкриється чат", async (t) => {
+  const { page } = await boot(browser, t, PLACE_PORT_BASE, "two_turns");
+  await openInside(page);
+  await say(page, "стара розмова");
+  await newConversation(page);
+  for (let i = 1; i <= 8; i += 1) {
+    await field(page).fill(`довге повідомлення ${i} ` + "слово ".repeat(120));
+    await send(page).click();
+    await page.locator(`${P} [data-agm-act="cancel"]`).waitFor({ state: "detached", timeout: 20000 });
+    await page.getByText(`довге повідомлення ${i} `).first().waitFor({ state: "attached", timeout: 20000 });
+  }
+  const at = () => page.evaluate(() => { const c = document.querySelector('#agent-panel [data-agm="chat"]'); return { top: Math.round(c.scrollTop), left: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight), h: c.clientHeight, long: c.scrollHeight - c.clientHeight }; });
+  const openList = async () => { await page.locator(HIST).click(); await page.locator(LIST).waitFor(); await rows(page).first().waitFor(); };
+  const back = async () => { await page.locator(`${LIST} [data-agm-act="history-back"]`).click(); await page.locator(LIST).waitFor({ state: "detached" }); await page.waitForTimeout(300); };
+  assert.ok((await at()).long > 700, `розмова довга: ${(await at()).long}`);
+  await page.evaluate(() => { document.querySelector('#agent-panel [data-agm="chat"]').scrollTop = 300; }); await page.waitForTimeout(200);
+  await openList();
+  assert.equal((await at()).top, 0, "перелік — згори");
+  const low = (await at()).h;
+  await field(page).fill("рядок\n".repeat(6)); await page.waitForTimeout(300);
+  assert.ok((await at()).h < low - 20, "поле виросло під переліком");
+  assert.equal((await at()).top, 0, "перелік не поїхав");
+  await field(page).fill(""); await page.waitForTimeout(300);
+  await back();
+  assert.equal((await at()).top, 300, "та сама розмова — там, де читали");
+  await openList(); await rows(page).filter({ hasText: "стара розмова" }).click(); await page.locator(LIST).waitFor({ state: "detached" });
+  await page.getByText("стара розмова").first().waitFor({ state: "attached" }); await page.waitForTimeout(300);
+  await openList(); await rows(page).filter({ hasText: "довге повідомлення 1" }).click(); await page.locator(LIST).waitFor({ state: "detached" });
+  await page.getByText("довге повідомлення 8 ").first().waitFor({ state: "attached" }); await page.waitForTimeout(500);
+  assert.ok((await at()).left <= 1, `інша розмова — з кінця: ${(await at()).left}`);
   assert.deepEqual(page.__errors, []);
 });
 

@@ -26,7 +26,7 @@ test("оболонка: шапка бере кнопку в контролера
 test("під переліком чат не на екрані: картки запитів стають над острівцем; фокус і прокрутка — за переліком", () => {
   assert.match(src, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat' && !agm\.historyOpen\(\);/);
   assert.match(src, /agmTakeFocus\(\);/);
-  assert.match(src, /if \(isHist\) \{ if \(!wasHist\) el\.scrollTop = 0; \}/);
+  assert.match(src, /if \(isHist\) \{[^\n]*\n    if \(!wasHist\) el\.scrollTop = 0;/);
 });
 
 /* Фокус у переліку переживає перемальовку: функції оболонки беремо з `app.js` і виконуємо на маленькому фальшивому DOM. */
@@ -76,13 +76,14 @@ test("поле композера, про яке просить контроле
 });
 
 /* Наполовину вибрані відповіді переживають перелік розмов: `agmPaintChat` з `app.js` на фальшивій панелі, де «перемальовка» губить вибір, як справжня. */
+const agmAtEnd = new Function("el", `${fnSrc("agmAtEnd").split("\n")[0]}\nreturn agmAtEnd(el);`);
 function chatPanel() {
   const ask = (q) => ({ kind: "ask", request: "r1", answered: null, message: q, questions: [] });
   const panel = { picks: {}, hist: false, html: "", scrollTop: 0, scrollHeight: 0, clientHeight: 0, dataset: {}, querySelectorAll: () => [], querySelector: () => (panel.hist ? {} : null),
     set innerHTML(v) { panel.picks = {}; panel.hist = v === "hist"; } };
   const model = { open: false, chat: { rows: [ask("Колір?")] }, chatId: "c1" };
   const agm = { historyOpen: () => model.open, bodyHTML: () => (model.open ? "hist" : "chat"), state: { get chatId() { return model.chatId; }, get chat() { return model.chat; } } };
-  const given = { agm, agentHost: { querySelector: () => panel }, agmKeptAsks: null, agmFocusKey: () => null, agmRefocus: () => {}, openAsks, printsOf, pickedStillValid,
+  const given = { agm, agentHost: { querySelector: () => panel }, agmKeptAsks: null, agmPainted: null, agmLeft: null, agmAtEnd, agmFocusKey: () => null, agmRefocus: () => {}, openAsks, printsOf, pickedStillValid,
     snapshotAsks: () => ({ ...panel.picks }), restoreAsks: (_el, snap) => { if (!panel.hist) panel.picks = { ...panel.picks, ...snap }; } };      // у переліку карток нема: повертати вибір нікуди
   const scope = new Proxy(given, { has: (t, k) => typeof k === "string" && (k in t || !(k in globalThis)), get: (t, k) => t[k] });
   const paint = new Function("__s", `with (__s) { ${fnSrc("agmPaintChat")}\nreturn agmPaintChat; }`)(scope);
@@ -104,4 +105,50 @@ test("збережений вибір не переходить у чужу ка
     p.paint(true); change(p);
     assert.deepEqual(p.paint(false), {});
   }
+});
+
+/* Одне правило місця: інша розмова — з кінця; та сама — там, де читали. */
+const tall = () => { const p = chatPanel(); Object.assign(p.panel, { dataset: {}, clientHeight: 400, scrollHeight: 3000 }); p.paint(); return p; };
+
+test("перелік і назад у ту саму розмову: читач вище лишається на своєму місці, читач унизу — внизу; перелік стоїть згори", () => {
+  const p = tall();
+  assert.equal(p.panel.scrollTop, 3000, "перше малювання — кінець");
+  p.panel.scrollTop = 500; p.panel.dataset.up = "1";
+  p.paint(true);
+  assert.equal(p.panel.scrollTop, 0);
+  p.panel.scrollTop = 40; p.paint(true);
+  assert.equal(p.panel.scrollTop, 40, "перемальовка переліку його не рухає");
+  p.paint(false);
+  assert.equal(p.panel.scrollTop, 500);
+  p.panel.scrollTop = 2600; p.paint(true); p.paint(false);
+  assert.equal(p.panel.scrollTop, 3000);
+});
+
+test("з переліку в іншу розмову — з кінця, хоч попередню читали вище", () => {
+  const p = tall();
+  p.panel.scrollTop = 500; p.panel.dataset.up = "1";
+  p.paint(true);
+  p.model.chatId = "c2"; p.model.chat = { rows: [] };
+  p.paint(false);
+  assert.equal(p.panel.scrollTop, 3000);
+  assert.equal(p.panel.dataset.up, undefined, "позначка «читає вище» була про попередню розмову");
+});
+
+test("перелік, відкритий зі схованого чату: місце береться з останньої видимої прокрутки", () => {
+  const p = tall();
+  Object.assign(p.panel, { clientHeight: 0, scrollTop: 0, dataset: { up: "1", top: "700" } });
+  p.paint(true);
+  p.panel.clientHeight = 400;
+  p.paint(false);
+  assert.equal(p.panel.scrollTop, 700);
+});
+
+test("перелік, намальований схованим, не чекає на кінець; чат після нього — чекає, якщо читали внизу", () => {
+  const p = tall();
+  p.panel.scrollTop = 2600;
+  p.paint(true);
+  p.panel.clientHeight = 0; p.panel.dataset.unseen = "1"; p.paint(true);
+  assert.equal(p.panel.dataset.unseen, undefined);
+  p.paint(false);
+  assert.equal(p.panel.dataset.unseen, "1");
 });

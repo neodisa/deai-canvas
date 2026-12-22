@@ -47,8 +47,10 @@ test("жирне й курсив: слова, а не зірочки; множе
   assert.equal(renderText("**a b** і *c*"), P("<strong>a b</strong> і <em>c</em>"));
   assert.equal(renderText("**`app.css`**: нове"), P('<strong><code class="agc-code">app.css</code></strong>: нове'), "код усередині жирного");
   assert.equal(renderText("***a***"), P("<strong><em>a</em></strong>"));
-  for (const raw of ["2 * 3 * 4", "a ** b ** c", "snake_case_name і __init__", "*.css і *.js", "**не закрите", "* ", "****", "*****", "*a*b"]) assert.equal(renderText(raw), P(raw.trim()), raw);
+  for (const raw of ["2 * 3 * 4", "a ** b ** c", "snake_case_name і __init__", "*.css і *.js", "**не закрите", "* ", "****", "*****", "*a*b", "src/*.js, lib/*", "src/*-a.js, b-*", "*.js, b-*", "src/**/a.js, lib/**", "*.js, lib/*", "src/**/*.js, lib/**", "**/*.ts і lib/**", "(*a, lib/*)"]) assert.equal(renderText(raw), P(raw.trim()), raw);
   assert.equal(renderText("`**a**`"), P('<code class="agc-code">**a**</code>'), "у коді розмітки нема");
+  assert.equal(renderText("**/api/agent** (*нове*) і **.env**"), P("<strong>/api/agent</strong> (<em>нове</em>) і <strong>.env</strong>"), "шлях чи файл жирним — жирне");
+  assert.equal(renderText("- **app/** — код, lib/** і **далі**"), UL("<strong>app/</strong> — код, lib/** і <strong>далі</strong>"), "тека жирним — теж жирне");
 });
 
 test("заголовок — жирний рядок без решіток, а не <h1>: структура сторінки не наша", () => {
@@ -57,11 +59,19 @@ test("заголовок — жирний рядок без решіток, а �
   assert.equal(renderText("a\n### B"), P("a") + '<p class="agc-p agc-h">B</p>');
 });
 
+test("блок коду: закриває й довша огорожа; у пункті списку код без чужого відступу, а нумерація йде далі", () => {
+  assert.equal(renderText("```\na\n````\nb"), '<pre class="agc-pre"><code>a</code></pre>' + P("b"));
+  assert.equal(renderText("````\n```\n````"), '<pre class="agc-pre"><code>```</code></pre>', "коротша — це вміст");
+  assert.equal(renderText("1. a\n   ```css\n   .b{\n     c:d\n x\n   }\n   ```\n2. e"),
+    '<ol class="agc-list"><li>a</li></ol><pre class="agc-pre"><code>.b{\n  c:d\nx\n}</code></pre><ol class="agc-list" start="2"><li>e</li></ol>');
+});
+
 test("риска, таблиця", () => {
   assert.equal(renderText("a\n\n---\n\nb"), P("a") + '<hr class="agc-hr">' + P("b"));
   assert.equal(renderText("| Де | Що |\n|---|:-:|\n| `a|b` | **x** |\n| c |"),
     '<div class="agc-tbl"><table><thead><tr><th>Де</th><th>Що</th></tr></thead><tbody><tr><td><code class="agc-code">a|b</code></td><td><strong>x</strong></td></tr><tr><td>c</td><td></td></tr></tbody></table></div>');
   assert.equal(renderText("a | b\nc | d"), P("a | b<br>c | d"), "без рядка-роздільника це не таблиця");
+  assert.match(renderText("a | b\n  |---|---|  \nc | d"), /<tbody><tr><td>c<\/td>/, "відступи довкола роздільника");
   assert.equal(renderText("a | b\n|---|"), P("a | b<br>|---|"), "стовпців у роздільнику інакше");
   assert.match(renderText("|a|b|\n|-|-|\n|1|2|3|"), /<td>1<\/td><td>2 \| 3<\/td><\/tr>/, "зайва клітинка не губиться");
 });
@@ -90,7 +100,7 @@ test("будь-який текст: лише наші теги, парні, і �
 });
 
 test("довгий текст без закритих пар не вішає сторінку", () => {
-  for (const bad of ["**a ".repeat(20000), "*a ".repeat(20000), "`".repeat(20001), "- ".repeat(20000), "|".repeat(20000) + "\n|---|", "  ".repeat(5000) + "- a", Array.from({ length: 3000 }, (_, i) => " ".repeat(i % 400) + "- a").join("\n")]) {
+  for (const bad of ["**a ".repeat(20000), "*a ".repeat(20000), "`".repeat(20001), "- ".repeat(20000), "|".repeat(20000) + "\n|---|", "a|b\n" + " ".repeat(60000) + "|x", "a|b\n|" + " ".repeat(60000) + "x", "a|b\n" + "-".repeat(60000) + "x|", "a|b\n" + "| ".repeat(30000) + "x", "  ".repeat(5000) + "- a", Array.from({ length: 3000 }, (_, i) => " ".repeat(i % 400) + "- a").join("\n")]) {
     const t = performance.now(); renderText(bad); assert.ok(performance.now() - t < 700, `${bad.slice(0, 8)}: ${Math.round(performance.now() - t)} мс`);
   }
 });

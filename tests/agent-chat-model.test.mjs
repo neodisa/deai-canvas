@@ -356,3 +356,17 @@ test("H-1: один збій — один алерт і тоді, коли пі�
   const c = run([PERM, { type: "error", kind: "auth", text: "" }, { type: "turn", phase: "end", id: "t", error: "auth" }]);
   assert.equal(c.rows.find((r) => r.kind === "turnEnd").dup, true);
 });
+
+test("дві відкриті картки: відповіли на другу — перша не лишається посеред чату, а стоїть у кінці, поки чекає", () => {
+  const c = newChat(), order = () => c.rows.map((r) => (r.request ? `${r.request}:${r.answered ?? "open"}` : r.kind)).join(" ");
+  const card = (request) => applyEvent(c, { type: "permission", request, title: "x", options: [] });
+  applyEvent(c, { type: "text", id: "m1", text: "a" }); card("r1"); card("r2"); card("r3");
+  applyEvent(c, { type: "permission.done", request: "r2", outcome: "allow_once" });
+  assert.equal(order(), "text r2:allow_once r1:open r3:open");
+  applyEvent(c, { type: "tool", id: "t1", kind: "edit", title: "x", status: "completed", locations: [] });
+  assert.equal(order(), "text r2:allow_once tool r1:open r3:open");
+  applyEvent(c, { type: "permission.done", request: "r1", outcome: "reject_once" });
+  assert.equal(order(), "text r2:allow_once tool r1:reject_once r3:open");
+  applyEvent(c, { type: "permission.done", request: "r1", outcome: "reject_once" });
+  assert.equal(order(), "text r2:allow_once tool r1:reject_once r3:open", "повторна звістка нічого не рухає");
+});

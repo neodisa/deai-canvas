@@ -19,7 +19,7 @@
 .agc-rt__busy{color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-rt__why{flex-basis:100%;color:var(--ds-fg-3);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
 .agc-rt__warn{flex-basis:100%;margin:0;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
-.agc-rt__acts{display:flex;gap:var(--ds-g-2)}
+.agc-rt__acts{display:flex;flex-wrap:wrap;gap:var(--ds-g-2)}
 
 .agc-host .agc-cwrap{border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
 /* У ПАНЕЛІ кнопка місця стоїть своїм рядком над чипами: чипи дістають усю ширину й стають по два в ряд. Над острівцем — як у ДС. */
@@ -103,6 +103,7 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-opt input{color-scheme:dark;accent-color:var(--ds-fg-1)}
 @media (pointer:coarse){.agc-opt{min-height:var(--ds-h-3)}}
 .agc-custom{padding:var(--ds-g-3) var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-1);background:var(--ds-bg-base);color:var(--ds-fg-1);font:inherit}
+.agc-custom::placeholder{color:var(--ds-fg-3)}
 
 .agc-turn{display:flex;gap:var(--ds-g-3);flex-wrap:wrap;margin:var(--ds-g-3) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-turn--err{color:var(--ds-fg-1)}
