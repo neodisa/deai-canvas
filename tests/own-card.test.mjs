@@ -224,6 +224,57 @@ test("R2-6: відповідь дії «Підключити» скасовує 
   await Promise.resolve(); await Promise.resolve();
   assert.equal(hookSt.state, "ok", "«Підключено» не переписано");
 });
+/* Перше читання простору (`ensureHookState`) іде при завантаженні сторінки. Коли його відповідь спізнюється за свіжішу (картку вже відкрили чи
+   натиснули «Підключити»), вона не сміє повернути старий перелік: рядок «Підключити» зникав із відкритої картки сам. */
+function firstRead() {
+  const body = (name) => fn(name);
+  const calls = [], painted = [];
+  const hookSt = { ...new Function(`return ${/const hookSt = (\{[^}]*\});/.exec(SRC)[1]};`)() };
+  let space = "s1";
+  const m = new Function("deps", `const { spaceNow, api, hookSt, paintIslandAgent, offersTick } = deps; const HOOK_RETRY_MS = 30000; let hookReread = 0;
+    ${body("ensureHookState")}\n${body("adoptHookState")}\n${body("refreshHookState")}\nreturn { ensureHookState, adoptHookState, refreshHookState };`)({
+    spaceNow: () => ({ id: space }), hookSt, paintIslandAgent: () => painted.push("island"), offersTick: () => painted.push("offers"),
+    api: () => new Promise((ok, bad) => calls.push({ ok, bad })),
+  });
+  const settle = async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); };
+  return { ...m, calls, painted, hookSt, settle, go: (id) => { space = id; } };
+}
+const FOUND = { hook: { state: "missing" }, agents: AGENTS }, NONE = { hook: { state: "missing" }, agents: [] };
+test("перше читання: пізня відповідь не затирає свіжішу (картку вже відкрили), а пропозиції все одно прокидаються", async () => {
+  const h = firstRead();
+  h.ensureHookState(); h.refreshHookState();
+  h.calls[1].ok(FOUND); await h.settle();
+  h.calls[0].ok(NONE); await h.settle();
+  assert.deepEqual(h.hookSt.agents, AGENTS, "рядки агентів лишаються");
+  assert.equal(h.painted.at(-1), "offers", "пропозиція «Підключити» чекає саме на перше читання");
+});
+test("перше читання: пізній збій після свіжої відповіді не скидає стан і не просить читати знову", async () => {
+  const h = firstRead();
+  h.ensureHookState(); h.refreshHookState();
+  h.calls[1].ok(FOUND); await h.settle();
+  h.calls[0].bad(new Error("net")); await h.settle();
+  assert.deepEqual([h.hookSt.sid, h.hookSt.agents, h.hookSt.retryAt], ["s1", AGENTS, 0]);
+  h.ensureHookState();
+  assert.equal(h.calls.length, 2, "нового читання нема");
+});
+test("перше читання: без свіжішої відповіді його беруть — і коли друге ще летить, і коли воно не вдалося", async () => {
+  const h = firstRead();
+  h.ensureHookState(); h.refreshHookState();
+  h.calls[1].bad(new Error("net")); await h.settle();
+  h.calls[0].ok(FOUND); await h.settle();
+  assert.deepEqual([h.hookSt.state, h.hookSt.agents], ["missing", AGENTS]);
+  const g = firstRead();
+  g.ensureHookState(); g.calls[0].bad(new Error("net")); await g.settle();
+  assert.equal(g.hookSt.sid, null, "збій єдиного читання: повтор після паузи");
+  assert.ok(g.hookSt.retryAt > 0);
+});
+test("перше читання: простір 1 → 2 → 1: відповідь першого заходу не затирає другого", async () => {
+  const h = firstRead();
+  h.ensureHookState(); h.go("s2"); h.ensureHookState(); h.go("s1"); h.ensureHookState();
+  h.calls[2].ok(FOUND); await h.settle();
+  h.calls[0].ok(NONE); await h.settle();
+  assert.deepEqual(h.hookSt.agents, AGENTS);
+});
 
 /* ── Обробник «Підключити» й малювання картки: поведінка на справжньому коді `app.js` ── */
 const HANDLER = SRC.slice(SRC.indexOf("outEl.addEventListener('click'"), SRC.indexOf("/* ═══ Композер над острівцем"));

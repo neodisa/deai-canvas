@@ -425,27 +425,25 @@ test("14: AR-2 — поки запит чекає шар, літери інст�
   await page.close();
 });
 
-test("15: AR-3 — шару нема, приціл ввімкнено вручну (рамка перезавантажується): натискання C вимикає, запиту не створює; після ready приціл не вмикається знов", async () => {
-  const { page, frame } = await openTeam();
+test("15: AR-3 — документ рамки пішов разом із прицілом: кнопка вимкнена одразу; натискання C діє на те, що вона показує, — ставить запит, і новий шар приціл вмикає", async () => {
+  const { page } = await openTeam();
   await focusShell(page);
   await page.keyboard.press("c");
   await waitAim(page, true);
   const url = await page.evaluate(() => document.getElementById("frame").src);
-  await page.evaluate(() => { document.getElementById("frame").src = "about:blank"; });   // шару рамки нема, дзеркало прицілу в оболонці ще «увімкнено»
+  await page.evaluate(() => { document.getElementById("frame").src = "about:blank"; });
   await page.waitForFunction(() => !document.getElementById("frame").contentWindow.CommentLayer, null, { timeout: 8000 });
-  assert.equal(await page.evaluate(() => window.__dcCmtAim()), true, "дзеркало прицілу ще «увімкнено»");
-  const release = await holdConfig(page);   // (рамці це не заважає: її шар конфіг бере з документа) — лише страхує від зайвих запитів
-  await page.evaluate((u) => { document.getElementById("frame").src = u; }, url);
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "приціл жив у шарі старого документа — оболонка його вже не показує");
+  assert.equal(await pending(page), null, "сам собою запит не зʼявляється");
   await focusShell(page);
-  await page.keyboard.press("c");
-  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "кнопка показувала «увімкнено» — натискання вимкнуло");
-  assert.equal(await pending(page), null, "запиту не створено");
-  await timersOff(page, "запиту нема — таймерів нема");
-  release();
-  await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
-  await page.waitForTimeout(1200);
-  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "після ready приціл не вмикається знову");
-  assert.equal(await page.evaluate(() => !!document.getElementById("frame").contentWindow.CommentLayer.commentMode), false);
+  await page.keyboard.press("c");   // шару ще нема
+  assert.notEqual(await pending(page), null, "кнопка показувала «вимкнено» — натискання вмикає: запит чекає шар");
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "до шару приціл лише очікується");
+  await page.evaluate((u) => { document.getElementById("frame").src = u; }, url);
+  await waitAim(page, true);
+  assert.equal(await page.evaluate(() => !!document.getElementById("frame").contentWindow.CommentLayer.commentMode), true, "приціл у шарі нового документа");
+  assert.equal(await pending(page), null, "запит узято");
+  await timersOff(page, "взято — таймерів нема");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
