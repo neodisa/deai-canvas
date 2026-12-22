@@ -151,10 +151,18 @@ def hook_output(client, event, text):
     return {'hookSpecificOutput': {'hookEventName': names[event], 'additionalContext': text}}
 
 
-def start_text(live_md, lines):
-    """Старт сесії: живий гайд, під ним рядки стану; разом ≤ `START_MAX` (обрізається гайд, не рядки)."""
-    room = START_MAX - len(lines) - 2
+def block_room(guide, lines):
+    """Скільки знаків лишається блоку контексту простору поруч із цілим гайдом і рядками стану."""
+    return max(0, START_MAX - len(guide.rstrip('\n')) - len(lines) - 4)
+
+
+def start_text(live_md, lines, block=''):
+    """Старт сесії: блок контексту простору (D1, коли є), живий гайд, під ним рядки стану; разом ≤ `START_MAX`. Блок іде, лише коли
+    вміщається цілим поруч із цілим гайдом; без нього, як і раніше, обрізається гайд, не рядки."""
     live_md = live_md.rstrip('\n')
+    if block and len(block) + len(live_md) + len(lines) + 4 <= START_MAX:
+        return f'{block}\n\n{live_md}\n\n{lines}'
+    room = START_MAX - len(lines) - 2
     if len(live_md) > room:
         live_md = live_md[:max(0, room - len(CUT))] + CUT
     return f'{live_md}\n\n{lines}'
