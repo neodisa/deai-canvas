@@ -519,7 +519,7 @@ class AgentHttp(Http):
         with mock.patch.object(serve.atexit, 'register') as reg, mock.patch.object(serve.signal, 'signal') as sig, \
                 mock.patch.object(serve.signal, 'getsignal', return_value=signal.SIG_DFL):
             serve._install_exit_hooks()
-        reg.assert_called_once_with(serve._agent_shutdown)
+        reg.assert_called_once_with(serve._at_exit)
         self.assertEqual({c.args[0] for c in sig.call_args_list}, {signal.SIGTERM, signal.SIGHUP})
         for c in sig.call_args_list:
             left = threading.Event()
@@ -1089,11 +1089,12 @@ class LeavingOnASignal(unittest.TestCase):
     потоки й зрідка падало (`_enter_buffered_busy`)."""
     HEAD = '''
 import os, signal, sys, threading, time
+signal.signal(signal.SIGINT, signal.default_int_handler)      # фоновий запуск тестів (`&`) передав би ігнорований Ctrl+C
 sys.path.insert(0, sys.argv[1])
 import serve
 def down():
     print('down', flush=True)
-serve._agent_shutdown = down
+REAL, serve._agent_shutdown = serve._agent_shutdown, down
 '''
 
     def leave(self, body, sig=signal.SIGTERM):
@@ -1149,6 +1150,46 @@ time.sleep(20)
 print('alive', flush=True)
 ''')
         self.assertEqual((r.returncode, r.stdout), (0, 'begin\nend\n'), r.stderr[-400:])
+
+    def test_no_pair_of_signals_cuts_the_shutdown(self):
+        term, hup, intr = int(signal.SIGTERM), int(signal.SIGHUP), int(signal.SIGINT)
+        for first, second in ((term, hup), (hup, term), (term, intr), (intr, term), (intr, intr)):
+            with self.subTest(first=first, second=second):
+                r, _ = self.leave(f'''
+import _thread
+serve._agent_shutdown = REAL
+calls = []
+def close(fn, what):
+    calls.append(what)
+    if len(calls) > 1: return
+    print('begin', flush=True)
+    time.sleep(1.5)
+    print('end', flush=True)
+serve._agent_call = close
+serve._install_exit_hooks()
+def signals():
+    os.kill(os.getpid(), {first})
+    time.sleep(0.5)
+    os.kill(os.getpid(), {second})
+threading.Thread(target=signals, daemon=True).start()
+time.sleep(20)
+print('alive', flush=True)
+''')
+                self.assertEqual(r.stdout, 'begin\nend\n', r.stderr[-400:])
+
+    def test_a_shutdown_that_never_returns_ends_at_the_deadline(self):
+        for body in ("serve._agent_shutdown = lambda: time.sleep(60)", "serve._agent_shutdown = REAL\nserve._EXIT_LOCK = threading.Lock()\nserve._EXIT_LOCK.acquire()"):
+            with self.subTest(body):
+                r, took = self.leave(f'''
+{body}
+serve.EXIT_MAX_S = 1
+serve._install_exit_hooks()
+os.kill(os.getpid(), SIG)
+time.sleep(40)
+print('alive', flush=True)
+''')
+                self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr[-400:])
+                self.assertLess(took, 30)
 
     def test_what_the_canvas_printed_is_not_lost(self):
         r, _ = self.leave('''
