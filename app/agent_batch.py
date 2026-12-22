@@ -15,6 +15,7 @@ import uuid
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
+import agent_context
 import agent_events
 import agent_policy
 from atomic_io import atomic_write_json
@@ -89,11 +90,12 @@ def process_alive(pid, started):
 
 
 class BatchStore:
-    def __init__(self, task_dir, clock=time.time, stamp=own_stamp, alive=process_alive):
+    def __init__(self, task_dir, clock=time.time, stamp=own_stamp, alive=process_alive, ignore=None):
         self.path = os.path.join(task_dir, BATCH_FILE)
         self.task_dir = task_dir
         self._lock = _lock_for(self.path)
         self._clock, self._stamp, self._alive = clock, stamp, alive
+        self._ignore = ignore                      # `(тека задачі)`: дописати правила `.gitignore` ДО запису файла агента
 
     # ---------- файл ----------
 
@@ -108,10 +110,16 @@ class BatchStore:
         turns = [t for t in d.get('turns', []) if isinstance(t, dict) and t.get('state') in STATES] if isinstance(d.get('turns'), list) else []
         # `pins` ходу — список імен: усе інше (нема, число, рядок) читається як `[]`, зайве в списку відкидається; файл на диску не чіпаємо
         turns = [dict(t, pins=[p for p in t['pins'] if isinstance(p, str)] if isinstance(t.get('pins'), list) else []) for t in turns]
+        turns = [dict(t, context=agent_context.stored(t['context'])) if 'context' in t else t for t in turns]     # файл пачки лежить у теці задачі
         return {'v': 1, 'pending': list(dict.fromkeys(pend)), 'turns': turns, 'adopted': d.get('adopted') is True}
 
     def _save(self, d):
         d['turns'] = d['turns'][-TURNS_KEPT:]
+        if self._ignore:
+            try:
+                self._ignore(self.task_dir)        # крок на стару версію канваса не повинен закомітити пачку в історію макета
+            except Exception:  # noqa: BLE001 — `.gitignore`, який не записати, не умова відправки
+                pass
         atomic_write_json(self.path, d, indent=1)
 
     def snapshot(self):
@@ -158,11 +166,14 @@ class BatchStore:
 
     # ---------- ходи ----------
 
-    def queue(self, chat, text, sealed=()):
+    def queue(self, chat, text, sealed=(), context=()):
         """Відправити: усе з `pending` + текст → хід `queued`. Уже є `queued` хід — друга відправка зливається в ОСТАННІЙ такий (і хід переходить
         до цього чату), крім ходів із `sealed` (id ходів, які вузол уже віддав на старт: для іншого чату вони закриті) — тоді створюється новий
         `queued` хід. Тож на мить можуть бути два `queued`: той, що стартує (запечатаний), і новий за ним. Хід штампується pid і часом старту процесу. Хеші текстів пінів («змінено після відправки») знімає `mark_running`: агент бачить
         піни такими, якими вони були на старті ходу, а не на відправці. → хід (копія).
+
+        `context` — очищені елементи з макета (`agent_context.parse`): зливаються разом із текстом. Злитий перелік понад межу — `ContextError`, і ні піни,
+        ні черга тоді не чіпаються.
 
         Команда (`agent_events.command_of`) — окремий хід: пінів вона не бере (пачка лишається дизайнерові) й ні з чим не зливається, а звичайна
         відправка не зливається в хід-команду. Зливаємо лише в ОСТАННІЙ такий хід черги: злиття в давніший поставило б текст перед командою."""
@@ -176,6 +187,7 @@ class BatchStore:
             q = next((t for t in reversed(d['turns']) if t['state'] == 'queued' and t['id'] not in sealed), None)
             if command is not None or (q is not None and q.get('command')):
                 q = None
+            merged = agent_context.merge(q.get('context') or [] if q else [], context) if command is None else []      # ДО запису: відмова не лишає сліду
             if q is None:
                 pid, started = self._stamp()
                 q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat, 'pins': [], 'text': '', 'at': int(self._clock()), 'state': 'queued',
@@ -186,6 +198,8 @@ class BatchStore:
             else:
                 q['chat'] = chat
             q['pins'] += [p for p in pins if p not in q['pins']]
+            if merged:
+                q['context'] = merged
             q['text'] = (q['text'] + '\n\n' + text).strip() if q['text'] and text else (q['text'] or text)
             self._save(d)
             return dict(q)
@@ -205,6 +219,8 @@ class BatchStore:
             out = {'id': q['id'], 'text': q['text'], 'pins': list(q['pins'])}
             if q.get('command'):
                 out['command'] = q['command']
+            if q.get('context'):
+                out['context'] = list(q['context'])          # чипи вертаються в композер разом із текстом
             return out
 
     def _turn(self, d, tid):
@@ -254,6 +270,8 @@ class BatchStore:
                 else:
                     res[pid] = 'back'
             t['results'] = res
+            if 'context' in t:
+                t['context'] = agent_context.public(t['context'])     # закритий хід знімків не тримає
             if outcome == 'failed':
                 t['state'] = 'failed'
             elif outcome == 'cancelled':
@@ -273,6 +291,8 @@ class BatchStore:
             for t in d['turns']:
                 if t['state'] in LIVE:
                     t['state'], t['results'] = 'failed', {p: 'back' for p in t['pins']}
+                    if 'context' in t:
+                        t['context'] = agent_context.public(t['context'])
                     back += t['pins']
                     changed = True
             if changed:
@@ -388,7 +408,7 @@ HEADER = ('Batch of {n} comment{s} from the designer. Do each one, then answer o
           'Never leave a pin without an answer.')
 
 
-def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks'):
+def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
     """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
     ходу (`host.skills_line`: рядок навичок простору, вибраних у «Скілах»; порожній, коли нічого не вибрано), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,
     тоді зображення (знімки пінів: беремо перші `SHOTS_MAX` ІСНУЮЧИХ файлів, а не знімки перших `SHOTS_MAX` пінів). `shots='blocks'` — base64-блоки
@@ -399,7 +419,8 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
     text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
     if text.lstrip().startswith('/'):      # не команда з переліку, а починається з риски: попереду рядок, щоб CLI не виконав її (що він робить зі списком блоків, не відомо)
         text = FROM_DESIGNER + text
-    if not text and not pins:
+    elements = agent_context.prompt(list(context or ()))
+    if not text and not pins and not elements:
         return []
     blocks = []
     skills = one(skills or '', SKILLS_LINE_MAX)
@@ -427,6 +448,8 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
             lines.append(f'   Screenshot: {SHOTS_DIR_NAME}/{pin["id"]}.jpg')
     if pins:                  # лише текст дизайнера (чи всі піни видалено після відправки): блоку «Batch of 0 comments» не буде
         blocks.append({'type': 'text', 'text': '\n'.join(lines)})
+    if elements:
+        blocks.append({'type': 'text', 'text': elements})
     if shots == 'blocks':
         for pin in pins:
             raw = shot_of.get(pin.get('id'))

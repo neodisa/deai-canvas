@@ -6604,7 +6604,7 @@ def _agent(port=None):
             home = spaces.home()
             port = port or int(os.environ.get('PORT', 8765))
             runtime = _runtime_seam(agent_runtime.Runtime(busy=_agent_busy))
-            host = agent_host.CanvasHost(port=port, deai=ROOT, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
+            host = agent_host.CanvasHost(port=port, deai=ROOT, ignore=ensure_task_gitignore, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
                                          guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
                                    version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)

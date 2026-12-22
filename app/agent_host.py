@@ -25,12 +25,13 @@ SYSTEM_PROMPT = (
 
 class CanvasHost:
     def __init__(self, *, port, deai, home_env=None, beat, sync, guide=lambda space: '', beats=lambda: {}, ttl=lambda b: 180, tasks_of=agent_state._tasks_of,
-                 user_home=lambda: os.path.expanduser('~')):
+                 user_home=lambda: os.path.expanduser('~'), ignore=lambda task_dir: None):
         """`beat(task, phase, status, note, sess, source=, space=)` — `record_beat`; `sync(task_id, task_row, space)` — крок «коміт AI + пуш» на кінець
         ходу (`serve._autosync_task`); `guide(space)` — текст живого гайда простору."""
         self.port, self.deai, self.home_env = port, deai, home_env
         self._beats, self._ttl, self._guide = beats, ttl, guide
         self._beat, self._sync, self._tasks_of = beat, sync, tasks_of
+        self._ignore = ignore                  # дописати правила `.gitignore` теки задачі (`serve.ensure_task_gitignore`, лише додає)
         self._user_home = user_home            # домівка дизайнера: той самий `expanduser('~')`, що в решті serve.py; ізольований прогін бачить тимчасову
 
     def _entry(self, space):
@@ -49,6 +50,9 @@ class CanvasHost:
     def task_dir(self, space, task):
         t = self.task(space, task)
         return t['dir'] if t else None
+
+    def ensure_ignored(self, task_dir):
+        self._ignore(task_dir)
 
     def read_pins(self, space, task):
         t = self.task(space, task)

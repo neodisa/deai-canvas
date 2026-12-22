@@ -12,6 +12,7 @@ import time
 
 import agent_batch
 import agent_bridge
+import agent_context
 import agent_events
 import agent_journal
 import agent_policy
@@ -114,7 +115,7 @@ class Hub:
     # ---------- сховище пачки ----------
 
     def store(self, task_dir):
-        s = agent_batch.BatchStore(task_dir)
+        s = agent_batch.BatchStore(task_dir, ignore=getattr(self.host, 'ensure_ignored', None))
         with self._lock:
             first = task_dir not in self._recovered
             self._recovered.add(task_dir)
@@ -534,13 +535,17 @@ class Hub:
 
     # ---------- відправка ----------
 
-    def send(self, space, task, text='', chat_id=None):
+    def send(self, space, task, text='', chat_id=None, context=None):
         """Відправити пачку й текст. → хід (стан `queued` чи `running`). `HubError`: `runtime-not-ready`, `empty`, `no-chat`, `limit`."""
         if self._updating:                            # оновлення застосовується: нова відправка не стартує процес, дизайнер бачить причину
             raise HubError('updating')
         task_dir = self._task_dir(space, task)
         store = self.store(task_dir)
         snap = store.snapshot()
+        try:
+            elements = agent_context.parse(context)             # до всього: відмова не заводить чату й не чіпає пачки
+        except agent_context.ContextError as err:
+            raise HubError(err.code)
         if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and not t.get('command') for t in snap['turns']):
             raise HubError('empty')
         if not self.runtime.snapshot()['ready']:
@@ -558,7 +563,11 @@ class Hub:
             snap = store.snapshot()
             if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and t['id'] not in sealed and not t.get('command') for t in snap['turns']):
                 raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
-            turn = store.queue(chat_id, text, sealed)
+            try:
+                extra = {'context': elements} if elements else {}          # чи це команда, вирішує сховище по тексту, який піде; команда елементів не бере
+                turn = store.queue(chat_id, text, sealed, **extra)
+            except agent_context.ContextError as err:           # злитий перелік понад межу: черга й пачка лишаються, як були
+                raise HubError(err.code)
             waiting = next((q for q in self._queue if q['turn'] == turn['id']), None)
             if waiting is not None:
                 waiting['chat'] = chat_id          # друга відправка з ІНШОГО чату злилась у хід, що вже чекає: він піде в цьому чаті
@@ -659,6 +668,8 @@ class Hub:
                 raise HubError('cancelled')
             said = {'type': 'user', 'text': turn['text'], 'turn': turn['id'],
                     'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]}
+            if turn.get('context'):
+                said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
             if turn.get('command'):
                 said['command'] = agent_events.COMMAND_HINTS.get(turn['command'], '')    # ключ підказки, а не назва: веб за ним пише «Стискаю розмову»
             e.put(said)
@@ -712,7 +723,7 @@ class Hub:
         except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде
             skills = ''
         return agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
-                                        shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots)
+                                        shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots, context=turn.get('context') or ())
 
     def _settle(self, e, chat):
         """`turn_end` чату йде РАНІШЕ за його перехід у `idle` (інакше `running` нового ходу обігнав би кінець старого): хід того самого чату, що
@@ -1024,9 +1035,11 @@ class Hub:
                 queued = sorted({(q['space'], q['task']) for q in self._queue})
             for sp, tk in queued:
                 taken = self._drain(sp, tk)
-                text = '\n'.join(g['text'] for g in taken if g['text'] and not g.get('command'))      # зняту команду в поле не повертаємо: перед набраним вона взяла б його собі як продовження
-                if text:
-                    back.append({'space': sp, 'task': tk, 'text': text})
+                kept = [g for g in taken if not g.get('command')]      # зняту команду в поле не повертаємо: перед набраним вона взяла б його собі як продовження
+                text = '\n'.join(g['text'] for g in kept if g['text'])
+                context = {(x.get('page'), x.get('selector')): x for g in kept for x in g.get('context') or ()}      # той самий елемент з двох ходів — один раз, свіжіший
+                if text or context:
+                    back.append({'space': sp, 'task': tk, 'text': text, **({'context': list(context.values())} if context else {})})
             with self._lock:
                 keys = list(self._running)
             for sp, tk in keys:

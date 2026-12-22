@@ -41,10 +41,13 @@ class PolicyError(ValueError):
 
 
 def clean_text(s, cap=TEXT_MAX):
-    """Без керівних і форматних знаків (Unicode `Cc`/`Cf`, крім переносу рядка й табуляції), не довше `cap`."""
+    """Без керівних і форматних знаків (Unicode `Cc`/`Cf`, крім переносу рядка й табуляції) і без половинок сурогатних пар (`Cs`: такий рядок не
+    записати в UTF-8), не довше `cap`. Роздільники U+2028/U+2029 — переноси рядка."""
     raw = str(s if s is not None else '')
+    raw = raw.replace('\u2028', '\n').replace('\u2029', '\n')
     cut = len(raw) > cap * 2                  # відрізано ще до фільтра: знак «…» лишається, навіть коли відфільтроване вже вміщується
     s = ''.join(ch for ch in raw[:cap * 2] if ch in '\n\t' or unicodedata.category(ch) not in ('Cc', 'Cf'))
+    s = ''.join(ch for ch in s if unicodedata.category(ch) != 'Cs')
     return s if len(s) <= cap and not cut else s[:cap - 1] + '…'
 
 
