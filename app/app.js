@@ -6758,8 +6758,9 @@ function paintHome() {
     const held = heldInNewForm();
     const putCtx = ctxSt.hold();   // поле «Інструкцій» і його стан — ті самі вузли й після перемальовки
     if (needsWelcome(spacesResp)) ensureSetup();
-    el.innerHTML = needsWelcome(spacesResp) ? welcomeHTML(welcomeView())
+    const markup = needsWelcome(spacesResp) ? welcomeHTML(welcomeView())
       : homePage === 'conn' ? connPageHTML(connView()) : homeHTML(homeView(), homeData);
+    if (!putCtx.into(el, markup)) el.innerHTML = markup;
     mountNewForm(held);
     putCtx();
   });

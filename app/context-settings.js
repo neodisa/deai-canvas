@@ -13,6 +13,7 @@
  */
 import { PARTS, alertLines, ctxBroken, pickRows, statusClass, statusWordHTML } from "./context-view.js";
 import { searchKey } from "./ds-menu.js";
+import { graftAround } from "./dom-graft.js";
 
 export const SAVE_DELAY = 600;
 const DRAFT = "deai.ctxDraft.";
@@ -341,19 +342,22 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     if (cur.picker.open && !(on && showMenu(cur))) cur.picker = { open: false, q: "" };
   }
 
-  /** Перед повною перемальовкою сторінки; повернене ставить ТІ САМІ поле інструкцій і вузол стану на нове місце: інакше поле
-      втратило б історію «Скасувати» і прокрутку. Поле іншого простору не переноситься. */
+  /** Перед повною перемальовкою сторінки. `into(el, html)` малює нову розмітку ДОВКОЛА поля інструкцій, не виймаючи його
+      (`false` — поля нема чи воно іншого простору: малює викликач); повернене після малювання доводить поле до стану й ставить
+      на місце той самий вузол стану. */
   function hold() {
     const field = shown() ? root()?.querySelector("#ctx-notes") : null;
     const word = shown() ? root()?.querySelector('[data-ctx="word"]') : null;
     const top = field?.scrollTop ?? 0;
-    return () => {
+    const put = () => {
       const next = field && root()?.querySelector("#ctx-notes");
-      if (next && next !== field && next.dataset.space === field.dataset.space) {
-        field.readOnly = next.readOnly;
-        field.placeholder = next.placeholder;
+      if (next && next.dataset.space === field.dataset.space) {
+        if (next !== field) {
+          field.readOnly = next.readOnly;
+          field.placeholder = next.placeholder;
+          next.replaceWith(field);
+        }
         if (field.value !== cur.draft) field.value = cur.draft;
-        next.replaceWith(field);
         field.scrollTop = top;
       }
       const fresh = word && root()?.querySelector('[data-ctx="word"]');
@@ -364,6 +368,17 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
         fresh.replaceWith(word);
       }
     };
+    put.into = (el, html) => {
+      if (!field) return false;
+      const page = el.ownerDocument.createElement("template");
+      page.innerHTML = html;
+      const twin = page.content.querySelector("#ctx-notes");
+      if (!twin || twin.dataset.space !== field.dataset.space || !graftAround(el, page.content, field, twin)) return false;
+      field.readOnly = twin.readOnly;
+      field.placeholder = twin.placeholder;
+      return true;
+    };
+    return put;
   }
 
   function act(v, id) {
