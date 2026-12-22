@@ -25,7 +25,8 @@ test("рядок переліку — на всю ширину: кошик ле�
   assert.match(rule(".agc-hrow>.ds-btn"), /position:absolute;[^}]*right:var\(--ds-g-2\)/);
   assert.match(rule(".agc-hrow>.ds-btn"), /opacity:0/);
   assert.match(rule(".agc-hrow:is(:hover,:focus-within)>.ds-btn"), /opacity:1/);
-  assert.match(rule(".agc-hrow:is(:hover,:focus-within) .agc-hrow__time"), /visibility:hidden/);
+  assert.match(rule(".agc-hrow:is(:hover,:focus-within) .agc-hrow__time"), /opacity:0/);
+  assert.doesNotMatch(rule(".agc-hrow:is(:hover,:focus-within) .agc-hrow__time"), /visibility|display/, "лише від ока: у доступному імені рядка час лишається");
 });
 
 test("без наведення кошик видно завжди, час під ним не ховається: рядок лишає йому місце", () => {
@@ -33,5 +34,5 @@ test("без наведення кошик видно завжди, час пі�
   const block = touch.slice(0, touch.indexOf("\n}"));
   assert.match(block, /\.agc-hrow>\.ds-btn\{opacity:1;min-width:var\(--ds-h-3\);min-height:var\(--ds-h-3\)\}/);
   assert.match(block, /\.agc-hrow__b\{padding-right:calc\(var\(--ds-h-3\) \+ var\(--ds-g-3\)\)\}/);
-  assert.match(block, /\.agc-hrow:is\(:hover,:focus-within\) \.agc-hrow__time\{visibility:visible\}/);
+  assert.match(block, /\.agc-hrow:is\(:hover,:focus-within\) \.agc-hrow__time\{opacity:1\}/);
 });

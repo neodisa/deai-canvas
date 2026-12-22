@@ -294,3 +294,18 @@ test("H-5: другий рядок розмови — звичайний тек�
   const h = historyHTML({ rows: [{ id: "c1", title: "T", preview: "## Підсумок\nзробив **it2** <img>", updatedAt: 1, sessionId: "s" }], now: 1000 });
   assert.match(h, /<span class="agc-hrow__p">Підсумок зробив it2 &lt;img&gt;<\/span>/);
 });
+
+test("рядок зник в іншому вікні, поки стояло питання про нього: питання знімається, тож перший Escape закриває перелік", async () => {
+  const f = fake({ chats: CHATS });
+  const c = await boot(f);
+  await c.act("history"); await c.act("hist-del", { chat: "c2" });
+  await c.poll();
+  assert.equal(c.state.histConfirm, "c2", "рядок на місці — питання стоїть");
+  f.rows.splice(f.rows.findIndex((x) => x.id === "c2"), 1);
+  const g = await boot(f, { now: () => 1e9 });
+  await g.act("history"); await g.act("hist-del", { chat: "c3" });
+  await g.act("hist-del", { chat: "c1" });
+  f.rows.splice(f.rows.findIndex((x) => x.id === "c1"), 1);
+  await g.poll();
+  assert.equal(g.state.histConfirm, null);
+});

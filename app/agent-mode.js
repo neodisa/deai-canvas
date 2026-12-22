@@ -249,6 +249,7 @@ export function createAgentMode({
     const c = await client.taskGet(task, "chats");
     if (disposed) return;
     st.chats = arr(c.chats);
+    if (st.histConfirm && !st.chats.some((r) => r && r.id === st.histConfirm)) st.histConfirm = null;   // рядок видалили в іншому вікні: питання нема про що, і Escape знову закриває перелік
     st.ownOff = c.ownCompactOff === true;
     st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема
     seedOpening();

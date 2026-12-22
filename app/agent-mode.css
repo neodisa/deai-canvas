@@ -137,11 +137,11 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-hrow__p{grid-column:1/-1;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-hrow>.ds-btn{position:absolute;top:var(--ds-g-2);right:var(--ds-g-2);opacity:0}
 .agc-hrow:is(:hover,:focus-within)>.ds-btn{opacity:1}
-.agc-hrow:is(:hover,:focus-within) .agc-hrow__time{visibility:hidden}
+.agc-hrow:is(:hover,:focus-within) .agc-hrow__time{opacity:0}
 .agc-hrow>.ds-btn[aria-disabled="true"]{color:var(--ds-fg-4);cursor:default}
 @media (hover:none),(pointer:coarse){.agc-hrow>.ds-btn{opacity:1;min-width:var(--ds-h-3);min-height:var(--ds-h-3)}
 .agc-hrow__b{padding-right:calc(var(--ds-h-3) + var(--ds-g-3))}
-.agc-hrow:is(:hover,:focus-within) .agc-hrow__time{visibility:visible}
+.agc-hrow:is(:hover,:focus-within) .agc-hrow__time{opacity:1}
 }
 .agc-ring__svg{width:var(--ds-g-7);height:var(--ds-g-7);fill:none;stroke-width:2px}
 .agc-ring__track{stroke:var(--ds-line-2)}
