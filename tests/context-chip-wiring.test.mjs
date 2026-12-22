@@ -58,8 +58,9 @@ test("стилі: рядок чипа не стискається; попове�
   const rules = read("styles.css").split("\n").filter((l) => /\.ag-ctx/.test(l)).join("\n");
   assert.match(rules, /\.ag-ctxbar\{flex:none;padding:var\(--ds-g-4\) var\(--ds-g-5\)\}/);
   assert.match(rules, /\.ag-ctxrow__n\{[^}]*text-overflow:ellipsis/);
+  assert.match(rules, /\.ag-ctxrow__v\{[^}]*min-width:0;overflow:hidden;text-overflow:ellipsis/, "довге значення ріжеться, а не підпис рядка");
   assert.match(rules, /\.ag-ctxpop:popover-open\{display:flex;flex-direction:column\}/, "закритий поповер `display` не отримує");
   assert.match(rules, /\.ag-ctxpop__b\{min-height:0;overflow:auto\}/);
-  assert.match(rules, /\.ag-ctxrow\{display:grid;grid-template-columns:18px minmax\(0,1fr\) auto;column-gap:var\(--ds-g-4\);[^}]*min-height:var\(--ds-h-2\);padding:0 var\(--ds-g-5\)\}/, "сітка рядка — як у прототипі");
+  assert.match(rules, /\.ag-ctxrow\{display:grid;grid-template-columns:18px minmax\(0,1fr\) fit-content\(60%\);column-gap:var\(--ds-g-4\);[^}]*min-height:var\(--ds-h-2\);padding:0 var\(--ds-g-5\)\}/, "сітка рядка — як у прототипі");
   assert.doesNotMatch(rules, /ds-composer|#[0-9a-f]{3}|var\(--(s\d|hi|dim|line|ok|warn)\)/);
 });

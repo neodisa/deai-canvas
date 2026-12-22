@@ -76,7 +76,7 @@ export function chipHTML(d, popId) {
 }
 
 const rowHTML = (r) => `<li class="ag-ctxrow" data-state="${r.state}">${ico(ICONS[r.state], 14)}`
-  + `<span class="ag-ctxrow__n" title="${esc(r.name)}">${esc(r.name)}</span><span class="ag-ctxrow__v">${esc(r.note)}</span></li>`;
+  + `<span class="ag-ctxrow__n" title="${esc(r.name)}">${esc(r.name)}</span><span class="ag-ctxrow__v" title="${esc(r.note)}">${esc(r.note)}</span></li>`;
 
 /** Вміст поповера. */
 export function chipPopHTML(d, opts) {

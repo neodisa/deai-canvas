@@ -101,6 +101,12 @@ test("прокручуються лише переліки: заголовок �
   assert.match(chipPopHTML(DATA), /^<div class="ag-ctxpop__h">.*?<\/div><div class="ag-ctxpop__b"><ul .*<\/ul><\/div><div class="ag-ctxpop__f">/);
 });
 
+test("обрізане значення читається повністю з підказки", () => {
+  setLang("uk");
+  const h = chipPopHTML({ ...DATA, pipeline: { name: "very-long-pipeline-skill", found: true } });
+  assert.match(h, /<span class="ag-ctxrow__v" title="very-long-pipeline-skill">very-long-pipeline-skill<\/span>/);
+});
+
 test("чужі назви лишаються текстом і мають повний вигляд у підказці; обидві мови мають усі слова", () => {
   const evil = data({ folders: [{ name: '<img src=x>"', state: "ok", claudeMd: false, skills: 0 }], pipeline: { name: "<i>", found: true } });
   for (const lang of ["uk", "en"]) {
