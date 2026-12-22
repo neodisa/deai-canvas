@@ -280,3 +280,65 @@ test("9: контекст змінили в іншому вікні, поки в
   assert.match(await page.locator('[data-v="add-picked"]').textContent(), /· 1$/);
   assert.deepEqual(errors, []);
 });
+
+/* Чи видно елемент людині: у вікні й нічим не накритий (шапка застосунку лежить поверх прокрутки). */
+const seen = (locator) => locator.evaluate((node) => {
+  const b = node.getBoundingClientRect();
+  const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+  return !!top && (node === top || node.contains(top));
+});
+
+test("10: відмовлений рядок сам стає на очі — фокус, причина, рядок посередині; тривога не ширша за перелік", async (t) => {
+  const skills = Array.from({ length: 12 }, (_, i) => `kit-${String(i).padStart(2, "0")}`);
+  const { page, dirs, errors } = await boot(t, { repos: [{ rel: "aaa-gone", today: true }, { rel: "bbb-kit", today: true, skills }] });
+  await find(page);
+  rmSync(dirs[0], { recursive: true, force: true });
+  await page.locator('[data-v="add-picked"]').focus();           // перелік прокручено донизу, рядок лишився над вікном
+  assert.equal(await seen(page.locator("#ctx-f0")), false, "інакше випадок нічого не доводить");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ctx-found .ctx-err");
+  await until(() => seen(page.locator(".ctx-found .ctx-err")), "причину видно");
+  assert.equal(await seen(page.locator("#ctx-f0")), true);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "ctx-f0");
+  const b = await row(page, "aaa-gone").boundingBox();
+  assert.ok(Math.abs(b.y + b.height / 2 - VIEW.height / 2) < 150, `рядок посередині: ${JSON.stringify(b)}`);
+  const right = (s) => page.locator(s).first().evaluate((node) => Math.round(node.getBoundingClientRect().right));
+  assert.equal(await right('[data-ctx="main"] [role="alert"]'), await right('[data-ctx="main"] .set-rows'));
+  assert.deepEqual(errors, []);
+});
+
+test("11: рядок на межі каже чому — «10 / 10» стоїть у назві групи, і позначка описана ним", async (t) => {
+  const { page, errors } = await boot(t, { repos: Array.from({ length: 11 }, (_, i) => ({ rel: `repo-${String(i).padStart(2, "0")}`, today: true })) });
+  await find(page);
+  const why = await page.locator(".ctx-found--off .ctx-box").evaluate((box) => (box.getAttribute("aria-describedby") ?? "").split(" ")
+    .map((id) => document.getElementById(id)).filter((n) => n?.closest(".ctx-grp")).map((n) => n.textContent));
+  assert.deepEqual(why, ["10 / 10"]);
+  assert.equal((await page.locator('[data-ctx="rows"]').textContent()).split("10 / 10").length, 2, "число стоїть раз, не окремим рядком");
+  assert.deepEqual(errors, []);
+});
+
+test("12: поки додаємо, фокус лишається на кнопці, друге натискання нічого не шле; сказано «Додаю…» і що додано", async (t) => {
+  const { page, added, errors } = await boot(t);
+  await find(page);
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let posts = 0;
+  await page.route("**/api/space-context", async (route) => {
+    if (route.request().method() === "POST") { posts += 1; await held; }
+    await route.continue();
+  });
+  const at = () => page.evaluate(() => { const a = document.activeElement; return [a?.dataset?.v ?? a?.tagName, a?.getAttribute("aria-disabled"), a?.disabled ?? null]; });
+  const said = () => page.locator('[data-ctx="said"]').textContent();
+  await page.locator('[data-v="add-picked"]').focus();
+  await page.keyboard.press("Enter");
+  await until(() => posts === 1, "запит пішов");
+  assert.deepEqual(await at(), ["add-picked", "true", false]);
+  assert.equal(await said(), "Додаю…");
+  await page.keyboard.press("Enter");
+  release();
+  await page.waitForSelector('[data-v="folder-remove"]');
+  await until(async () => (await said()) === "Додано: 1 тека · 0 скілів", "сказано, що додано");
+  assert.equal((await at())[0], "find");
+  assert.deepEqual([posts, added()], [1, ["demo-repo"]]);
+  assert.deepEqual(errors, []);
+});
