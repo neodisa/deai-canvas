@@ -164,7 +164,8 @@ class ChatIndex:
                 else:
                     continue
                 row[k] = v
-            row['updatedAt'] = int(self._clock())
+            if 'title' in fields or 'preview' in fields:      # дата розмови в історії — це повідомлення чи відповідь, а не зміна налаштування чи відновлення сесії
+                row['updatedAt'] = int(self._clock())
             self._save(rows)
             return dict(row)
 

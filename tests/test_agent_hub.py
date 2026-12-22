@@ -526,7 +526,7 @@ class Slots(Base):
         self.assertEqual(hub._reason, {})
         hub.cancel('s', 't')
 
-    def test_a_merged_send_from_another_chat_moves_the_queued_turn_to_that_chat(self):
+    def test_a_send_from_another_chat_queues_its_own_turn(self):
         hub = self.make('long_perm')
         self.running('s', 't', 'one')
         first = hub.current_chat('s', 't')
@@ -534,8 +534,8 @@ class Slots(Base):
         hub.send('s', 't', 'two', first)
         self.assertEqual([q['chat'] for q in hub._queue], [first])
         hub.send('s', 't', 'three', other)
-        self.assertEqual([q['chat'] for q in hub._queue], [other])
-        self.assertEqual(len(hub.store(self.host.task_dir('s', 't')).snapshot()['turns']), 2)
+        self.assertEqual([q['chat'] for q in hub._queue], [first, other])
+        self.assertEqual(len(hub.store(self.host.task_dir('s', 't')).snapshot()['turns']), 3)
         hub.cancel('s', 't')
 
     def blocked_open(self, hub):

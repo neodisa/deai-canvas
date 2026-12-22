@@ -204,12 +204,12 @@ class BatchStore:
             self._save(d)
             return dict(q)
 
-    def cancel_queued(self, sealed=()):
+    def cancel_queued(self, sealed=(), chat=None):
         """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. Бере ОСТАННІЙ `queued` хід, що не в `sealed` (хід, який уже стартує,
         — не те, що дизайнер щойно відправив); коли запечатані всі `queued`, — останній із них, як раніше. → `{'id', 'text', 'pins'}` | `None`."""
         with self._lock:
             d = self._load()
-            live = [t for t in d['turns'] if t['state'] == 'queued']
+            live = [t for t in d['turns'] if t['state'] == 'queued' and chat in (None, t.get('chat'))]
             q = next((t for t in reversed(live) if t['id'] not in sealed), live[-1] if live else None)
             if q is None:
                 return None
@@ -222,6 +222,18 @@ class BatchStore:
             if q.get('context'):
                 out['context'] = list(q['context'])          # чипи вертаються в композер разом із текстом
             return out
+
+    def forget_chat(self, chat):
+        """Розмову видаляють: з її ходів зникають текст і елементи з макета. Результати на піни лишаються — вони належать пінам; назва команди теж (це не слова дизайнера, а без неї
+        хід стиснення став би «останньою пачкою» й сховав би її результати)."""
+        with self._lock:
+            d = self._load()
+            mine = [t for t in d['turns'] if t.get('chat') == chat]
+            for t in mine:
+                t['text'] = ''
+                t.pop('context', None)
+            if mine:
+                self._save(d)
 
     def _turn(self, d, tid):
         return next((t for t in d['turns'] if t['id'] == tid), None)

@@ -204,11 +204,15 @@ class Hub:
 
     def chats(self, space, task):
         out = []
+        with self._lock:
+            queued = {q['chat'] for q in self._queue}
         for row in self.index.list(space, task):
             e = self._entries.get(row['id'])
             live = e.chat.state if e and e.chat else 'closed'
+            # `busy`: історія розмов каже «Працює» й не дає видалити (та сама умова, за якою `delete_chat` відмовляє)
+            busy = 'running' if e and (e.turn_id is not None or live in ('running', 'waiting')) else 'queued' if row['id'] in queued else None
             # `pending`: відкриті запити (ті самі картки, що йшли подіями): перезавантажена вкладка відновлює їх звідси
-            out.append(dict(row, live=live, current=self._current.get((space, task)) == row['id'], pending=e.chat.pending() if e and e.chat else []))
+            out.append(dict(row, busy=busy, live=live, current=self._current.get((space, task)) == row['id'], pending=e.chat.pending() if e and e.chat else []))
         return out
 
     def new_chat(self, space, task):
@@ -355,6 +359,11 @@ class Hub:
             if chat.state in ('running', 'waiting') or e.turn_id is not None or any(q['chat'] == chat_id for q in self._queue):
                 raise HubError('busy')                                 # хід призначено чи чекає в черзі: видалення зараз лишило б слот зайнятим чи запустило б процес мертвого чату
             e.deleting = True
+        try:
+            self.store(self._task_dir(space, task)).forget_chat(chat_id)   # тексти й елементи її ходів не лишаються у файлі пачки; спершу вони, бо збій тут лишає розмову цілою
+        except Exception:
+            e.deleting = False
+            raise
         self._close(chat, 'deleted')
         self._stop_worker(e)                                           # черга подій дорозібрана ДО видалення журналу: інакше він з'явиться знову
         self.index.delete(chat_id)
@@ -568,22 +577,23 @@ class Hub:
                 turn = store.queue(chat_id, text, sealed, **extra)
             except agent_context.ContextError as err:           # злитий перелік понад межу: черга й пачка лишаються, як були
                 raise HubError(err.code)
-            waiting = next((q for q in self._queue if q['turn'] == turn['id']), None)
-            if waiting is not None:
-                waiting['chat'] = chat_id          # друга відправка з ІНШОГО чату злилась у хід, що вже чекає: він піде в цьому чаті
-            elif turn['id'] not in self._running.values():
+            if not any(q['turn'] == turn['id'] for q in self._queue) and turn['id'] not in self._running.values():
                 self._queue.append({'turn': turn['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()})
         self._pump()
         return store.get(turn['id'])
 
     def _sealed(self, space, task, chat_id):
-        """Запечатані для чату `chat_id` ходи задачі: хід, що вже в `_running`, коли його чат — інший або власника вже нема (чат видаляють чи зупинено:
-        `_pump` не поставив `turn_id`, а хід однаково приречений). Кличеться під замком хаба."""
+        """Запечатані для чату `chat_id` ходи задачі: хід у черзі, написаний в іншій розмові (текст лишається там, де його набрали), і хід, що вже
+        в `_running`, коли його чат — інший або власника вже нема (чат видаляють чи зупинено: `_pump` не поставив `turn_id`, а хід однаково
+        приречений). Кличеться під замком хаба."""
+        sealed = {q['turn'] for q in self._queue if (q['space'], q['task']) == (space, task) and q['chat'] != chat_id}
         rid = self._running.get((space, task))
         if rid is None:
-            return ()
+            return sealed
         owner = next((x for x in self._entries.values() if x.turn_id == rid and x.space == space and x.task == task), None)
-        return {rid} if owner is None or owner.id != chat_id else ()
+        if owner is None or owner.id != chat_id:
+            sealed.add(rid)
+        return sealed
 
     def _pump(self):
         if self._stop.is_set():                       # хаб вимкнено: черга нових процесів не запускає
@@ -795,17 +805,17 @@ class Hub:
         e.cancel_flag = True            # хід ще стартує: `_start` перевірить прапорець перед відправкою й одразу після
         return True
 
-    def cancel_queue(self, space, task):
-        """× на рядку черги: піни назад у пачку, текст — дизайнерові."""
+    def cancel_queue(self, space, task, chat=None):
+        """× на рядку черги: піни назад у пачку, текст — дизайнерові. `chat` — лише хід цієї розмови; без нього — останній хід задачі."""
         store = self.store(self._task_dir(space, task))
         with self._lock:                                               # той самий замок і порядок хаб → сховище, що в `send`
             rid = self._running.get((space, task))
-            got = store.cancel_queued({rid} if rid else ())             # хід, що вже стартує, — не те, що дизайнер щойно відправив
+            got = store.cancel_queued({rid} if rid else (), **({} if chat is None else {'chat': chat}))             # хід, що вже стартує, — не те, що дизайнер щойно відправив
             if got:
                 self._reason.pop(got['id'], None)
             # знімаємо лише скасований хід: в черзі не більше одного ходу задачі, тож це те саме, що раніше; коли скасовувати нічого, осиротілі записи задачі
             # зникають, як і раніше
-            self._queue = [q for q in self._queue if not (q['space'] == space and q['task'] == task and (not got or q['turn'] == got['id']))]
+            self._queue = [q for q in self._queue if not (q['space'] == space and q['task'] == task and (q['turn'] == got['id'] if got else chat is None))]
         return got
 
     def _drain(self, space, task):
@@ -876,6 +886,7 @@ class Hub:
         `--resume`, і лише коли значення справді змінилось) + умовчання нових чатів. → `held`: `True`, коли значення чекає кінця ходу."""
         e = self._entry(space, task, chat_id)
         chat = self._chat_of(e)
+        self._replay(e)                  # спершу історія з журналу: подія `config` у порожньому кільці сховала б її назавжди
         try:
             held = chat.set_config(config_id, value)['held']
         except ValueError:

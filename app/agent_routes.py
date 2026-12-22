@@ -82,7 +82,9 @@ def _post(hub, runtime, space, task, path, b):
     if path == 'queue':
         if b.get('cancel') is not True:
             raise agent_hub.HubError('not-found')
-        return {'back': hub.cancel_queue(space, task)}
+        if b.get('chat') is not None and not isinstance(b['chat'], str):
+            raise agent_hub.HubError('bad-request')
+        return {'back': hub.cancel_queue(space, task, b.get('chat'))}
     if path == 'batch':
         for key in ('add', 'remove'):
             if key in b and not (isinstance(b[key], list) and all(isinstance(i, str) for i in b[key])):
