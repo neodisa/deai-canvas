@@ -5,6 +5,10 @@
  * Правила. «Інструкції» — власна частина AGENTS.md простору: поле не перемальовується, поки людина пише (міняються лише інші
  * частини). Набране не губиться: незбережене лежить у `storage` під простором, а зміна файла ззовні (git, редактор, друге
  * вікно) не затирається мовчки. Відповідь, що спізнилась (інший простір, новіший запит чи наш запис), не малюється поверх.
+ *
+ * Основа чернетки (`base`) — відбиток тексту, НА ЯКОМУ її набрано. Міняють її лише вибір людини («Взяти з файла», «Залишити
+ * моє»), вдалий запис і поле без незбереженого (бере файл як є). Прочитане з диска саме основу не посуває — інакше чернетка
+ * після перезавантаження записалась би поверх чужої зміни без вибору.
  * Поповер «Додати скіл», поки відкритий, перемальовує лише свої рядки й список за ним.
  */
 import { PARTS, ctxBroken, pickRows, statusClass, statusWordHTML } from "./context-view.js";
@@ -68,6 +72,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     const before = ctxBroken(s.data);
     const text = s.draft;
     const own = ownState(s);
+    const wasReadonly = !!s.ins?.readonly;
     s.data = r;
     s.failed = null;
     if (ins) {
@@ -79,14 +84,23 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
         const d = stored(s.space);
         if (d && d.text !== ins.text) {
           s.draft = d.text;
+          s.base = d.base;
           s.notesState = "";
-          if (ins.readonly) { /* показуємо набране: його можна скопіювати */ } else if (d.base === ins.hash) later(s);
-          else { s.theirs = ins; s.notesState = "conflict"; }
+          if (d.base !== ins.hash) { s.theirs = ins; s.notesState = "conflict"; }
+          else if (!ins.readonly) later(s);
+          /* лише читання: набране показуємо — його можна скопіювати */
         } else store(s);
       } else if (ins.hash !== s.base) {
         if (s.draft === s.synced) { s.draft = s.synced = ins.text; s.base = ins.hash; }
         else if (ins.text === s.draft) { s.synced = ins.text; s.base = ins.hash; s.notesState = ""; store(s); }
         else { s.theirs = ins; s.notesState = "conflict"; }
+      } else if (s.notesState === "conflict" || (wasReadonly && !ins.readonly && s.draft !== s.synced)) {
+        /* Файл такий, на якому набрано (вернувся до основи чи в нього знову можна писати): вибирати нема з чого. */
+        s.theirs = null;
+        s.synced = ins.text;
+        s.notesState = s.draft === ins.text && ins.text ? "saved" : "";
+        store(s);
+        if (s.draft !== s.synced && !ins.readonly) later(s);
       }
     }
     if (s !== cur) return;
@@ -120,7 +134,8 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       return;
     }
     if (s !== cur || seq !== s.seq || writes !== s.writes) return;      // наш запис новіший за цю відповідь
-    if (s.data && JSON.stringify(s.data) === JSON.stringify(r) && ins.hash === s.base && (ins.readonly ?? null) === (s.ins?.readonly ?? null)) return;
+    if (s.data && s.notesState !== "conflict" && JSON.stringify(s.data) === JSON.stringify(r) && ins.hash === s.base
+      && (ins.readonly ?? null) === (s.ins?.readonly ?? null)) return;
     apply(s, r, ins);
   }
 
@@ -366,6 +381,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       }
     } else if (v === "open-agents") { flush(); openSec("agents"); }
     else if (v === "notes-retry") { s.notesState = ""; return save(s); }
+    else if ((v === "notes-take" || v === "notes-keep") && !s.theirs) return chain;   // конфлікт уже зник, а кнопка ще була під пальцем
     else if (v === "notes-take") {
       s.draft = s.synced = s.theirs.text;
       s.base = s.theirs.hash;

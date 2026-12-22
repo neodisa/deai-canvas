@@ -683,3 +683,79 @@ test("другий клік по тому самому скілу чи пайп�
   assert.equal(h.c.view().data.pipeline, null);
   assert.equal(await twice("skill-remove", "0"), 1, "«×»");
 });
+
+/* ── основа чернетки: текст, на якому її набрано, доки людина не вибрала ── */
+const KEY = "deai.ctxDraft.p";
+const restored = (text, o) => {
+  const sv = server();
+  sv.own.p = own(text, o);
+  const storage = new Map([[KEY, JSON.stringify({ base: "#старе", text: "моє незбережене" })]]);
+  return { sv, storage, h: harness(sv, { storage }) };
+};
+
+test("відновлений конфлікт: набір не міняє основу, тож ні перезавантаження, ні інший простір не затирають чуже", async () => {
+  for (const way of ["reload", "switch"]) {
+    const { sv, storage, h: first } = restored("з git");
+    let h = first;
+    await h.c.load();
+    assert.equal(h.c.view().notesState, "conflict", way);
+    h.type("моє незбережене!");
+    await h.tick();
+    assert.equal(JSON.parse(storage.get(KEY)).base, "#старе", way);
+    if (way === "reload") h = harness(sv, { storage });
+    else { h.space = "q"; await h.c.load(); await h.tick(); h.space = "p"; }
+    await h.c.load();
+    await h.tick();
+    assert.equal(h.c.view().notesState, "conflict", way);
+    assert.equal(h.c.view().draft, "моє незбережене!", way);
+    assert.equal(sv.own.p.text, "з git", way);
+    assert.equal(sv.posts.length, 0, way);
+  }
+});
+
+test("те саме через «лише читання»: основа чернетки лишається, файл не затирається, коли в нього знову можна писати", async () => {
+  const { sv, storage, h } = restored("з git", { readonly: "unwritable" });
+  await h.c.load();
+  sv.own.p = own("з git");                       // знову можна писати
+  await h.c.load();
+  h.type("моє незбережене!");
+  await h.tick();
+  assert.equal(h.c.view().notesState, "conflict");
+  assert.equal(sv.own.p.text, "з git");
+  assert.equal(JSON.parse(storage.get(KEY)).base, "#старе");
+});
+
+test("чернетка на файлі «лише читання», що знову пишеться: на тій самій основі зберігається сама, інакше — вибір", async () => {
+  for (const [base, state, file] of [["#файл", "saved", "набране"], ["#інше", "conflict", "файл"]]) {
+    const sv = server();
+    sv.own.p = own("файл", { readonly: "unwritable" });
+    const storage = new Map([[KEY, JSON.stringify({ base, text: "набране" })]]);
+    const h = harness(sv, { storage });
+    await h.c.load();
+    sv.own.p = own("файл");
+    await h.c.load();
+    await h.tick();
+    assert.equal(h.c.view().notesState, state, base);
+    assert.equal(sv.own.p.text, file, base);
+    assert.equal(h.c.view().draft, "набране", base);
+  }
+});
+
+test("файл вернувся до основи: конфлікт зникає сам, набране зберігається; стара кнопка нічого не робить", async () => {
+  const sv = server();
+  sv.own.p = own("v1");
+  const h = harness(sv);
+  await h.c.load();
+  h.type("моє");
+  sv.own.p = own("v2");
+  await h.c.load();
+  assert.equal(h.c.view().notesState, "conflict");
+  sv.own.p = own("v1");
+  await h.c.load();
+  assert.notEqual(h.c.view().notesState, "conflict");
+  await h.c.act("notes-take");
+  assert.equal(h.c.view().draft, "моє");
+  await h.tick();
+  assert.equal(sv.own.p.text, "моє");
+  assert.equal(h.c.view().notesState, "saved");
+});
