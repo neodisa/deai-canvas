@@ -123,6 +123,83 @@ class ContextFolders(unittest.TestCase):
         self.assertEqual([d['route'] for d in reads], ['card', 'card', 'deny'])
         self.assertEqual((reads[0]['card']['outside'], reads[0]['card']['target']), (True, silent + '/a'))
 
+    def call(self, name, path, *, answered, **kw):
+        return ap.decide({'tool_name': name, 'input': {'file_path': path}, 'tool_use_id': 't'}, task_dir=self.task, readonly=(self.proj,),
+                         readable=(self.proj,), answered=answered, **kw)
+
+    def test_a_file_of_the_task_asks_nothing_of_a_project_disk(self):
+        import time
+        from unittest import mock
+        real = os.stat
+
+        def slow(p, *a, **k):
+            if str(p) == self.proj or str(p).startswith(self.proj + os.sep):
+                time.sleep(3)
+            return real(p, *a, **k)
+        for answered in ((), (self.proj,)):
+            started = time.monotonic()
+            with mock.patch.object(os, 'stat', slow), mock.patch.object(ap.space_context, 'inside', side_effect=AssertionError('asked')):
+                got = [self.call(name, os.path.join(self.task, 'index.html'), answered=answered)['route'] for name in ('Edit', 'Read')]
+            self.assertEqual(got, ['card', 'card'], answered)
+            self.assertLess(time.monotonic() - started, 1)
+
+    def test_a_folder_that_did_not_answer_this_time_is_judged_by_text_alone(self):
+        from unittest import mock
+        with mock.patch.object(ap.space_context, 'inside', side_effect=AssertionError('asked')), \
+                mock.patch.object(os.path, 'realpath', side_effect=lambda p, **k: self.fail(p) if str(p).startswith(self.proj) else p):
+            inside = os.path.join(self.proj, 'a')
+            self.assertEqual([self.call(n, inside, answered=())['route'] for n in ('Edit', 'Read')], ['deny', 'card'])
+
+    def test_the_text_of_a_path_is_compared_without_case_and_composition(self):
+        import unicodedata
+        root = os.path.dirname(self.proj)
+        folder = os.path.join(root, unicodedata.normalize('NFC', 'Проєкт Київ'))
+        for typed in (os.path.join(root, unicodedata.normalize('NFD', 'проєкт київ'), 'a'), os.path.join(folder.upper(), 'a')):
+            got = ap.decide({'tool_name': 'Edit', 'input': {'file_path': typed}, 'tool_use_id': 't'}, task_dir=self.task, readonly=(folder,))
+            self.assertEqual(got['route'], 'deny', typed)
+
+    def test_a_disk_that_stops_answering_leaves_a_card_and_never_a_free_call(self):
+        import time
+        from unittest import mock
+        os.symlink(self.proj, os.path.join(self.task, 'into'))
+        release = __import__('threading').Event()
+        self.addCleanup(release.set)
+        real = os.path.realpath
+
+        def slow(p, *a, **k):
+            if '/into' in str(p) or str(p).endswith('far'):
+                release.wait(30)
+            return real(p, *a, **k)
+        started = time.monotonic()
+        with mock.patch.object(os.path, 'realpath', slow), mock.patch.object(ap.space_context, 'PROBE_S', 0.2):
+            got = [self.call(name, path, answered=(self.proj,), always=(name,))['route']
+                   for name in ('Edit', 'Read') for path in ('into/a', os.path.join(self.proj, 'far'))]
+        self.assertNotIn('auto', got)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_folder_whose_check_is_late_is_not_taken_for_a_project_folder(self):
+        from unittest import mock
+        release = __import__('threading').Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(ap.space_context, 'inside', lambda *a: release.wait(30)), mock.patch.object(ap.space_context, 'PROBE_S', 0.2):
+            got = self.call('Read', os.path.join(self.other, 'a'), answered=(self.proj,))
+        self.assertEqual(got['route'], 'card')
+
+    def test_a_path_with_a_nul_byte_does_not_break_the_answer(self):
+        for name in ('Edit', 'Read'):
+            self.assertEqual(self.decide(name, {'file_path': os.path.join(self.task, 'a\x00')})['route'], 'card', name)
+        self.assertEqual(self.decide('Edit', {'file_path': os.path.join(self.proj, 'a\x00')})['route'], 'deny')
+
+    def test_a_bracket_with_a_dot_and_a_fixed_part_that_leads_out_both_ask(self):
+        os.symlink(self.other, os.path.join(self.proj, 'out'))
+        os.makedirs(os.path.join(self.proj, 'src'))
+        for name, key in (('Glob', 'pattern'), ('Grep', 'glob')):
+            ask = lambda pat: self.decide(name, {'pattern': 'x', 'path': self.proj, key: pat})['route']
+            for pat in ('[.][.]/other/*', 'a/[.x]./*', 'out/*', 'src/../out/*', 'out', '{src,out}/*.md'):
+                self.assertEqual(ask(pat), 'card', (name, pat))
+            for pat in ('src/*', 'src/[ab]*.css', '{src,nope}/*'):
+                self.assertEqual(ask(pat), 'auto', (name, pat))
+
     def test_shell_commands_ask_as_always(self):
         self.assertEqual(self.decide('Bash', {'command': f'rm "{self.proj}/a"'})['route'], 'card')
         self.assertEqual(self.decide('Write', {'file_path': os.path.join(self.other, 'a')})['route'], 'card')
