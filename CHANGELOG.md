@@ -87,7 +87,7 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
 
 ### Виправлено: знімки пінів
 - **The picture that goes to the agent with a pin now looks like the page.** It was blank while an entrance animation played, and white on white for a dark
-  transparent element. Looping animations are caught as they look at that moment, and a gradient or a dark page behind the element is kept. The library that
+  transparent element. Looping, paused, scroll-driven and script-made animations are caught as they look at that moment, and a full-size gradient or a dark page behind the element is kept. The library that
   takes the picture now ships with Deai, so it works without the CDN.
 
 ## [0.43.1] — 07.12.2026

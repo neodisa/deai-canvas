@@ -74,7 +74,7 @@ export function canvasColorConverter(doc) {
 export function normalizeClone(cloneDoc, cloneEl, toRgba) {
   const style = cloneDoc.createElement('style');
   /* У клоні анімації стартують наново, і вхідна знімалась порожнім місцем. Тому їх лише переносимо в минуле: кожна доходить до СВОГО
-     кінця (свої повтори, напрям і fill), як на екрані. Анімації без кінця з переліку прибирає `freezeEndless`. */
+     кінця (свої повтори, напрям і fill), як на екрані. Решту (без кінця, спинені, прокрутні) з переліку прибирає `freezeEndless`. */
   style.textContent = '*,*::before,*::after{transition:none!important;animation-delay:-999s!important;animation-play-state:paused!important}';
   (cloneDoc.head || cloneDoc.documentElement).appendChild(style);
   const win = cloneDoc.defaultView;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HELD_MS, holdEndless, freezeEndless, namesWithoutEndless, libSources, realBackground, shippedLib } from "../src/shot-page.js";
+import { HELD_MS, holdEndless, freezeEndless, libSources, realBackground, shippedLib } from "../src/shot-page.js";
 import { normalizeClone } from "../src/shot-colors.js";
 
 const chain = (...styles) => styles.reduceRight((parent, cs) => ({ nodeType: 1, parentElement: parent, cs }), null);
@@ -36,6 +36,32 @@ test("градієнт лежить НАД кольором того ж елем
   assert.equal(ground(grad(solid, "rgb(200, 0, 0)"), bg("rgb(0, 200, 0)")), "rgb(10, 20, 30)");
   assert.equal(ground(grad('url("a.png")', "rgb(5, 6, 7)")), "rgb(5, 6, 7)");
   assert.equal(ground(grad(solid, CLEAR, { webkitBackgroundClip: "text" }), bg("rgb(5, 6, 7)")), "rgb(5, 6, 7)");
+});
+
+const WHITE = "rgb(255, 255, 255)", DARK = "rgb(20, 24, 30)", BLUE = "rgb(0, 80, 200)";
+/** Картка з оздобою: білий колір елемента, а поверх — градієнт-смужка. */
+const card = (backgroundImage, backgroundSize) => ground(grad(backgroundImage, WHITE, { backgroundSize }), bg("rgb(200, 0, 0)"));
+
+test("оздоба з градієнта тлом не є: смужка-акцент, підкреслення посилання, сітка з ліній, шапка на 200px — лишається колір елемента", () => {
+  assert.equal(card(`linear-gradient(90deg, ${BLUE} 4px, ${CLEAR} 4px)`, "auto"), WHITE, "акцент 4px");
+  assert.equal(card(`linear-gradient(${BLUE}, ${BLUE})`, "100% 2px"), WHITE, "підкреслення 2px");
+  assert.equal(card(`linear-gradient(rgb(220, 220, 220) 1px, ${CLEAR} 1px), linear-gradient(90deg, rgb(220, 220, 220) 1px, ${CLEAR} 1px)`, "24px 24px"), WHITE, "сітка 1px");
+  assert.equal(card(`linear-gradient(${DARK} 200px, ${WHITE} 200px)`, "auto"), WHITE, "темна шапка, далі біле");
+  assert.equal(card(`linear-gradient(90deg, ${BLUE} 2%, ${CLEAR} 2%)`, "auto"), WHITE, "твердий край у відсотках");
+  assert.equal(card(`linear-gradient(90deg, ${BLUE} 30%, ${CLEAR} 0%)`, "auto"), WHITE, "позиція назад — теж твердий край");
+  assert.equal(card(`repeating-linear-gradient(45deg, ${BLUE} 0%, ${CLEAR} 5%)`, "auto"), WHITE, "повторюваний — візерунок");
+  assert.equal(card(`linear-gradient(${BLUE}, ${BLUE})`, "auto, 4px 100%"), "rgb(0, 80, 200)", "контроль: перший шар покриває блок");
+});
+
+test("градієнт на всю площу лишається тлом: темний на body й напівпрозорий поверх кольору", () => {
+  assert.equal(ground(bg(CLEAR), grad(`linear-gradient(180deg, ${DARK} 0px, ${DARK} 100%)`)), DARK, "`0px` — не довжина");
+  assert.equal(ground(grad("linear-gradient(rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.5) 100%)", WHITE, { backgroundSize: "cover" })), "rgb(128, 128, 128)");
+  assert.equal(ground(grad(`radial-gradient(circle, ${DARK}, ${DARK})`, WHITE, { backgroundSize: "100% 100%" })), DARK);
+  assert.equal(ground(grad(`linear-gradient(${DARK}, ${DARK})`, WHITE, { backgroundSize: "auto auto" })), DARK);
+});
+
+test("середнє зупинок зважене за прозорістю: бліда зупинка майже не тягне колір", () => {
+  assert.equal(ground(grad("linear-gradient(rgba(255, 0, 0, 0.25), rgb(0, 0, 255))")), "rgb(128, 96, 223)");
 });
 
 test("нічого не фарбує, сторінка дозволяє темну схему й Mac темний — темне полотно", () => {
@@ -74,47 +100,71 @@ test("порядок: опція, файл поруч, CDN останнім; п�
 
 const node = () => { const set = {}; return { attrs: {}, set, setAttribute(n, v) { this.attrs[n] = v; }, removeAttribute(n) { delete this.attrs[n]; },
   style: { setProperty(n, v, p) { assert.equal(p, "important", n); set[n] = v; } } }; };
-const anim = (target, iterations, keys, pseudoElement) => ({ effect: { target, pseudoElement, getComputedTiming: () => ({ iterations }),
-  getKeyframes: () => [{ offset: 0, computedOffset: 0, easing: "linear", composite: "auto", ...Object.fromEntries(keys.map((k) => [k, "x"])) }] } });
-const computed = (values, names = "none", counts = "1") => ({ animationName: names, animationIterationCount: counts, getPropertyValue: (p) => values[p] || "" });
+const TIMELINE = {};                                                     // `document.timeline`
+/** Анімація: `name` — CSS-анімація, `transition` — CSS-перехід, без обох — `element.animate()`. */
+const anim = (target, { iterations = 1, keys = ["opacity"], pseudoElement, name, transition, playState = "running", timeline = TIMELINE } = {}) => ({
+  ...(name ? { animationName: name } : {}), ...(transition ? { transitionProperty: transition } : {}), playState, timeline,
+  effect: { target, pseudoElement, getComputedTiming: () => ({ iterations }),
+    getKeyframes: () => [{ offset: 0, computedOffset: 0, easing: "linear", composite: "auto", ...Object.fromEntries(keys.map((k) => [k, "x"])) }] } });
+const page = (...animations) => ({ timeline: TIMELINE, getAnimations: () => animations });
+const computed = (values, names = "none") => ({ animationName: names, getPropertyValue: (p) => values[p] || "" });
 const cloneOf = (els, pseudos = []) => ({ querySelector: (sel) => els.find((e) => sel === `[data-shot-still="${e.attrs["data-shot-still"]}"]`) || null,
   querySelectorAll: (sel) => (sel === "html2canvaspseudoelement" ? pseudos : []) });
+/** Що лягло в клон для одного елемента з такими анімаціями. */
+const frozenAs = (values, names, ...animations) => {
+  const el = node();
+  const frozen = freezeEndless(page(...animations.map((o) => anim(el, o))), () => computed(values, names));
+  frozen.apply(cloneOf([el]));
+  return el.set;
+};
 
 test("анімація без кінця: значення цієї миті переносяться в клон, з переліку прибрано лише її; скінченна лишається, мітки знімаються", () => {
-  const both = node(), once = node(), script = node();
-  const doc = { getAnimations: () => [anim(once, 1, ["opacity"]), anim(both, Infinity, ["transform"]), anim(script, Infinity, ["opacity"]), anim(both, 1, ["opacity"])] };
-  const styles = new Map([[both, computed({ transform: "matrix(1, 0, 0, 1, 0, 4)", opacity: "0.2" }, "fadeIn, float", "1, infinite")], [script, computed({ opacity: "0.7" })]]);
-  const frozen = freezeEndless(doc, (el) => styles.get(el));
+  const both = node(), once = node();
+  const styles = new Map([[both, computed({ transform: "matrix(1, 0, 0, 1, 0, 4)", opacity: "0.2" }, "fadeIn, float")]]);
+  const frozen = freezeEndless(page(anim(once, { name: "fadeIn" }), anim(both, { name: "float", iterations: Infinity, keys: ["transform"] }),
+    anim(both, { name: "fadeIn" })), (el) => styles.get(el));
   assert.deepEqual([Object.keys(both.attrs), once.attrs], [["data-shot-still"], {}]);
-  frozen.apply(cloneOf([both, script]));
+  frozen.apply(cloneOf([both]));
   assert.deepEqual(both.set, { "animation-name": "fadeIn, none", transform: "matrix(1, 0, 0, 1, 0, 4)" }, "вхідну анімацію не вимкнено, її властивість не заморожено");
-  assert.deepEqual(script.set, { opacity: "0.7" }, "анімація зі скрипта: у переліку стилів її нема, чіпати нічого");
   frozen.undo();
-  assert.deepEqual([both.attrs, script.attrs], [{}, {}]);
+  assert.deepEqual(both.attrs, {});
 });
 
-test("лічильники повторів ідуть по колу за переліком назв", () => {
-  const cs = (names, counts) => ({ animationName: names, animationIterationCount: counts });
-  assert.equal(namesWithoutEndless(cs("a, b, c", "infinite, 2")), "none, b, none");
-  assert.equal(namesWithoutEndless(cs("a", "1")), "");
-  assert.equal(namesWithoutEndless(cs("none", "infinite")), "");
-  assert.equal(namesWithoutEndless(cs("", "")), "");
+test("у минуле йде лише скінченна CSS-анімація чи перехід на шкалі документа, яких сторінка не спинила", () => {
+  const v = { opacity: "1" };
+  assert.deepEqual(frozenAs(v, "in", { name: "in" }), {}, "звичайна вхідна");
+  assert.deepEqual(frozenAs(v, "in", { name: "in", playState: "finished" }), {}, "доведена, з `fill: forwards` чи `reverse`");
+  assert.deepEqual(frozenAs(v, "none", { transition: "opacity" }), {}, "перехід");
 });
 
-test("псевдоелемент: копія в клоні вже несе значення цієї миті, тож її безкінечну анімацію лише знято з переліку", () => {
-  const pseudo = () => { const n = node(); return n; };
-  const ping = pseudo(), still = pseudo(), host = node();
-  Object.assign(ping.style, { animationName: "ping", animationIterationCount: "infinite" });
-  Object.assign(still.style, { animationName: "grow", animationIterationCount: "1" });
-  const frozen = freezeEndless({ getAnimations: () => [anim(host, Infinity, ["opacity"], "::before")] }, () => computed({ opacity: "1" }));
-  frozen.apply(cloneOf([host], [ping, still]));
-  assert.deepEqual([host.attrs, host.set, ping.set, still.set], [{}, {}, { "animation-name": "none" }, {}], "сам елемент псевдоанімація не чіпає");
+test("решта заморожується на значенні цієї миті: `element.animate()`, спинена сторінкою, шкали прокрутки", () => {
+  assert.deepEqual(frozenAs({ opacity: "1" }, "none", { playState: "finished" }), { opacity: "1" }, "вхід бібліотекою з `fill: forwards` на базовому `opacity: 0`");
+  assert.deepEqual(frozenAs({ opacity: "0.4" }, "none", {}), { opacity: "0.4" }, "у польоті");
+  assert.deepEqual(frozenAs({ opacity: "0.4" }, "in", { name: "in" }, {}), { opacity: "0.4" }, "скрипт поруч із CSS: перелік не чіпається");
+  assert.deepEqual(frozenAs({ opacity: "0" }, "reveal", { name: "reveal", playState: "paused" }), { "animation-name": "none", opacity: "0" }, "ще не відкрите лишається невідкритим");
+  assert.deepEqual(frozenAs({ opacity: "0.6" }, "in, scrolled", { name: "in" }, { name: "scrolled", timeline: {} }), { "animation-name": "in, none", opacity: "0.6" }, "`view()`/`scroll()`");
+  assert.deepEqual(frozenAs({ opacity: "0.5" }, "none", { transition: "opacity", playState: "paused" }), { opacity: "0.5" });
+});
+
+test("службові ключі кадрів у клон не пишуться, хоч би обчислений стиль мав таку властивість", () => {
+  assert.deepEqual(frozenAs({ opacity: "1", offset: "path('M0 0')", easing: "x", composite: "y", "computed-offset": "z" }, "none", {}), { opacity: "1" });
+});
+
+test("псевдоелемент: копія в клоні вже несе значення цієї миті; з переліку знімається безкінечна, спинена й прокрутна, скінченна лишається", () => {
+  const pseudo = (animationName, more) => { const n = node(); Object.assign(n.style, { animationName, animationIterationCount: "1", animationPlayState: "running", animationTimeline: "auto", ...more }); return n; };
+  const ping = pseudo("ping", { animationIterationCount: "infinite" }), grow = pseudo("grow"), held = pseudo("held", { animationPlayState: "paused" });
+  const seen = pseudo("a, b, c", { animationIterationCount: "infinite, 2", animationTimeline: "auto, auto, view()" }), host = node();
+  const frozen = freezeEndless(page(anim(host, { iterations: Infinity, pseudoElement: "::before", name: "ping" })), () => computed({ opacity: "1" }, "ping"));
+  frozen.apply(cloneOf([host], [ping, grow, held, seen]));
+  assert.deepEqual([host.attrs, host.set], [{}, {}], "сам елемент псевдоанімація не чіпає");
+  assert.deepEqual([ping.set, grow.set, held.set, seen.set], [{ "animation-name": "none" }, {}, { "animation-name": "none" }, { "animation-name": "none, b, none" }],
+    "лічильники йдуть по колу за переліком назв");
 });
 
 test("власні змінні, `webkit*` і `cssFloat` пишуться в клон своїми CSS-іменами; службові ключі кадрів — ні", () => {
   const el = node();
   const values = { "--Tint": "oklch(0.5 0 0)", "-webkit-text-fill-color": "rgb(1, 2, 3)", float: "left", offset: "path", "background-color": "red" };
-  const frozen = freezeEndless({ getAnimations: () => [anim(el, Infinity, ["--Tint", "webkitTextFillColor", "cssFloat", "cssOffset", "backgroundColor"])] }, () => computed(values));
+  const frozen = freezeEndless(page(anim(el, { iterations: Infinity, keys: ["--Tint", "webkitTextFillColor", "cssFloat", "cssOffset", "backgroundColor"] })), () => computed(values));
   frozen.apply(cloneOf([el]));
   assert.deepEqual(el.set, values);
 });

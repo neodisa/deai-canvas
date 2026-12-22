@@ -10,10 +10,48 @@ function rgba(value) {
   return n.length >= 3 && n.every(Number.isFinite) ? [n[0], n[1], n[2], n.length > 3 ? n[3] : 1] : null;
 }
 
-/** Градієнт як один колір: середнє його зупинок (прозорі важать за своєю прозорістю). Не градієнт — `null`. */
-function gradientMean(image, toRgba) {
-  if (!/gradient\(/.test(String(image || ''))) return null;
-  const stops = (rewriteColors(image, toRgba).match(/rgba?\([^()]*\)/g) || []).map(rgba).filter(Boolean);
+/** Список CSS → частини верхнього рівня (коми всередині дужок не рахуються). */
+function split(value) {
+  const out = [];
+  let depth = 0, from = 0;
+  const s = String(value || '');
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '(') depth++;
+    else if (s[i] === ')') depth--;
+    else if (s[i] === ',' && !depth) { out.push(s.slice(from, i)); from = i + 1; }
+  }
+  out.push(s.slice(from));
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+const at = (items, i) => (items.length ? items[i % items.length] : '');
+const COVERS = ['auto', 'auto auto', 'cover', '100% 100%'];
+const ABSOLUTE = /(?:^|[\s(,+*/-])(\d*\.?\d+)(?:px|pt|pc|cm|mm|in|q|r?em|ex|ch|v[whib]|vmin|vmax)\b/gi;
+const POSITION = /-?\d*\.?\d+/g;
+
+/** Кольори зупинок одного шару, коли це фон, а не оздоба: градієнт без повтору, покриває блок (`size`), без абсолютних довжин і твердих
+ *  країв (позиція не більша за попередню). Інакше — порожньо: смужка-акцент, підкреслення, сітка з ліній не стають кольором тла. */
+function washStops(layer, size) {
+  const m = /^(?:-webkit-)?(?:linear|radial|conic)-gradient\((.*)\)$/i.exec(layer);
+  if (!m || !COVERS.includes(size || 'auto')) return [];
+  if ([...layer.matchAll(ABSOLUTE)].some((x) => Number(x[1]) !== 0)) return [];
+  const stops = [];
+  let last = -Infinity;
+  for (const part of split(m[1])) {
+    const colour = /rgba?\([^()]*\)/.exec(part);
+    if (!colour) continue;                                        // напрям, форма чи підказка кольору
+    stops.push(rgba(colour[0]));
+    const places = (part.slice(colour.index + colour[0].length).match(POSITION) || []).map(Number);
+    if (!places.length && last === -Infinity) places.push(0);
+    for (const x of places) { if (x <= last) return []; last = x; }
+  }
+  return stops.filter(Boolean);
+}
+
+/** Градієнти тла як один колір: середнє їхніх зупинок (прозорі важать за своєю прозорістю). Жодного, що є фоном, — `null`. */
+function gradientMean(cs, toRgba) {
+  if (!/gradient\(/.test(String(cs.backgroundImage || ''))) return null;
+  const sizes = split(cs.backgroundSize);
+  const stops = split(rewriteColors(cs.backgroundImage, toRgba)).flatMap((layer, i) => washStops(layer, at(sizes, i)));
   const weight = stops.reduce((sum, c) => sum + c[3], 0);
   return weight ? [...[0, 1, 2].map((i) => Math.round(stops.reduce((sum, c) => sum + c[i] * c[3], 0) / weight)), weight / stops.length] : null;
 }
@@ -29,7 +67,7 @@ export function realBackground(el, styleOf, toRgba, prefersDark = false) {
     const cs = styleOf(n);
     if (!n.parentElement) scheme = String(cs.colorScheme || '');
     if ((cs.webkitBackgroundClip || cs.backgroundClip) === 'text') continue;       // тло під літерами, а не під блоком
-    add(gradientMean(cs.backgroundImage, toRgba));
+    add(gradientMean(cs, toRgba));
     add(rgba(rewriteColors(cs.backgroundColor, toRgba)));
   }
   let out = /\bdark\b/.test(scheme) && (prefersDark || !/\blight\b/.test(scheme)) ? [18, 18, 18] : [255, 255, 255];
@@ -55,44 +93,53 @@ const STILL = 'data-shot-still';
 const kebab = (p) => p.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 /** Ключ кадру анімації → CSS-імʼя: власні змінні як є, `webkit*` з дефісом спереду, `cssFloat`/`cssOffset` без `css`. */
 const cssName = (key) => (key.startsWith('--') ? key : key === 'cssFloat' ? 'float' : key === 'cssOffset' ? 'offset' : kebab(key).replace(/^-?webkit-/, '-webkit-'));
-const list = (value) => String(value || '').split(',').map((x) => x.trim()).filter(Boolean);
 
-/** `animation-name` з `none` на місці кожної анімації без кінця (лічильники повторів ідуть по колу за переліком назв); прибирати нічого — `''`. */
-export function namesWithoutEndless(cs) {
-  const names = list(cs.animationName), counts = list(cs.animationIterationCount);
-  const out = names.map((name, i) => (counts.length && counts[i % counts.length] === 'infinite' ? 'none' : name));
+/** `animation-name` з `none` там, де `gone(назва, місце)`; прибирати нічого — `''`. */
+function namesWithout(cs, gone) {
+  const names = split(cs.animationName);
+  const out = names.map((name, i) => (name !== 'none' && gone(name, i) ? 'none' : name));
   return out.some((name, i) => name !== names[i]) ? out.join(', ') : '';
 }
 
-/** Анімації без кінця (пульс, бігучий рядок) клон почав би з нуля. Тому значення ЦІЄЇ миті їхніх властивостей переносяться в клон, а з
- *  переліку анімацій там прибирається лише вони: скінченні (вхідна поруч із пульсом) лишаються й доходять до свого кінця загальним
- *  правилом (`normalizeClone`). `apply(клон)` і `undo()` (зняти мітки з оригіналу; клон уже несе свої копії).
+/** Чи доведе клон цю анімацію сам: скінченна CSS-анімація чи перехід на шкалі документа, яких сторінка не спинила. Решту (без кінця,
+ *  `element.animate()`, спинені, `scroll()` і `view()`) клон почав би з нуля або не мав би зовсім. */
+const intoPast = (a, doc) => (a.animationName !== undefined || a.transitionProperty !== undefined)
+  && a.effect.getComputedTiming().iterations !== Infinity && a.timeline === doc.timeline && a.playState !== 'paused';
+
+/** Значення ЦІЄЇ миті властивостей кожної анімації, яку клон не доведе сам (`intoPast`), переносяться в клон, а CSS-анімації серед них
+ *  зникають там із переліку. Решта лишаються й доходять до свого кінця загальним правилом (`normalizeClone`). `apply(клон)` і `undo()`
+ *  (зняти мітки з оригіналу; клон уже несе свої копії).
  *  Псевдоелементів інлайном на живій сторінці не дістати, але в клоні html2canvas ставить на їхнє місце справжні елементи зі
- *  скопійованими обчисленими стилями, тобто вже зі значеннями цієї миті: їм досить прибрати безкінечну анімацію з переліку. */
+ *  скопійованими обчисленими стилями, тобто вже зі значеннями цієї миті: їм досить прибрати з переліку те саме. */
 export function freezeEndless(doc, styleOf) {
   const frozen = new Map();
   for (const a of doc.getAnimations ? doc.getAnimations() : []) {
     const fx = a.effect;
-    if (!fx || !fx.target || fx.pseudoElement || fx.getComputedTiming().iterations !== Infinity) continue;
+    if (!fx || !fx.target || fx.pseudoElement || intoPast(a, doc)) continue;
     const keys = new Set(fx.getKeyframes().flatMap((k) => Object.keys(k)));
     for (const skip of ['offset', 'easing', 'composite', 'computedOffset']) keys.delete(skip);
     const cs = styleOf(fx.target);
-    const row = frozen.get(fx.target) || { id: String(frozen.size), names: namesWithoutEndless(cs), values: {} };
+    const row = frozen.get(fx.target) || { id: String(frozen.size), cs, names: new Set(), values: {} };
+    if (a.animationName !== undefined) row.names.add(a.animationName);
     for (const key of keys) row.values[cssName(key)] = cs.getPropertyValue(cssName(key));
     frozen.set(fx.target, row);
   }
-  for (const [el, row] of frozen) el.setAttribute(STILL, row.id);
+  for (const [el, row] of frozen) {
+    row.list = namesWithout(row.cs, (name) => row.names.has(name));       // рядок, поки стиль живої сторінки той самий
+    el.setAttribute(STILL, row.id);
+  }
   const set = (el, name, value) => el.style.setProperty(name, value, 'important');
   return {
     apply(clone) {
       for (const row of frozen.values()) {
         const el = clone.querySelector(`[${STILL}="${row.id}"]`);
         if (!el) continue;
-        if (row.names) set(el, 'animation-name', row.names);
+        if (row.list) set(el, 'animation-name', row.list);
         for (const [name, value] of Object.entries(row.values)) if (value) set(el, name, value);
       }
       for (const el of clone.querySelectorAll('html2canvaspseudoelement')) {
-        const names = namesWithoutEndless(el.style);
+        const counts = split(el.style.animationIterationCount), states = split(el.style.animationPlayState), lines = split(el.style.animationTimeline);
+        const names = namesWithout(el.style, (_, i) => at(counts, i) === 'infinite' || at(states, i) === 'paused' || !['', 'auto'].includes(at(lines, i)));
         if (names) set(el, 'animation-name', names);
       }
     },

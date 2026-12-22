@@ -28,6 +28,7 @@ globalThis.document = {
     },
   },
   getAnimations: () => animations,
+  timeline: {},
 };
 globalThis.getComputedStyle = (el) => el.cs;
 await import("../src/comment-layer.js");
@@ -70,7 +71,7 @@ function scene({ walks = true, fails = false } = {}) {
   const target = el({ animationName: "pulse", animationIterationCount: "infinite", getPropertyValue: () => "oklch(0.7 0.1 200)" }, { parentElement: dark });
   target.ownerDocument = { getElementById: () => null };
   animations.length = 0;
-  animations.push({ effect: { target, getComputedTiming: () => ({ iterations: Infinity }), getKeyframes: () => [{ offset: 0, color: "red" }] } });
+  animations.push({ animationName: "pulse", playState: "running", timeline: document.timeline, effect: { target, getComputedTiming: () => ({ iterations: Infinity }), getKeyframes: () => [{ offset: 0, color: "red" }] } });
   const seen = {};
   window.html2canvas = (node, options) => {
     if (fails) throw new Error("boom");
@@ -109,4 +110,18 @@ test("бібліотека, що не обходить документ одра
   const bad = scene({ fails: true });
   assert.deepEqual(await layer()._captureShot(bad.target), { miss: "render" });
   assert.deepEqual(Object.keys(bad.target.attrs), []);
+});
+
+test("темний Mac і сторінка, що дозволяє темну схему: шар передає це у вибір тла", async () => {
+  const { target, seen } = scene();
+  target.parentElement.cs = { backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none" };
+  target.parentElement.parentElement.cs.colorScheme = "light dark";
+  const asked = [];
+  window.matchMedia = (q) => { asked.push(q); return { matches: true }; };
+  const shot = layer()._captureShot(target);
+  await settle();
+  assert.equal(seen.options.backgroundColor, "rgb(18, 18, 18)");
+  assert.deepEqual(asked, ["(prefers-color-scheme: dark)"]);
+  seen.finish(); await shot;
+  window.matchMedia = () => ({ matches: false });
 });
