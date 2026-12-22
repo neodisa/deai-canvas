@@ -197,22 +197,29 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     return cur.space ? save(cur) : chain;
   }
 
+  /* Стан того самого простору, який зараз на екрані: пішли з простору й повернулись — це вже інший обʼєкт. */
+  const live = (s) => (cur.space === s.space ? cur : s);
+
   /* Одна зміна (крім інструкцій): по черзі; відмову віддає тому, хто просив. */
   const change = (s, body, done, refused) => queue(async () => {
     try {
       const r = await post("/api/space-context", { space: s.space, ...body });
-      s.writes += 1;                              // читання, що почалось до зміни, її вже не відкотить
-      s.err = null;
+      const at = live(s);
+      at.writes += 1;                             // читання, що почалось до зміни, її вже не відкотить
+      at.err = null;
       done?.();
-      apply(s, r);
-      paintParts(s, "alerts");
+      if (at !== s && !at.data) { load(); return; }   // новий стан ще не прочитаний, а читання в дорозі вже старе: читаємо знову
+      apply(at, r);
+      paintParts(at, "alerts");
     } catch (e) {
       const code = e?.code ?? null;
       const max = body.op?.startsWith("folder") ? s.data?.limits.folders : s.data?.limits.skills;
       if (refused) refused(code, max);
-      else { s.err = { code, max }; paintParts(s, "alerts"); }
+      else refuse(live(s), code, max);
     }
   });
+
+  const refuse = (s, code, max) => { s.err = { code, max }; paintParts(s, "alerts"); };
 
   /* Перемикач скіла чи пайплайна: поки зміна в дорозі, другий клік по тій самій кнопці нічого не шле — вона ще показує старий стан. */
   const once = (s, kind, k, body) => {
@@ -244,10 +251,10 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     paintParts(s, "main");
     const body = a.move ? { op: "folder-move", path: a.move, to: a.path } : { op: "folder-add", path: a.path };
     /* Поки йшла відповідь, поле могли скасувати чи відкрити інше: його не закриваємо й чужу помилку під ним не ставимо. */
-    const mine = () => s.adding.run === run;
+    const mine = () => live(s) === s && s.adding.run === run;
     let ok = false;
     await change(s, body, () => { if (mine()) { ok = true; s.adding = { open: false }; } }, (code, max) => {
-      if (!mine()) { s.err = { code, max }; paintParts(s, "alerts"); return; }
+      if (!mine()) { refuse(live(s), code, max); return; }
       s.adding = { ...s.adding, busy: false, err: code ?? "save", max };
       paintParts(s, "main");
       if (s === cur) focus("#ctx-path");

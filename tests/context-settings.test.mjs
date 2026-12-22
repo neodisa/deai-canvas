@@ -793,3 +793,56 @@ test("своя чернетка прибирається: набір, верну
   await h.c.act("notes-take");
   assert.equal(h.storage.size, 0);
 });
+
+test("зміна теки, поки пішли в інший простір і назад: відповідь і відмова доходять до того, що на екрані", async () => {
+  for (const refuse of [null, "path-missing"]) {
+    const sv = server(make({ folders: [F("x")] }));
+    const h = harness(sv);
+    await h.c.load();
+    h.c.act("folder-open");
+    h.c.input({ id: "ctx-path", value: "/w/new" });
+    let release;
+    sv.held = new Promise((done) => { release = done; });
+    sv.breakWith = refuse;
+    const run = h.c.act("folder-save");
+    h.space = "q";
+    await h.c.load();
+    h.space = "p";
+    await h.c.load();
+    release();
+    sv.held = null;
+    await run;
+    await h.settle();
+    assert.deepEqual(h.c.view().data.folders.map((f) => f.name), refuse ? ["x"] : ["x", "new"]);
+    if (refuse) assert.match(h.shownText("alerts"), /Теки нема/);
+    else assert.match(h.painted.main, /set-row-t">new</);
+    assert.equal(h.c.view().adding.open, false);
+  }
+});
+
+test("відповідь на зміну раніше за перше читання після повернення: читання повторюється, а не губиться", async () => {
+  const sv = server(make({ folders: [F("x")] }));
+  const h = harness(sv);
+  await h.c.load();
+  let release;
+  sv.held = new Promise((done) => { release = done; });
+  const run = h.c.act("folder-remove", "0");
+  h.space = "q";
+  await h.c.load();
+  const real = sv.api;
+  let answer;
+  const late = new Promise((done) => { answer = done; });
+  const before = structuredClone(sv.data.p);
+  sv.api = async (u) => { if (u.startsWith("/api/space-context?space=p")) { await late; return before; } return real(u); };
+  h.space = "p";
+  const slow = h.c.load();
+  sv.api = real;
+  release();
+  sv.held = null;
+  await run;
+  answer();
+  await slow;
+  await h.settle();
+  assert.deepEqual(h.c.view().data?.folders, []);
+  assert.ok(h.c.view().ins, "інструкції теж прочитані");
+});
