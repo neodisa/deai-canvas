@@ -11,8 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { COUNTER, P, boot, field, openInside, send } from "./_agent-kit.mjs";
-import { ROOT } from "./fixture.mjs";
+import { COUNTER, P, ROOT, boot, field, openInside, send } from "./_agent-kit.mjs";
 
 const PORT_BASE = 20200;
 const BAR = `${P} .ag-ctxbar`;
