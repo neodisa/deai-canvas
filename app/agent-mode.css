@@ -123,6 +123,10 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-hrow:is(:hover,:focus-within)>.ds-btn{opacity:1}
 .agc-hrow>.ds-btn[aria-disabled="true"]{color:var(--ds-fg-4);cursor:default}
 @media (pointer:coarse){.agc-hrow>.ds-btn,.agc-hrow__keep>.ds-btn{opacity:1;min-width:var(--ds-h-3);min-height:var(--ds-h-3)}}
+.agc-ring__svg{width:var(--ds-g-7);height:var(--ds-g-7);fill:none;stroke-width:2px}
+.agc-ring__track{stroke:var(--ds-line-2)}
+.agc-ring__fill{stroke:var(--ds-fg-3)}
+.agc-ring[data-hot] .agc-ring__fill{stroke:var(--ds-warn)}
 .agc-queue-slot:empty{display:none}
 /* картки запитів агента над острівцем (B2b): ті самі `.agc-card`, що в чаті, але без відступів чату; стоять над усім острівцем (також над відкритим композером) */
 .island>.isl-cards{position:absolute;left:50%;bottom:calc(100% + var(--ds-g-3));transform:translateX(-50%);box-sizing:border-box;width:min(var(--ds-w-top),calc(100vw - var(--ds-g-8)));pointer-events:auto}

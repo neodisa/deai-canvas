@@ -43,7 +43,7 @@ export function createAgentMode({
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
-    tab: "chat", counts: {}, asks: [], wanted: null, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
+    tab: "chat", counts: {}, asks: [], wanted: null, ownOff: false, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
   let disposed = false;
   /** B3a: порожній перелік команд чату береться з відповіді `chats`. Подія `commands` від справжнього `init` (без позначки `opening`) його замінює, і відтоді цей чат більше не засівається, навіть коли перетин порожній (`realCmds`, за id чату). */
@@ -71,12 +71,18 @@ export function createAgentMode({
     const a = st.asks.find((x) => x && x.space === space && x.task === task && typeof x.chat === "string" && x.chat !== st.chatId);
     return a ? { chat: a.chat, title: titleOf(a.chat) } : null;
   };
+  /** «Стиснути зараз»: назва команди — лише з переліку сервера (за ключем підказки); чи можна й чому ні. */
+  const shrinkCommand = () => st.openCmds.find((c) => c && c.hint === "shrink") || null;
+  const canShrink = () => {
+    if (st.chat.turnOpen || queued()) return { ok: false, why: "agmShrinkBusy" };
+    return shrinkCommand() && st.chat.rows.some((r) => r.kind === "user" && !r.command) ? { ok: true } : { ok: false, why: "agmShrinkNothing" };
+  };
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
     const queuedElsewhere = st.batch.turns.filter((t) => t.state === "queued" && !ofScreen(t)).length;
-    return { other: elsewhere(), queuedElsewhere, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q),
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
@@ -104,7 +110,7 @@ export function createAgentMode({
     if (!r) return;
     if (!st.chat.stateSeen && typeof r.live === "string" && r.live) st.chat.state = r.live;   // події `state` після `reset` ще не було (могла випасти з кільця): стан — з рядка чату; новіша подія його не перетре
     // Меню налаштувань видно ДО першої події `config`: беремо значення з рядка чату (так їх записав хаб; своїх типових значень інтерфейс не має). Подія `config` пізніше замінить це.
-    if (!st.chat.config) st.chat.config = { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, held: {}, pending: {} };
+    if (!st.chat.config) st.chat.config = { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, ...(r.autoCompact ? { autoCompact: r.autoCompact } : {}), held: {}, pending: {} };
     seedPending(st.chat, r.pending);
   };
   const EMPTY_CONFIG = Object.freeze({ sessionId: null, model: null, mode: null, effort: null, held: {}, pending: {} });   // чату ще нема: меню видно, значень нема
@@ -232,6 +238,7 @@ export function createAgentMode({
     const c = await client.taskGet(task, "chats");
     if (disposed) return;
     st.chats = arr(c.chats);
+    st.ownOff = c.ownCompactOff === true;
     st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема
     seedOpening();
     seed();
@@ -302,6 +309,7 @@ export function createAgentMode({
     const c = chats.value, b = batch.value;
     st.way = c.way || "outside";
     st.chatId = c.current || null;
+    st.ownOff = c.ownCompactOff === true;
     st.chats = arr(c.chats);
     st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
     st.batch.last = lastOf(b);
@@ -491,15 +499,16 @@ export function createAgentMode({
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
       if (dead) { if (name === "way") changed(["head"]); return; }
       if (HIST_ACTS.has(name)) { await historyAct(name, data); return; }    // інші дії лишаються без зайвого очікування: охоронці подвійного кліку синхронні
-      if (st.switching && (name === "send" || name === "retry")) return;   // розмова перемикається: повідомлення пішло б у ту, яку щойно лишили; чернетка лишається
+      if (st.switching && (name === "send" || name === "retry" || name === "shrink")) return;   // розмова перемикається: повідомлення пішло б у ту, яку щойно лишили; чернетка лишається
       if (name === "way" || name === "send") closeHistory(false);                 // відправлене має бути видно
       if (name === "menu-open") { await guard(ensureChat); return; }          // перше відкриття меню створює чат; перемальовки нема (вона закрила б меню, що відкривається)
       if (name === "way") { if (st.waying || st.sending) { changed(["head"]); return; } st.waying = true; }   // перемикання не перекриває друге перемикання чи відправку (відповіді прийшли б не в тому порядку); проігноване — перемальовуємо шапку: сегмент уже пересунувся сам
-      const sends = name === "send" || name === "retry";
+      const sends = name === "send" || name === "retry" || name === "shrink";
       if (sends) {
         if (st.sending || st.waying || st.way !== "inside") return;   // подвійний клік, перемикання в дорозі чи «Зовні»: відправка не йде
         if (name === "send" && !canSend({ pending: st.batch.pending.length, text: data.noText === true ? "" : st.text, ready: usable(), queuedTurn: false })) return;   // торець капсули шле лише пачку (`noText`): чернетку, якої дизайнер не бачить, він не відправляє (C7), а хід у черзі знімає «queue-cancel»
         if (name === "retry" && !usable()) return;
+        if (name === "shrink" && !(usable() && st.chatId && canShrink().ok)) return;
         st.sendError = null;
         st.sending = true;
       }
@@ -577,6 +586,11 @@ export function createAgentMode({
         break;
       }
       case "cancel": await client.taskPost(task, "cancel", {}); break;
+      case "shrink":                                             // команда йде сама (B3b): пачка, вибране й чернетка лишаються
+        if (!st.stop) await openStream();
+        await client.taskPost(task, "send", { text: `/${shrinkCommand().name}`, chat: st.chatId });
+        await loadBatch().catch(swallow);
+        break;
       case "queue-cancel": {
         const mine = queued();
         if (!mine) { await loadBatch().catch(swallow); break; }      // свого ходу в черзі вже нема: чужий × не знімає
