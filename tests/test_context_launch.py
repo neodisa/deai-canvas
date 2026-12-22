@@ -207,9 +207,11 @@ class Pack(unittest.TestCase):
             f.write('---\nname: r\n---\n')
         chosen = {'name': 'r', 'from': self.plain}
         entry = self.entry(self.plain, skills=[chosen])
-        without = cl.launch(cl.pack(entry), 5000)['sig']
+        without = cl.launch(cl.pack(entry), 5000)
         entry['context']['pipeline'] = chosen
-        self.assertNotEqual(cl.launch(cl.pack(entry), 5000)['sig'], without)
+        got = cl.launch(cl.pack(entry), 5000)
+        self.assertNotEqual(got['sig'], without['sig'])
+        self.assertEqual((len(without['items']), len(got['items'])), (2, 3), 'тека, скіл і пайплайн — кожен свій пункт')
 
     def test_a_folder_that_falls_silent_and_answers_again_leaves_the_block_as_it_was(self):
         with open(os.path.join(self.plain, 'CLAUDE.md'), 'w') as f:
