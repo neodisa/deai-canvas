@@ -317,7 +317,7 @@ test("«×»: фокус на тому самому місці, на попер�
   assert.equal(h.focused.at(-1), x(0));
   await h.c.act("folder-remove", "0");
   assert.equal(h.focused.at(-1), '[data-th="ctx"][data-v="folder-open"]');
-  assert.match(h.painted.main, /Ще нічого не додано/, "останнє прибрано — порожній стан");
+  assert.match(h.painted.main, /Знайти автоматично/, "останнє прибрано — порожній стан");
 });
 
 test("відмова іншої дії названа в розділі, а наступна вдала її прибирає", async () => {

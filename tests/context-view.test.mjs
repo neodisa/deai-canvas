@@ -42,11 +42,11 @@ test("заповнений розділ: інструкції зверху, те
   assert.match(h, /<div data-ctx="menu"><\/div>$/, "закрите меню — порожня ніша");
 });
 
-test("порожній розділ: один рядок із «Додати теку» й «Додати скіл»; оцінка в голові", () => {
+test("порожній розділ: один рядок із двома дорогами; оцінка в голові", () => {
   const empty = { ...DATA, folders: [], skills: [], pipeline: null, tokens: 0, settings: "none" };
   const h = contextBodyHTML(view({ data: empty, draft: "" }));
-  assert.deepEqual(buttons(h), ["open-agents", "folder-open", "pick-open"]);
-  assert.match(text(h), /Теки й скіли .*Ще нічого не додано/);
+  assert.deepEqual(buttons(h), ["open-agents", "find", "folder-open"]);
+  assert.match(text(h), /Теки й скіли .*Знайти автоматично/);
   assert.doesNotMatch(h, /Теки<\/h2>|Скіли<\/h2>/);
   assert.match(contextBodyHTML(view({ data: empty, adding: { open: true, path: "" } })), /Теки<\/h2>/, "поле шляху — вже в переліку");
   assert.match(headHTML(view({ data: empty })), / hidden><\/span>/);
@@ -251,7 +251,8 @@ test("жодних підписів, яких не просили; «попер�
   setLang("uk");
   assert.match(PARTS.alerts(view({ data: { ...DATA, settings: "not-connected" } })), /<p>Claude Code тут не підключено: доступ до тек не записано<\/p>/);
   const empty = contextBodyHTML(view({ data: { ...DATA, folders: [], skills: [], pipeline: null } }));
-  assert.doesNotMatch(empty, /set-row-s/);
+  /* Один рядок пояснення є: де канвас шукатиме (D3). Більше нічого на екрані цього не каже. */
+  assert.deepEqual([...empty.matchAll(/set-row-s">([^<]*)</g)].map((m) => m[1]), [DICT.uk.ctxFindSub]);
 });
 
 test("скіл, чия тека не відповіла: «не відповідає», крапка в навігації; простір поля екранований", () => {

@@ -25,7 +25,7 @@ export const tokensText = (n) => t("ctxTokens", num(n));
 const ERRORS = {
   "path-missing": "ctxErrMissing", "path-dup": "ctxErrDup", "path-in-space": "ctxErrInSpace", "space-in-path": "ctxErrSpaceIn",
   "path-too-broad": "ctxErrBroad", "path-not-absolute": "ctxErrAbsolute", "path-not-dir": "ctxErrNotDir", "path-system": "ctxErrSystem",
-  "path-unreadable": "ctxErrUnreadable", "path-timeout": "ctxErrTimeout", "path-bad-chars": "ctxErrChars", "too-many": "ctxErrMany",
+  "path-unreadable": "ctxErrUnreadable", "path-timeout": "ctxErrTimeout", "path-bad-chars": "ctxErrChars", "too-many": "ctxErrMany", "too-many-skills": "ctxErrManySkills",
   "bad-skill": "ctxErrSkill", "bad-pipeline": "ctxErrSkill",     // пайплайном позначають скіл, якого вже прибрали в іншому вікні
 };
 export const errorText = (code, max) => (ERRORS[code] ? t(ERRORS[code], max) : t("ctxErrSave"));
@@ -220,18 +220,132 @@ export function skillsHTML(v) {
   return `${h2(t("ctxSkills"), count(d.skills.length, d.limits.skills))}<div class="set-rows">${d.skills.map((s, i) => skillRow(v, s, i)).join("")}<div class="set-row ctx-add">${addSkill(v)}</div></div>`;
 }
 
-/** Нема ще нічого, що додати в список: один рядок із двома дорогами. Тут план D3 поставить «Знайти контекст». */
+/** Нема ще нічого: один рядок із двома дорогами. */
 function emptyHTML(v) {
-  return `${h2(t("ctxBoth"))}<div class="set-rows"><div class="set-row ctx-empty"><span class="fr-ic">${ico("folder", 16)}</span>`
-    + `<div class="set-row-l"><span class="set-row-t">${esc(t("ctxEmpty"))}</span></div>`
-    + `<div class="set-row-a">${btn("folder-open", t("ctxAddFolder"), { icon: "plus" })}${addSkill(v)}</div></div></div>`;
+  return oneRow(t("ctxFindTitle"), t("ctxFindSub"),
+    btn("find", t("ctxFind"), { cls: "ctl ctl--pri", icon: "search" }) + btn("folder-open", t("ctxAddFolder"), { icon: "plus" }));
+}
+
+const oneRow = (title, sub, actions) => `${h2(t("ctxBoth"))}<div class="set-rows"><div class="set-row ctx-empty"><span class="fr-ic">${ico("search", 16)}</span>`
+  + `<div class="set-row-l"><span class="set-row-t">${esc(title)}</span>${sub ? `<span class="set-row-s">${esc(sub)}</span>` : ""}</div>`
+  + `<div class="set-row-a">${actions}</div></div></div>`;
+
+/* ── «Знайти контекст» ───────────────────────────────────────────────────── */
+
+/** Скільки днів тому в теці працювали — словами. */
+function whenText(days) {
+  if (days === 0) return t("ctxToday");
+  if (days === 1) return t("ctxYesterday");
+  const [n, unit] = days < 7 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : days < 365 ? [Math.floor(days / 30), "month"] : [Math.floor(days / 365), "year"];
+  return new Intl.RelativeTimeFormat(getLang(), { numeric: "always" }).format(-n, unit);
+}
+const folderWhy = (f) => (f.why === "agents" ? t("ctxNamedIn", "AGENTS.md") : f.days === null ? "" : whenText(f.days));
+const skillWhy = (s) => (s.why.kind === "agents" ? t("ctxNamedIn", "AGENTS.md") : s.why.kind === "claude" ? t("ctxNamedIn", `${s.why.folder}/CLAUDE.md`)
+  : s.why.kind === "folder" ? t("ctxFromFolder", s.why.folder) : "");
+
+/** Тека серед пропонованих, з якої скіл `s` (її ще нема в контексті); інакше −1. */
+export const ownerRow = (r, s) => r.folders.findIndex((f) => f.path === s.from);
+
+/** Скільки тек і скілів буде після «Додати вибране». */
+export function taken(v) {
+  const sel = v.find.sel;
+  const kinds = [...sel].map((k) => k.split(":")[0]);
+  return { folders: v.data.folders.length + kinds.filter((k) => k === "f").length, skills: v.data.skills.length + kinds.filter((k) => k === "s").length };
+}
+
+/** Чи можна відмітити рядок: є місце (скілу з ще не відміченої теки — і для неї). */
+export function canTick(v, key) {
+  if (v.find.sel.has(key)) return true;
+  const n = taken(v);
+  const [kind, i] = key.split(":");
+  if (kind === "f") return n.folders < v.data.limits.folders;
+  if (n.skills >= v.data.limits.skills) return false;
+  const own = ownerRow(v.find.r, v.find.r.skills[Number(i)]);
+  return own < 0 || v.find.sel.has(`f:${own}`) || n.folders < v.data.limits.folders;
+}
+
+function foundRow(v, key, { icon, name, sub, why, weight = "", badge = "" }) {
+  const id = `ctx-${key.replace(":", "")}`;
+  const bad = v.find.refused[key];
+  const on = v.find.sel.has(key);
+  return `<div class="set-row ctx-found"><input type="checkbox" class="ctx-box" id="${id}" data-th="ctx" data-v="tick" data-id="${key}"`
+    + `${on ? " checked" : ""}${!v.find.busy && canTick(v, key) ? "" : " disabled"}${why ? ` aria-describedby="${id}-why"` : ""}>`
+    + `<span class="fr-ic${bad ? " fr-ic--warn" : ""}">${ico(bad ? "warn" : icon, 16)}</span>`
+    + `<label class="set-row-l" for="${id}"><span class="set-row-t">${esc(name)}${badge}</span>${sub}`
+    + `${bad ? `<span class="ctx-err">${esc(errorText(bad, v.data.limits.folders))}</span>` : ""}</label>`
+    + (why ? `<span class="ctx-tk" id="${id}-why">${esc(why)}</span>` : "") + (weight ? `<span class="ctx-tk">${esc(weight)}</span>` : "") + "</div>";
+}
+
+function rowsHTML(v) {
+  const { r } = v.find;
+  const folders = r.folders.map((f, i) => foundRow(v, `f:${i}`, {
+    icon: "folder", name: f.name, why: folderWhy(f), weight: f.tokens ? t("ctxTk", num(f.tokens)) : "",
+    /* Обрізається лише шлях: чи є `CLAUDE.md` і скільки скілів, видно завжди. */
+    sub: `<span class="set-row-s ctx-sub"><span class="ctx-short" title="${esc(f.path)}">${esc(f.short)}</span><span class="ctx-rest">`
+      + `${esc([f.claudeMd ? "CLAUDE.md" : "", f.skills ? t("ctxSkillsN", f.skills) : ""].filter(Boolean).map((x) => ` · ${x}`).join(""))}</span></span>`,
+  })).join("");
+  const skills = r.skills.map((s, i) => {
+    const pipe = r.pipeline?.name === s.name && r.pipeline?.from === s.from;
+    const source = s.from === "user" ? t("ctxMine") : s.from.startsWith("plugin:") ? t("ctxPluginOne") : s.from.split("/").pop();
+    return foundRow(v, `s:${i}`, { icon: pipe ? "flow" : "code", name: s.name, sub: `<span class="set-row-s">${esc(source)}</span>`, why: skillWhy(s),
+      badge: pipe ? ` ${badgeHTML({ text: t("ctxPipeBadge"), tone: "accent", size: "sm" })}` : "" });
+  }).join("");
+  const group = (title, rows) => (rows ? `<h3 class="ctx-grp">${esc(title)}</h3>${rows}` : "");
+  const n = taken(v);
+  const near = [count(n.folders, v.data.limits.folders) && `${t("ctxFolders")} ${count(n.folders, v.data.limits.folders)}`,
+    count(n.skills, v.data.limits.skills) && `${t("ctxSkills")} ${count(n.skills, v.data.limits.skills)}`].filter(Boolean).join(" ");
+  return `<div data-ctx="rows">${group(t("ctxFolders"), folders)}${group(t("ctxSkills"), skills)}${near ? `<div class="set-row">${near}</div>` : ""}</div>`;
+}
+
+/** «+ ≈ 4,0 тис. токенів»: вага відмічених тек. */
+export function sumText(v) {
+  const n = v.find.r.folders.reduce((all, f, i) => all + (v.find.sel.has(`f:${i}`) ? f.tokens : 0), 0);
+  return n ? `+ ${tokensText(n)}` : "";
+}
+
+function addButtonHTML(v) {
+  const n = v.find?.sel?.size ?? 0;
+  const busy = !!v.find?.busy;
+  return `<span data-ctx="addbtn">${btn("add-picked", busy ? t("ctxAdding") : t("ctxAddPicked", n), { cls: "ctl ctl--pri", disabled: !n || busy })}</span>`;
+}
+
+function findHTML(v) {
+  const f = v.find;
+  const cancel = btn("find-cancel", t("ctxCancel"), { disabled: !!f.busy });     // зміна вже в дорозі: скасувати її нема чим
+  if (f.state === "searching") {
+    return `${h2(t("ctxBoth"), `<div class="ctx-meta">${cancel}</div>`)}<div class="set-rows" aria-busy="true">`
+      + `<div class="set-row" role="status"><span class="ctx-spin ctx-spin--lg" aria-hidden="true"></span><span class="set-row-t">${esc(t("ctxFinding"))}</span></div>`
+      + '<div class="set-row ctx-skel" aria-hidden="true"><span class="fr-ic"></span><div class="set-row-l"><i></i><i></i></div></div>'.repeat(3) + "</div>";
+  }
+  if (f.state === "failed") return oneRow(t("ctxLoadFailed"), "", btn("find", t("retry"), { icon: "refresh" }) + cancel);
+  const { r } = f;
+  const slow = r.slow ? t("ctxSlow", r.slow) : "";
+  if (!r.folders.length && !r.skills.length) {
+    const held = v.data.folders.length || v.data.skills.length;
+    const again = btn("find", t("ctxFindAgain"), { icon: "refresh" });
+    const byHand = btn("folder-open", t("ctxAddFolder"), { icon: "plus" }) + addSkill(v);
+    return oneRow(t(held ? "ctxNothingNew" : "ctxNothing"), [t("ctxSeen", r.seen), slow].filter(Boolean).join(" · "),
+      held ? cancel + again : byHand + again);
+  }
+  const refused = Object.keys(f.refused).length ? `<div class="note" role="alert">${ico("warn", 16)}<p>${esc(t("ctxRefusedRows"))}</p></div>` : "";
+  return `<div class="ctx-h"><h2 class="sub" id="ctx-found-h">${esc(t("ctxFound"))}</h2><div class="ctx-meta"><span class="ctx-tk">${esc(t("ctxFoundN", r.folders.length, r.skills.length))}</span></div></div>`
+    + `${refused}<div class="set-rows" role="group" aria-labelledby="ctx-found-h">${rowsHTML(v)}`
+    + `${slow ? `<div class="set-row"><span class="set-row-s">${esc(slow)}</span></div>` : ""}`
+    + `<div class="set-row ctx-foot"><span class="ctx-tk set-row-l" role="status" data-ctx="sum">${esc(sumText(v))}</span><div class="set-row-a">${cancel}${addButtonHTML(v)}</div></div></div>`;
+}
+
+/** «Знайти контекст» у голові сторінки: лише коли є що доповнювати й пошук не відкритий. */
+export function findButtonHTML(v) {
+  const on = v.data && !v.find && (v.data.folders.length || v.data.skills.length);
+  return `<span data-ctx="findbtn">${on ? btn("find", t("ctxFind"), { icon: "search" }) : ""}</span>`;
 }
 
 const isEmpty = (v) => !v.data.folders.length && !v.data.skills.length && !v.adding.open && !v.picker.open;
+const listsHTML = (v) => (isEmpty(v) ? emptyHTML(v) : foldersHTML(v) + skillsHTML(v));
 
 /** Теки й скіли. */
 export function mainHTML(v) {
-  return `<div data-ctx="main">${isEmpty(v) ? emptyHTML(v) : foldersHTML(v) + skillsHTML(v)}</div>`;
+  return `<div data-ctx="main">${v.find ? findHTML(v) : listsHTML(v)}</div>`;
 }
 
 /** Тіло розділу (під `h1`). */
@@ -250,4 +364,4 @@ export function contextBodyHTML(v) {
 }
 
 /** Одна частина за назвою — нею контролер перемальовує лише змінене. */
-export const PARTS = { head: headHTML, alerts: alertsHTML, status: statusHTML, acts: statusActsHTML, main: mainHTML, menu: menuPartHTML, list: listHTML };
+export const PARTS = { head: headHTML, alerts: alertsHTML, status: statusHTML, acts: statusActsHTML, main: mainHTML, menu: menuPartHTML, list: listHTML, findbtn: findButtonHTML, rows: rowsHTML, addbtn: addButtonHTML };

@@ -50,3 +50,8 @@ test("каретка поля «Контексту» вертається, ли�
   assert.match(SRC, /addEventListener\('compositionstart', \(ev\) => \{ if \(ev\.target\.id\?\.startsWith\('ctx-'\)\) ctxComposing = true; \}\);/);
   assert.match(SRC, /addEventListener\('compositionend', \(ev\) => \{ if \(ev\.target\.id\?\.startsWith\('ctx-'\)\) ctxComposing = false; \}\);/);
 });
+
+test("голова розділу має «Знайти контекст» поруч з оцінкою", () => {
+  const src = readFileSync(new URL("../app/connections-view.js", import.meta.url), "utf8");
+  assert.match(src, /contextHeadHTML\(v\.context \?\? \{\}\) \+ contextFindHTML\(v\.context \?\? \{\}\)/);
+});

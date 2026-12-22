@@ -2192,6 +2192,12 @@ body:not(.home-open) .cn-drawer{display:none}
 .ctx-sk:hover .ctx-mk,.ctx-sk:focus-within .ctx-mk{opacity:1}
 @media (hover:none){.ctx-mk{opacity:1}}
 @media (prefers-reduced-motion:reduce){.ctx-spin{animation:none}.ctx-mk{transition:none}}
+.ctx-spin--lg{width:18px;height:18px}
+.ctx-skel i{display:block;width:35%;height:var(--ds-g-3);border-radius:var(--ds-r-2);background:var(--line2)}
+.ctx-skel i+i{width:60%}
+.ctx-box{flex:none;width:16px;height:16px;margin:0;accent-color:var(--sel)}
+.ctx-found label{cursor:pointer}
+.ctx-grp{margin:0;padding:var(--ds-g-4) var(--ds-g-6) var(--ds-g-2);border-bottom:1px solid var(--line);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 [data-ctx] .set-row-s,[data-ctx] .set-row-t{overflow-wrap:anywhere}
 h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
 /* «Хуки» і «Скіли» в «Режимі агента» (A5): голова частини — заголовок і керування в один ряд, як у погодженому прототипі. */
