@@ -13,7 +13,10 @@ export const CHIP_MIN_MS = 15000;   // читання обходить теки 
 const ICONS = { ok: "check", warn: "warn", unknown: "clock", idle: "clock" };
 const list = (x) => (Array.isArray(x) ? x : []);
 const num = (x) => (Number.isFinite(x) ? x : 0);
-const row = (state, name, note = "") => ({ state, name, note });
+/** `keep` — кінець нотатки, який не ріжеться (слово стану): стискається лише те, що перед ним. */
+const row = (state, name, note = "", keep = "") => ({ state, name, note, ...(keep ? { keep } : {}) });
+/** Рядок зі словом стану; `of` — назва перед ним. */
+const said = (state, name, word, of = "") => (of ? row(state, name, `${of} · ${word}`, ` · ${word}`) : row(state, name, word, word));
 
 /** Коли сесія дістала контекст (`at` — секунди): сьогодні — година, інакше дата. */
 function sentAt(at, now) {
@@ -26,36 +29,36 @@ function sentAt(at, now) {
 /** Чи дійшов контекст до агента: перші рядки поповера, окремою групою (`top`). */
 function handed(d, now) {
   const top = (state, name, note) => ({ ...row(state, name, note), top: true });
-  if (d.way === "inside") return d.pending ? [top("warn", t("chipNext"))] : [];
+  if (d.way === "inside") return d.pending ? [top("idle", t("chipNext"))] : [];
   if (!d.sent) return [top("idle", t("chipNotSent"))];
   if (d.sent.changed) return [top("warn", t("chipStale"))];
   return [top("ok", t("chipSent"), sentAt(d.sent.at, now))];
 }
 
-/** Рядки поповера: `{state, name, note, top?}`. Крапка на чипі жовта, коли хоч один — `warn`. */
+/** Рядки поповера: `{state, name, note, keep?, top?}`. */
 export function chipRows(d, { now = Date.now() } = {}) {
   if (!d || d.has !== true) return [];
   if (d.unread) return [row("warn", t("chipUnread"))];
   const rows = handed(d, now);
   if (d.instructions === true) rows.push(row("ok", t("ctxNotes"), "AGENTS.md"));
-  else if (d.instructions === "unknown") rows.push(row("unknown", t("ctxNotes"), t("chipUnknown")));
+  else if (d.instructions === "unknown") rows.push(said("unknown", t("ctxNotes"), t("chipUnknown")));
   for (const f of list(d.folders)) {
-    if (f.state !== "ok") { rows.push(row("warn", String(f.name), stateWord(f.state))); continue; }
+    if (f.state !== "ok") { rows.push(said("warn", String(f.name), stateWord(f.state))); continue; }
     const has = [f.claudeMd ? "CLAUDE.md" : "", num(f.skills) ? t("ctxSkillsN", f.skills) : ""].filter(Boolean);
     rows.push(row("ok", String(f.name), has.join(" · ")));
   }
   const pipe = d.pipeline;
   if (pipe) {
-    if (pipe.found === false) rows.push(row("warn", t("chipPipeline"), t("ctxNotFound")));
+    if (pipe.found === false) rows.push(said("warn", t("chipPipeline"), t("ctxNotFound")));
     else if (pipe.found === true) rows.push(row("ok", t("chipPipeline"), String(pipe.name)));
-    else rows.push(row("unknown", t("chipPipeline"), `${pipe.name} · ${t("chipUnknown")}`));
+    else rows.push(said("unknown", t("chipPipeline"), t("chipUnknown"), String(pipe.name)));
   }
   const skills = list(d.skills);
   if (skills.length) {
     const found = skills.filter((s) => s.found === true).length;
     const gone = skills.filter((s) => s.found === false).length;
     if (gone) rows.push(row("warn", t("ctxSkills"), t("chipOf", found, skills.length)));
-    else if (found < skills.length) rows.push(row("unknown", t("ctxSkills"), t("chipUnknown")));
+    else if (found < skills.length) rows.push(said("unknown", t("ctxSkills"), t("chipUnknown")));
     else rows.push(row("ok", t("ctxSkills"), t("chipOf", found, skills.length)));
   }
   const cut = d.cut || {};
@@ -69,14 +72,20 @@ export const chipWarns = (d) => chipRows(d).some((r) => r.state === "warn");
 /** Чип; контексту нема — нічого. */
 export function chipHTML(d, popId) {
   if (!d || d.has !== true) return "";
-  const warn = chipWarns(d);
+  const rows = chipRows(d), warn = rows.some((r) => r.state === "warn");
+  const tone = warn ? "warn" : rows.some((r) => r.state === "unknown") ? "idle" : "ok";   // зелене каже «все гаразд»: не відомо — не кажемо
   return `<button class="ds-chip ag-ctx" type="button" data-agm-act="context" popovertarget="${esc(popId)}" aria-haspopup="dialog"`
     + ` aria-label="${esc(t(warn ? "chipLabelWarn" : "chipLabel"))}">${ico("layers", 14)}<span class="ds-chip__label">${esc(t("chipTitle"))}</span>`
-    + `<span class="ag-ctx__dot" data-tone="${warn ? "warn" : "ok"}" aria-hidden="true"></span></button>`;
+    + `<span class="ag-ctx__dot" data-tone="${tone}" aria-hidden="true"></span></button>`;
+}
+
+function valueHTML({ note, keep = "" }) {
+  const cut = note.slice(0, note.length - keep.length);
+  return (cut ? `<span class="ag-ctxrow__cut">${esc(cut)}</span>` : "") + (keep ? `<span class="ag-ctxrow__keep">${esc(keep)}</span>` : "");
 }
 
 const rowHTML = (r) => `<li class="ag-ctxrow" data-state="${r.state}">${ico(ICONS[r.state], 14)}`
-  + `<span class="ag-ctxrow__n" title="${esc(r.name)}">${esc(r.name)}</span><span class="ag-ctxrow__v" title="${esc(r.note)}">${esc(r.note)}</span></li>`;
+  + `<span class="ag-ctxrow__n" title="${esc(r.name)}">${esc(r.name)}</span><span class="ag-ctxrow__v" title="${esc(r.note)}">${valueHTML(r)}</span></li>`;
 
 /** Вміст поповера. */
 export function chipPopHTML(d, opts) {

@@ -28,7 +28,7 @@ test("усе на місці: чип ДС з назвою й зеленою кр
   assert.doesNotMatch(pop, /ag-ctxpop__l--top/, "стану передачі нема — верхньої групи нема");
 });
 
-test("кожна причина жовтіти: тека, скіл, пайплайн, інструкції, обріз, ще не почуте", () => {
+test("кожна причина жовтіти: тека, скіл, пайплайн, інструкції, обріз", () => {
   setLang("uk");
   for (const [over, name, note] of [
     [{ folders: [{ name: "old", state: "missing", claudeMd: false, skills: 0 }] }, "old", "теки нема"],
@@ -38,7 +38,6 @@ test("кожна причина жовтіти: тека, скіл, пайпла
     [{ skills: [{ name: "a", found: true }, { name: "b", found: false }] }, "Скіли", "1 з 2"],
     [{ pipeline: { name: "go", found: false } }, "Пайплайн", "не знайдено"],
     [{ cut: { folders: 2, skills: 1 } }, "Не вмістилось", "2 теки, 1 скіл"],
-    [{ pending: true }, "Зміниться з наступного ходу", ""],
   ]) {
     const d = data(over);
     assert.equal(chipWarns(d), true, name);
@@ -46,6 +45,37 @@ test("кожна причина жовтіти: тека, скіл, пайпла
     assert.match(chipHTML(d, "p"), /data-tone="warn"/);
     assert.match(chipHTML(d, "p"), /aria-label="Контекст простору: потрібна увага"/);
     assert.match(chipPopHTML(d), /class="ag-ctxrow" data-state="warn"/);
+  }
+});
+
+test("«Зміниться з наступного ходу» — нейтральне: годинник, не жовте, дизайнерові нема чого робити", () => {
+  setLang("uk");
+  const d = data({ pending: true });
+  assert.deepEqual(chipRows(d)[0], { state: "idle", name: "Зміниться з наступного ходу", note: "", top: true });
+  assert.equal(chipWarns(d), false);
+  assert.match(chipHTML(d, "p"), /data-tone="ok"/);
+});
+
+test("крапка: жовта — є що лагодити; нейтральна — щось не перевірене; зелена — лише коли все відомо й на місці", () => {
+  setLang("uk");
+  const unknown = [{ instructions: "unknown" }, { skills: [{ name: "a", found: null }] }, { pipeline: { name: "go", found: null } }];
+  for (const over of unknown) {
+    assert.match(chipHTML(data(over), "p"), /aria-label="Контекст простору">.*data-tone="idle"/);
+    assert.match(chipHTML(data({ ...over, cut: { folders: 1, skills: 0 } }), "p"), /data-tone="warn"/, "жовте сильніше");
+  }
+  assert.match(chipHTML(data({ way: "outside" }), "p"), /data-tone="ok"/, "«Не передано» — відомий стан, не «не перевірено»");
+});
+
+test("слово стану не ріжеться: стискається лише назва, підказка тримає весь текст", () => {
+  setLang("uk");
+  const value = (over, title) => chipPopHTML(data(over)).match(new RegExp(`<span class="ag-ctxrow__v" title="${title}">(.*?)</span></li>`))?.[1];
+  const cut = (x) => `<span class="ag-ctxrow__cut">${x}</span>`, keep = (x) => `<span class="ag-ctxrow__keep">${x}</span>`;
+  assert.equal(value({ pipeline: { name: "dev-pipeline", found: null } }, "dev-pipeline · не перевірено"), cut("dev-pipeline") + keep(" · не перевірено"));
+  assert.equal(value({ pipeline: { name: "go", found: false } }, "не знайдено"), keep("не знайдено"));
+  assert.equal(value({ instructions: "unknown" }, "не перевірено"), keep("не перевірено"));
+  assert.equal(value({ skills: [{ name: "a", found: null }] }, "не перевірено"), keep("не перевірено"));
+  for (const [state, word] of [["missing", "теки нема"], ["timeout", "не відповідає"], ["moved", "веде в інше місце"], ["path-system", "не передається"]]) {
+    assert.equal(value({ folders: [{ name: "f", state, claudeMd: false, skills: 0 }] }, word), keep(word));
   }
 });
 
@@ -104,7 +134,7 @@ test("прокручуються лише переліки: заголовок �
 test("обрізане значення читається повністю з підказки", () => {
   setLang("uk");
   const h = chipPopHTML({ ...DATA, pipeline: { name: "very-long-pipeline-skill", found: true } });
-  assert.match(h, /<span class="ag-ctxrow__v" title="very-long-pipeline-skill">very-long-pipeline-skill<\/span>/);
+  assert.match(h, /<span class="ag-ctxrow__v" title="very-long-pipeline-skill"><span class="ag-ctxrow__cut">very-long-pipeline-skill<\/span><\/span>/);
 });
 
 test("чужі назви лишаються текстом і мають повний вигляд у підказці; обидві мови мають усі слова", () => {
