@@ -55,3 +55,7 @@ test("голова розділу має «Знайти контекст» по�
   const src = readFileSync(new URL("../app/connections-view.js", import.meta.url), "utf8");
   assert.match(src, /contextHeadHTML\(v\.context \?\? \{\}\) \+ contextFindHTML\(v\.context \?\? \{\}\)/);
 });
+
+test("«Контекст» дістає виділене на сторінці: по ньому клік по рядку відрізняє виділення", () => {
+  assert.match(readFileSync(new URL("../app/app.js", import.meta.url), "utf8"), /selection: \(\) => getSelection\(\),/);
+});

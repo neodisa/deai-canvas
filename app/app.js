@@ -441,6 +441,7 @@ const ctxSt = createContext({
   paint: () => { if (connOpen()) paintHome(); }, keep: (redo) => keepFocus(homeNode(), redo),
   focus: (selector) => homeNode()?.querySelector(selector)?.focus({ preventScroll: true }),
   place: (menu, anchor) => placeEl(menu, anchor, { side: 'above' }),
+  selection: () => getSelection(),
   openSec: (sec) => { setConnSec(sec); paintHome(); if (sec === 'agents') loadAgents(); },
   storage: { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) },
 });

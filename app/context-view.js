@@ -264,16 +264,19 @@ export function canTick(v, key) {
   return own < 0 || v.find.sel.has(`f:${own}`) || n.folders < v.data.limits.folders;
 }
 
-function foundRow(v, key, { icon, name, sub, why, weight = "", badge = "" }) {
+/* Позначка з рядком. Рядок цілком — ціль для миші (`data-v="row"`); назва позначки — імʼя й другий рядок, решта — її опис. */
+function foundRow(v, key, { icon, name, subCls = "", sub, why, weight = "", badge = "" }) {
   const id = `ctx-${key.replace(":", "")}`;
   const bad = v.find.refused[key];
-  const on = v.find.sel.has(key);
-  return `<div class="set-row ctx-found"><input type="checkbox" class="ctx-box" id="${id}" data-th="ctx" data-v="tick" data-id="${key}"`
-    + `${on ? " checked" : ""}${!v.find.busy && canTick(v, key) ? "" : " disabled"}${why ? ` aria-describedby="${id}-why"` : ""}>`
+  const off = !!v.find.busy || !canTick(v, key);
+  const about = [bad && `${id}-e`, why && `${id}-why`, weight && `${id}-w`].filter(Boolean).join(" ");
+  return `<div class="set-row ctx-found${off ? " ctx-found--off" : ""}" data-th="ctx" data-v="row" data-id="${key}">`
+    + `<input type="checkbox" class="ctx-box" id="${id}" data-th="ctx" data-v="tick" data-id="${key}"${v.find.sel.has(key) ? " checked" : ""}${off ? " disabled" : ""}`
+    + ` aria-labelledby="${id}-n ${id}-s"${about ? ` aria-describedby="${about}"` : ""}>`
     + `<span class="fr-ic${bad ? " fr-ic--warn" : ""}">${ico(bad ? "warn" : icon, 16)}</span>`
-    + `<label class="set-row-l" for="${id}"><span class="set-row-t">${esc(name)}${badge}</span>${sub}`
-    + `${bad ? `<span class="ctx-err">${esc(errorText(bad, v.data.limits.folders))}</span>` : ""}</label>`
-    + (why ? `<span class="ctx-tk" id="${id}-why">${esc(why)}</span>` : "") + (weight ? `<span class="ctx-tk">${esc(weight)}</span>` : "") + "</div>";
+    + `<div class="set-row-l"><span class="set-row-t" id="${id}-n">${esc(name)}${badge}</span><span class="set-row-s${subCls}" id="${id}-s">${sub}</span>`
+    + `${bad ? `<span class="ctx-err" id="${id}-e">${esc(errorText(bad, v.data.limits.folders))}</span>` : ""}</div>`
+    + (why ? `<span class="ctx-tk" id="${id}-why">${esc(why)}</span>` : "") + (weight ? `<span class="ctx-tk" id="${id}-w">${esc(weight)}</span>` : "") + "</div>";
 }
 
 function rowsHTML(v) {
@@ -281,13 +284,14 @@ function rowsHTML(v) {
   const folders = r.folders.map((f, i) => foundRow(v, `f:${i}`, {
     icon: "folder", name: f.name, why: folderWhy(f), weight: f.tokens ? t("ctxTk", num(f.tokens)) : "",
     /* Обрізається лише шлях: чи є `CLAUDE.md` і скільки скілів, видно завжди. */
-    sub: `<span class="set-row-s ctx-sub"><span class="ctx-short" title="${esc(f.path)}">${esc(f.short)}</span><span class="ctx-rest">`
-      + `${esc([f.claudeMd ? "CLAUDE.md" : "", f.skills ? t("ctxSkillsN", f.skills) : ""].filter(Boolean).map((x) => ` · ${x}`).join(""))}</span></span>`,
+    subCls: " ctx-sub",
+    sub: `<span class="ctx-short" title="${esc(f.path)}">${esc(f.short)}</span><span class="ctx-rest">`
+      + `${esc([f.claudeMd ? "CLAUDE.md" : "", f.skills ? t("ctxSkillsN", f.skills) : ""].filter(Boolean).map((x) => ` · ${x}`).join(""))}</span>`,
   })).join("");
   const skills = r.skills.map((s, i) => {
     const pipe = r.pipeline?.name === s.name && r.pipeline?.from === s.from;
     const source = s.from === "user" ? t("ctxMine") : s.from.startsWith("plugin:") ? t("ctxPluginOne") : s.from.split("/").pop();
-    return foundRow(v, `s:${i}`, { icon: pipe ? "flow" : "code", name: s.name, sub: `<span class="set-row-s">${esc(source)}</span>`, why: skillWhy(s),
+    return foundRow(v, `s:${i}`, { icon: pipe ? "flow" : "code", name: s.name, sub: esc(source), why: skillWhy(s),
       badge: pipe ? ` ${badgeHTML({ text: t("ctxPipeBadge"), tone: "accent", size: "sm" })}` : "" });
   }).join("");
   const group = (title, rows) => (rows ? `<h3 class="ctx-grp">${esc(title)}</h3>${rows}` : "");

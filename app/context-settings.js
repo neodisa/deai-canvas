@@ -19,7 +19,7 @@ export const SAVE_DELAY = 600;
 const DRAFT = "deai.ctxDraft.";
 
 export function createContext({ api, post, root, spaceId, shown, paint, keep, focus, storage, place, openSec,
-  setTimer = setTimeout, clearTimer = clearTimeout }) {
+  selection = () => null, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const fresh = (space) => ({
     space, data: null, ins: null, failed: null, draft: "", synced: "", base: "", theirs: null, notesState: "", saveErr: null,
     adding: { open: false }, picker: { open: false, q: "" }, find: null, err: null, seq: 0, writes: 0, pending: new Set(), said: "",
@@ -320,11 +320,13 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     const [kind, i] = key.split(":");
     if (kind === "f") f.r.skills.forEach((k, n) => { if (ownerRow(f.r, k) === Number(i)) f.sel.delete(`s:${n}`); });
   };
+  /* `true` — позначку перемкнуто. */
   function tick(s, key) {
     const f = s.find;
     if (f?.state !== "done" || f.busy) return;
+    if (!canTick(s, key)) return;                      // відмічений зняти можна завжди
     if (f.sel.has(key)) untick(f, key);
-    else if (canTick(s, key)) {
+    else {
       const [kind, i] = key.split(":");
       if (kind === "s") { const own = ownerRow(f.r, f.r.skills[Number(i)]); if (own >= 0) f.sel.add(`f:${own}`); }
       f.sel.add(key);
@@ -333,6 +335,15 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     paintParts(s, "rows", "addbtn");                   // вузол суми (`role="status"`) лишається тим самим
     const sum = root()?.querySelector('[data-ctx="sum"]');
     if (sum) sum.textContent = sumText(s);
+    return true;
+  }
+
+  /* Клік по рядку — те саме, що по позначці, з фокусом на ній. Виділяли текст у рядку — це не клік. */
+  function rowClick(s, key) {
+    const row = root()?.querySelector(sel("row", key));
+    const picked = selection();
+    if (picked && !picked.isCollapsed && (row?.contains?.(picked.anchorNode) || row?.contains?.(picked.focusNode))) return;
+    if (tick(s, key)) focus(`#ctx-${key.replace(":", "")}`);
   }
 
   function addPicked(s) {
@@ -491,6 +502,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     if (v === "find") return find(s);
     if (v === "find-cancel") findClose(s);
     else if (v === "tick") tick(s, id);
+    else if (v === "row") rowClick(s, id);
     else if (v === "add-picked") return addPicked(s);
     else if (v === "folder-open") { s.find = null; s.adding = { open: true, path: "" }; paintParts(s, "findbtn", "main"); focus("#ctx-path"); }
     else if (v === "folder-move") {

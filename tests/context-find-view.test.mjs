@@ -65,8 +65,7 @@ test("знайдено: група з назвою, позначки, причи
   assert.match(text(h), /Додати вибране · 3/);
   assert.equal((h.match(/type="checkbox"[^>]* checked/g) || []).length, 3);
   assert.equal((h.match(/type="checkbox"/g) || []).length, 6);
-  assert.match(h, /for="ctx-f0"/);
-  assert.match(h, /aria-describedby="ctx-f0-why"/);
+  assert.match(h, /aria-describedby="ctx-f0-why ctx-f0-w"/);
   assert.doesNotMatch(h, /<b>/, "назви з диска екрануються");
   assert.match(h, /role="status" data-ctx="sum"/);
   assert.equal(sumText(view({ find: done() })), "+ ≈ 4,0 тис. токенів");
@@ -163,4 +162,23 @@ test("мовчазні теки — один тихий рядок без жов
   assert.equal((text(h).match(/Не всі теки відповіли: 3/g) || []).length, 1);
   assert.match(h, /<span class="set-row-s">Не всі теки відповіли: 3<\/span>/);
   assert.doesNotMatch(h, /warn|class="note"/);
+});
+
+test("рядок цілком — ціль для миші; назва позначки — імʼя й шлях, причина й вага — опис", () => {
+  const h = main(done());
+  assert.equal((h.match(/class="set-row ctx-found" data-th="ctx" data-v="row" data-id="[fs]:\d"/g) || []).length, 6);
+  assert.match(h, /id="ctx-f0"[^>]* aria-labelledby="ctx-f0-n ctx-f0-s" aria-describedby="ctx-f0-why ctx-f0-w"/);
+  assert.match(h, /<span class="set-row-t" id="ctx-f0-n">web<\/span><span class="set-row-s ctx-sub" id="ctx-f0-s">/);
+  assert.match(h, /id="ctx-f0-why">вчора в Claude Code<\/span><span class="ctx-tk" id="ctx-f0-w">≈ 3,1 тис\./);
+  assert.doesNotMatch(h, /<label class="set-row-l"/);
+  const bad = main(done({ refused: { "f:0": "path-missing" }, sel: new Set() }));
+  assert.match(bad, /id="ctx-f0"[^>]* aria-describedby="ctx-f0-e ctx-f0-why ctx-f0-w"/);
+  assert.match(bad, /<span class="ctx-err" id="ctx-f0-e">Теки нема/);
+});
+
+test("рядок без вільного місця не кличе натиснути: вимкнена позначка й тихий курсор", () => {
+  const ten = { ...EMPTY, folders: Array.from({ length: 10 }, (_, i) => ({ ...HELD.folders[0], path: `/w/h${i}` })) };
+  const h = main(done({ sel: new Set() }), ten);
+  assert.match(h, /class="set-row ctx-found ctx-found--off" data-th="ctx" data-v="row" data-id="f:0"/);
+  assert.match(h, /class="set-row ctx-found" data-th="ctx" data-v="row" data-id="s:0"/);
 });

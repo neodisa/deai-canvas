@@ -19,7 +19,7 @@ const FOUND = {
 const fail = (code) => Object.assign(new Error(code), { code });
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 
-function harness({ data = DATA } = {}) {
+function harness({ data = DATA, selection } = {}) {
   const h = { kv: {}, space: "p", sec: true, painted: {}, focused: [], gets: [], posts: [], found: FOUND, data, held: null, answer: null, breakFind: false, onCancel: true, sum: "" };
   const node = (name) => (name === "sum" ? { set textContent(v) { h.sum = v; } } : { set outerHTML(v) { h.painted[name] = v; } });
   h.c = createContext({
@@ -42,10 +42,12 @@ function harness({ data = DATA } = {}) {
       const part = /data-ctx="(\w+)"/.exec(q)?.[1];
       if (part) return node(part);
       if (q === "#ctx-menu") return h.c.view().picker.open ? { matches: () => true, showPopover: () => {}, hidePopover: () => {} } : null;
+      if (q.includes('data-v="row"')) return { contains: (n) => n === `in ${/data-id="([^"]+)"/.exec(q)[1]}` };
       return { matches: () => (q === "#ctx-notes" ? !!h.typing : q.includes("find-cancel") && h.onCancel), setAttribute: () => {}, removeAttribute: () => {}, scrollIntoView: () => {} };
     } }),
     spaceId: () => h.space, shown: () => h.sec, paint: () => { h.painted.full = contextBodyHTML(h.c.view()); }, keep: (redo) => redo(),
     focus: (s) => h.focused.push(s), place: () => {}, openSec: () => {},
+    selection: () => h.selection ?? null,
     storage: { getItem: (k) => h.kv[k] ?? null, setItem: (k, v) => { h.kv[k] = v; }, removeItem: (k) => { delete h.kv[k]; } },
   });
   h.find = () => h.c.view().find;
@@ -417,4 +419,44 @@ test("пошук під час відкритого поля шляху: «Ск�
   await h.c.act("find");
   h.c.act("find-cancel");
   assert.equal(h.c.view().adding.open, false);
+});
+
+test("клік по рядку перемикає позначку й веде фокус на неї", async () => {
+  const h = await open();
+  h.c.act("row", "f:1");
+  assert.deepEqual(h.sel(), ["f:0", "f:1", "s:0"]);
+  assert.equal(h.focused.at(-1), "#ctx-f1");
+  h.c.act("row", "s:0");
+  assert.deepEqual(h.sel(), ["f:0", "f:1"]);
+  assert.equal(h.focused.at(-1), "#ctx-s0");
+});
+
+test("виділення тексту в рядку не перемикає; виділене деінде чи зняте виділення не заважає", async () => {
+  const h = await open();
+  for (const picked of [{ isCollapsed: false, anchorNode: "in f:1", focusNode: "out" }, { isCollapsed: false, anchorNode: "out", focusNode: "in f:1" }]) {
+    h.selection = picked;
+    h.c.act("row", "f:1");
+    assert.deepEqual(h.sel(), ["f:0", "s:0"]);
+  }
+  h.selection = { isCollapsed: false, anchorNode: "out", focusNode: "out" };
+  h.c.act("row", "f:1");
+  h.selection = { isCollapsed: true, anchorNode: "in f:1", focusNode: "in f:1" };
+  h.c.act("row", "f:1");
+  assert.deepEqual(h.sel(), ["f:0", "s:0"]);
+});
+
+test("рядок без місця й рядок під час додавання на клік не відповідають", async () => {
+  const nine = { ...DATA, folders: Array.from({ length: 9 }, (_, i) => ({ path: `/w/h${i}`, name: `h${i}`, short: "~", state: "ok", claudeMd: true, skills: 0, tokens: 1 })) };
+  const h = await open({ data: nine });
+  const before = h.focused.length;
+  h.c.act("row", "f:1");
+  assert.deepEqual([h.sel(), h.focused.length], [["f:0", "s:0"], before]);
+  const b = await open();
+  const g = gate();
+  b.answer = g.p.then(() => DATA);
+  const run = b.c.act("add-picked");
+  b.c.act("row", "f:1");
+  assert.deepEqual(b.sel(), ["f:0", "s:0"]);
+  g.open();
+  await run;
 });
