@@ -83,6 +83,8 @@
 .agc-q{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:var(--ds-g-3)}
 .agc-q legend{padding:0;color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
 .agc-opt{display:flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+/* Тему сторінки рідні поля самі не знають: без `color-scheme` порожнє радіо — білий кружок і виглядає обраним. */
+.agc-opt input{color-scheme:dark;accent-color:var(--ds-fg-1)}
 .agc-custom{padding:var(--ds-g-3) var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-1);background:var(--ds-bg-base);color:var(--ds-fg-1);font:inherit}
 
 .agc-turn{display:flex;gap:var(--ds-g-3);flex-wrap:wrap;margin:var(--ds-g-3) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
