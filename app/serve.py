@@ -6562,6 +6562,8 @@ def _agent_guide_text(space):
         return agent_guide.render_live(_live_guide(sp, updater.current_version(UPDATER_ROOT), None))
 
 
+#: Тіло POST «Контексту» й «Інструкцій» (D1): поле до 64 КіБ навіть у `\\u`-записі вміщається з запасом.
+CONTEXT_BODY_MAX = 1024 * 1024
 #: Скільки хук старту чекає диск: сам `curl` хука обривається за 2 с.
 CONTEXT_HOOK_S = 0.7
 
@@ -9194,7 +9196,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
-                             '/api/view-state', '/api/agent-show') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
+                             '/api/view-state', '/api/agent-show', '/api/space-context', '/api/space-instructions') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -9238,6 +9240,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'agent-show body is too large')
+                return
+            if length > CONTEXT_BODY_MAX and self.path in ('/api/space-context', '/api/space-instructions'):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'context body is too large')
                 return
             raw_body = self.rfile.read(length) if length else b''
             self._body_read = True      # далі центральна відмова тіло вже не вичитує

@@ -541,6 +541,26 @@ class Races(Case):
         self.assertIsNone(next(s for s in spaces.read_registry()['spaces'] if s['id'] == self.p_id).get('contextWritten'))
 
 
+class Lengths(Case):
+    """`Content-Length`, якому не можна вірити: відмова одразу, тіло не чекаємо."""
+    def status_line(self, path, header):
+        with socket.create_connection(('127.0.0.1', self.port), timeout=3) as s:
+            s.sendall(f'POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nContent-Type: application/json\r\nContent-Length: {header}\r\n\r\n'.encode())
+            data = b''
+            while b'\r\n' not in data:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+        return data.split(b'\r\n', 1)[0].decode()
+
+    def test_a_negative_garbage_or_absurd_length_is_refused_at_once(self):
+        for path in ('/api/space-context', '/api/space-instructions'):
+            for header, status in (('-1', 400), ('abc', 400), ('-99999999999', 400), ('99999999999', 413), (str(serve.CONTEXT_BODY_MAX + 1), 413)):
+                with self.subTest(path=path, header=header):
+                    self.assertIn(f' {status} ', self.status_line(path, header))
+
+
 class Privacy(Case):
     """Абсолютні шляхи тек і скілів не їдуть із машини: ні в публікацію, ні в спільні файли простору, ні в журнал. Інструкцій тут
     нема за рішенням: вони живуть у спільному AGENTS.md."""
