@@ -1029,6 +1029,19 @@ class SpaceContext(unittest.TestCase):
     def test_a_limit_does_not_count_as_told(self):
         self.lost('limit_error')
 
+    def test_a_first_turn_that_ended_before_any_output_still_leaves_the_folders_to_take_back(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box, {'turns': [[{'op': 'crash'}]]})          # свіжа розмова: блок ніс системний промпт
+        h.go('one')
+        self.assertTrue(wait_for(lambda: h.of('turn_end'), 10))
+        self.assertTrue(h.spec.session_id)
+        box[0] = None
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.chat._stop_process()
+        h.chat.open()
+        self.turn(h, 'two')
+        self.assertEqual(self.said(h), [ar.context_launch.NOTE_GONE, 'two'])
+
     def test_a_stopped_turn_that_had_output_counts(self):
         h = self.make([self.pack('/w/a')], 'long', session_id=SID)
         h.go('one')

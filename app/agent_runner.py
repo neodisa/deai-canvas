@@ -526,6 +526,8 @@ class Chat:
             if used.get('effort'):
                 self.spec.effort = used['effort']
             self.spec.autoCompact = used.get('autoCompact') or self.spec.autoCompact
+            if not stream.resumed:            # свіжа розмова: контекст несе системний промпт, хай навіть хід зупинять до першого виводу
+                self.spec.ctx = used.get('ctx') or ''
             self._want = {k: v for k, v in self._want.items() if v != used.get(k)}
         self._emit('config', dict(self._config_payload(), actual={'model': model, 'mode': obj.get('permissionMode')}))
         return True
