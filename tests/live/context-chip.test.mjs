@@ -220,7 +220,12 @@ test("4: справжня відповідь сервера: теки з дис�
   assert.match(note, /The space context changed since this conversation started/);
   assert.ok(note.includes(rich) && !note.includes(gone), "примітка називає лише теку, що є");
   assert.ok(a.argv().length >= 2 && second.includes("--resume"), "процес перезапущено з тією самою розмовою");
-  assert.ok(second.join("\n").includes(rich) && !second.join("\n").includes(gone), "прибраної теки в новому запуску нема");
+  const flag = (name) => second[second.indexOf(name) + 1];
+  const rules = JSON.parse(flag("--settings")).permissions;
+  const named = (list, dir) => list.some((r) => r.includes(dir));
+  assert.ok(flag("--append-system-prompt").includes(rich) && !flag("--append-system-prompt").includes(gone), "системний промпт нового запуску прибраної теки не називає");
+  assert.deepEqual([named(rules.allow, rich), named(rules.allow, gone)], [true, false], "читати прибрану теку вже не дано");
+  assert.deepEqual([named(rules.deny, rich), named(rules.deny, gone)], [true, true], "про теку, якої не видно, заборона редагувати лишається");
 
   await page.waitForFunction((s) => !document.querySelector(s)?.matches(":popover-open"), POP);
   await open(page);
