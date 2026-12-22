@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { COUNTER, P, boot as bootKit } from "./_agent-kit.mjs";
+import { COUNTER, MODE, P, boot as bootKit } from "./_agent-kit.mjs";
 
 const HERE_PORT_BASE = 39000;
 const RUNTIME_PORT_BASE = 39100;
@@ -16,6 +16,7 @@ const FAIL_PORT_BASE = 39300;
 const SLOW_PORT_BASE = 39400;
 const AGAIN_PORT_BASE = 39500;
 const BOOT_PORT_BASE = 39600;
+const RETURN_PORT_BASE = 39700;
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
@@ -177,6 +178,28 @@ test("натискання ще до даних задачі (простір н�
   assert.deepEqual(await nothingOpen(page), { panel: false, top: 0 });
   gate.release();
   await page.waitForSelector(`${TOP} ${FIELD}`, { timeout: 10000 });
+  assert.equal(await panelShown(page), false);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("назад у «Макет» з «Флоу»: контролер створюється наново й читає чати ще раз; ⌘K «Панель агента» в цю мить — картка над острівцем, а не панель", async (t) => {
+  const { page } = await boot(t, RETURN_PORT_BASE);
+  await prepare(page, "outside");
+  await page.locator(MODE("flow")).click();
+  await page.waitForSelector(`${MODE("flow")}[aria-pressed="true"]`);
+  await page.waitForFunction(() => window.__dcAgm?.() === null, null, { timeout: 10000 });   // у «Флоу» контролера нема
+  const gate = await hold(page, CHATS);
+  await page.locator(MODE("layout")).click();
+  await page.waitForSelector(`${MODE("layout")}[aria-pressed="true"]`);
+  await gate.hit;                                                                            // нове читання після повернення
+  await page.keyboard.press("Control+k");
+  await page.locator("#palq").waitFor({ state: "visible" });
+  await page.fill("#palq", "Панель агента");
+  await page.keyboard.press("Enter");
+  assert.equal(await pressed(page), "true");
+  assert.deepEqual(await nothingOpen(page), { panel: false, top: 0 });
+  gate.release();
+  await page.waitForSelector(`${TOP} .agc-own`, { timeout: 10000 });
   assert.equal(await panelShown(page), false);
   assert.deepEqual(page.__errors, []);
 });
