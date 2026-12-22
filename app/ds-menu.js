@@ -175,3 +175,45 @@ export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
     },
   };
 }
+
+/* ───── Меню з пошуком ─────
+ * Перелік із вибором кількох і полем пошуку згори: фокус лишається в полі (`aria-activedescendant`), стрілки ходять по пунктах, Enter
+ * перемикає, Esc і Tab закривають. Пункти — `role="option"`, вибраний — `aria-selected`. Список перемальовується окремо від поля й
+ * поповера (`searchListHTML`), тож меню під час набору живе. */
+
+/** Клавіша в полі пошуку: `count` пунктів, `index` — активний. → `{focus}` / `{run}` / `{close: "esc" | "tab"}` / `null`. */
+export function searchKey({ count = 0, index = 0 } = {}, key) {
+  if (key === "Escape") return { close: "esc" };
+  if (key === "Tab") return { close: "tab" };
+  if (!count) return null;
+  if (key === "ArrowDown") return { focus: (index + 1) % count };
+  if (key === "ArrowUp") return { focus: (index - 1 + count) % count };
+  if (key === "Enter") return { run: index };
+  return null;
+}
+
+/** Рядки списку: `groups` — `[{title, items: [{label, why, checked, attrs}]}]`; `active` — номер активного пункту поспіль по всіх
+ *  групах; `notes` — рядки під списком (порожньо, ще шукаємо). `attrs` — довірена розмітка викликача. */
+export function searchListHTML({ id = "", groups = [], active = 0, notes = [] } = {}) {
+  if (!id) throw new Error("search list needs an id");
+  let n = -1;
+  return groups.map((g, i) => (i ? '<div class="ds-menu__sep" role="separator"></div>' : "")
+    + `<div class="ds-menu__head" role="presentation">${esc(g.title)}</div>`
+    + g.items.map((it) => {
+      n += 1;
+      return `<button type="button" role="option" id="${esc(id)}-${n}" class="ds-menu__item" tabindex="-1" aria-selected="${it.checked ? "true" : "false"}"`
+        + `${n === active ? " data-active" : ""}${it.attrs ? ` ${it.attrs}` : ""}><span class="ds-menu__check">${ico("check", 16)}</span>`
+        + `<span class="ds-menu__label">${esc(it.label)}${it.why ? `<span class="ds-menu__why">${esc(it.why)}</span>` : ""}</span></button>`;
+    }).join("")).join("")
+    + notes.map((x) => `<div class="ds-menu__head" role="status">${esc(x)}</div>`).join("");
+}
+
+/** Поповер із полем пошуку й списком `listHTML` (рядки `searchListHTML`). `inputId` — для фокуса; `attrs` — на поле. */
+export function searchMenuHTML({ id = "", label = "", inputId = "", placeholder = "", value = "", listHTML = "", attrs = "", popover = true } = {}) {
+  if (!id || !inputId) throw new Error("search menu needs an id and an inputId");
+  if (!label) throw new Error("search menu needs a label (aria-label)");
+  return `<div class="ds-menu ds-menu--search" id="${esc(id)}"${popover ? ' popover="auto"' : ""} role="dialog" aria-label="${esc(label)}">`
+    + `<div class="ds-field ds-menu__search">${ico("search", 16)}<input class="ds-field__input" id="${esc(inputId)}" type="search" value="${esc(value)}"`
+    + ` placeholder="${esc(placeholder)}" role="combobox" aria-expanded="true" aria-label="${esc(placeholder)}" aria-controls="${esc(id)}-list" autocomplete="off" spellcheck="false"${attrs ? ` ${attrs}` : ""}></div>`
+    + `<div class="ds-menu__list" id="${esc(id)}-list" role="listbox" aria-multiselectable="true" aria-label="${esc(label)}">${listHTML}</div></div>`;
+}

@@ -11,7 +11,7 @@ import { promptHTML } from "./ds-prompt.js";
 import { composerShellHTML, composerNoteHTML } from "./ds-composer.js";
 import { fieldHTML } from "./ds-field.js";
 import { segmentHTML, attachSegment } from "./ds-segment.js";
-import { menuHTML, attachMenu } from "./ds-menu.js";
+import { menuHTML, attachMenu, searchMenuHTML, searchListHTML } from "./ds-menu.js";
 import { tipHTML, mountTooltips } from "./ds-tooltip.js";
 import { toastHTML, toastHostHTML, showToast } from "./ds-toast.js";
 import { dialogHTML, openDialog } from "./ds-dialog.js";
@@ -156,12 +156,17 @@ function overlayCases() {
   const palette = (n, query, groups) => paletteHTML({ id: `g-case-pal-${n}`, label: "Commands", placeholder: "Type a command or search…",
     query, groups, emptyText: PAL_EMPTY });
   const toast = toastHTML({ text: "Page deleted", action: "Undo", closeLabel: "Dismiss" });
+  const found = searchListHTML({ id: "g-case-search-list", active: 1, notes: ["1 folder did not answer"], groups: [
+    { title: "Mine · 2", items: [{ label: "draw-icons", why: "Draw custom SVG icons in the visual style of the product, whatever it is", checked: true }, { label: "delegate", why: "Hand an isolated task to another model" }] },
+    { title: "Plugins · 1", items: [{ label: "frontend-design", why: "Intentional visual design for new interfaces" }] },
+  ] });
   return [
     { component: "menu", variant: "items", state: "rest", html: menu(1) },
     { component: "menu", variant: "items", state: "hover", html: menu(2).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="hover"') },
     { component: "menu", variant: "items", state: "focus", html: menu(3).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
     { component: "menu", variant: "radio", state: "rest", html: inline(menuHTML({ id: "g-case-menu-radio", label: "Comment mode", items: MODE_ITEMS, side: "above" })) },
     { component: "menu", variant: "radio", state: "focus", html: inline(menuHTML({ id: "g-case-menu-radio-focus", label: "Comment mode", items: MODE_ITEMS, side: "above" })).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
+    { component: "menu", variant: "search", state: "rest", html: searchMenuHTML({ id: "g-case-search", label: "Skills", inputId: "g-case-search-q", placeholder: "Find a skill", listHTML: found, popover: false }) },
     { component: "tooltip", variant: "plain", state: "rest", html: tipHTML({ text: "Inspect" }) },
     { component: "tooltip", variant: "kbd", state: "rest", html: tipHTML({ text: "Search", kbd: "⌘K" }) },
     { component: "toast", variant: "plain", state: "rest", html: toastHTML({ text: "Page published", closeLabel: "Dismiss" }) },
