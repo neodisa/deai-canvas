@@ -582,6 +582,11 @@ class Hub:
                 'selector': selector if isinstance(selector, str) and len(selector) <= 500 else '',
                 **{k: meta[k] if isinstance(meta.get(k), str) and len(meta[k]) <= 500 else '' for k in ('state', 'hash')}}
 
+    def _pending(self):
+        """Ходи, що ще йдуть чи чекають у черзі."""
+        with self._lock:
+            return {q['turn'] for q in self._queue} | {e.turn_id for e in self._entries.values() if e.turn_id}
+
     def turn_stamps(self, space, task, chat_id, turn):
         """Відбитки ходу з журналу розмови: вікно знає, коли хід почався й скінчився, навіть коли ця розмова не на екрані.
         `end: None` — хід ще йде. `HubError`: `no-chat`, `bad-request`."""
@@ -608,8 +613,12 @@ class Hub:
                 row = self.store(task_dir).get(turn)
                 if not row or row.get('chat') != chat_id:
                     raise HubError('not-found')
+                # «Було» на картці не міняється ніколи: хід, що скінчився чи вже має рядок `picture`, нового не бере.
+                if any(ev.get('turn') == turn if ev.get('type') == 'picture' else ev.get('type') == 'turn' and ev.get('id') == turn and ev.get('phase') == 'end'
+                       for ev in self.journal.replay(chat_id)):
+                    raise HubError('stale')
                 agent_pictures.save(task_dir, before, raw)
-                agent_pictures.prune(task_dir)
+                agent_pictures.prune(task_dir, pending=self._pending())
                 return {'stored': True}
             got = self._picture_meta(meta)
             if got is None:
@@ -628,7 +637,7 @@ class Hub:
             self._replay(e)                                   # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
             e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
                    'pins': got['pins'], 'total': got['total'], 'box': got['box'], 'selector': got['selector'], 'state': got['state'], 'hash': got['hash']})
-            agent_pictures.prune(task_dir)
+            agent_pictures.prune(task_dir, pending=self._pending())
             return {'stored': True}
         except ValueError as ex:
             raise HubError(str(ex) if str(ex) in ('bad-request', 'too-large') else 'bad-request')

@@ -9192,6 +9192,11 @@ class Handler(SimpleHTTPRequestHandler):
             if self.path == agent_routes.BRIDGE_PATH and not (_AGENT is not None and agent_routes.bridge_authorized(_AGENT, self.headers)):
                 self._refuse_unread(403, 'bridge-secret', 'bridge-secret')        # секрет чату — ДО читання тіла: невпізнаний виклик не змушує вичитувати до 20 МіБ
                 return
+            if self.path == agent_routes.PICTURE_PATH:          # так само токен UI — ДО читання: чужий виклик не змушує вичитувати 3 МіБ
+                ok, why = agent_routes.guard(self.headers, UI_TOKEN, self.server.server_address[1])
+                if not ok:
+                    self._refuse_unread(403, why, why)
+                    return
             if length > AGENT_STATE_BODY_MAX and self.path.startswith('/api/agent-state/'):   # хук шле весь JSON події: ДО читання
                 self._refuse_unread(413, 'body-too-large', 'agent-state body is too large')
                 return

@@ -227,6 +227,16 @@ class AgentHttp(Http):
         conn.endheaders()
         self.assertEqual(conn.getresponse().status, 413)
 
+    def test_a_picture_without_the_token_is_refused_before_its_body_is_read(self):
+        """Токен — раніше за тіло: невпізнаний виклик не змушує вичитувати 3 МіБ (тіла тут не шлемо взагалі)."""
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.putrequest('POST', '/t/a/api/agent/picture')
+        for k, v in dict({k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}, **{'Content-Type': 'application/json', 'Content-Length': str(agent_routes.PICTURE_BODY_MAX)}).items():
+            conn.putheader(k, v)
+        conn.endheaders()
+        r = conn.getresponse()
+        self.assertEqual((r.status, json.loads(r.read())['error']), (403, 'ui-token'))
+
     def test_the_page_for_a_picture_is_the_bare_mockup_with_the_guard_first(self):
         """`bare=1&shot=1`: жодного шару чи інспектора, охоронець кадру раніше за будь-який скрипт сторінки; без `bare` прапорець не діє."""
         def body(query):

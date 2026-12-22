@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
@@ -80,6 +81,23 @@ class FilesTest(unittest.TestCase):
         agent_pictures.prune(self.d)
         self.assertEqual(self.left(), ['chg.new.tmp', 'chg.old.jpg', 'other.tmp'])
 
+    def test_turns_without_a_card_never_push_cards_out(self):
+        for turn in (1, 2):
+            self.put(turn, 1000 + turn)
+            self.put(turn, 1000 + turn, side='a0')
+        for turn in (3, 4, 5):                                             # ходи без картки: лише «було»
+            self.put(turn, 1000 + turn)
+        agent_pictures.prune(self.d, keep=2)
+        self.assertEqual(len(self.left()), 7)                              # двоє з картками на місці, «було» без пари не рахуються в межу
+
+    def test_under_the_byte_cap_a_finished_turn_without_a_card_goes_first_and_a_pending_one_stays(self):
+        self.put(1, 1001, size=100)
+        self.put(1, 1001, size=100, side='a0')
+        self.put(2, 1002, size=100)                                        # закінчений без картки, новіший за картку
+        self.put(3, 900, size=100)                                         # ще в роботі: найстаріший, але його «стало» попереду
+        agent_pictures.prune(self.d, cap=350, pending={f't-{3:012x}'})
+        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{1:012x}'] * 2 + [f'chg-t-{3:012x}'])
+
     def test_the_byte_cap_counts_both_pictures_of_a_turn(self):
         for turn in (1, 2, 3):
             self.put(turn, 1000 + turn, size=100)
@@ -100,6 +118,10 @@ class HubTest(Base):
         self.assertTrue(wait_for(lambda: any(ev.get('type') == 'turn' and ev.get('phase') == 'end' for ev in hub.journal.replay(cid))))
         return hub, cid, t['id']
 
+    def held(self, tid):
+        """«Було», зняте, поки хід ішов."""
+        agent_pictures.save(self.host.task_dir('s', 't'), f'chg-{tid}-b.jpg', JPEG)
+
     META = {'it': 'v1', 'page': 'main', 'theme': '', 'width': 1280, 'before': 1.5, 'after': 2.5, 'pins': 2, 'total': 3, 'box': {'x': 0, 'y': 10, 'w': 320, 'h': 200}}
 
     def rows(self, hub, cid):
@@ -114,13 +136,22 @@ class HubTest(Base):
             self.hub.picture('s', 't', *args)
         self.assertEqual(got.exception.code, code)
 
+    def test_a_running_turn_is_pending_for_pruning(self):
+        hub = self.make('long_perm')
+        t = self.running('s', 't')
+        cid = hub.current_chat('s', 't')
+        seen = []
+        with mock.patch.object(agent_pictures, 'prune', lambda d, **kw: seen.append(kw)):
+            hub.picture('s', 't', cid, t['id'], 'before', url())
+        self.assertEqual(seen, [{'pending': {t['id']}}])
+
     def test_the_turn_records_the_stamp_of_each_iteration_at_its_start_and_at_its_end(self):
         hub, cid, _tid = self.turn()
         self.assertEqual([(ev['phase'], ev['stamps']) for ev in hub.journal.replay(cid) if ev.get('type') == 'turn'], [('start', {'v1': 1.5}), ('end', {'v1': 2.5})])
 
     def test_a_true_pair_becomes_a_row_of_the_conversation(self):
         hub, cid, tid = self.turn()
-        self.assertEqual(hub.picture('s', 't', cid, tid, 'before', url()), {'stored': True})
+        self.held(tid)
         self.assertEqual(self.rows(hub, cid), [])
         hub.picture('s', 't', cid, tid, 'after', url(), dict(self.META, state='step=2', hash='#x'))
         row = self.rows(hub, cid)[0]
@@ -131,21 +162,21 @@ class HubTest(Base):
 
     def test_a_second_after_gets_a_new_name_so_no_window_shows_the_old_bytes(self):
         hub, cid, tid = self.turn()
-        hub.picture('s', 't', cid, tid, 'before', url())
+        self.held(tid)
         hub.picture('s', 't', cid, tid, 'after', url(), self.META)
         hub.picture('s', 't', cid, tid, 'after', url(), self.META)
         self.assertEqual([r['after'] for r in self.rows(hub, cid)], [f'chg-{tid}-a0.jpg', f'chg-{tid}-a1.jpg'])
 
     def test_a_pair_from_other_content_makes_no_card(self):
         hub, cid, tid = self.turn()
-        hub.picture('s', 't', cid, tid, 'before', url())
+        self.held(tid)
         for wrong in ({'before': 1.0}, {'after': 2.6}, {'it': 'v2'}):
             self.refused('stale', cid, tid, 'after', url(), dict(self.META, **wrong))
         self.assertEqual(self.rows(hub, cid), [])
 
     def test_a_turn_that_changed_nothing_in_the_iteration_makes_no_card(self):
         hub, cid, tid = self.turn(stamps=((2.5, 2.5),))
-        hub.picture('s', 't', cid, tid, 'before', url())
+        self.held(tid)
         self.refused('stale', cid, tid, 'after', url(), dict(self.META, before=2.5))
 
     def test_after_without_before_and_bad_input_are_refused(self):
@@ -160,7 +191,7 @@ class HubTest(Base):
 
     def test_a_row_added_after_a_restart_keeps_the_history_of_the_chat(self):
         hub, cid, tid = self.turn()
-        hub.picture('s', 't', cid, tid, 'before', url())
+        self.held(tid)
         hub.shutdown()
         again = agent_hub.Hub(home=self.home, runtime=self.runtime, host=self.host, index=hub.index, defaults=hub.defaults, tick_s=3600, canvas_port=lambda: 0)
         self.addCleanup(again.shutdown)
@@ -170,14 +201,14 @@ class HubTest(Base):
 
     def test_a_deleted_chat_takes_its_pictures(self):
         hub, cid, tid = self.turn()
-        hub.picture('s', 't', cid, tid, 'before', url())
+        self.held(tid)
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
         hub.delete_chat('s', 't', cid)
         self.assertEqual(self.files(), [])
 
     def deletable(self):
         hub, cid, tid = self.turn()
-        hub.picture('s', 't', cid, tid, 'before', url())
+        self.held(tid)
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
         return hub, cid
 
@@ -197,6 +228,51 @@ class HubTest(Base):
         hub.delete_chat('s', 't', cid)
         self.assertIsNone(hub.index.get(cid))
 
+    def test_before_is_taken_while_the_turn_runs_and_never_after_it_ended_or_got_its_row(self):
+        hub = self.make('long_perm')
+        t = self.running('s', 't')
+        cid = hub.current_chat('s', 't')
+        self.assertEqual(hub.picture('s', 't', cid, t['id'], 'before', url()), {'stored': True})
+        self.assertEqual(self.files(), [f"chg-{t['id']}-b.jpg"])
+        hub.cancel('s', 't', cid)
+        self.assertTrue(self.finished('s', 't', t['id']))
+        self.assertTrue(wait_for(lambda: any(ev.get('type') == 'turn' and ev.get('phase') == 'end' for ev in hub.journal.replay(cid))))
+        self.refused('stale', cid, t['id'], 'before', url(JPEG + b'new'))
+        hub.journal.append(cid, {'type': 'picture', 'turn': t['id']})
+        # рядок картки без кінця ходу в журналі (обрізаний журнал) — теж відмова
+        with open(hub.journal.path(cid), encoding='utf-8') as f:
+            kept = [ln for ln in f if '"phase":"end"' not in ln]
+        with open(hub.journal.path(cid), 'w', encoding='utf-8') as f:
+            f.writelines(kept)
+        self.refused('stale', cid, t['id'], 'before', url())
+
+    def test_before_of_a_turn_is_refused_to_another_conversation(self):
+        hub = self.make('long_perm')
+        t = self.running('s', 't')
+        other = hub.new_chat('s', 't')['id']
+        self.refused('not-found', other, t['id'], 'before', url())
+        self.assertEqual(self.files(), [])
+
+    def test_a_conversation_that_is_being_deleted_takes_no_picture(self):
+        hub, cid, tid = self.turn()
+        hub._entry('s', 't', cid).deleting = True
+        for side in ('before', 'after'):
+            self.refused('no-chat', cid, tid, side, url(), self.META)
+        self.assertEqual(self.files(), [])
+
+    def test_a_new_card_prunes_the_oldest_one(self):
+        hub, cid, tid = self.turn()
+        d = self.host.task_dir('s', 't')
+        for n in range(agent_pictures.TURNS_KEPT):
+            for side in ('b', 'a0'):
+                name = f'chg-t-{n:012x}-{side}.jpg'
+                agent_pictures.save(d, name, JPEG)
+                os.utime(os.path.join(d, '.dc-local-shots', name), (1000 + n, 1000 + n))
+        self.held(tid)
+        hub.picture('s', 't', cid, tid, 'after', url(), self.META)
+        self.assertNotIn('chg-t-000000000000-a0.jpg', self.files())
+        self.assertEqual(len(self.files()), agent_pictures.TURNS_KEPT * 2)
+
     def test_the_stamps_of_a_turn_are_read_from_the_journal_of_its_conversation(self):
         hub, cid, tid = self.turn()
         self.assertEqual(agent_routes.get_turn(hub, 's', 't', cid, tid), (200, {'start': {'v1': 1.5}, 'end': {'v1': 2.5}}))
@@ -207,7 +283,8 @@ class HubTest(Base):
     def test_the_route_hands_the_fields_to_the_hub(self):
         hub, cid, tid = self.turn()
         body = {'chat': cid, 'turn': tid, 'side': 'before', 'dataUrl': url()}
-        self.assertEqual(agent_routes.post(hub, None, 's', 't', 'picture', body), (200, {'stored': True}))
+        self.assertEqual(agent_routes.post(hub, None, 's', 't', 'picture', body)[0], 409)         # хід уже скінчився
+        self.held(tid)
         self.assertEqual(agent_routes.post(hub, None, 's', 't', 'picture', dict(body, side='after', meta=dict(self.META, after=9)))[0], 409)
 
 

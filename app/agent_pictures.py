@@ -116,21 +116,27 @@ def _sweep_tmp(task_dir):
                 pass
 
 
-def prune(task_dir, keep=TURNS_KEPT, cap=BYTES_KEPT):
-    """Лишити картинки найновіших `keep` ходів і не більше `cap` байт: хід іде цілим, найстаріший першим."""
+def prune(task_dir, keep=TURNS_KEPT, cap=BYTES_KEPT, pending=()):
+    """Картки (ходи зі «стало») — не більше `keep` найновіших; усе разом — не більше `cap` байт, хід іде цілим. Під межею байт спершу
+    зберігаються ходи `pending` (ще йдуть чи в черзі: їхнє «стало» попереду), далі картки, і останніми — закінчені ходи з самим «було»."""
     _sweep_tmp(task_dir)
     turns = {}
     for name, turn, size, at in _ours(task_dir):
-        row = turns.setdefault(turn, {'at': 0.0, 'size': 0, 'names': []})
+        row = turns.setdefault(turn, {'at': 0.0, 'size': 0, 'names': [], 'card': False})
         row['at'], row['size'] = max(row['at'], at), row['size'] + size
         row['names'].append(name)
-    total, kept, full = 0, 0, False
-    for row in sorted(turns.values(), key=lambda r: r['at'], reverse=True):
-        full = full or kept >= keep or total + row['size'] > cap
+        row['card'] = row['card'] or not name.endswith('-b.jpg')
+    rank = lambda turn, row: 1 if row['card'] else 0 if turn in pending else 2
+    total, cards, full = 0, 0, False
+    for _turn, row in sorted(turns.items(), key=lambda it: (rank(*it), -it[1]['at'])):
+        if row['card'] and cards >= keep:
+            _remove(task_dir, row['names'])
+            continue
+        full = full or total + row['size'] > cap
         if full:
             _remove(task_dir, row['names'])
         else:
-            kept, total = kept + 1, total + row['size']
+            total, cards = total + row['size'], cards + row['card']
 
 
 def drop(task_dir, turns):

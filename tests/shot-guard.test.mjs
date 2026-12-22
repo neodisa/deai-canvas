@@ -165,6 +165,13 @@ test("cookie: те, що було, читається; записи й вилу�
   assert.deepEqual([d.writes, d.jar], [[], "live=1"]);
 });
 
+test("cookie чужого документа — його власні: копія лише для документа сторінки", () => {
+  const { w, Document } = run({ cookies: "sid=abc" });
+  const other = Object.assign(new Document(), { jar: "o=1", writes: [] });
+  other.cookie = "x=1";
+  assert.deepEqual([other.cookie, other.writes, w.document.cookie], ["o=1", ["x=1"], "sid=abc"]);
+});
+
 test("строк, уже минулий за справжнім годинником, за годинником сторінки ще діє — і справжній банці він не шкодить", () => {
   const at = Date.UTC(2020, 0, 1);
   const { w } = run({ cookies: "sid=abc", frame: { seed: "1", at: String(at) } });
