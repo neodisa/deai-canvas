@@ -361,6 +361,22 @@ class ContextView(Base):
         self.assertEqual(set(asked), {'s'}, 'контекст — простору цієї розмови')
 
 
+    def test_what_the_conversation_was_told_survives_a_restart_of_the_canvas(self):
+        hub = self.make('turn_text')
+        self.host.context = lambda space: self.pack('/w/a')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        told = hub.index.get(cid)['ctx']
+        hub.shutdown()
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=agent_store.ChatIndex(self.home),
+                             defaults=hub.defaults, tick_s=3600, canvas_port=lambda: self.bridge.port)
+        self.addCleanup(hub2.shutdown)
+        hub2.open_chat('s', 't', cid)
+        self.assertTrue(wait_for(lambda: hub2._entries[cid].chat is not None and hub2._entries[cid].chat.state == 'idle'))
+        self.assertEqual(hub2._entries[cid].chat.spec.ctx, told)
+
+
 class Persistence(Base):
     def test_the_session_id_and_preview_are_stored_and_a_second_hub_reopens_the_chat_with_resume_and_the_journal(self):
         hub = self.make('turn_text')

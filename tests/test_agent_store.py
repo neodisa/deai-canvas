@@ -121,6 +121,18 @@ class Index(Base):
             ix.update(a['id'], ctx='0123456789abcdef')
             self.assertNotIn('ctx', ix.update(a['id'], ctx=bad), bad)
 
+    def test_a_broken_ctx_written_into_the_index_by_hand_is_not_read(self):
+        ix = st.ChatIndex(self.home)
+        a = ix.create('s', 't', 'claude', mode='plan')
+        ix.update(a['id'], ctx='0123456789abcdef')
+        for bad in ('x' * 16, '0123', 'A' * 16, '0' * 17, 5, ['0123456789abcdef']):
+            with open(ix.path, encoding='utf-8') as f:
+                raw = json.load(f)
+            raw['chats'][0]['ctx'] = bad
+            with open(ix.path, 'w', encoding='utf-8') as f:
+                json.dump(raw, f)
+            self.assertNotIn('ctx', st.ChatIndex(self.home).get(a['id']), bad)
+
     def test_a_value_that_would_become_a_flag_is_refused_everywhere(self):
         d = st.Defaults(self.home)
         for bad in ('--dangerously-skip-permissions', '-x', 'a b'):

@@ -984,6 +984,26 @@ class SpaceContext(unittest.TestCase):
             self.assertTrue(h.wait_kind('turn_end', 2))
         self.assertTrue(wait_for(lambda: h.chat._next_ctx is None, 5))
 
+    def test_a_start_that_does_not_know_the_context_takes_nothing_back(self):
+        """Канвас перезапустили, реєстр у цю мить не читається: розмова, яка чула контекст, не чує «прибрано»."""
+        spec = ar.ChatSpec(chat_id='a-00000000000c', space='s1', task='t1', task_dir='', session_id=SID, ctx='0123456789abcdef')
+        h = Harness(self, 'two_turns', spec=spec)
+        h.deps.context = self.boom
+        h.open()
+        self.turn(h)
+        self.assertEqual((self.said(h), h.spec.ctx), (['go'], '0123456789abcdef'))
+        self.assertIsNone(h.chat.context_state()['used'], 'з чим запущено — не відомо')
+
+    def test_output_of_a_process_the_turn_was_not_written_to_tells_nothing(self):
+        h = self.make([self.pack('/w/a')], 'handshake')
+        heard = {'type': 'assistant', 'message': {'model': 'm', 'content': []}}
+        for sent, want in ((object(), ''), (h.chat._stream, 'f' * 16)):
+            h.chat._turn = {'done': False, 'command': False, 'said': False, 'tell': 'f' * 16, 'sent': sent}
+            h.spec.ctx = ''
+            h.chat._on_line(h.chat._stream, heard)
+            self.assertEqual(h.spec.ctx, want)
+        h.chat._turn = None
+
     def test_a_respawn_while_the_context_cannot_be_read_keeps_the_last_one(self):
         h = self.make([self.pack('/w/a')])
         self.turn(h)
