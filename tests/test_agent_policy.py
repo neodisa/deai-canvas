@@ -15,6 +15,87 @@ def req(name, inp=None, uid='toolu_1'):
     return {'tool_name': name, 'input': inp if inp is not None else {}, 'tool_use_id': uid}
 
 
+class ContextFolders(unittest.TestCase):
+    """Теки контексту простору: читати — без картки, правити — ніяк (план D2)."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        root = os.path.realpath(t.name)
+        self.task, self.proj, self.other = (os.path.join(root, n) for n in ('task', 'project one', 'other'))
+        for d in (self.task, self.proj, self.other):
+            os.makedirs(d)
+
+    def decide(self, name, inp, always=()):
+        return ap.decide({'tool_name': name, 'input': inp, 'tool_use_id': 't'}, task_dir=self.task, always=always, readonly=(self.proj,),
+                         readable=(self.proj,))
+
+    def test_an_edit_in_a_project_folder_is_refused_with_a_reason_whatever_was_allowed_always(self):
+        for name, key in (('Write', 'file_path'), ('Edit', 'file_path'), ('MultiEdit', 'file_path'), ('NotebookEdit', 'notebook_path')):
+            for path in (os.path.join(self.proj, 'a.css'), os.path.join(self.task, '..', 'project one', 'a')):
+                for always in ((), (name,)):
+                    self.assertEqual(self.decide(name, {key: path}, always), {'route': 'deny', 'message': ap.READONLY_MESSAGE}, (name, path, always))
+
+    def test_a_link_from_the_task_into_the_folder_is_the_folder(self):
+        os.symlink(self.proj, os.path.join(self.task, 'peek'))
+        self.assertEqual(self.decide('Write', {'file_path': 'peek/a'})['route'], 'deny')
+
+    def test_reading_the_folder_needs_no_card(self):
+        for name, inp in (('Read', {'file_path': os.path.join(self.proj, 'a')}), ('Grep', {'pattern': 'x', 'path': self.proj}),
+                          ('Glob', {'pattern': '*.md', 'path': self.proj})):
+            self.assertEqual(self.decide(name, inp), {'route': 'auto', 'why': 'context'}, name)
+
+    def test_the_same_folder_in_another_case_is_the_folder(self):
+        other = os.path.join(os.path.dirname(self.proj), 'PROJECT ONE')
+        if not os.path.exists(other):
+            self.skipTest('диск розрізняє регістр')
+        for path in (os.path.join(other, 'a'), os.path.join(other, 'new', 'b')):
+            self.assertEqual(self.decide('Write', {'file_path': path})['route'], 'deny', path)
+            self.assertEqual(self.decide('Read', {'file_path': path})['route'], 'auto', path)
+
+    def test_an_edit_with_one_path_in_the_folder_is_refused(self):
+        inp = {'file_path': os.path.join(self.task, 'a'), 'path': os.path.join(self.proj, 'b')}
+        self.assertEqual(self.decide('Edit', inp)['route'], 'deny')
+
+    def test_what_leads_out_of_the_folder_still_asks(self):
+        os.symlink(self.other, os.path.join(self.proj, 'out'))
+        for name, inp in (('Read', {'file_path': os.path.join(self.proj, 'out', 'k')}), ('Read', {'file_path': os.path.join(self.other, 'k')}),
+                          ('Glob', {'pattern': '../**', 'path': self.proj}), ('Glob', {'pattern': '{..,x}/*', 'path': self.proj}), ('Glob', {'pattern': '/etc/*', 'path': self.proj}),
+                          ('Glob', {'pattern': '~/*', 'path': self.proj}), ('Grep', {'pattern': 'x'}),
+                          ('Read', {'file_path': os.path.join(self.proj, 'a'), 'path': self.other})):
+            self.assertEqual(self.decide(name, inp)['route'], 'card', (name, inp))
+
+    def test_a_folder_that_is_only_held_refuses_edits_and_still_asks_to_read(self):
+        held = lambda name: ap.decide({'tool_name': name, 'input': {'file_path': os.path.join(self.proj, 'a')}, 'tool_use_id': 't'},
+                                      task_dir=self.task, readonly=(self.proj,))['route']
+        self.assertEqual((held('Edit'), held('Read')), ('deny', 'card'))
+
+    def test_a_held_folder_whose_disk_is_silent_does_not_hold_up_the_answer(self):
+        import time
+        from unittest import mock
+        silent = '/nonexistent/net/lib'
+        real = os.stat
+        def slow(p, *a, **k):
+            if str(p).startswith(silent):
+                time.sleep(3)
+            return real(p, *a, **k)
+        started = time.monotonic()
+        with mock.patch.object(os, 'stat', slow):
+            got = ap.decide({'tool_name': 'Edit', 'input': {'file_path': os.path.join(self.task, 'a')}, 'tool_use_id': 't'},
+                            task_dir=self.task, readonly=(silent,))
+            held = ap.decide({'tool_name': 'Edit', 'input': {'file_path': silent + '/a'}, 'tool_use_id': 't'}, task_dir=self.task, readonly=(silent,))
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual((got['route'], held['route']), ('card', 'deny'))
+
+    def test_shell_commands_ask_as_always(self):
+        self.assertEqual(self.decide('Bash', {'command': f'rm "{self.proj}/a"'})['route'], 'card')
+        self.assertEqual(self.decide('Write', {'file_path': os.path.join(self.other, 'a')})['route'], 'card')
+
+    def test_without_a_context_nothing_changes(self):
+        req = {'tool_name': 'Write', 'input': {'file_path': os.path.join(self.proj, 'a')}, 'tool_use_id': 't'}
+        self.assertEqual(ap.decide(req, task_dir=self.task)['route'], 'card')
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.task = os.path.realpath(tempfile.mkdtemp())

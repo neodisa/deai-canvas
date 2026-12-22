@@ -1,13 +1,17 @@
 """Політика мосту дозволів і будівник відповідей (спека A3). Чисті функції: нічого не запускають, не пишуть, не читають мережу. stdlib.
 
-Запит мосту — `{tool_name, input, tool_use_id}`. Міст НІКОЛИ не відмовляє сам: автоматично дозволено лише короткий список інструментів
-`deai` і те, що дизайнер уже дозволив «Завжди для цього» в цьому чаті; усе інше (і шляхи поза задачею з позначкою) доходить до людини.
+Запит мосту — `{tool_name, input, tool_use_id}`. Автоматично дозволено короткий список інструментів `deai`, читання в теках контексту
+простору (D2) і те, що дизайнер уже дозволив «Завжди для цього» в цьому чаті; сам міст відмовляє лише в одному — редагувати файл у теці
+контексту; усе інше (і шляхи поза задачею з позначкою) доходить до людини.
 `AskUserQuestion` не йде крізь файлову політику: це картка питання.
 """
 import json
 import os
 import re
 import unicodedata
+
+import space_context
+import spaces
 
 #: Режими композера → `--permission-mode` (`bypassPermissions` і `dontAsk` не пропонуємо).
 UI_MODES = {'ask': 'manual', 'edits': 'acceptEdits', 'plan': 'plan', 'auto': 'auto'}
@@ -33,6 +37,7 @@ TEXT_MAX = 4000
 SKIP_MESSAGE = 'The designer skipped the question.'
 DECLINE_MESSAGE = 'The designer declined this action.'
 STOP_MESSAGE = 'Stopped by the designer'
+READONLY_MESSAGE = 'This folder is part of the space context and is read only: read it, never edit it. Write your changes inside the task folder.'
 UNREACHABLE_MESSAGE = 'Deai could not ask the designer'
 
 
@@ -177,13 +182,37 @@ def describe(req, task_dir):
     return card
 
 
-def decide(req, *, task_dir, always=()):
-    """`{'route': 'auto'|'question'|'card', …}`. Міст не відмовляє: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
+def _context_call(req, task_dir, readonly, readable):
+    """Що виклик робить із теками контексту: `'edit'` (пише в одну з тих, які не редагують), `'read'` (читає лише з тих, які можна
+    читати) чи `None`."""
+    name, paths = req['tool_name'], _paths(req)
+    dirs = readonly if name in EDIT_TOOLS else readable
+    if not dirs or not paths or name not in EDIT_TOOLS | READ_TOOLS:
+        return None
+    #: Диск питаємо лише про теки, які читаються (вони відповіли). Ту, яку тільки тримаємо від правок, диск якої міг замовкнути,
+    #: порівнюємо за текстом шляху: інакше відповідь про файл власної задачі чекала б чужий диск.
+    near = lambda real, d: space_context.inside(real, d) if d in readable else spaces._under(real, d)
+    within = [any(near(os.path.realpath(resolve_path(p, task_dir)), d) for d in dirs) for p in paths]
+    if name in EDIT_TOOLS:
+        return 'edit' if any(within) else None
+    pattern = req['input'].get('pattern') if name in PATTERN_TOOLS else None
+    climbs = isinstance(pattern, str) and '..' in pattern          # `{..,x}/*` теж виходить угору
+    return 'read' if all(within) and not climbs and _odd_outside(req) is None else None
+
+
+def decide(req, *, task_dir, always=(), readonly=(), readable=()):
+    """`{'route': 'auto'|'question'|'card'|'deny', …}`. `readonly` — теки контексту, які не редагують: правка в них — `deny` (раніше за
+    «Завжди»). `readable` — ті з них, які зараз можна читати без питань: читання лише з них — `auto`. Решта: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
     (лише для виклику в межах задачі); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
     always = frozenset(always or ())          # рядок не має стати перевіркою підрядка
     name = req['tool_name']
     if name == QUESTION_TOOL:
         return {'route': 'question', 'ask': parse_ask(req['input'])}
+    touches = _context_call(req, task_dir, readonly, readable)
+    if touches == 'edit':
+        return {'route': 'deny', 'message': READONLY_MESSAGE}
+    if touches == 'read':
+        return {'route': 'auto', 'why': 'context'}
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS:
         return {'route': 'auto', 'why': 'deai'}
