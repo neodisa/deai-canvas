@@ -165,3 +165,131 @@ export function holdEndless(doc) {
     try { a.pause(); a.currentTime = HELD_MS; } catch (e) { /* анімація на шкалі прокрутки: її час і так визначає прокрутка */ }
   }
 }
+
+/* ---- Ремонт клона: те, чого html2canvas 1.4.1 не малює, перемальовується з уже завантажених пікселів. Живу сторінку не чіпаємо. ---- */
+
+/** Скільки на все чекати: картинки клона вантажаться з кешу, а на весь знімок є 8 с. */
+const REPAIR_MS = 1500;
+/** Стеля пікселів одного полотна ремонту: велике фото не коштує секунд кодування. */
+const REPAIR_MAX_PX = 4000000;
+const num = (v) => parseFloat(v) || 0;
+
+/** Слова значення CSS; пробіли всередині дужок (`calc(100% - 3px)`) не ділять. */
+function words(value) {
+  const out = [];
+  let depth = 0, word = '';
+  for (const ch of String(value || '').trim()) {
+    if (ch === '(') depth++; else if (ch === ')') depth--;
+    if (/\s/.test(ch) && !depth) { if (word) out.push(word); word = ''; } else word += ch;
+  }
+  return word ? [...out, word] : out;
+}
+
+/** Одна координата `object-position` / `mask-position` у px: `%` — від вільного місця `free`, `px` і їхня сума в `calc()`. Інше — `null`. */
+export function placeAt(value, free) {
+  const terms = String(value).trim().replace(/^calc\((.*)\)$/, '$1').replace(/\s-\s/g, ' -').replace(/\s\+\s/g, ' ').split(/\s+/);
+  let sum = 0;
+  for (const term of terms) {
+    const m = /^(-?)(-?\d*\.?\d+(?:e-?\d+)?)(px|%)?$/.exec(term);
+    if (!m || (!m[3] && Number(m[2]) !== 0)) return null;
+    const n = (m[1] ? -1 : 1) * Number(m[2]);
+    sum += m[3] === '%' ? (free * n) / 100 : n;
+  }
+  return sum;
+}
+
+/** Обидві координати в прямокутнику `w`×`h` для малюнка `dw`×`dh`; `null` — не знаємо, як порахувати. */
+function placed(position, w, h, dw, dh) {
+  const [a = '50%', b = '50%'] = words(position);
+  const x = placeAt(a, w - dw), y = placeAt(b, h - dh);
+  return x === null || y === null ? null : [x, y];
+}
+
+/** Дочекатись, поки картинка клона стане намальованою, але не довше за спільний строк. `false` — не чіпати. */
+async function ready(img, until) {
+  if (img.complete) return !!img.naturalWidth;
+  let timer;
+  const late = new Promise((res) => { timer = setTimeout(() => res(false), Math.max(0, until - Date.now())); });
+  try { return await Promise.race([img.decode().then(() => !!img.naturalWidth), late]); } catch (e) { return false; } finally { clearTimeout(timer); }
+}
+
+/** Полотно `w`×`h` CSS-пікселів у щільності знімка. */
+function sheet(doc, w, h, scale) {
+  const k = Math.min(scale, Math.sqrt(REPAIR_MAX_PX / (w * h)));
+  const canvas = doc.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(w * k));
+  canvas.height = Math.max(1, Math.floor(h * k));
+  const g = canvas.getContext('2d');
+  g.scale(canvas.width / w, canvas.height / h);
+  return { canvas, g };
+}
+
+/** `data:`-адреса намальованого; `null` — полотно отруєне чужою картинкою чи сторінка не дозволяє `data:` (тоді лишаємо, як було). */
+async function printed(view, canvas) {
+  try {
+    const url = canvas.toDataURL('image/png');
+    const probe = new view.Image();
+    probe.src = url;
+    await probe.decode();
+    return url;
+  } catch (e) { return null; }
+}
+
+/** Кути вмісту: браузер обрізає картинку радіусом рамки мінус рамка й поле, а html2canvas — лише мінус рамка. */
+function roundOff(g, cs, w, h, W, H, side) {
+  const axis = (v, of) => (String(v).endsWith('%') ? (num(v) * of) / 100 : num(v));
+  const radius = (corner) => { const [x = '0', y = x] = words(cs[`border${corner}Radius`]); return [axis(x, W), axis(y, H)]; };
+  const [tl, tr, br, bl] = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(radius);
+  const k = Math.min(1, ...[[W, tl[0] + tr[0]], [W, bl[0] + br[0]], [H, tl[1] + bl[1]], [H, tr[1] + br[1]]].map(([room, sum]) => (sum ? room / sum : 1)));
+  const inner = ([x, y], ex, ey) => [Math.max(0, x * k - side[ex]), Math.max(0, y * k - side[ey])];
+  const a = inner(tl, 'Left', 'Top'), b = inner(tr, 'Right', 'Top'), c = inner(br, 'Right', 'Bottom'), d = inner(bl, 'Left', 'Bottom');
+  if (![a, b, c, d].some(([x, y]) => x && y)) return;
+  const q = Math.PI / 2;
+  g.beginPath();
+  g.ellipse(w - b[0], b[1], b[0], b[1], 0, -q, 0);
+  g.ellipse(w - c[0], h - c[1], c[0], c[1], 0, 0, q);
+  g.ellipse(d[0], h - d[1], d[0], d[1], 0, q, 2 * q);
+  g.ellipse(a[0], a[1], a[0], a[1], 0, 2 * q, 3 * q);
+  g.closePath();
+  g.clip();
+}
+
+/** `object-fit`, крім `fill`: html2canvas розтягує картинку на весь вміст. У клоні вона стає вже намальованою — того самого розміру. */
+async function repairFit(img, doc, scale, until) {
+  const view = doc.defaultView, cs = view.getComputedStyle(img), fit = cs.objectFit;
+  if (!fit || fit === 'fill' || !(await ready(img, until))) return;
+  const { width, height } = cs, position = cs.objectPosition;
+  if (!/px$/.test(width) || !/px$/.test(height)) return;
+  const side = {};
+  for (const s of ['Top', 'Right', 'Bottom', 'Left']) side[s] = num(cs[`padding${s}`]) + num(cs[`border${s}Width`]);
+  const borderBox = cs.boxSizing === 'border-box';
+  const w = num(width) - (borderBox ? side.Left + side.Right : 0), h = num(height) - (borderBox ? side.Top + side.Bottom : 0);
+  const nw = img.naturalWidth, nh = img.naturalHeight;
+  if (!(w > 0 && h > 0)) return;
+  let k = fit === 'cover' ? Math.max(w / nw, h / nh) : fit === 'none' ? 1 : Math.min(w / nw, h / nh);
+  if (fit === 'scale-down') k = Math.min(1, k);
+  const at = placed(position, w, h, nw * k, nh * k);
+  if (!at) return;
+  const { canvas, g } = sheet(doc, w, h, scale);
+  roundOff(g, cs, w, h, w + side.Left + side.Right, h + side.Top + side.Bottom, side);
+  try { g.drawImage(img, at[0], at[1], nw * k, nh * k); } catch (e) { return; }
+  const url = await printed(view, canvas);
+  if (!url) return;
+  const set = (name, value) => img.style.setProperty(name, value, 'important');
+  set('width', width); set('height', height); set('min-width', '0'); set('max-width', 'none'); set('min-height', '0'); set('max-height', 'none');
+  set('flex', '0 0 auto'); set('object-fit', 'fill');
+  img.src = url;                                              // спершу src: знятий раніше srcset змусив би клон брати стару адресу
+  img.removeAttribute('srcset'); img.removeAttribute('sizes');
+  const parent = img.parentElement;
+  if (parent && parent.tagName === 'PICTURE') for (const s of [...parent.children]) if (s.tagName === 'SOURCE') s.remove();
+  try { await img.decode(); } catch (e) { /* html2canvas вантажить адресу сам */ }
+}
+
+/** Один ремонт клона перед тим, як html2canvas його читає: `onclone` чекає саме цю функцію. `root` — клон цілі. */
+export async function repairClone(doc, root, { scale = 1, wait = REPAIR_MS } = {}) {
+  if (!doc.defaultView || !root) return;
+  const until = Date.now() + wait;
+  const nodes = [root, ...root.getElementsByTagName('*')];
+  await Promise.all(nodes.map((el) => (el.tagName === 'IMG' ? repairFit(el, doc, scale, until) : null))
+    .map((job) => Promise.resolve(job).catch(() => { /* не вдалося — картинка лишається, як її малює бібліотека */ })));
+}

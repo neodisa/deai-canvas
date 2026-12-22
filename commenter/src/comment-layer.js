@@ -20,7 +20,7 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 import { aimCursorCss } from './aim-cursor.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
-import { realBackground, shippedLib, libSources, freezeEndless, FLASH_ID } from './shot-page.js';
+import { realBackground, shippedLib, libSources, freezeEndless, repairClone, FLASH_ID } from './shot-page.js';
 import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
 
 (function (global) {
@@ -1640,6 +1640,7 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
           // переписати в rgba — html2canvas їх не розбирає.
           try { still.apply(doc); } catch (e) { /* збій заморозки не губить знімок, що вдався б і так */ }
           try { normalizeClone(doc, el, canvasColorConverter(document)); } catch (e) { /* те саме для нормалізації */ }
+          return repairClone(doc, el, { scale: base.scale }).catch(() => { /* без ремонту знімок такий, як був */ });
         };
         let canvas, still = { apply() {}, undo() {} };
         try {
