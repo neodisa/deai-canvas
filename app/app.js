@@ -93,6 +93,8 @@ import { contextItem } from './pick-snapshot.js';
 import { CORE_KEYS, actionItems, createBridgeHost, islandModTools, modKeyMap, modToolKey, paletteModTools } from './module-host.js';
 import { KIT_VARS } from './module-kit/kit-vars.js';
 import { connMenuHTML, connPageHTML, drawerHTML, modName, roleTitle, toolMenuHTML } from './connections-view.js';
+import { createContext } from './context-settings.js';
+import { placeEl } from './ds-place.js';
 import { toolCards } from './modules-grid.js';
 import { cardModel } from './modules-grid.js';
 import { catalogGroups, ownPrompt } from './catalog-model.js';
@@ -425,6 +427,16 @@ const agentsSt = { spaceId: null, data: null, busy: false, seq: 0 };
 const agmRt = { data: null, failed: false, seq: 0 };
 /* «Хуки» і «Скіли» простору в «Режимі агента» (A5): відповідь `GET /api/agent/behaviour`, пошук, прапорець запису й ручки сегмента. Оголошено ТУТ: `paintHome` читає його з першого виклику. */
 const agb = { space: null, data: null, failed: false, seq: 0, epoch: 0, q: '', busy: false, want: null, segs: [] };
+/* «Контекст» простору (D1): стан і запити — у `context-settings.js`; сховище недоступне — незбережене живе лише в полі. */
+const ctxSt = createContext({
+  api: (url) => api(url), post: (url, body) => post(url, body),
+  root: () => homeNode(), spaceId: () => connState.spaceId, shown: () => connOpen() && connSec === 'ctx',
+  paint: () => { if (connOpen()) paintHome(); }, keep: (redo) => keepFocus(homeNode(), redo),
+  focus: (selector) => homeNode()?.querySelector(selector)?.focus({ preventScroll: true }),
+  place: (menu, anchor) => placeEl(menu, anchor, { side: 'above' }),
+  openSec: (sec) => { setConnSec(sec); paintHome(); if (sec === 'agents') loadAgents(); },
+  storage: { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) },
+});
 let agmUiStale = false;
 const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } return true; } return false; };
 /* Запити агентів, що чекають дизайнера (всі задачі всіх просторів): `agmAsksTotal` — число для бейджа Dock (його єдиний письменник — `paintBadge`), `agmAskSeen` — запити, про які вже був тост,
@@ -6692,6 +6704,7 @@ function keepFocus(root, redo) {
   const key = root.contains(a) && a !== root ? focusKey(a) : null;
   const nth = key ? [...root.querySelectorAll(key)].indexOf(a) : -1;
   const caret = key === '#th-q' || key === '#agb-q' ? [a.selectionStart, a.selectionEnd] : null;
+  const ctxCaret = key?.startsWith('#ctx-') ? [a.selectionStart, a.selectionEnd] : null;   // поля «Контексту»
   /* Зняття сфокусованого поля назви при `innerHTML` теж дає `focusout` — це перемальовка, а не втрата фокуса людиною. */
   homeRepainting = true;
   try { redo(); } finally { homeRepainting = false; }
@@ -6707,7 +6720,8 @@ function keepFocus(root, redo) {
     return;
   }
   n.focus({ preventScroll: true });
-  if (caret) { try { n.setSelectionRange(caret[0], caret[1]); } catch (e) {} }
+  const at = caret ?? ctxCaret;
+  if (at) { try { n.setSelectionRange(at[0], at[1]); } catch (e) {} }
 }
 
 /** Жива форма «Нова задача» — у свій слот після перемальовки сітки: поля й набране переживають `innerHTML` сітки.
@@ -6738,16 +6752,19 @@ function paintHome() {
      простору — це «нема де», а не «нічого не знайдено». */
   keepFocus(el, () => {
     const held = heldInNewForm();
+    const putCtx = ctxSt.hold();   // поле «Інструкцій» і його стан — ті самі вузли й після перемальовки
     if (needsWelcome(spacesResp)) ensureSetup();
     el.innerHTML = needsWelcome(spacesResp) ? welcomeHTML(welcomeView())
       : homePage === 'conn' ? connPageHTML(connView()) : homeHTML(homeView(), homeData);
     mountNewForm(held);
+    putCtx();
   });
   el.scrollTop = top;
   restoreRen(ren);
   restoreSpName(spn);
   refocusMore(menuFor);
   agbAttach();
+  ctxSt.attach();
 }
 /** Лише чіпи й сітка — поле пошуку лишається тим самим вузлом. */
 function paintHomeLower() {
@@ -7454,6 +7471,8 @@ function wireHome(el) {
       /* Дія модуля з меню картки: ціль — ЦЯ задача, ітерації нема. */
       case 'modact': runModuleAction(v, 'task', b.dataset.id, null); break;
       case 'conn': setConnSec('mods'); enterConnections(); break;
+      /* Кнопки розділу «Контекст» (`context-view.js`). */
+      case 'ctx': ctxSt.act(v, b.dataset.id); break;
       /* Розділ «Налаштувань» (ліва навігація): перемальовка без перезапиту модулів. */
       case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'agent') { agmRtLoad(true); agbLoad(); } if (connSec === 'upd') pollUpdate(); } break;
       case 'ag': agentsAction(v, b); break;
@@ -7487,10 +7506,12 @@ function wireHome(el) {
   el.addEventListener('focusout', (ev) => {
     if (ev.target.id === 'th-ren' && homeEdit.ren && !homeRepainting) setTimeout(() => commitRenameCard(true));
     if (ev.target.id === 'set-sp-name' && !homeRepainting) commitSpaceName(ev.target);
+    if (ev.target.id === 'ctx-notes' && !homeRepainting) ctxSt.flush();
   });
   /* «Простір»: Enter у назві зберігає; стрілки в радіогрупі кольору ходять по колу й одразу вибирають (як у діалозі). */
   el.addEventListener('keydown', (ev) => {
     if (homePage !== 'conn') return;
+    if (ctxSt.key(ev)) { ev.preventDefault(); ev.stopPropagation(); return; }
     if (ev.target.id === 'set-sp-name' && ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); commitSpaceName(ev.target); return; }
     /* Мова — радіогрупа з двох: будь-яка стрілка переходить на іншу й одразу вибирає (як кольори нижче). */
     if (ev.target.closest?.('.seg[role="radiogroup"]') && ev.key.startsWith('Arrow')) {
@@ -7519,6 +7540,7 @@ function wireHome(el) {
   el.addEventListener('input', (ev) => {
     if (homePage === 'wiz') { wiz.input(ev); return; }
     if (ev.target.id === 'agb-q') { agbSearch(ev.target.value, ev.isComposing); return; }
+    if (homePage === 'conn' && ctxSt.input(ev.target)) return;
     if (ev.target.id !== 'th-q' || ev.isComposing) return;
     homeUi.q = ev.target.value;
     paintHomeLower();
@@ -7565,6 +7587,7 @@ const connSpace = () => (connState.spaceId == null
   ? currentSpace(spacesResp)
   : (Array.isArray(spacesResp?.spaces) ? spacesResp.spaces : []).find((x) => x.id === connState.spaceId) ?? null);
 const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFailed: agmRt.failed, behaviour: agbView(),
+  context: ctxSt.view().space === connState.spaceId ? ctxSt.view() : undefined,
   general: { lang: getLang(), canInstall: pwa.canInstall(), standalone: pwa.isStandalone() }, update: updateInfo, updChecking: updateChecking });
 
 /* Перемальовка «Налаштувань», коли подія прийшла ззовні розділу (стан оновлення, подія встановлення): лише коли відкрито саме він. */
@@ -7649,6 +7672,7 @@ async function loadConn({ spaces = true } = {}) {
     paintHome();
   }
   loadAgents();
+  ctxSt.load();   // «Контекст»: читається на кожен вхід і повернення у вікно — крапка в навігації й чужі зміни
   /* «Режим агента»: середовище перечитується свіжо (запуск `claude`) лише коли показано саме цей розділ: вхід із памʼятним розділом тут, перемикання на нього — у `csec`; інші виклики `loadConn` (повтор, перевірка модуля, інший простір) `claude` не запускають. */
   if (connSec === 'agent') agmRtLoad(true);
   agbLoad();   // «Хуки» і «Скіли» цього простору: читає, лише коли показано розділ «Режим агента» (перевірка всередині), і щоразу, коли змінився простір

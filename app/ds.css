@@ -135,7 +135,8 @@
 .ds-menu__search{flex:none;margin:var(--ds-g-2) var(--ds-g-2) var(--ds-g-3)}
 .ds-menu__list{flex:1;min-height:0;overflow:auto}
 .ds-menu--search .ds-menu__item{align-items:flex-start;padding-top:var(--ds-g-3);padding-bottom:var(--ds-g-3)}
-.ds-menu--search .ds-menu__label{padding:0}
+.ds-menu--search .ds-menu__label{padding:0;overflow-wrap:anywhere}
+.ds-menu--search .ds-menu__head{overflow-wrap:anywhere}
 .ds-menu--search .ds-menu__why{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds-menu__item[data-active]{background:var(--ds-hover)}
 .ds-menu__item[aria-selected="false"] .ds-menu__check{visibility:hidden}
