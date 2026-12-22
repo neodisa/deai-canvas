@@ -3752,8 +3752,16 @@ function agmMountHost() {
   if (!agm || !agm.hostWanted()) return false;
   if (agentHost.firstElementChild) { agmPlaceComposer(); return false; }
   agentHost.innerHTML = '<div class="agc-chat" data-agm="chat"></div>';
+  const chat = agentHost.firstElementChild;
+  new ResizeObserver(() => agmChatShown(chat)).observe(chat);
   agmPlaceComposer();
   return true;
+}
+/** Чат, намальований схованим (перезавантаження: потік малює історію раніше, ніж панель зʼявляється), отримавши висоту, стає в кінець — там і відкрита картка. */
+function agmChatShown(el) {
+  if (!el.dataset.unseen || !el.clientHeight) return;
+  delete el.dataset.unseen;
+  el.scrollTop = el.scrollHeight;
 }
 /** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку. */
 function agmPaintChat() {
@@ -3767,6 +3775,7 @@ function agmPaintChat() {
   el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
   restoreAsks(el, picked);
   if (near) el.scrollTop = el.scrollHeight;
+  if (near && !el.clientHeight) el.dataset.unseen = '1';   // панель чи вкладку сховано: прокручувати нікуди, це зробить поява (`agmChatShown`)
   agmRefocus(fk);
 }
 /** Композер: ПОЛЕ не перемальовується ніколи (B2a). Перша побудова на розмову пише розмітку цілком; далі кожен шматок — кнопки місця, чипи, примітка, смуга, черга — малюється окремо й лише коли змінився, а значення поля пишеться,
