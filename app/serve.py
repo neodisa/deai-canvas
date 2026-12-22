@@ -1220,18 +1220,22 @@ def _iter_dir(task, it):
     return os.path.join(task['dir'], 'iterations', it)
 
 
+#: Те, що парсер пропускає ПЕРЕД доктайпом: пробіли (лише його пʼять), коментарі й «несправжні коментарі» (`<?…>`, `<!…>` не доктайп, `</` не перед літерою).
+_BEFORE_DOCTYPE = re.compile(r'[\t\n\f\r ]+|<!--(?:-?>|.*?--!?>)|<\?[^>]*>|<!(?!--|doctype)[^>]*>|</(?![a-z])[^>]*>', re.I | re.S)
+_DOCTYPE = re.compile(r'<!doctype[^>]*>', re.I)
+
+
 def _with_shot_guard(html):
-    """`app/shot-guard.js` тегом на початку `<head>` прихованого кадру знімка (C2), а коли скрипт стоїть раніше за нього чи `<head>` нема —
-    на самому початку, одразу після доктайпу: так він теж раніше за будь-який скрипт. Теги в коментарях не рахуються: охоронець усередині
-    коментаря не виконався б, і скрипти прихованого кадру писали б у справжні сховища."""
-    seen = re.sub(r'<!--.*?(?:-->|\Z)', lambda m: ' ' * len(m.group()), html, flags=re.S)                    # та сама довжина: позиції — як у `html`
-    head = re.search(r'<head(?=[\s/>])[^>]*>', seen, re.I)
-    script = re.search(r'<script(?=[\s/>])', seen, re.I)
-    if head and (not script or head.end() <= script.start()):
-        at = head.end()
-    else:
-        doctype = re.search(r'<!doctype[^>]*>', seen, re.I)
-        at = doctype.end() if doctype else 0
+    """`app/shot-guard.js` тегом прихованого кадру знімка (C2): одразу після доктайпу на початку документа, а без нього — на самому початку (після BOM).
+    Парсер сам відкриє `<html>` і `<head>`, тож скрипт стоїть раніше за все на сторінці, і шукати теги не треба.
+    Межа: атрибути власного `<head …>` сторінки в цьому кадрі губляться (однаково в обох завантаженнях, тож хибної різниці не буде)."""
+    at = 1 if html.startswith('\ufeff') else 0
+    pos = at
+    while m := _BEFORE_DOCTYPE.match(html, pos):              # по одному: без повернень назад на сторінці з багатьма коментарями
+        pos = m.end()
+    doctype = _DOCTYPE.match(html, pos)
+    if doctype:
+        at = doctype.end()
     with open(os.path.join(APP_DIR, 'shot-guard.js'), encoding='utf-8') as f:
         return f'{html[:at]}<script>{f.read()}</script>{html[at:]}'
 

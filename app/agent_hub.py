@@ -362,13 +362,18 @@ class Hub:
                 raise HubError('busy')                                 # хід призначено чи чекає в черзі: видалення зараз лишило б слот зайнятим чи запустило б процес мертвого чату
             e.deleting = True
         try:
-            self.store(self._task_dir(space, task)).forget_chat(chat_id)   # тексти й елементи її ходів не лишаються у файлі пачки; спершу вони, бо збій тут лишає розмову цілою
+            task_dir = self._task_dir(space, task)                     # один раз: тека, що зникне далі, не лишає розмову ні живою, ні видаленою
+            try:
+                turns = {ev.get('id') for ev in self.journal.replay(chat_id) if ev.get('type') == 'turn'}      # до видалення журналу: лише він знає ходи розмови
+            except ValueError:                                         # журнал обірвано посеред літери: картинки приберуться за обмеженнями
+                turns = set()
+            self.store(task_dir).forget_chat(chat_id)                  # тексти й елементи її ходів не лишаються у файлі пачки; спершу вони, бо збій тут лишає розмову цілою
         except Exception:
             e.deleting = False
             raise
         self._close(chat, 'deleted')
         self._stop_worker(e)                                           # черга подій дорозібрана ДО видалення журналу: інакше він з'явиться знову
-        agent_pictures.drop(self._task_dir(space, task), {ev.get('id') for ev in self.journal.replay(chat_id) if ev.get('type') == 'turn'})   # до журналу: лише він знає ходи розмови
+        agent_pictures.drop(task_dir, turns)
         self.index.delete(chat_id)
         self.journal.delete(chat_id)                                   # журнал і журнал stderr процесу — наші; транскрипт `claude` не наш і лишається
         for name in (f'agent-{chat_id}.log', f'agent-{chat_id}.log.1'):

@@ -249,20 +249,21 @@ class AgentHttp(Http):
         self.assertEqual(r.status, 200)
         self.assertIn('comment-layer', layered)
         self.assertNotIn('__dcChanged', layered)
-        for page, before in (('<html><head lang="x"><script>p()</script></head><body><header></header></body></html>', '<script>p()'),
-                             ('<script>p()</script><head></head><header></header>', '<script>p()'),
-                             ('<html><body><header></header><script src="a.js"></script></body></html>', '<script src="a.js">')):
-            out = serve._with_shot_guard(page)
-            self.assertLess(out.index('__dcChanged'), out.index(before), page)
-            self.assertIn('<header></header>', out, 'у `<header>` охоронець не стає')
-        for page in ('<!DOCTYPE html><!-- <head> --><html><head></head><body><script>p()</script></body></html>',      # теги в коментарі — не теги:
-                     '<!DOCTYPE html><!-- <!doctype x> <script> --><html><body><script>p()</script></body></html>'):        # охоронець там не виконався б
-            out = serve._with_shot_guard(page)
-            at = out.index('<script>/* Охоронець')
-            self.assertLess(at, out.index('p()'), page)
-            self.assertEqual(out[:at].count('<!--'), out[:at].count('-->'), 'охоронець не всередині коментаря: ' + page)
-        bare = serve._with_shot_guard('<!DOCTYPE html><header></header>')                  # без `<head>` і скриптів: після доктайпу
-        self.assertTrue(bare.startswith('<!DOCTYPE html><script>') and bare.endswith('<header></header>'))
+        # Охоронець — одразу після доктайпу НА ПОЧАТКУ документа (чи на самому початку): тегів не шукаємо, тож ні коментар, ні атрибут, ні рядок скрипта його не зіб'ють.
+        for lead, rest in (('<!DOCTYPE html>', '<html><head lang="x"><script>p()</script></head><body><header></header></body></html>'),
+                           ('<!doctype html>', '<!-- <head> --><html><head></head><body><script>p()</script></body></html>'),
+                           ('\ufeff\n <!-- <!doctype x> <script> --> <!DOCTYPE html>', '<html><body></body></html>'),
+                           ('<?xml version="1.0"?>\n<!x></ y></><!--><!---><!-- a --!><!DOCTYPE html>', '<html></html>'),
+                           ('<!DOCTYPE html>', '<html lang="uk" class="dark"><body data-t="<head>"><script>var s = "<head><!-- <script>"</script></body></html>'),
+                           ('', '<html><body><header></header><script src="a.js"></script></body></html>'),
+                           ('', '<!-- <!doctype html> --><p>p</p>'),
+                           ('\ufeff', '<html></html>'),
+                           ('', '\xa0<!DOCTYPE html><p></p>'),                      # NBSP — для парсера вже текст, доктайп після нього не діє
+                           ('', '<p></p><!DOCTYPE html>'),
+                           ('', '</p><!DOCTYPE html>')):                             # справжній тег-закриття: доктайп після нього теж не діє
+            out = serve._with_shot_guard(lead + rest)
+            self.assertTrue(out.startswith(lead + '<script>/* Охоронець'), repr(out[:120]))
+            self.assertTrue(out.endswith('</script>' + rest), repr(rest))
         os.makedirs(os.path.join(self.a_dir, '.dc-local-shots'), exist_ok=True)      # картинка картки читається з теки ЗАДАЧІ з адреси
         with open(os.path.join(self.a_dir, '.dc-local-shots', 'chg-t-000000000001-b.jpg'), 'wb') as f:
             f.write(b'\xff\xd8\xff')

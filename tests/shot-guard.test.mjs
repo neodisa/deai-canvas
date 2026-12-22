@@ -138,11 +138,15 @@ test("на час знімка спостереження вимкнене, а �
   assert.equal(observed.length, 2);
 });
 
-test("сховище не підмінилось — кадр не позначений, тож канвас його не візьме", () => {
+test("сховище не підмінилось — сторінка зупинена й порожня, кадр не позначений: жоден її скрипт не пише в справжні сховища", () => {
   const { Storage, real } = world();
   const w = Object.defineProperty({ Storage, Date, ...documents() }, "localStorage", { value: real(), configurable: false });
+  const done = [];
+  w.stop = () => done.push("stop");
+  w.document.documentElement = { replaceChildren: (...kids) => done.push(`empty:${kids.length}`) };
   new Function("window", SRC)(w);
   assert.equal(w.__dcChanged, undefined);
+  assert.deepEqual(done, ["stop", "empty:0"]);
 });
 
 test("cookie: те, що було, читається; записи й вилучення лишаються в копії, справжня банка не чує нічого", () => {

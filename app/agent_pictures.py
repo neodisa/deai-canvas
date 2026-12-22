@@ -8,6 +8,7 @@ import binascii
 import os
 import re
 import tempfile
+import time
 
 FOLDER = '.dc-local-shots'
 TURN_RE = re.compile(r't-[0-9a-f]{12}')
@@ -16,6 +17,7 @@ TURNS_KEPT = 20
 BYTES_KEPT = 50 * 1024 * 1024
 FILE_MAX = 2 * 1024 * 1024
 HEAD = 'data:image/jpeg;base64,'
+STALE_TMP_S = 3600
 
 
 def decode(data_url):
@@ -98,8 +100,25 @@ def _remove(task_dir, names):
             pass
 
 
+def _sweep_tmp(task_dir):
+    """Уламки запису, що не дійшов до `os.replace` (канвас упав): старші за годину — вже нічиї."""
+    d = folder(task_dir)
+    try:
+        names = os.listdir(d) if d else []
+    except OSError:
+        return
+    for name in names:
+        if name.startswith('chg.') and name.endswith('.tmp'):
+            try:
+                if time.time() - os.lstat(os.path.join(d, name)).st_mtime > STALE_TMP_S:
+                    os.remove(os.path.join(d, name))
+            except OSError:
+                pass
+
+
 def prune(task_dir, keep=TURNS_KEPT, cap=BYTES_KEPT):
     """Лишити картинки найновіших `keep` ходів і не більше `cap` байт: хід іде цілим, найстаріший першим."""
+    _sweep_tmp(task_dir)
     turns = {}
     for name, turn, size, at in _ours(task_dir):
         row = turns.setdefault(turn, {'at': 0.0, 'size': 0, 'names': []})

@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -67,6 +68,17 @@ class FilesTest(unittest.TestCase):
             self.put(turn, 1000 + turn, side='a0')
         agent_pictures.prune(self.d, keep=2)
         self.assertEqual(self.left(), ['c-1.jpg'] + [f'chg-t-{n:012x}-{s}.jpg' for n in (2, 3) for s in ('a0', 'b')])
+
+    def test_leftovers_of_a_broken_write_go_after_an_hour(self):
+        d = os.path.join(self.d, '.dc-local-shots')
+        os.makedirs(d)
+        now = time.time()
+        for name, age in (('chg.old.tmp', 3700), ('chg.new.tmp', 60), ('other.tmp', 3700), ('chg.old.jpg', 3700)):
+            with open(os.path.join(d, name), 'wb') as f:
+                f.write(b'x')
+            os.utime(os.path.join(d, name), (now - age, now - age))
+        agent_pictures.prune(self.d)
+        self.assertEqual(self.left(), ['chg.new.tmp', 'chg.old.jpg', 'other.tmp'])
 
     def test_the_byte_cap_counts_both_pictures_of_a_turn(self):
         for turn in (1, 2, 3):
@@ -162,6 +174,28 @@ class HubTest(Base):
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
         hub.delete_chat('s', 't', cid)
         self.assertEqual(self.files(), [])
+
+    def deletable(self):
+        hub, cid, tid = self.turn()
+        hub.picture('s', 't', cid, tid, 'before', url())
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        return hub, cid
+
+    def test_a_folder_that_vanishes_during_a_deletion_still_lets_the_chat_go(self):
+        hub, cid = self.deletable()
+        real, asked = self.host.task_dir, []
+        self.host.task_dir = lambda space, task: None if asked else asked.append(1) or real(space, task)      # тека є лише на перше питання
+        hub.delete_chat('s', 't', cid)
+        self.host.task_dir = real
+        self.assertIsNone(hub.index.get(cid))
+        self.assertEqual(self.files(), [])
+
+    def test_a_journal_torn_inside_a_letter_does_not_keep_the_chat_from_being_deleted(self):
+        hub, cid = self.deletable()
+        with open(hub.journal.path(cid), 'ab') as f:
+            f.write('{"type":"text","text":"ї'.encode('utf-8')[:-1])
+        hub.delete_chat('s', 't', cid)
+        self.assertIsNone(hub.index.get(cid))
 
     def test_the_stamps_of_a_turn_are_read_from_the_journal_of_its_conversation(self):
         hub, cid, tid = self.turn()

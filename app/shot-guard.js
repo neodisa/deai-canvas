@@ -92,7 +92,12 @@
       return { name: String(n), onmessage: null, onmessageerror: null, postMessage: nothing, close: nothing, addEventListener: nothing, removeEventListener: nothing,
         dispatchEvent: function () { return false; } };
     };
-  } catch (e) { return; }                                  // сховище чи cookie не підмінились: без `__dcChanged` канвас цей кадр не візьме
+  } catch (e) {
+    /* Сховище чи cookie не підмінились: жоден скрипт сторінки не сміє дійти до справжніх. Завантаження спинене, документ порожній, а без
+     * `__dcChanged` канвас цей кадр не візьме. */
+    try { w.stop(); w.document.documentElement.replaceChildren(); } catch (e2) { /* вікна без цього нема; кадр однаково не візьмуть */ }
+    return;
+  }
 
   var pair = (w.frameElement && w.frameElement.dataset) || {};
   if (pair.seed) {
