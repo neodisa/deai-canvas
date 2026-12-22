@@ -916,6 +916,31 @@ class SpaceContext(unittest.TestCase):
         self.assertTrue(self.now(note) and '(CLAUDE.md)' in note, note[:120])
         self.assertEqual(len(h.argvs()), 1)
 
+    def test_a_fresh_process_that_had_no_init_is_sent_no_detail_note(self):
+        box = [self.detailed('/w/a')]
+        first = self.make(box)
+        self.turn(first)
+        stale = {k: '0' * 16 for k in first.spec.items}
+        spec = ar.ChatSpec(chat_id='a-00000000000e', space='s1', task='t1', task_dir='', ctx=first.spec.ctx, items=stale)
+        h = self.make(box, spec=spec)
+        self.turn(h)
+        self.assertEqual((self.said(h), h.spec.items), (['go'], first.spec.items))
+
+    def test_a_note_about_a_change_or_a_removal_records_what_it_told(self):
+        box = [self.detailed('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.detailed('/w/a', '/w/b', md='CLAUDE.md')
+        self.turn(h, 'two')
+        self.assertTrue(self.said(h)[0].startswith(ar.context_launch.NOTE_CHANGED))
+        self.assertEqual(h.spec.items, ar.context_launch.merge(h.chat._ctx['items'], None)[0])
+        self.assertEqual(len(h.spec.items), 2)
+        self.turn(h, 'three')
+        self.assertEqual(self.said(h), ['three'])
+        box[0] = None
+        self.turn(h, 'four')
+        self.assertEqual((self.said(h)[0], h.spec.items), (ar.context_launch.NOTE_GONE, {}))
+
     def test_a_detail_that_leaves_nothing_to_name_is_said_without_calling_it_removed(self):
         skill = {'name': 'r', 'from': 'user', 'found': True, 'file': '/u/r/SKILL.md'}
         only = lambda row: {'snap': {'folders': [], 'skills': [row], 'pipeline': None}, 'folders': [], 'answered': [], 'held': [], 'allow': [], 'deny': []}
