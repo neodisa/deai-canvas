@@ -34,3 +34,4 @@ bin/deai-permission-mcp.py — the stdio permission bridge that `claude` itself 
 /api/space-context — the «Контекст» section of Settings (project folders and skills of a space); an agent gets the result at session start and through the guide
 /api/space-instructions — the «Інструкції» field of that section: the designer's own part of the space AGENTS.md, which every agent reads there
 /api/space-skills — the list behind «Додати скіл» in that section
+/api/space-find — «Знайти контекст» of that section: offers for the person to tick; nothing an agent asks for

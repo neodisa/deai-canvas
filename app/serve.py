@@ -49,6 +49,7 @@ import agents_md  # AGENTS.md простору (етап Е, 0.31.0): блок �
 import agent_guide  # живий гайд агента й автооновлення блоків AGENTS.md (23.11.2026)
 import space_context  # «Контекст» простору (D1): дані, шляхи тек, ліміт часу
 import context_scan  # що лежить на диску за контекстом: скіли, CLAUDE.md, оцінка токенів
+import context_find  # «Знайти контекст» (D3): пропозиції з тек, з якими людина працювала
 import context_block  # блок контексту, з яким стартує сесія агента
 import context_launch  # контекст для агента «Тут» і відмітка про передачу «Зовні»
 import context_settings  # теки проєктів у `.claude/settings.local.json` простору (лише наші елементи)
@@ -6601,6 +6602,16 @@ def _context_room(entry):
         return context_block.BLOCK_MAX
 
 
+def _find_env(entry):
+    """Оточення пошуку: теки задач УСІХ просторів і теки інших просторів — не проєкти, їх не пропонуємо."""
+    env = space_context.env_for(entry)
+    taken = list(env.tasks)
+    for other in spaces.read_registry()['spaces']:
+        if other.get('id') != entry.get('id'):
+            taken += [other.get('path') or '', *space_context.env_for(other).tasks]
+    return env._replace(tasks=tuple(taken))
+
+
 def context_payload(entry, port, snap=None, states=None):
     """Відповідь `GET|POST /api/space-context`: збережене, знайдене на диску, оцінка й стан файла налаштувань. Абсолютні шляхи —
     лише в цій відповіді своїй сторінці."""
@@ -7318,7 +7329,7 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
                         '/api/module-trust', '/api/module-untrust', '/api/agents-md', '/api/agent-guide', '/api/agent-state',
-                        '/api/agent-show', '/api/demo-task', '/api/space-context', '/api/space-skills',
+                        '/api/agent-show', '/api/demo-task', '/api/space-context', '/api/space-skills', '/api/space-find',
                         '/api/space-instructions')
 
     #: Маршрути МАШИНИ (оновлення, відгук): потрібні саме тоді, коли щось зламано (порожня машина, битий реєстр, нечитабельний
@@ -7663,6 +7674,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path.split('?')[0] == '/api/agents-md':
             self._agents_md(parse_qs(urlparse(self.path).query).get('space', [None])[0], False)
+            return
+        if self.path.split('?')[0] == '/api/space-find':
+            self._space_find_get()
             return
         if self.path.split('?')[0] in ('/api/space-context', '/api/space-skills'):
             self._space_context_get()
@@ -10858,6 +10872,18 @@ class Handler(SimpleHTTPRequestHandler):
         late = [g for g in slow if g in ('user', 'plugins')]       # це не теки: розділ називає їх своїми словами
         self._send_json({'ok': True, 'groups': groups, 'slow': len(slow) - len(late), 'slowSkills': late}, no_store=True)
 
+    def _space_find_get(self):
+        """`GET /api/space-find?space=` → `context_find.find`: пропозиції для «Знайти контекст». Лише читання й лише на натискання;
+        чужа сторінка — 403. У відповіді й журналі нема нічого з `.claude.json`, крім самих шляхів тек."""
+        sp = self._context_reader()
+        if sp is None:
+            return
+        own = agents_md.own_view(sp['path'], version=updater.current_version(UPDATER_ROOT))
+        #: Прочитано не все (не читається, понад 64 КБ, не UTF-8) — заборони могли загубитись: пошук тоді нічого не відмічає.
+        text = None if own['readonly'] in ('unreadable', 'too-big', 'not-utf8') else own['text']
+        found = context_find.find(space_context.norm(sp.get('context')), _find_env(sp), text)
+        self._send_json({'ok': True, 'space': sp['id'], **found}, no_store=True)
+
     def _space_context_post(self, payload):
         """`POST /api/space-context {space, op, …}` — одна зміна (`space_context.apply`), потім файл налаштувань; відповідь — той самий
         `context_payload`. Шляхи перевіряються тут, ДО лока реєстру. Відмова — `{ok: false, code}` (400)."""
@@ -10879,9 +10905,24 @@ class Handler(SimpleHTTPRequestHandler):
                 if space_context.same_folder(canon, others, max(0.1, until - time.monotonic()), owner=sp['path']):
                     raise space_context.Refused('path-dup')
                 op = {'op': kind, 'path': canon} if old is None else {'op': kind, 'path': old, 'to': canon}
+            elif kind == 'add-many':
+                folders, skills = payload.get('folders'), payload.get('skills')
+                if not (isinstance(folders, list) and isinstance(skills, list) and all(isinstance(p, str) for p in folders)
+                        and all(isinstance(s, dict) for s in skills)):
+                    raise space_context.Refused('bad-op')
+                if len(folders) > space_context.FOLDERS_MAX:
+                    raise space_context.Refused('too-many', max=space_context.FOLDERS_MAX)
+                good, bad = context_find.check_many(folders, space_context.env_for(sp), max(0.1, until - time.monotonic()))
+                if bad:      # нічого не записано: сторінка позначає ці рядки, людина тисне ще раз
+                    self._send_json({'ok': False, 'code': 'add-refused', 'rows': bad}, no_store=True)
+                    return
+                op = {'op': kind, 'folders': good, 'skills': skills, 'pipeline': payload.get('pipeline')}
             spaces.change_context(sp['id'], op)
         except space_context.Refused as e:
-            self._space_error(400, e.code, e.code, **e.extra)
+            if e.code == 'add-refused':      # 200: рядки мусять доїхати цілими (тіло відмови сторінка обрізає)
+                self._send_json({'ok': False, 'code': e.code, 'rows': e.extra['rows'][:space_context.SKILLS_MAX]}, no_store=True)
+            else:
+                self._space_error(400, e.code, e.code, **e.extra)
             return
         except (spaces.InputError, spaces.SpacesError) as e:
             self._space_failed(e)
@@ -10895,6 +10936,8 @@ class Handler(SimpleHTTPRequestHandler):
         states = context_settings.read_states(probes, deadline)
         if kind in ('folder-add', 'folder-move') and states.get(canon) == 'timeout':
             states[canon] = 'ok'        # цей самий запит щойно її перевірив
+        if kind == 'add-many':          # і кожну з доданих разом
+            states.update({p: 'ok' for p in good if states.get(p) == 'timeout'})
         _context_apply(sp['id'], self.server.server_port, states=states)
         fresh = next(s for s in spaces.read_registry()['spaces'] if s['id'] == sp['id'])
         self._send_json(context_payload(fresh, self.server.server_port, snap, states), no_store=True)

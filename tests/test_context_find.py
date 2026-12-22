@@ -378,6 +378,70 @@ class Skills(Case):
         self.assertEqual(len(self.find()['skills']), cf.SKILLS_SHOWN)
 
 
+class Defaults(Case):
+    """Випадкові теки, скіли й інструкції: типові позначки, як є, мусять пройти `add-many`, і жодна не ширша за правила."""
+    FOLDERS = ('Work', 'Work/site', 'Work/site/ui', 'Work/web-kit', 'Work/docs', 'Documents', 'Desktop', 'code/a-repo', 'code/b-repo',
+               'code/a-repo/pkg', 'code/tools', 'code/old-site', 'code/new-site', 'code/x1', 'code/x2', 'code/x3')
+    SKILLS = ('dev-pipeline', 'two-pipeline', 'review-kit', 'deploy-kit', 'check', 'old-skill', 'a-kit', 'b-kit') + tuple(f's-{i}' for i in range(30))
+    PHRASES = ('Use {}.', 'Run `{}` first.', 'Do not use {}.', 'Ніколи не чіпай {}.', 'see /{}', '{}', 'Code lives in ~/{}/src.', 'Code: ~/{}')
+
+    def one(self, rnd):
+        folders = {}
+        for rel in rnd.sample(self.FOLDERS, rnd.randint(1, 14)):
+            own = rnd.sample(self.SKILLS, rnd.choice((0, 0, 1, 3, 9)))
+            mentioned = [rnd.choice(self.PHRASES[:6]).format(rnd.choice(self.SKILLS)) for _ in range(rnd.randint(0, 3))]
+            claude = '\n\n'.join(mentioned) + '\n' if (mentioned or rnd.random() < 0.8) else None
+            folders[self.project(rel, claude=claude, days=rnd.choice((None, 0, 1, 7, 8, 40)), skills=own)] = own
+        mine = rnd.sample(self.SKILLS, rnd.randint(0, 30))
+        self.mine(*mine)
+        said, forbidden = [], set()
+        for _ in range(rnd.randint(0, 12)):
+            phrase = rnd.choice(self.PHRASES)
+            thing = rnd.choice(self.FOLDERS) if '~/' in phrase else rnd.choice([*self.SKILLS, *(os.path.basename(f) for f in folders)])
+            said.append(phrase.format(thing))
+            if phrase.startswith(('Do not', 'Ніколи')):
+                forbidden.add(thing)
+        ctx = sc.norm(None)
+        if rnd.random() < 0.6:
+            held = [self.project(f'held/h{i}', claude=None) for i in range(rnd.randint(0, 9))]
+            have = [{'name': n, 'from': 'user'} for n in rnd.sample(self.SKILLS, rnd.choice((0, 3, 15, 19, 20)))]
+            ctx = sc.norm({'folders': held, 'skills': have})
+        return folders, ctx, '\n\n'.join(said), forbidden
+
+    def check(self, rnd):
+        folders, ctx, text, forbidden = self.one(rnd)
+        got = cf.find(ctx, self.where, text, timeout=60)
+        ticked_f = [f['path'] for f in got['folders'] if f['tick']]
+        ticked_s = [{'name': s['name'], 'from': s['from']} for s in got['skills'] if s['tick']]
+        good, bad = cf.check_many(ticked_f, self.where, timeout=60)
+        self.assertEqual(bad, [])
+        new, _changed = sc.apply(ctx, {'op': 'add-many', 'folders': good, 'skills': ticked_s, 'pipeline': got['pipeline']})
+        for s in ticked_s:
+            self.assertIn(s, new['skills'])
+            if s['from'] != 'user':
+                self.assertIn(s['from'], new['folders'], 'скіл теки — лише з її позначкою')
+        self.assertEqual(len({s['name'] for s in ticked_s}), len(ticked_s), 'одна назва — одна позначка')
+        self.assertFalse({s['name'] for s in ticked_s} & {s['name'] for s in ctx['skills']})
+        listed = [*folders, *ctx['folders']]
+        for p in ticked_f:
+            self.assertFalse(any(o.startswith(p + os.sep) for o in listed), ('тека з іншим проєктом усередині', p))
+            self.assertNotIn(os.path.relpath(p, self.home), ('Documents', 'Desktop'))
+        if got['pipeline']:
+            self.assertIn(got['pipeline'], ticked_s)
+            self.assertIn(got['pipeline']['name'], text)
+            self.assertNotIn(got['pipeline']['name'], forbidden)
+        return len(ticked_f), len(ticked_s)
+
+    def test_the_default_ticks_always_add(self):
+        ticks = [0, 0]
+        for seed in range(40):
+            with self.subTest(seed=seed):
+                self.setUp()
+                f, s = self.check(random.Random(seed))
+                ticks = [ticks[0] + f, ticks[1] + s]
+        self.assertGreater(min(ticks), 40, 'генератор щось відмічає')
+
+
 class Text(Case):
     """Що саме в тексті забороняє, а що лише згадує."""
     def got(self, text, *names):

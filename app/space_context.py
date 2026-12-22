@@ -259,6 +259,7 @@ def _open_dir(path):
 
 
 def _check(path, env):
+    """`(канонічний шлях, None)` чи `(None, код)` для теки, яку хочуть додати. Читає диск: кликати під лімітом часу."""
     code = _open_dir(path)
     if code:
         return None, code
@@ -367,6 +368,25 @@ def apply(ctx, op):
             if len(out['skills']) >= SKILLS_MAX:
                 raise Refused('too-many', max=SKILLS_MAX)
             out['skills'].append(s)
+    elif kind == 'add-many':
+        # «Додати вибране» (D3): усе разом чи нічого. Те, що тим часом додало інше вікно, — не відмова.
+        out['folders'] += [p for p in dict.fromkeys(op['folders']) if p not in out['folders']]
+        if len(out['folders']) > FOLDERS_MAX:
+            raise Refused('too-many', max=FOLDERS_MAX)
+        bad = []
+        for v in op['skills']:
+            s = _skill(v)
+            if s is None or not valid_from(s['from'], out['folders']):
+                bad.append({'name': v.get('name'), 'from': v.get('from'), 'code': 'bad-skill'})
+            elif s not in out['skills']:
+                out['skills'].append(s)
+        if bad:                                  # кожен, що не пройшов, названий: сторінка знімає саме його
+            raise Refused('add-refused', rows=bad)
+        if len(out['skills']) > SKILLS_MAX:
+            raise Refused('too-many-skills', max=SKILLS_MAX)
+        pipe = _skill(op.get('pipeline'))
+        if out['pipeline'] is None:             # не відмічений скіл пайплайном не лишиться: `norm` його зніме
+            out['pipeline'] = pipe
     elif kind == 'skill-remove':
         s = {'name': op.get('name'), 'from': op.get('from')}
         out['skills'] = [x for x in out['skills'] if x != s]
