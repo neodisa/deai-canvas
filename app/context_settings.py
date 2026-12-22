@@ -53,6 +53,11 @@ def _has(record):
     return any(record.values())
 
 
+def _rules(record):
+    """Чи є в записі наші правила: лише з ними у файлі є абсолютні шляхи, яких `git add -A` не сміє забрати."""
+    return any(record.get(k) for k in KEYS)
+
+
 # ── текст JSON з межами значень ──────────────────────────────────────────────
 
 
@@ -201,7 +206,7 @@ def sync(space_dir, folders, record, save, *, connected, dry=False):
             if dry:                                    # лише стан для Налаштувань: нічого не пишемо
                 if data != raw and space_dir in _FAILED:
                     return _FAILED[space_dir]
-                if _has(record) and agent_clients.exposed(space_dir, REL):
+                if _rules(record) and agent_clients.exposed(space_dir, REL):
                     return 'exposed'
                 if not connected and any(record[k] for k in KEYS):
                     return 'left'
@@ -229,9 +234,8 @@ def sync(space_dir, folders, record, save, *, connected, dry=False):
             _FAILED.pop(space_dir, None)                       # файл такий, як має бути
             if not any(norm_record(new)[k] for k in KEYS):
                 agent_clients.release(space_dir, REL)          # наших правил нема: прибрати свою позначку, коли нема й хуків
-            if _has(new) and agent_clients.exposed(space_dir, REL):
-                # абсолютні шляхи, і в наявному файлі дизайнера: `git add -A` не сміє їх забрати. Файл, який був і без нас, — з міткою
-                agent_clients._exclude(space_dir, REL, mark='file' not in norm_record(new)['made'])
+            if _rules(new) and agent_clients.exposed(space_dir, REL):
+                agent_clients._exclude(space_dir, REL)        # абсолютні шляхи, і в наявному файлі дизайнера: `git add -A` не сміє їх забрати
                 if agent_clients.exposed(space_dir, REL):
                     return 'exposed'
         except ValueError:

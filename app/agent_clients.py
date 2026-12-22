@@ -577,13 +577,13 @@ def _rewrite(p, text):
         raise
 
 
-#: Мітка над рядком exclude файла, який був і без нас: лише таку пару прибираємо, коли файл лишається.
+#: Мітка над кожним рядком exclude, який дописали ми: лише таку пару прибираємо, коли файл лишається.
 EXCLUDE_MARK = '# Deai: hidden while connected'
 
 
-def _exclude(space_dir, rel, mark=False):
-    """Локально сховати від git файл із нашими даними; раз. `mark` — файл був і без нас: над рядком стає наша мітка. Рядок, який
-    уже є, лишається як є: його міг написати дизайнер. Best-effort: збій тут не провалює «Підключити»."""
+def _exclude(space_dir, rel):
+    """Локально сховати від git файл із нашими даними; раз, із нашою міткою над рядком. Рядок, який уже є, лишається як є: його
+    міг написати дизайнер чи старша версія Deai. Best-effort: збій тут не провалює «Підключити»."""
     found = _exclude_file(space_dir)
     if found is None:
         return
@@ -599,7 +599,7 @@ def _exclude(space_dir, rel, mark=False):
         if line in [ln.strip() for ln in old.splitlines()]:
             return
         with open(p, 'a', encoding='utf-8', errors='surrogateescape', newline='') as fh:
-            fh.write(('' if not old or old.endswith('\n') else '\n') + (EXCLUDE_MARK + '\n' if mark else '') + line + '\n')
+            fh.write(('' if not old or old.endswith('\n') else '\n') + EXCLUDE_MARK + '\n' + line + '\n')
     except OSError:
         pass
 
@@ -907,7 +907,7 @@ def _connect_file(space_dir, f, rel, c):
     # Файл був і без нас, але тепер у ньому шлях установки Deai (домівка дизайнера): теж ховаємо, щоб `git add -A` його не забрав.
     ours = (c.deai, json.dumps(c.deai, ensure_ascii=False)[1:-1])
     if raw is None or any(x.encode('utf-8', 'surrogateescape') in data for x in ours):
-        _exclude(space_dir, rel, mark=raw is not None)
+        _exclude(space_dir, rel)
 
 
 def _disconnect_plan(space_dir, f, rel):

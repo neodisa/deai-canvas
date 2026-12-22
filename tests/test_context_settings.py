@@ -399,7 +399,8 @@ class Apply(Space):
     def hidden(self):
         """Рядки exclude про файл налаштувань разом із нашою міткою."""
         with open(os.path.join(self.space, '.git', 'info', 'exclude'), encoding='utf-8') as f:
-            return [ln for ln in f.read().splitlines() if ln == '/' + cs.REL or ln == agent_clients.EXCLUDE_MARK]
+            rows = f.read().splitlines()
+        return [ln for i, ln in enumerate(rows) if ln == '/' + cs.REL or (ln == agent_clients.EXCLUDE_MARK and rows[i + 1:i + 2] == ['/' + cs.REL])]
 
     def designers_settings_with_a_folder(self):
         subprocess.run(['git', '-C', self.space, 'init', '-q'], check=True, capture_output=True)
@@ -426,11 +427,20 @@ class Apply(Space):
         cs.apply('p', self.c)
         self.assertEqual(self.hidden(), [])
 
-    def test_the_file_we_made_is_hidden_without_a_mark(self):
+    def test_the_file_we_made_is_let_go_once_the_designer_keeps_something_in_it(self):
         subprocess.run(['git', '-C', self.space, 'init', '-q'], check=True, capture_output=True)
-        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
-        self.assertEqual(cs.sync(self.space, [self.repo], {}, lambda r: None, connected=True), 'ok')
-        self.assertEqual(self.hidden(), ['/' + cs.REL])
+        saved = []
+        self.assertEqual(cs.sync(self.space, [self.repo], {}, saved.append, connected=True), 'ok')
+        self.assertEqual(self.hidden(), [agent_clients.EXCLUDE_MARK, '/' + cs.REL])
+        doc = json.loads(self.get())
+        doc['env'] = {'A': '1'}
+        self.put(json.dumps(doc).encode())
+        self.assertEqual(cs.sync(self.space, [], saved[-1], saved.append, connected=True), 'ok')
+        self.assertEqual(json.loads(self.get()), {'env': {'A': '1'}})
+        self.assertEqual(self.hidden(), [])
+        self.assertEqual(cs.sync(self.space, [], saved[-1], saved.append, connected=True, dry=True), 'ok', 'наших шляхів у файлі нема: ховати нема чого')
+        self.assertEqual(cs.sync(self.space, [], saved[-1], saved.append, connected=True), 'ok')
+        self.assertEqual(self.hidden(), [])
 
     def second_repo(self):
         other = os.path.join(self.home, 'Work', 'other')

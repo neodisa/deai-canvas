@@ -707,7 +707,7 @@ class Exclude(Base):
         ac.connect(self.space, 'kiro', C)
         ac._exclude(self.space, '.kiro/settings/mcp.json')
         with open(path, encoding='utf-8') as fh:
-            self.assertEqual(fh.read(), '/mine\n/.kiro/settings/mcp.json\n')
+            self.assertEqual(fh.read(), '/mine\n' + ac.EXCLUDE_MARK + '\n/.kiro/settings/mcp.json\n')
 
     def test_a_broken_git_file_gets_no_exclude(self):
         self.put('.git', 'gitdir: /elsewhere\n')
@@ -874,6 +874,16 @@ class DesignersFile(Base):
         self.assertFalse(os.path.exists(self.p('.mcp.json')))
         self.assertEqual(self.rows(), [])
 
+    def test_a_file_we_made_and_the_designer_added_to_is_let_go_like_any_other(self):
+        os.remove(self.p('.mcp.json'))
+        ac.connect(self.space, 'claude', C)
+        doc = self.doc('.mcp.json')
+        doc['mcpServers']['figma'] = {}
+        self.put('.mcp.json', json.dumps(doc))
+        ac.disconnect(self.space, 'claude', C)
+        self.assertEqual(self.doc('.mcp.json'), {'mcpServers': {'figma': {}}})
+        self.assertEqual(self.rows(), [])
+
     def test_the_pair_goes_even_when_our_records_were_removed_by_hand(self):
         ac.connect(self.space, 'claude', C)
         self.put('.mcp.json', '{"mcpServers": {"figma": {}}}')
@@ -884,7 +894,7 @@ class DesignersFile(Base):
         rel = '.claude/settings.local.json'
         self.put(rel, '{"env": {}}')
         claude_hook.connect(self.space, PORT)
-        ac._exclude(self.space, rel, mark=True)
+        ac._exclude(self.space, rel)
         ac.release(self.space, rel)
         self.assertIn('/' + rel, self.rows(), 'наш хук ще там')
         claude_hook.disconnect(self.space, PORT)
