@@ -1019,6 +1019,52 @@ def set_agent_behaviour(sid, hooks=None, skills=None):
     return agent_behaviour_of(sid)
 
 
+def context_of(sid):
+    """«Контекст» простору (D1) із запису реєстру — особистий і машинний, поруч зі способом; нема запису, шар вимкнено, реєстр
+    нечитний чи значення зіпсоване — порожній."""
+    import space_context        # пізній імпорт: `space_context` сам імпортує `spaces`
+    if not layer_on():
+        return space_context.empty()
+    try:
+        sp = next((s for s in _read_registry()['spaces'] if s.get('id') == sid), None)
+    except SpacesError:
+        return space_context.empty()
+    return space_context.norm(sp.get('context') if sp else None)
+
+
+def change_context(sid, op):
+    """Одна зміна контексту (`space_context.apply`) під локом реєстру, поверх того, що там ЗАРАЗ: два вікна не затирають одне
+    одного. Шляхи в `op` уже перевірені (диск під локом не читається). Відмова — `space_context.Refused`; → новий контекст."""
+    import space_context
+    _require_layer()
+    with WRITE_LOCK:
+        reg = _read_registry()
+        try:
+            sp = _space(reg, sid)
+        except KeyError:
+            raise InputError('unknown-space')
+        out, changed = space_context.apply(space_context.norm(sp.get('context')), op)
+        if changed:
+            sp['context'] = out
+            _write_locked(reg)
+    return out
+
+
+def set_context_written(sid, record):
+    """Що з `.claude/settings.local.json` простору дописали МИ (`context_settings`): лише за цим записом потім і прибираємо."""
+    _require_layer()
+    with WRITE_LOCK:
+        reg = _read_registry()
+        sp = _space(reg, sid)
+        if sp.get('contextWritten') == (record or None):
+            return
+        if record:
+            sp['contextWritten'] = record
+        else:
+            sp.pop('contextWritten', None)
+        _write_locked(reg)
+
+
 def default_new_task_space():
     """Простір для `task-new` без `space`: перший запис із `legacy: true` (простір ЛІГА), інакше поточний."""
     if not layer_on():
