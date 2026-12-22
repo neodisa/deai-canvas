@@ -278,10 +278,11 @@ def describe(req, task_dir, silent=()):
     return card
 
 
-def _in_folder(real, dirs, answered):
+def _in_folder(real, dirs, answered, refusing):
     """Чи лежить справжній шлях в одній з тек `dirs`: спершу за текстом, потім диск — і лише тих тек, що відповіли, під лімітом
-    часу. Не відповіла — «не в теці проєкту»: виклик піде звичайним шляхом, до людини."""
-    if _hit(real, dirs):
+    часу. Не відповіла — «не в теці проєкту»: виклик піде звичайним шляхом, до людини. Регістр згортається лише заради відмови
+    (`refusing`); читання без картки бере точний текст, решту вирішує диск: на диску з регістром `Proj` і `proj` — різні теки."""
+    if _hit(real, dirs) if refusing else any(spaces._under(real, d) for d in dirs):
         return True
     for d in dirs:
         if d in answered:
@@ -318,7 +319,7 @@ def _context_call(req, task_dir, readonly, readable, answered):
     def project(target):
         real = _real_in_time(target)
         # Файл самої задачі — без жодного питання про теки проєктів: задача в контексті й так не буває.
-        return real is not None and not _within(real, task_dir) and _in_folder(real, dirs, answered)
+        return real is not None and not _within(real, task_dir) and _in_folder(real, dirs, answered, name in EDIT_TOOLS)
     if name in EDIT_TOOLS:
         return 'edit' if any([project(t) for t in targets]) else None
     return 'read' if all(project(t) for t in targets) else None

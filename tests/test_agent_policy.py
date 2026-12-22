@@ -53,6 +53,20 @@ class ContextFolders(unittest.TestCase):
             self.assertEqual(self.decide('Write', {'file_path': path})['route'], 'deny', path)
             self.assertEqual(self.decide('Read', {'file_path': path})['route'], 'auto', path)
 
+    def test_case_is_folded_for_a_refusal_and_never_to_let_a_read_through(self):
+        from unittest import mock
+        other = os.path.join(os.path.dirname(self.proj), 'PROJECT ONE', 'a')
+        with mock.patch.object(ap.space_context, 'inside', return_value=False):          # диск, що розрізняє регістр: це інша тека
+            self.assertEqual(self.decide('Read', {'file_path': other})['route'], 'card')
+            self.assertEqual(self.decide('Write', {'file_path': other})['route'], 'deny')
+
+    def test_the_disk_is_never_asked_about_a_folder_that_did_not_answer(self):
+        from unittest import mock
+        with mock.patch.object(ap.space_context, 'inside', return_value=True) as asked:
+            for name in ('Read', 'Edit'):
+                self.assertEqual(self.call(name, os.path.join(self.other, 'a'), answered=())['route'], 'card', name)
+        asked.assert_not_called()
+
     def test_an_edit_with_one_path_in_the_folder_is_refused(self):
         inp = {'file_path': os.path.join(self.task, 'a'), 'path': os.path.join(self.proj, 'b')}
         self.assertEqual(self.decide('Edit', inp)['route'], 'deny')
