@@ -69,8 +69,9 @@ class CanvasHost:
 
     def system_prompt(self, space, task):
         t = self.task(space, task) or {}
-        title = json.dumps(agent_batch.one(t.get('title') or task, 80), ensure_ascii=False)
-        tj = json.dumps(agent_batch.one(task, 64), ensure_ascii=False)
+        # назва й ключ — чужий текст (Jira, реєстр): згадки `@файл` у ньому `claude` долучив би, як і в повідомленні
+        title = agent_batch.quiet_mentions(json.dumps(agent_batch.one(t.get('title') or task, 80), ensure_ascii=False))
+        tj = agent_batch.quiet_mentions(json.dumps(agent_batch.one(task, 64), ensure_ascii=False))
         guide = ''
         try:
             g = self._guide(space)
