@@ -2,6 +2,7 @@
  * «Зовні», ліміт плану й меню «/» (B3a, задача 8) проти ПІДРОБНОГО `claude` (стенд `_agent-kit.mjs`). Один живий файл, тести ПОСЛІДОВНО (смуга портів — на кожен тест своя).
  *   1 «Зовні» без підключення: пілюля відкриває картку над острівцем — рядки агентів із «Підключити», фрази нема, поля нема; «У панель» ⇄ «В острівець» міняють місце, вузол картки один
  *   2 «Підключити» у картці: картка стає «Підключено», з'являється фраза; «Скопіювати» дає «Скопійовано» без діалогів браузера; жодного запиту на відправку
+ *   2б перше читання агентів (при завантаженні) відповідає ОСТАННІМ: рядок «Підключити» у відкритій картці лишається
  *   3 Esc закриває картку над острівцем (фокус на пілюлі); меню й поле композера «Тут» цим не зачеплені
  *   4 ширина секції при справжній правій панелі (СПЕРШУ картка, потім інспектор): у 1024 px секція не заходить під неї й не вужча за 320 px; у 760 px рівно 320 px і кожна кнопка секції видима (перекриття нижче ~930 px — відома ціна C15, відкрита точка 1)
  *   5 ліміт плану: після ходу з `allowed_warning` примітка композера (панель і острівець) каже вікно й час, без відсотка; з `rejected` — «вичерпано»; відправка не вимкнена
@@ -27,6 +28,7 @@ const VIEWS_PORT_BASE = 49700;
 const LIMIT_PORT_BASE = 49600;
 const SLASH_PORT_BASE = 49800;
 const CODEX_PORT_BASE = 49900;
+const LATE_PORT_BASE = 41100;
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
@@ -119,6 +121,33 @@ test("2а: «Підключити» Codex — картка стає «Підкл
   assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.");
   assert.equal(await page.locator(`${CARD_TOP} [data-th="ag"]`).count(), 0, "підключено — рядків нема");
   await page.waitForFunction(() => document.activeElement?.matches?.(".agc-own [data-prompt-copy]"), null, { timeout: 5000 });
+});
+
+test("2б: перше читання агентів спізнилося за другим — «Підключити» у відкритій картці не зникає", async (t) => {
+  let n = 0, late = false;
+  const slow = { newContext: async (o) => {   // затримка — на контексті до першого `goto`: сервер відповів «агентів нема» одразу, сторінка дістає це останнім
+    const ctx = await browser.newContext(o);
+    await ctx.route("**/api/agents-md?*", async (route) => {
+      n += 1;
+      const first = n === 1, response = await route.fetch();
+      if (first) await new Promise((r) => setTimeout(r, 4000));
+      await route.fulfill({ response }).catch(() => {});
+      if (first) late = true;
+    });
+    return ctx;
+  } };
+  const { page, server } = await bootKit(slow, t, LATE_PORT_BASE, "handshake", ["t1"], {});
+  mkdirSync(path.join(server.home, ".claude"), { recursive: true });
+  await chooseOutside(page);
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "island"));
+  await page.locator(COUNTER).click();
+  const row = `${CARD_TOP} [data-th="ag"][data-v="agent"][data-agent="claude"]`;
+  await page.waitForSelector(row, { timeout: 10000 });
+  assert.equal(late, false, "картку відкрито раніше, ніж прийшла перша відповідь");
+  for (let i = 0; i < 80 && !late; i += 1) await page.waitForTimeout(100);
+  assert.equal(late, true);
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator(row).count(), 1, "рядок лишився");
 });
 
 test("3: Esc закриває картку над острівцем; фокус — на пілюлі", async (t) => {

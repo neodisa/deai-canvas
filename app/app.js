@@ -1570,7 +1570,7 @@ function paintIsland() {
    показує те, що відбувається (спокій «Агент», «Чекає», «Редагує»), а не «Вимкнено»; справжній стан хука — у «Підключенні».
    Читання лишається до окремого прибирання. Читаємо раз на простір з `GET /api/agents-md` (той самий, що в розділі «AGENTS.md»),
    але не через `agentsSt`: той перемальовує сторінку «Підключення». */
-const hookSt = { sid: null, state: null, agents: null, retrySid: null, retryAt: 0 };
+const hookSt = { sid: null, state: null, agents: null, retrySid: null, retryAt: 0, ask: null };   // `ask` — перше читання, яке ще ніхто не випередив
 /* Стан картки «Зовні» оголошено тут, поруч із `hookSt`: `paintIslandAgent` може спрацювати раніше за блок картки нижче, а `let` до свого рядка недоступний (TDZ). Сам блок — нижче, «Зовні»: картка. */
 const outEl = document.createElement('div');
 outEl.className = 'agc-own-slot';
@@ -1582,19 +1582,23 @@ function ensureHookState() {
   if (!sid || hookSt.sid === sid) return;
   if (hookSt.retrySid === sid && Date.now() < hookSt.retryAt) return;
   hookSt.sid = sid; hookSt.state = null; hookSt.agents = null;
+  const ask = hookSt.ask = {};
   api(`/api/agents-md?space=${encodeURIComponent(sid)}`).then((r) => {
     if (hookSt.sid !== sid) return;
-    hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
-    hookSt.agents = Array.isArray(r?.agents) ? r.agents : null;   // 0.42: для пропозиції «Підключити агента до простору»
+    if (hookSt.ask === ask) {           // свіжіша відповідь (картку вже відкрили, натиснули «Підключити») лишається: пізня перша її не затирає
+      hookSt.state = typeof r?.hook?.state === 'string' ? r.hook.state : null;
+      hookSt.agents = Array.isArray(r?.agents) ? r.agents : null;   // 0.42: для пропозиції «Підключити агента до простору»
+    }
     paintIslandAgent();
     offersTick();
-  }, () => { if (hookSt.sid === sid) { hookSt.sid = null; hookSt.retrySid = sid; hookSt.retryAt = Date.now() + HOOK_RETRY_MS; } });   // збій — повтор після паузи
+  }, () => { if (hookSt.ask === ask) { hookSt.sid = null; hookSt.retrySid = sid; hookSt.retryAt = Date.now() + HOOK_RETRY_MS; } });   // збій — повтор після паузи
 }
 /** Свіжий стан хука з відповіді дії розділу «Підключення» (Підключити / Відключити): острівець не чекає наступного читання. */
 function adoptHookState(sid, data) {
   hookSt.sid = sid;
   hookSt.state = data?.hook?.state ?? null;
   hookSt.agents = Array.isArray(data?.agents) ? data.agents : hookSt.agents;
+  hookSt.ask = null;
   hookReread += 1;                    // відповідь дії (Підключити/Відключити) свіжіша за будь-яке читання, що ще летить: пізня відповідь його не перепише
   paintIslandAgent();
 }
