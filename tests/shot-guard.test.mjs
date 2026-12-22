@@ -225,3 +225,12 @@ test("полотно: запамʼятовується вид першого с�
   assert.deepEqual([w.__dcCanvas(c), w.__dcCanvas(idle)], ["webgl2", ""]);
   assert.deepEqual(asked, [["nope", undefined], ["webgl2", opts], ["2d", undefined]]);
 });
+
+test("полотно, віддане воркеру, позначене", () => {
+  class Canvas { getContext() { return null; } transferControlToOffscreen(x) { if (x === "no") throw new Error("InvalidStateError"); return { offscreen: true }; } }
+  const { w } = run({ more: { HTMLCanvasElement: Canvas } });
+  const c = new Canvas(), bad = new Canvas();
+  assert.deepEqual(c.transferControlToOffscreen(), { offscreen: true });
+  assert.throws(() => bad.transferControlToOffscreen("no"), /InvalidStateError/);
+  assert.deepEqual([w.__dcCanvas(c), w.__dcCanvas(bad)], ["offscreen", ""]);
+});

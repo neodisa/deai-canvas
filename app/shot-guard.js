@@ -173,6 +173,12 @@
     if (made && !kinds.has(this)) kinds.set(this, String(kind));
     return made;
   };
+  var away = C && C.transferControlToOffscreen;                  // віддане воркеру: що на ньому, не знати
+  if (away) C.transferControlToOffscreen = function () {
+    var made = away.apply(this, arguments);
+    kinds.set(this, 'offscreen');
+    return made;
+  };
   w.__dcCanvas = function (canvas) { return kinds.get(canvas) || ''; };
 
   var mark = function () { w.__dcChanged = realNow(); };
