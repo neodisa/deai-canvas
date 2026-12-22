@@ -57,11 +57,11 @@ export function createAgentMode({
   /** Вибрані на макеті елементи цієї задачі (B3b). */
   const contextNow = () => (key ? contexts.get(key) : []);
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
-  const composerOptsOf = ({ place = "panel", canIsland = false } = {}) => {
+  const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
     return { config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
-      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
+      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };

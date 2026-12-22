@@ -88,6 +88,8 @@ import {
 import { initPwa } from './pwa.js';
 import { createPageAgent } from './page-agent.js';
 import { createContextStore } from './context-store.js';
+import { createComposerPick, pickBlocked } from './composer-pick.js';
+import { contextItem } from './pick-snapshot.js';
 import { CORE_KEYS, actionItems, createBridgeHost, islandModTools, modKeyMap, modToolKey, paletteModTools } from './module-host.js';
 import { KIT_VARS } from './module-kit/kit-vars.js';
 import { connMenuHTML, connPageHTML, drawerHTML, modName, roleTitle, toolMenuHTML } from './connections-view.js';
@@ -250,6 +252,7 @@ const agmClient = createAgentClient({
   onStale: () => agmStale(),
 });
 let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
+let composerPick = null;   // B3b: вибір елемента кнопкою композера (створюється нижче; до того перемальовки його просто не бачать)
 const agmParts = new Set();
 const agmSegs = [];            // живі сегменти шапки (способи, статуси): знімаються перед кожною перемальовкою карток (`ResizeObserver` на кожну перемальовку не копиться)
 /** Чернетки композера (S5): ОДИН власник — цей модуль, який кличе контролер (не малювальник): памʼять сторінки + `sessionStorage` вкладки (запис відкладено на 300 мс, `pagehide` дописує). Збій сховища мовчки. */
@@ -1472,7 +1475,7 @@ window.__dcCmtTheme = () => cmtTheme(getComputedStyle(document.body));
 /* 0.42 (власник 04.12: «⌥ всюди»): ⌥-клік ставить пін у кожному виді — «Макет» (рамка питає через `HOST_ARG.gesture`, `serve.py`), «Огляд» і «Флоу»
    (`commentsHost().gesture`). Лише у виді на екрані задачі й лише коли клік по ньому нічий інший: інспектор, інструмент модуля, чистий перегляд,
    діалог і палітра його не віддають; у проході «Флоу» ⌥ не діє (спека). */
-const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk && !pageAgent?.picking;
+const cmtGestureOk = (view) => mode3() === view && !homeOpen && !cleanView && !inspectorApi()?.on && !modOpen && !shellModalOpen() && !walk && !pageAgent?.picking && !composerPick?.active;
 window.__dcCmtGesture = () => cmtGestureOk('layout');
 /* 0.42 (доводка): стартовий адресат ⌥-жесту й прицілу без явного адресата: панель «Коментарі» відкрита — команда, інакше агент (`aim-model.js`);
    рамка питає це через `HOST_ARG.startAudience` (`serve.py`; пару приколює `test_comments_role`). */
@@ -1707,6 +1710,7 @@ function paintIslandAgent() {
   paintOutCard();                                         // вміст картки «Зовні» — до секції, що її несе
   paintIslandTop();                                       // ПІСЛЯ `setIslandAgent` (договір B1); без змін моделі секція лише звіряється
   outFocusNow();                                          // картка над острівцем уже в секції: фокус, якого просили
+  composerPick?.sync();                                   // B3b: інший приціл, інструмент модуля, «Огляд»/«Флоу», «Задачі», чистий перегляд, зниклий композер — вибір знімається
 }
 setTimeout(paintIslandAgent, INTRO_MS + 50);   // intro скінчився: марка переходить у позу стану
 /* Тест-гачок: кнопок ↶ ↷ в острівці більше нема (Г1/P1; вони — у контекстному меню полотна й на ⌘Z), тож їхній стан читають звідси.
@@ -3712,6 +3716,7 @@ function agmPaintParts(ps) {
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
+  if (!agm.hostWanted()) composerPick?.cancel();
   if (!agm.hostWanted()) { agentHost.replaceChildren(); composerEl.replaceChildren(); composerEl.remove(); agmComposing = false; if (islandCmpOpen && !outWay()) { islandCmpOpen = false; paintIslandTop(); } return; }   // «Зовні»: картка над острівцем лишається
   if (islandCmpOpen && !agm.canCompose() && !outWay()) { agmFallToPanel(); return; }   // середовище перестало бути готовим, поки композер був над острівцем: перевести в панель, де видно причину (текст у контролері лишається)
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); return; }
@@ -3765,8 +3770,9 @@ function agmPaintComposer() {
   const slot = composerEl;
   if (!agm || !composerPlaced()) return;   // композер ніде не стоїть (панель закрита, острівцевого нема): малювати нікуди
   if (!agm.hostWanted()) return;
-  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland() };
+  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: { on: !!composerPick?.active, can: !composerPickBlocked() } };
   const parts = agm.composerParts(opts);
+  if (!parts) composerPick?.cancel();          // композер ховається: вибирати нема куди
   if (!parts) { if (slot.firstElementChild) slot.hidden = true; return; }
   slot.hidden = false;
   const fk = agmFocusKey();
@@ -3792,6 +3798,28 @@ function agmPaintComposer() {
   }
   agmRefocus(fk);
 }
+/* ── Вибір елемента кнопкою композера (B3b) ───────────────────────────────────────────────────────────────────────── */
+const composerPickDoc = () => { try { const d = frame.contentDocument; return d && d.body && d.readyState !== 'loading' ? d : null; } catch (e) { return null; } };
+const composerPickBlocked = () => pickBlocked({ layout: mode3() === 'layout', home: homeOpen, presenting: cleanView, module: !!modOpen, visible: composerVisible(), doc: !!composerPickDoc() });
+composerPick = createComposerPick({
+  getDoc: composerPickDoc, blocked: composerPickBlocked,
+  scope: () => `${agm?.key} ${picked} ${pickedPage}`,
+  onCancelled: () => composerEl.querySelector('[data-agm-act="pick"]')?.focus({ preventScroll: true }),
+  rival: () => cmtAim || !!aimReqShown() || !!inspectorApi()?.on,
+  makeAgent: (doc) => createPageAgent({ doc, onEvent: () => {}, pageInfo: () => null }),
+  before: () => {
+    pageAgent?.cancelPick();
+    aimOff();
+    const api = inspectorApi();
+    if (api?.on) { api.set(false); paintBar(); }
+    try { frame.contentWindow.focus(); } catch (e) { /* чужий документ */ }    // Esc бачить сам макет
+  },
+  onPicked: (el) => {
+    agm?.addContext(contextItem(el, { page: [picked, pickedPage].filter(Boolean).join(' / ') }));
+    composerEl.querySelector('.ds-reply__ta')?.focus({ preventScroll: true });
+  },
+  onChange: () => agmPaintComposer(),
+});
 /** Клавіатурний фокус переживає перемальовку (C-I4): перед нею запамʼятовуємо, ЩО саме було у фокусі (сегмент, меню, кнопка картки), після неї — повертаємо його на такий самий новий вузол. Поле композера має власне збереження виділення. */
 function agmFocusKey() {
   const a = document.activeElement;
@@ -4234,6 +4262,7 @@ agentEl.setAttribute('aria-label', t('agTitle'));
 /** Дія елемента `data-agm-act` хоста: один шлях і для делегованого кліку, і для вибору пункту меню (мишею чи клавіатурою). */
 function agmDispatch(el) {
   if (!el || !agm || el.disabled) return;
+  if (el.dataset.agmAct === 'pick') { composerPick?.toggle(); return; }
   if (isShellAct(el.dataset.agmAct)) { agmShellAct(el.dataset.agmAct, el.dataset); return; }   // місце композера — справа оболонки, не контролера
   const data = { ...el.dataset };
   if (el.dataset.agmAct === 'ask-accept') data.answers = readAnswers(el.closest('.agc-card'));
@@ -4473,6 +4502,7 @@ window.addEventListener('message', (ev) => {
 /* Esc під час вибору елемента скасовує лише його: capture на `document` спрацьовує раніше за решту обробників Esc. */
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && pageAgent?.picking) { ev.preventDefault(); ev.stopImmediatePropagation(); pageAgent.cancelPick(); }
+  if (ev.key === 'Escape' && composerPick?.active) { ev.preventDefault(); ev.stopImmediatePropagation(); composerPick.cancel({ refocus: true }); }
 }, true);
 modEl.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]');
@@ -4731,6 +4761,7 @@ frame.addEventListener('load', () => {
  *  Інспектор при вході вимикаємо: його оверлей у рамці — теж інтерфейс. */
 function toggleClean(on = !cleanView) {
   cleanView = on;
+  if (on) composerPick?.cancel();              // композер зникає без перемальовки острівця
   if (on) { const api = inspectorApi(); if (api?.on) api.set(false); }
   if (on && flowChecksOpen) setFlowChecksOpen(false);   // перелік ⚠ — теж інтерфейс: схований, він би ковтнув перший Escape
   if (on && cmtOpen) setCommentsOpen(false);   // панель коментарів — теж інтерфейс, як і інспектор
@@ -4744,6 +4775,7 @@ function toggleClean(on = !cleanView) {
 }
 frame.addEventListener('load', () => syncFrame(frame, cleanView, () => toggleClean()));
 frame.addEventListener('load', () => { if (modOpen) pageAttach(); else pageDetach(); });
+frame.addEventListener('load', () => { composerPick?.cancel(); if (agm) agmPaintComposer(); });   // документ замінили: вибирати нема на чому; кнопка — за новим
 
 /* ── Місце в адресі й власний стек Назад/Вперед (0.40) ─────────────────────────────────────────────────────────────────
    `curLoc()` — стан → місце (`location-model.js`); `nav` пише його в адресу з ОДНОГО місця (`nav.sync()` наприкінці `render()` та
@@ -7075,6 +7107,7 @@ function enterHome({ spaces = true, page } = {}) {
   homeQueued = null;                     // клік, зроблений ДО повернення на екран (другий клік пари), — не вибір на ньому
   if (cmtOpen) setCommentsOpen(false);   // екран «Задачі» не про макет: панель і приціл закриваємо
   aimOff();
+  composerPick?.cancel();                // і вибір елемента композера
   closeModTool();                        // так само й панель інструмента модуля
   closeHistory();                        // і історія ітерації
   closeAgent();                          // і панель «Агент»
