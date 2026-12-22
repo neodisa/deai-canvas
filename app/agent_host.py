@@ -120,6 +120,10 @@ class CanvasHost:
         entry = self._entry(space)
         return entry.get('path') if entry else None
 
+    def compaction_off(self, space):
+        """Власні налаштування дизайнера (і простору) вимикають автостиснення? Лише читання."""
+        return agent_discover.compaction_off(self._user_home(), self._space_path(space))
+
     def found(self, space):
         """Що знайдено на машині (лише читання): хуки, плагіни з хуками, скіли."""
         return agent_discover.discover(self._user_home(), self._space_path(space), self.port)

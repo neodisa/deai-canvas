@@ -193,7 +193,7 @@ class Hub:
             row = self.index.get(e.id) or e.row
             spec = agent_runner.ChatSpec(chat_id=e.id, space=e.space, task=e.task, task_dir=e.task_dir, session_id=row.get('sessionId'),
                                          mode=row.get('mode') or agent_policy.DEFAULT_MODE, model=row.get('model'), effort=row.get('effort'),
-                                         always=tuple(row.get('always') or ()))
+                                         autoCompact=row.get('autoCompact') or 'on', always=tuple(row.get('always') or ()))
             extra = {k: v for k, v in (('interrupt_wait_s', self.interrupt_wait_s), ('bridge_script', self.bridge_script)) if v is not None}
             deps = agent_runner.Deps(home=self.home, launch_argv=self.runtime.launch_argv, claude_path=self.runtime.claude_path,
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task),
@@ -219,7 +219,8 @@ class Hub:
         self._task_dir(space, task)
         d = self.defaults.get()
         prov = d['providers'].get('claude', {})
-        row = self.index.create(space, task, 'claude', mode=d['mode'], model=prov.get('model'), effort=prov.get('effort'))
+        row = self.index.create(space, task, 'claude', mode=d['mode'], model=prov.get('model'), effort=prov.get('effort'),
+                                auto_compact=prov.get('autoCompact'))
         with self._lock:
             self._current[(space, task)] = row['id']
         self._entry(space, task, row['id'])
@@ -900,6 +901,15 @@ class Hub:
         except ValueError:
             pass
         return held
+
+    def own_compaction_off(self, space):
+        """Чи власні налаштування дизайнера вже вимикають автостиснення (тоді прапорець Deai нічого не ввімкне, і інтерфейс це каже). Лише читання;
+        хост без такого читання чи збій — `False`."""
+        fn = getattr(self.host, 'compaction_off', None)
+        try:
+            return bool(fn(space)) if fn else False
+        except Exception:  # noqa: BLE001 — збій читання чужого файла не валить перелік чатів
+            return False
 
     # ---------- спосіб роботи ----------
 

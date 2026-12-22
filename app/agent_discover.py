@@ -163,6 +163,22 @@ def _settings_files(home, space_path):
     return out
 
 
+def compaction_off(home, space_path):
+    """Чи вимикають налаштування дизайнера автостиснення: останнє булеве `autoCompactEnabled` у порядку Claude Code (ваші, проєкт, локальні) дорівнює
+    `False`, або котрийсь із файлів задає `env.DISABLE_AUTO_COMPACT`. Deai ці файли лише читає."""
+    said = None
+    for _source, path in _settings_files(home, space_path):
+        s = _read_json(path)
+        if not isinstance(s, dict):
+            continue
+        env = s.get('env')
+        if isinstance(env, dict) and env.get('DISABLE_AUTO_COMPACT') in ('1', 'true'):
+            return True
+        if isinstance(s.get('autoCompactEnabled'), bool):
+            said = s['autoCompactEnabled']
+    return said is False
+
+
 def _install_path(home, pid, inst):
     """Тека встановленого плагіна: з `installed_plugins.json`, інакше з кешу `plugins/cache/<маркетплейс>/<плагін>/<версія>`. Лише всередині `plugins/`."""
     pdir = os.path.join(home, '.claude', 'plugins')

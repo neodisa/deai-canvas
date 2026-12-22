@@ -222,6 +222,7 @@ class Normaliser:
             self._emit(_clean(dict(p, type=kind)))
         elif kind == 'config':
             self._config = _clean({'type': 'config', 'sessionId': p.get('sessionId'), 'model': p.get('model'), 'mode': p.get('mode'), 'effort': p.get('effort'),
+                                   **({'autoCompact': p['autoCompact']} if p.get('autoCompact') in ('on', 'off') else {}),
                                    'held': dict(p.get('held') or {}), 'pending': dict(p.get('pending') or {})})
             self._emit_config()
         elif kind == 'turn_end':

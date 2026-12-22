@@ -181,7 +181,8 @@ def get(hub, runtime, space, task, path, fresh=False):
         if path == 'runtime':
             return 200, runtime.snapshot(fresh=fresh)
         if path == 'chats':
-            return 200, {'chats': hub.chats(space, task), 'current': hub.current_chat(space, task), 'way': hub.way(space), 'commands': agent_events.opening_commands()}   # B3a: меню «/» живе й до першого чату
+            return 200, {'chats': hub.chats(space, task), 'current': hub.current_chat(space, task), 'way': hub.way(space), 'commands': agent_events.opening_commands(),
+                         'ownCompactOff': hub.own_compaction_off(space)}   # B3a: меню «/» живе й до першого чату
         if path == 'batch':
             return 200, hub.batch_view(space, task)
         if path == 'asks':
