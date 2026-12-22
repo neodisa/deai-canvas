@@ -17,13 +17,14 @@ import agent_clients
 import claude_hook
 import space_context as sc
 import spaces
+from atomic_io import SharedLock
 
 REL = claude_hook.FILE
 KEYS = ('allow', 'deny')
 _WS = ' \t\n\r'
 #: Один запис наших правил за раз: від читання реєстру до заміни файла. Порядок локів: спершу цей, під ним `spaces.WRITE_LOCK`
 #: (запис «нашого»); навпаки ніхто не бере. Диск тек проєктів під цим локом не читається. Реентерабельний: `apply` кличе `sync`.
-_LOCK = threading.RLock()
+_LOCK = SharedLock(threading.RLock(), lambda: spaces.lock_path('context.lock'))
 
 
 def deny_rule(folder):

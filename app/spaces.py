@@ -35,7 +35,7 @@ import threading
 import unicodedata
 
 import agent_behaviour
-from atomic_io import WRITE_LOCK, atomic_write_json
+from atomic_io import WRITE_LOCK as _THREAD_LOCK, SharedLock, atomic_write_json
 
 APP = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(APP)
@@ -87,6 +87,16 @@ class RoleOff(OSError):
 
 def home():
     return os.path.expanduser(os.environ.get('DEAI_HOME') or '~/.deai')
+
+
+def lock_path(name):
+    """Файл міжпроцесного замка `name` у `<DEAI_HOME>`; шар вимкнено — `None` (у домівку не пишемо)."""
+    return os.path.join(home(), name) if layer_on() else None
+
+
+#: Замок реєстру: той самий замок потоків, що й у писарів стану (`atomic_io`), плюс `flock` — другий канвас на тому самому
+#: `DEAI_HOME` інакше затер би реєстр цілим.
+WRITE_LOCK = SharedLock(_THREAD_LOCK, lambda: lock_path('spaces.lock'))
 
 
 def registry_path():

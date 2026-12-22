@@ -12,6 +12,7 @@ import os
 import stat
 import tempfile
 import threading
+import time
 
 # Суфікс недописаного файла. Спільна константа, а не літерал у кожного писаря:
 # `serve._is_tool_junk` відсіює саме його з відбитка макета, з експорту колегам
@@ -52,6 +53,72 @@ try:                                                         # лише macOS/Un
     import fcntl as _fcntl
 except ImportError:                                          # pragma: no cover
     _fcntl = None
+
+
+#: Скільки чекати замка, який тримає ІНШИЙ процес, перш ніж іти далі без нього (як ішли, поки його не було).
+LOCK_WAIT_S = 2.0
+
+
+class SharedLock:
+    """Замок на потоки й процеси за одним `with`: замок потоків `inner` плюс `flock` на окремому файлі, який називає `path()`
+    (`None` — без файла). `flock` бере й віддає лише зовнішній тримач (з `RLock` вкладені захвати його не чіпають). Файла не
+    зробити (теки нема, права) чи інший процес не віддав його за `LOCK_WAIT_S` — працюємо з самим замком потоків."""
+
+    def __init__(self, inner, path):
+        self._inner, self._path = inner, path
+        self._depth, self._fd = 0, None                  # міняє лише той, хто тримає `inner`
+
+    def _flock(self):
+        path = self._path() if _fcntl is not None else None
+        if path is None:
+            return None
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            return None
+        until = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                _fcntl.flock(fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+                return fd
+            except BlockingIOError:
+                if time.monotonic() < until:
+                    time.sleep(0.01)
+                    continue
+            except OSError:
+                pass                                     # файлова система без flock
+            os.close(fd)
+            return None
+
+    def acquire(self, blocking=True, timeout=-1):
+        if not self._inner.acquire(blocking, timeout):
+            return False
+        if not self._depth:
+            try:
+                self._fd = self._flock()
+            except BaseException:
+                self._inner.release()
+                raise
+        self._depth += 1
+        return True
+
+    def release(self):
+        if self._depth:
+            self._depth -= 1
+            if not self._depth and self._fd is not None:
+                os.close(self._fd)                       # закриття віддає й flock
+                self._fd = None
+        self._inner.release()
+
+    def locked(self):
+        return self._inner.locked()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *_exc):
+        self.release()
 
 
 def fsync_path(path):
