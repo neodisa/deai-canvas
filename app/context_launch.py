@@ -88,8 +88,14 @@ def pack(entry, *, timeout=space_context.PROBE_S):
             'deny': [context_settings.deny_rule(p) for p in held]}
 
 
-def signature(allow, deny, block):
-    body = json.dumps([allow, deny, block], ensure_ascii=True)
+def signature(allow, deny, snap):
+    """Підпис того, заради чого живий процес перезапускають і розмові кажуть: правила тек і вибір дизайнера (теки, скіли,
+    пайплайн). Те, що міняється на диску саме (`CLAUDE.md` чи `.claude/rules` зі зміною гілки, файл скіла), сюди не входить:
+    перезапуск убив би фонові оболонки дизайнера. Така подробиця дістанеться з наступним системним промптом чи приміткою."""
+    pipe = snap['pipeline']
+    chosen = [[f['path'] for f in snap['folders']], [[s['from'], s['name']] for s in snap['skills']],
+              [pipe['from'], pipe['name']] if pipe else None]
+    body = json.dumps([allow, deny, chosen], ensure_ascii=True)
     return hashlib.sha256(body.encode('ascii')).hexdigest()[:16]
 
 
@@ -97,7 +103,7 @@ def launch(found, room):
     """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, answered, held, allow, deny, block, cut, sig}`."""
     block, cut = fit(found['snap'], room)
     out = {k: found[k] for k in ('folders', 'answered', 'held', 'allow', 'deny')}
-    return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], block))
+    return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], found['snap']))
 
 
 def note(block, sig, told, rules=False):

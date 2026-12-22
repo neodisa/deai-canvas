@@ -175,11 +175,30 @@ class Pack(unittest.TestCase):
             many.append(d)
         self.assertLessEqual(len(cl.launch(cl.pack(self.entry(*many)), 10 ** 6)['block']), context_block.BLOCK_MAX)
 
-    def test_the_signature_follows_what_the_launch_gets(self):
-        a = cl.launch(cl.pack(self.entry(self.plain)), 5000)
-        self.assertEqual(a['sig'], cl.launch(cl.pack(self.entry(self.plain)), 5000)['sig'])
-        for changed in ((['Read(//x/**)'], a['deny'], a['block']), (a['allow'], [], a['block']), (a['allow'], a['deny'], a['block'] + '.')):
-            self.assertNotEqual(cl.signature(*changed), a['sig'], changed)
+    def test_the_signature_holds_what_the_designer_chose_and_the_rules(self):
+        sig = lambda *folders, **kw: cl.launch(cl.pack(self.entry(*folders, **kw)), 5000)['sig']
+        first = sig(self.plain)
+        self.assertEqual(first, sig(self.plain))
+        other = os.path.join(self.root, 'work', 'other')
+        os.makedirs(other)
+        self.assertNotEqual(first, sig(self.plain, other))
+        self.assertNotEqual(first, sig(self.plain, skills=[{'name': 'mine', 'from': 'user'}]))
+        found = cl.pack(self.entry(self.plain))
+        for rules in (dict(found, allow=[]), dict(found, deny=[])):
+            self.assertNotEqual(cl.launch(rules, 5000)['sig'], first)
+
+    def test_what_changes_on_the_disk_by_itself_does_not_restart_a_process(self):
+        entry = self.entry(self.plain, skills=[{'name': 'r', 'from': self.plain}])
+        before = cl.launch(cl.pack(entry), 5000)
+        os.makedirs(os.path.join(self.plain, '.claude', 'rules'))
+        os.makedirs(os.path.join(self.plain, '.claude', 'skills', 'r'))
+        for name in ('CLAUDE.md', '.claude/rules/a.md', '.claude/skills/r/SKILL.md'):
+            with open(os.path.join(self.plain, name), 'w') as f:
+                f.write('---\nname: r\n---\n')
+        after = cl.launch(cl.pack(entry), 5000)
+        self.assertNotEqual(after['block'], before['block'], 'наступний запуск і наступна примітка це несуть')
+        self.assertEqual(after['sig'], before['sig'])
+        self.assertEqual(cl.launch(cl.pack(entry), 0)['sig'], before['sig'], 'і місце під блок — не вибір дизайнера')
 
     def test_a_folder_known_from_before_is_readable_but_did_not_answer(self):
         cl.pack(self.entry(self.plain))
