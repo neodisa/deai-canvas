@@ -770,9 +770,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { DICT } from "../app/i18n.js";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const r = spawnSync("python3", ["-B", "-c", "import json,sys; sys.path.insert(0,'app'); import mcp_tools as m; print(json.dumps(m.tool_list()))"],
   { cwd: ROOT, encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
 assert.equal(r.status, 0, r.stderr);
@@ -1032,7 +1033,7 @@ Replace with:
                                        ('id', 'text')), WR_WORLD, False),
     ('comment_resolve', 'Resolve comments', 'Close pins once you changed the page, with the reason the designer reads. '
      'Guide topic: comments.', _schema({'task': TASK, 'ids': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1,
-                                                              'description': 'The pins to close: ' + PIN_ID},
+                                                              'description': 'The pins to close. Each item: a' + PIN_ID[1:]},
                                          'reason': {'type': 'string', 'description': 'What you changed, in a sentence the designer reads.'}},
                                         ('ids', 'reason')), WR_WORLD, False),
     ('flow_edit', 'Flow edit', 'Act on a flow edit: take it before you build it, resolve it with a reason when done, or reply. '
@@ -1283,7 +1284,7 @@ Replace with:
 ```
      },
      "minItems": 1,
-     "description": "The pins to close: A pin id from comments (the full id or its first 6 characters or more), never the text of the comment."
+     "description": "The pins to close. Each item: a pin id from comments (the full id or its first 6 characters or more), never the text of the comment."
     },
     "reason": {
      "type": "string",

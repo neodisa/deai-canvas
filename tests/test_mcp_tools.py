@@ -75,6 +75,29 @@ class Specs(unittest.TestCase):
                 self.assertEqual((s['type'], s['additionalProperties']), ('object', False))
                 self.assertLessEqual(set(s.get('required', [])), set(s['properties']))
 
+    def test_every_field_says_what_it_takes(self):
+        """B3a (F-owner-1): на першому справжньому запуску агент поклав у `show.comment` речення, бо в поля не було опису. Тепер описане кожне поле кожного інструмента."""
+        for t in self.tools:
+            for name, spec in t['inputSchema']['properties'].items():
+                with self.subTest(tool=t['name'], field=name):
+                    d = spec.get('description')
+                    self.assertIsInstance(d, str)
+                    self.assertTrue(d.strip(), 'the description is not empty')
+                    self.assertLessEqual(len(d), 160, 'a field description is one short sentence: tools/list is read on every session')
+
+    def test_comment_fields_say_id_not_text(self):
+        by = {t['name']: t['inputSchema']['properties'] for t in self.tools}
+        for tool, field in (('show', 'comment'), ('comment_reply', 'id'), ('comment_resolve', 'ids')):
+            with self.subTest(tool=tool, field=field):
+                d = by[tool][field]['description'].lower()
+                self.assertIn('id', d)
+                self.assertRegex(d, r'not its text|never the text|never its text')
+        self.assertIn('from comments', by['show']['comment']['description'], 'where the id comes from')
+
+    def test_field_descriptions_stay_light(self):
+        total = sum(len(s['description']) for t in self.tools for s in t['inputSchema']['properties'].values())
+        self.assertLessEqual(total, 2600, 'all field descriptions together')
+
     def test_description_budgets(self):
         topics = {name for name, _path in agents_md.topics()}
         for t in self.tools:
@@ -373,6 +396,34 @@ class ReviewB(unittest.TestCase):
                               {'task': 'x', 'it': 'it1', 'selector': 'a'})
         self.assertIn('field selector (bad-show).', out['text'])
 
+    def test_a_refusal_with_a_field_says_what_was_expected(self):
+        for field, want in (('comment', 'the id of a comment'), ('it', 'an iteration id such as it3'), ('page', 'a page id from pages'),
+                            ('task', 'a task id from tasks'), ('selector', 'a CSS selector of the element')):
+            with self.subTest(field=field):
+                out, _err = self.tool({'/api/agent-show': (400, {'ok': False, 'error': 'bad-show', 'field': field})}, 'show', {'task': 'x', 'it': 'it1', 'comment': 'Fix the button, please'})
+                self.assertIn(f'field {field} (bad-show). Expected: {want}', out['text'])
+                self.assertTrue(out['text'].endswith('Guide: call guide with topic mcp.'), out['text'])
+
+    def test_a_field_without_a_known_expectation_adds_no_sentence(self):
+        out, _err = self.tool({'/api/agent-show': (400, {'ok': False, 'error': 'bad-show', 'field': 'bogus'})}, 'show', {'task': 'x', 'it': 'it1'})
+        self.assertNotIn('Expected', out['text'])
+        out, _err = self.tool({'/api/agent-show': (400, {'ok': False, 'error': 'bad-show', 'field': ['comment']})}, 'show', {'task': 'x', 'it': 'it1'})
+        self.assertNotIn('Expected', out['text'], 'a field that is not a string never reaches the table')
+        self.assertTrue(out['text'].startswith('The canvas answered 400 (bad-show).'), out['text'])
+        out, _err = self.tool({'/api/agent-show': (404, {'ok': False, 'code': 'unknown-task', 'error': 'unknown task: x'})}, 'show', {'task': 'x', 'it': 'it1'})
+        self.assertNotIn('Expected', out['text'], 'an error with no field is as it was')
+
+    def test_every_field_the_canvas_can_name_has_an_expectation(self):
+        """Поля, які `agent_show.clean` може назвати у відмові, і таблиця очікувань — одні й ті самі: нове поле без очікування червонить тест."""
+        named = set()
+        for bad in ({}, {'task': 'x'}, {'task': 'x', 'it': 'a b'}, {'task': 'x', 'it': 'it1', 'page': 'a b'}, {'task': 'x', 'it': 'it1', 'comment': 'Fix the button, please'},
+                    {'task': 'x', 'it': 'it1', 'selector': ''}, {'task': ' ', 'it': 'it1'}):
+            try:
+                agent_show.clean(bad)
+            except agent_show.BadShow as e:
+                named.add(str(e))
+        self.assertEqual(named, set(mt.SHOW_EXPECT))
+
     def test_shoot_error_is_cut(self):
         out, err = self.tool({'/api/shoot': (200, {'ok': False, 'error': 'e' * 5000})}, 'shoot', {'task': 'x', 'it': 'it1'})
         self.assertLessEqual(len(out['data']['error']), 300)
@@ -621,6 +672,13 @@ class Live(base.Fixture):
                                           'mode': 'layout', 'visible': True})
         self.assertEqual(self.ok('show', it='it1')['designer'], 'looking')
         self.assertTrue(self.fails('show', 'iteration-not-found', it='it9').endswith('Call state to see what is open.'))
+
+    def test_show_refuses_a_sentence_in_comment_and_says_what_it_wants(self):
+        res, err = self.call('show', it='it1', comment='Fix the button, please')
+        self.assertTrue(err)
+        text = res['text']
+        self.assertIn('field comment (bad-show). Expected: the id of a comment (letters, digits, - and _), not its text: take it from comments.', text)
+        self.assertEqual(self.ok('show', it='it1', comment='c_0123abcd')['queued'], True, 'an id goes through')
 
     def test_no_task(self):
         text = self.fails('comments', 'no-task', tools=self.make(space=self.e_id))
