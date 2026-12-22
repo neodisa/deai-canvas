@@ -78,14 +78,14 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-card--ask{border-inline-start:2px solid var(--ds-pick)}
 .agc-card--silent,.agc-card--crash{border-inline-start:2px solid var(--ds-warn)}
 .agc-card__head{color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
-.agc-card__target{padding:var(--ds-g-3);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.agc-card__target{padding:var(--ds-g-3);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);color:var(--ds-fg-1);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
 .agc-card__full{color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-card__full summary{cursor:pointer;padding:var(--ds-g-2) 0}
 .agc-card__warn{color:var(--ds-fg-1);font-size:var(--ds-fs-2)}
 .agc-card__acts{display:flex;gap:var(--ds-g-3);flex-wrap:wrap}
 .agc-card__done{color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-q{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:var(--ds-g-3)}
-.agc-q legend{padding:0;color:var(--ds-fg-1);font-size:var(--ds-fs-3);font-weight:var(--ds-fw-2)}
+.agc-q legend{padding:0 0 var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3);font-weight:var(--ds-fw-2)}
 .agc-opt{display:flex;align-items:center;gap:var(--ds-g-3);min-height:var(--ds-h-2);padding:var(--ds-g-2) var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-2);color:var(--ds-fg-1);font-size:var(--ds-fs-3);cursor:pointer}
 .agc-opt:hover{background:var(--ds-hover)}
 .agc-opt:has(input:checked){border-color:var(--ds-accent)}
@@ -122,6 +122,7 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-hrow__t,.agc-hrow__p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agc-hrow__m{display:flex;align-items:center;gap:var(--ds-g-2);color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-hrow__tag{color:var(--ds-fg-2)}
+.agc-hrow__p>.agc-hrow__tag{margin-right:var(--ds-g-3)}
 .agc-hrow__tag[data-kind="state"]{color:var(--ds-fg-1);font-weight:var(--ds-fw-2)}
 .agc-hrow__p{grid-column:1/-1;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-hrow>.ds-btn{opacity:0;margin-top:var(--ds-g-3)}

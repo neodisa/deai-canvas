@@ -43,8 +43,8 @@ function rowHTML(row, { current, confirm, group, ms }) {
   return `<li class="agc-hrow">`
     + `<button type="button" class="agc-hrow__b" data-agm-act="chat-open" data-chat="${id}"${here ? ' aria-current="true"' : ""}>`
     + `<span class="agc-hrow__t">${esc(row.title || tr("agmHistUntitled"))}</span>`
-    + `<span class="agc-hrow__m">${state ? tag(tr(state), "state") : ""}${here ? badgeHTML({ text: tr("agmHistCurrent"), size: "sm" }) : ""}<span>${esc(stamp(ms, group))}</span></span>`
-    + `<span class="agc-hrow__p">${esc(row.preview || "")}</span></button>`
+    + `<span class="agc-hrow__m">${here ? badgeHTML({ text: tr("agmHistCurrent"), size: "sm" }) : ""}<span>${esc(stamp(ms, group))}</span></span>`
+    + `<span class="agc-hrow__p">${state ? tag(tr(state), "state") : ""}${esc(row.preview || "")}</span></button>`   // стан — у другому рядку: поруч із назвою від неї лишалося кілька літер
     + deleteHTML(row, confirm) + "</li>";
 }
 

@@ -272,3 +272,10 @@ test("відправка з відкритим переліком показує
   await c.act("send");
   assert.equal(c.historyOpen(), false);
 });
+
+test("стан розмови стоїть у другому рядку, а не поруч із назвою: інакше від назви лишається кілька літер", () => {
+  setLang("uk");
+  const h = historyHTML({ rows: [{ id: "c1", title: "Переробити картку тарифу", preview: "p", updatedAt: 1, busy: "running" }], current: "c1", now: 1000 });
+  assert.match(h, /<span class="agc-hrow__p"><span class="agc-hrow__tag" data-kind="state">Працює<\/span>p<\/span>/);
+  assert.doesNotMatch(h.slice(h.indexOf("agc-hrow__m"), h.indexOf("agc-hrow__p")), /agc-hrow__tag/);
+});

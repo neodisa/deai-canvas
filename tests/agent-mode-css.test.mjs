@@ -54,3 +54,11 @@ test("«Авто» лишає на кнопці режиму постійну т
 test("оболонка підключає файл", () => {
   assert.match(read("app/index.html"), /<link rel="stylesheet" href="agent-mode\.css">/);
 });
+
+// Огляд C1 очима (Task 8): три речі, які видно лише на екрані.
+test("шлях файла в картці дозволу читається: колір названо, а не успадковано від тега `code`", () => {
+  assert.match(css, /\.agc-card__target\{[^}]*color:var\(--ds-fg-1\)/);
+});
+test("запитання не прилипає до першого варіанта: `gap` на `legend` не діє, відступ свій", () => {
+  assert.match(css, /\.agc-q legend\{padding:0 0 var\(--ds-g-3\);/);
+});
