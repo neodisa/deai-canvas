@@ -473,7 +473,7 @@ test("клавіші в меню: стрілки, Enter перемикає, Tab 
   assert.notEqual(h.menu, stale, "закритий поповер будується наново: без старого пошуку");
   assert.equal(press("Tab"), false);
   assert.equal(h.c.view().picker.open, false);
-  assert.equal(h.focused.at(-1), '[data-th="ctx"][data-v="pick-open"]');
+  assert.equal(h.focused.at(-1), '[data-th="ctx"][data-v="find"]', "порожній розділ: «Додати скіл» тут уже нема");
 });
 
 test("перемальовка ззовні: меню показується знову; пішли з розділу — стан меню знято; повернення читає свіже", async () => {

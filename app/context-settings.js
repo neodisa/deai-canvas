@@ -11,7 +11,7 @@
  * після перезавантаження записалась би поверх чужої зміни без вибору.
  * Поповер «Додати скіл», поки відкритий, перемальовує лише свої рядки й список за ним.
  */
-import { PARTS, alertLines, ctxBroken, pickRows, statusClass, statusWordHTML } from "./context-view.js";
+import { PARTS, alertLines, canTick, ctxBroken, ownerRow, pickRows, statusClass, statusWordHTML, sumText } from "./context-view.js";
 import { searchKey } from "./ds-menu.js";
 import { graftAround } from "./dom-graft.js";
 
@@ -22,7 +22,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   const fresh = (space) => ({
     space, data: null, ins: null, failed: null, draft: "", synced: "", base: "", theirs: null, notesState: "", saveErr: null,
-    adding: { open: false }, picker: { open: false, q: "" }, err: null, seq: 0, writes: 0, pending: new Set(), said: "",
+    adding: { open: false }, picker: { open: false, q: "" }, find: null, err: null, seq: 0, writes: 0, pending: new Set(), said: "",
   });
   let cur = fresh(null);
   let timer = null;
@@ -65,7 +65,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       keep(() => { node.outerHTML = PARTS[name](s); });
     }
   };
-  const PAGE = ["head", "alerts", "status", "main"];
+  const PAGE = ["head", "findbtn", "alerts", "status", "main"];
   /* Вузол `role="status"` не замінюється: зчитувач оголошує зміну лише в тому, що вже стоїть на сторінці. */
   const paintStatus = (s) => {
     const word = root()?.querySelector('[data-ctx="word"]');
@@ -211,14 +211,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   /* Одна зміна (крім інструкцій): по черзі; відмову віддає тому, хто просив. */
   const change = (s, body, done, refused) => queue(async () => {
     try {
-      const r = await post("/api/space-context", { space: s.space, ...body });
-      const at = live(s);
-      at.writes += 1;                             // читання, що почалось до зміни, її вже не відкотить
-      at.err = null;
-      done?.();
-      if (at !== s && !at.data) { load(); return; }   // новий стан ще не прочитаний, а читання в дорозі вже старе: читаємо знову
-      apply(at, r);
-      paintParts(at, "alerts");
+      arrived(s, await post("/api/space-context", { space: s.space, ...body }), done);
     } catch (e) {
       const code = e?.code ?? null;
       const max = body.op?.startsWith("folder") ? s.data?.limits.folders : s.data?.limits.skills;
@@ -228,6 +221,17 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   });
 
   const refuse = (s, code, max) => { s.err = { code, max }; paintParts(s, "alerts"); };
+
+  /* Відповідь на зміну — стану того самого простору, який зараз на екрані. */
+  const arrived = (s, r, done) => {
+    const at = live(s);
+    at.writes += 1;                             // читання, що почалось до зміни, її вже не відкотить
+    at.err = null;
+    done?.();
+    if (at !== s && !at.data) { load(); return; }   // новий стан ще не прочитаний, а читання в дорозі вже старе: читаємо знову
+    apply(at, r);
+    paintParts(at, "alerts");
+  };
 
   /* Перемикач скіла чи пайплайна: поки зміна в дорозі, другий клік по тій самій кнопці нічого не шле — вона ще показує старий стан. */
   const once = (s, kind, k, body) => {
@@ -279,6 +283,103 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     focus(i >= 0 ? sel("folder-move", i) : sel("folder-open"));
   };
 
+  /* ── «Знайти контекст» (D3) ── */
+  const nothingAdded = (s) => !s.data.folders.length && !s.data.skills.length;
+
+  async function find(s) {
+    if (s.find?.state === "searching") return;
+    const mine = s.find = { state: "searching" };
+    s.adding = { open: false };
+    s.err = null;
+    paintParts(s, "alerts", "findbtn", "main");
+    focus(sel("find-cancel"));
+    let r = null;
+    try { r = await api(`/api/space-find${q(s.space)}`); } catch { /* нижче — «не вдалося» */ }
+    if (s.find !== mine) return;                       // скасовано
+    const ticked = (rows, kind) => rows.flatMap((x, i) => (x.tick ? [`${kind}:${i}`] : []));
+    s.find = r ? { state: "done", r, sel: new Set([...ticked(r.folders, "f"), ...ticked(r.skills, "s")]), busy: false, refused: {} } : { state: "failed" };
+    if (s !== cur || !shown()) return;                  // інший простір чи розділ: ні малювання, ні фокуса
+    const waiting = root()?.querySelector(sel("find-cancel"))?.matches?.(":focus");   // людина тим часом пише — фокус не забираємо
+    paintParts(s, "findbtn", "main");
+    if (waiting) focus(r?.folders.length ? "#ctx-f0" : r?.skills.length ? "#ctx-s0" : sel("find"));
+  }
+  const findClose = (s) => {
+    if (s.find?.busy) return;                           // додавання вже в дорозі
+    s.find = null;
+    s.err = null;
+    paintParts(s, "alerts", "findbtn", "main");
+    focus(sel("find"));
+  };
+
+  /* Фокус після відповіді на «Додати вибране»: лише там, де людина ще чекає, — не з поля інструкцій. */
+  const back = (s, selector) => { if (s === cur && shown() && !root()?.querySelector("#ctx-notes")?.matches?.(":focus")) focus(selector); };
+
+  /* Зняття теки знімає і її скіли: без теки їх не додати. */
+  const untick = (f, key) => {
+    f.sel.delete(key);
+    const [kind, i] = key.split(":");
+    if (kind === "f") f.r.skills.forEach((k, n) => { if (ownerRow(f.r, k) === Number(i)) f.sel.delete(`s:${n}`); });
+  };
+  function tick(s, key) {
+    const f = s.find;
+    if (f?.state !== "done" || f.busy) return;
+    if (f.sel.has(key)) untick(f, key);
+    else if (canTick(s, key)) {
+      const [kind, i] = key.split(":");
+      if (kind === "s") { const own = ownerRow(f.r, f.r.skills[Number(i)]); if (own >= 0) f.sel.add(`f:${own}`); }
+      f.sel.add(key);
+    }
+    delete f.refused[key];
+    paintParts(s, "rows", "addbtn");                   // вузол суми (`role="status"`) лишається тим самим
+    const sum = root()?.querySelector('[data-ctx="sum"]');
+    if (sum) sum.textContent = sumText(s);
+  }
+
+  function addPicked(s) {
+    const f = s.find;
+    if (f?.state !== "done" || f.busy || !f.sel.size) return chain;
+    f.busy = true;
+    paintParts(s, "rows", "addbtn");
+    const picked = (rows, kind) => rows.filter((_, i) => f.sel.has(`${kind}:${i}`));
+    const skills = picked(f.r.skills, "s").map(({ name, from }) => ({ name, from }));
+    const pipe = skills.find((k) => k.name === f.r.pipeline?.name && k.from === f.r.pipeline?.from) ?? null;
+    return queue(async () => {
+      let r;
+      try { r = await post("/api/space-context", { space: s.space, op: "add-many", folders: picked(f.r.folders, "f").map((x) => x.path), skills, pipeline: pipe }); }
+      catch (e) {
+        f.busy = false;
+        const code = e?.code ?? null;
+        const max = code === "too-many-skills" ? s.data.limits.skills : s.data.limits.folders;
+        if (code?.startsWith("too-many")) {            // інше вікно зайняло місця: лічильники мусять це показати
+          try {
+            const fresh = await api(`/api/space-context${q(s.space)}`);
+            const at = live(s);
+            if (at !== s && !at.data) load(); else apply(at, fresh);   // новий стан ще читається: цілим його прочитає `load`
+          } catch { /* лишаються старі */ }
+        }
+        refuse(live(s), code, max);
+        paintParts(s, "main");
+        back(s, sel("add-picked"));
+        return;
+      }
+      f.busy = false;
+      if (r.ok === false) {                            // нічого не записано: відмовлені рядки позначаємо й знімаємо
+        if (live(s) !== s) { refuse(live(s), r.code); return; }   // рядків того пошуку вже нема
+        const keyOf = (row) => (row.path === undefined
+          ? `s:${f.r.skills.findIndex((k) => k.name === row.name && k.from === row.from)}`
+          : `f:${f.r.folders.findIndex((x) => x.path === row.path)}`);
+        const at = r.rows.map((row) => [keyOf(row), row.code]).filter(([key]) => !key.endsWith(":-1"));
+        for (const [key, code] of at) { untick(f, key); f.refused[key] = code; }
+        paintParts(s, "main");
+        back(s, at.length ? `#ctx-${at[0][0].replace(":", "")}` : sel("add-picked"));
+        return;
+      }
+      arrived(s, r, () => { s.find = null; });
+      paintParts(s, "findbtn", "main");
+      back(s, sel(s.data.folders.length ? "folder-remove" : "skill-remove", 0));
+    });
+  }
+
   const menuNode = () => root()?.querySelector("#ctx-menu");
   /* Активний пункт: прокрутити до нього й назвати зчитувачу через поле. */
   const showActive = (s) => {
@@ -328,7 +429,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     menuNode()?.hidePopover();
     paintParts(s, "menu", "main");
     /* На межі «Додати скіл» вимкнена й фокуса не бере: тоді — «×» останнього скіла. */
-    focus(atLimit(s) ? sel("skill-remove", s.data.skills.length - 1) : sel("pick-open"));
+    focus(nothingAdded(s) ? sel("find") : atLimit(s) ? sel("skill-remove", s.data.skills.length - 1) : sel("pick-open"));
   };
 
   /** Після кожної перемальовки сторінки: розділ щойно показано — читаємо свіже; відкритий поповер — показати знову. */
@@ -387,7 +488,11 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     if (v === "reload") return load(true).then(() => { if (s === cur && s.data) focus("#ctx-notes"); });
     if (!s.data) return chain;
     const i = Number(id);
-    if (v === "folder-open") { s.adding = { open: true, path: "" }; paintParts(s, "main"); focus("#ctx-path"); }
+    if (v === "find") return find(s);
+    if (v === "find-cancel") findClose(s);
+    else if (v === "tick") tick(s, id);
+    else if (v === "add-picked") return addPicked(s);
+    else if (v === "folder-open") { s.find = null; s.adding = { open: true, path: "" }; paintParts(s, "findbtn", "main"); focus("#ctx-path"); }
     else if (v === "folder-move") {
       const f = s.data.folders[i];
       if (f) { s.adding = { open: true, move: f.path, path: f.path }; paintParts(s, "main"); focus("#ctx-path"); }
@@ -399,7 +504,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     } else if (v === "skill-remove") {
       const k = s.data.skills[i];
       if (k && !s.pending.has(`skill\0${k.from}\0${k.name}`)) {
-        return once(s, "skill", k, { op: "skill-remove", name: k.name, from: k.from }).then(() => { if (!s.err) afterRemove(s, "skill-remove", i, s.data.skills.length, "pick-open"); });
+        return once(s, "skill", k, { op: "skill-remove", name: k.name, from: k.from }).then(() => { if (!s.err) afterRemove(s, "skill-remove", i, s.data.skills.length, nothingAdded(s) ? "find" : "pick-open"); });
       }
     } else if (v === "pipe") {
       const k = s.data.skills[i];
@@ -407,7 +512,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
         const on = s.data.pipeline?.name === k.name && s.data.pipeline?.from === k.from;
         return once(s, "pipe", k, on ? { op: "pipeline" } : { op: "pipeline", name: k.name, from: k.from });
       }
-    } else if (v === "pick-open") return pickOpen(s);
+    } else if (v === "pick-open") { s.find = null; paintParts(s, "findbtn"); return pickOpen(s); }
     else if (v === "pick-close") pickClose(s);
     else if (v === "pick") {
       const [g, n] = String(id).split(":").map(Number);
@@ -470,6 +575,9 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   function key(ev) {
     const id = ev.target?.id;
     if (ev.isComposing || !cur.data) return false;
+    /* Escape з пошуку чи зі знайденого — те саме, що «Скасувати». */
+    const th = ev.target?.dataset;
+    if (ev.key === "Escape" && cur.find && th?.th === "ctx" && ["tick", "find", "find-cancel", "add-picked"].includes(th.v)) { findClose(cur); return true; }
     if (id === "ctx-path" && ev.key === "Enter") { folderSave(cur); return true; }
     if (id === "ctx-path" && ev.key === "Escape") { folderCancel(cur); return true; }
     if (id !== "ctx-q") return false;
