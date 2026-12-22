@@ -397,6 +397,7 @@ export function createAgentMode({
         /* Елементи їдуть лише з повідомленням із композера (не з торцем капсули й не з командою) і зникають тільки після прийняття. */
         const elements = name === "send" && data.noText !== true && !commandNow() ? contextNow().slice() : [];
         if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
+        if (elements.length) contexts.sendStart(key, elements);
         try {
           await ensureChat();
           if (!st.stop) await openStream();
@@ -404,7 +405,9 @@ export function createAgentMode({
           if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
           const reply = await client.taskPost(task, "send", body);
           if (elements.length && !reply?.turn?.command) contexts.sent(key, elements);   // команда елементів не бере: чипи зникають, лише коли сервер не назвав хід командою
+          else if (elements.length) contexts.abort(key, elements);
         } catch (e) {
+          if (elements.length) contexts.abort(key, elements);
           if (text.trim() === "") throw e;
           if (key) { drafts.abort(key, text); flying = ""; }                                  // «у дорозі» знімається ДО зливання: інакше чернетка зрізала б текст, що вертається (F-1)
           if (disposed) { try { onLostText(text); } catch { /* не валить контролер */ } }   // задачу змінили, поки відправка йшла: текст зливає хазяїн (у живий контролер тієї ж задачі чи в чернетку), тут його не пишемо

@@ -696,6 +696,19 @@ class Turns(Base):
         self.assertEqual(getattr(c.exception, 'code', None), 'empty', 'порожня відправка не «доливає» в команду')
         self.assertTrue(t['id'])
 
+    def test_an_empty_send_behind_a_message_and_a_command_makes_no_empty_turn(self):
+        hub = self.make('compact_hold', log=True)
+        hub.send('s', 't', '/compact')
+        self.addCleanup(lambda: open(self.log + '.release', 'w').close())
+        hub.send('s', 't', 'a message')
+        hub.send('s', 't', '/context')
+        store = hub.store(hub._task_dir('s', 't'))
+        before = [x['id'] for x in store.snapshot()['turns']]
+        with self.assertRaises(Exception) as c:
+            hub.send('s', 't', '')
+        self.assertEqual(getattr(c.exception, 'code', None), 'empty', 'порожня відправка дивиться на ОСТАННІЙ хід черги')
+        self.assertEqual([x['id'] for x in store.snapshot()['turns']], before)
+
 
 if __name__ == '__main__':
     unittest.main()
@@ -1121,7 +1134,7 @@ Find (exactly once):
 Replace with:
 
 ```python
-        if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and not t.get('command') for t in snap['turns']):
+        if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued'), False):
 ```
 
 **Edit 33: `app/agent_hub.py`**
@@ -1135,7 +1148,7 @@ Find (exactly once):
 Replace with:
 
 ```python
-            if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and t['id'] not in sealed and not t.get('command') for t in snap['turns']):
+            if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued' and t['id'] not in sealed), False):
 ```
 
 **Edit 34: `app/agent_hub.py`**
@@ -2520,7 +2533,7 @@ Replace with:
 Find (exactly once):
 
 ```python
-        if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and not t.get('command') for t in snap['turns']):
+        if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued'), False):
 ```
 
 Replace with:
@@ -2530,7 +2543,7 @@ Replace with:
             elements = agent_context.parse(context)             # до всього: відмова не заводить чату й не чіпає пачки
         except agent_context.ContextError as err:
             raise HubError(err.code)
-        if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and not t.get('command') for t in snap['turns']):
+        if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued'), False):
 ```
 
 **Edit 76: `app/agent_hub.py`**
@@ -2938,6 +2951,7 @@ const itemOk = (x) => !!x && typeof x === "object" && ["selector", "label", "pag
 
 export function createContextStore({ storage = null } = {}) {
   const mem = new Map();
+  const flying = new Map();   // ключ → елементи відправки в дорозі: те саме правило, що для тексту чернетки (`agent-drafts.js`)
   const get = (key) => {
     if (!mem.has(key)) {
       let list = [];
@@ -2946,17 +2960,27 @@ export function createContextStore({ storage = null } = {}) {
     }
     return mem.get(key);
   };
-  const set = (key, list) => {
-    mem.set(key, list);
+  const write = (key, list) => {
     try { if (list.length) storage?.setItem(CONTEXT_PREFIX + key, JSON.stringify(list)); else storage?.removeItem(CONTEXT_PREFIX + key); } catch (e) { /* без сховища — лише памʼять вкладки */ }
   };
+  const set = (key, list) => {
+    mem.set(key, list);
+    write(key, list.filter((x) => !flying.get(key)?.has(x)));      // відправлюване в сховищі не лежить: сервер міг його вже прийняти
+  };
+  const release = (key, items) => { for (const x of items) flying.get(key)?.delete(x); };
   return {
     get,
     /** → код відмови чи `null`. */
     add(key, item) { const r = addContext(get(key), item); if (!r.error) set(key, r.list); return r.error; },
     remove(key, index) { set(key, get(key).filter((_, i) => i !== index)); },
     /** Прийняте сервером зникає; вибране за час запиту лишається (порівняння за самим обʼєктом). */
-    sent(key, items) { set(key, get(key).filter((x) => !items.includes(x))); },
+    sent(key, items) { release(key, items); set(key, get(key).filter((x) => !items.includes(x))); },
+    /** Відправка починається: ці елементи зникають зі сховища до запиту (у композері лишаються). */
+    sendStart(key, items) { if (!flying.has(key)) flying.set(key, new Set()); for (const x of items) flying.get(key).add(x); set(key, get(key)); },
+    /** Відправка їх не взяла (відмова чи команда): вертаються в сховище. */
+    abort(key, items) { release(key, items); set(key, get(key)); },
+    /** `keepFlying` (сторінка йде чи ховається): відправлюване — теж у сховище, як і текст (найгірше — видимий дубль, не втрата). */
+    flush({ keepFlying = false } = {}) { if (keepFlying) for (const key of flying.keys()) if (flying.get(key).size) write(key, get(key)); },
     /** Те, що повернулось зі знятого ходу: спереду, свіжіше (вже вибране) перемагає. Без стелі: понад межу відправка відмовить названо й нічого не змінить,
      *  а тут щось викинути можна було б лише мовчки. */
     restore(key, items) {
@@ -5435,8 +5459,8 @@ _ROWS = [
     ('cmd-merges-into-ordinary', 'app/agent_batch.py', "if command is not None or (q is not None and q.get('command')):", "if q is not None and q.get('command'):", P('test_agent_command')),
     ('cmd-ordinary-merges-into-command', 'app/agent_batch.py', "if command is not None or (q is not None and q.get('command')):", 'if command is not None:', P('test_agent_command')),
     ('cmd-prefixed-by-prompt', 'app/agent_hub.py', "if turn.get('command') and agent_events.command_of(turn['text']) == turn['command']:", 'if False:', P('test_agent_command')),
-    ('cmd-empty-send-merges', 'app/agent_hub.py', ["any(t['state'] == 'queued' and not t.get('command') for t in snap['turns'])", "any(t['state'] == 'queued' and t['id'] not in sealed and not t.get('command') for t in snap['turns'])"],
-     ["any(t['state'] == 'queued' for t in snap['turns'])", "any(t['state'] == 'queued' and t['id'] not in sealed for t in snap['turns'])"], P('test_agent_command')),
+    ('cmd-empty-send-merges', 'app/agent_hub.py', ["not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued'), False)", "not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued' and t['id'] not in sealed), False)"],
+     ["True for t in reversed(snap['turns']) if t['state'] == 'queued'), False)", "True for t in reversed(snap['turns']) if t['state'] == 'queued' and t['id'] not in sealed), False)"], P('test_agent_command')),
     ('cmd-names-the-chat', 'app/agent_hub.py', "if not turn.get('command') and not (self.index.get(e.id)", 'if not (self.index.get(e.id)', P('test_agent_command')),
     ('cmd-user-event-silent', 'app/agent_hub.py', "said['command'] = agent_events.COMMAND_HINTS.get(turn['command'], '')", 'pass', P('test_agent_command')),
     ('cmd-boundary-dropped', 'app/agent_runner.py', "if obj.get('subtype') == 'compact_boundary':         # межа", "if False:         # межа", P('test_agent_command')),

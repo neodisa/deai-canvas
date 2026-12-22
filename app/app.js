@@ -10431,10 +10431,12 @@ document.addEventListener('visibilitychange', () => {
 });
 /* Прихована вкладка теж пише відкладені чернетки: Safari не завжди шле `pagehide` при вивантаженні вкладки (F-5). */
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') agmDraftStore.flush({ keepFlying: true }); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') agmContextStore.flush({ keepFlying: true }); });   // чипи тієї ж відправки
 /* Вікно закрили — опитувати більше нікому, і бейдж без нагляду брехав би. Решту вікон
    канваса про це сповіщаємо: бейдж спільний, вони поставлять його знову. */
 addEventListener('pagehide', () => {
   agmDraftStore.flush({ keepFlying: true });   // відкладені записи чернеток (300 мс) не мають пропасти разом зі сторінкою; текст відправки в дорозі — теж (F-3)
+  agmContextStore.flush({ keepFlying: true });   // і чипи тієї ж відправки
   claudeBadge = 'none';
   applyBadge(navigator, 'none');
   badgeChannel?.postMessage('gone');

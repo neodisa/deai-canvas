@@ -222,6 +222,19 @@ class Turns(Base):
         self.assertEqual(getattr(c.exception, 'code', None), 'empty', 'порожня відправка не «доливає» в команду')
         self.assertTrue(t['id'])
 
+    def test_an_empty_send_behind_a_message_and_a_command_makes_no_empty_turn(self):
+        hub = self.make('compact_hold', log=True)
+        hub.send('s', 't', '/compact')
+        self.addCleanup(lambda: open(self.log + '.release', 'w').close())
+        hub.send('s', 't', 'a message')
+        hub.send('s', 't', '/context')
+        store = hub.store(hub._task_dir('s', 't'))
+        before = [x['id'] for x in store.snapshot()['turns']]
+        with self.assertRaises(Exception) as c:
+            hub.send('s', 't', '')
+        self.assertEqual(getattr(c.exception, 'code', None), 'empty', 'порожня відправка дивиться на ОСТАННІЙ хід черги')
+        self.assertEqual([x['id'] for x in store.snapshot()['turns']], before)
+
 
 if __name__ == '__main__':
     unittest.main()

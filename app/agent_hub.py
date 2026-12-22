@@ -546,7 +546,7 @@ class Hub:
             elements = agent_context.parse(context)             # до всього: відмова не заводить чату й не чіпає пачки
         except agent_context.ContextError as err:
             raise HubError(err.code)
-        if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and not t.get('command') for t in snap['turns']):
+        if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued'), False):
             raise HubError('empty')
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
@@ -561,7 +561,7 @@ class Hub:
             # Ціна: `queue` пише файл пачки (fsync) під замком хаба; `ps` штампа процесу під замок не потрапляє — `own_stamp()` прогрівається в `__init__`.
             sealed = self._sealed(space, task, chat_id)
             snap = store.snapshot()
-            if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and t['id'] not in sealed and not t.get('command') for t in snap['turns']):
+            if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued' and t['id'] not in sealed), False):
                 raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
             try:
                 extra = {'context': elements} if elements else {}          # чи це команда, вирішує сховище по тексту, який піде; команда елементів не бере
