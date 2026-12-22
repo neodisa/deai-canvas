@@ -109,6 +109,17 @@ class Panel(Case):
             f.write('Пиши коротко.\n')
         self.assertTrue(self.panel(self.host(self.context()))['instructions'])
 
+    def test_instructions_that_cannot_be_read_are_unknown_and_the_chip_stays(self):
+        with open(os.path.join(self.root, 'CLAUDE.md'), 'w') as f:
+            f.write('x')
+        notes = os.path.join(self.space, 'AGENTS.md')
+        os.symlink(os.path.join(self.root, 'CLAUDE.md'), notes)
+        d = self.panel(self.host(self.context()))
+        self.assertEqual((d['has'], d['instructions'], len(d['folders'])), (True, 'unknown', 2))
+        os.remove(notes)
+        os.mkdir(notes)
+        self.assertEqual(self.panel(self.host(self.context()))['instructions'], 'unknown')
+
     def test_the_last_handover_and_whether_the_context_changed_since(self):
         h = self.host(self.context(rev=3))
         self.assertIsNone(self.panel(h)['sent'])

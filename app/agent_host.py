@@ -137,8 +137,12 @@ class CanvasHost:
         loaded = sum(f['tokens'] for f in snap['folders'] if f['state'] == 'ok')
         block, cut = context_launch.fit(snap, context_block.BLOCK_MAX)
         sent = context_launch.sent(space)
+        try:
+            instructions = bool(agents_md.status(entry['path'], version='0')['own'].strip())
+        except (OSError, ValueError):      # симлінк, не файл, права: «не знаємо», а не «нема» й не збій чипа
+            instructions = 'unknown'
         return {'has': True,
-                'instructions': bool(agents_md.status(entry['path'], version='0')['own'].strip()),
+                'instructions': instructions,
                 'folders': [{'name': os.path.basename(f['path']), 'state': 'timeout' if f.get('stale') else f['state'], 'claudeMd': bool(f['claudeMd']),
                              'skills': len(f['skills'])} for f in snap['folders']],
                 'skills': [{'name': s['name'], 'found': s['found']} for s in snap['skills']],
