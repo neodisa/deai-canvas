@@ -125,8 +125,8 @@ class ChatIndex:
         atomic_write_json(self.path, {'version': 1, 'chats': rows})
 
     def list(self, space, task):
-        """Чати задачі, свіжі першими."""
-        rows = [r for r in self._all() if r.get('space') == space and r.get('task') == task]
+        """Чати задачі, свіжі першими; з однаковою секундою — новіший за записом перший (сортування стійке, тому беремо з кінця)."""
+        rows = [r for r in reversed(self._all()) if r.get('space') == space and r.get('task') == task]
         return sorted(rows, key=lambda r: r.get('updatedAt') or 0, reverse=True)
 
     def get(self, chat_id):

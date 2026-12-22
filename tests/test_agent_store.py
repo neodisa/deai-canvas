@@ -82,6 +82,11 @@ class Defaults(Base):
 
 
 class Index(Base):
+    def test_chats_of_the_same_second_list_the_newest_first(self):
+        ix = st.ChatIndex(self.home, clock=lambda: 100)
+        ids = [ix.create('s1', 't1', 'claude', mode='plan')['id'] for _ in range(3)]
+        self.assertEqual([r['id'] for r in ix.list('s1', 't1')], ids[::-1])
+
     def test_create_list_scope_and_order(self):
         t = iter(range(100, 200))
         ix = st.ChatIndex(self.home, clock=lambda: next(t))
