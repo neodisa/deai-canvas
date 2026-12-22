@@ -253,6 +253,7 @@ const agmClient = createAgentClient({
 });
 let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 let composerPick = null;   // B3b: вибір елемента кнопкою композера (створюється нижче; до того перемальовки його просто не бачать)
+let composerPickCan = null;   // чи кнопка вибору намальована живою
 const agmParts = new Set();
 const agmSegs = [];            // живі сегменти шапки (способи, статуси): знімаються перед кожною перемальовкою карток (`ResizeObserver` на кожну перемальовку не копиться)
 /** Чернетки композера (S5): ОДИН власник — цей модуль, який кличе контролер (не малювальник): памʼять сторінки + `sessionStorage` вкладки (запис відкладено на 300 мс, `pagehide` дописує). Збій сховища мовчки. */
@@ -1710,6 +1711,7 @@ function paintIslandAgent() {
   paintOutCard();                                         // вміст картки «Зовні» — до секції, що її несе
   paintIslandTop();                                       // ПІСЛЯ `setIslandAgent` (договір B1); без змін моделі секція лише звіряється
   outFocusNow();                                          // картка над острівцем уже в секції: фокус, якого просили
+  if (composerPick && composerPickCan === composerPickBlocked()) agmPaintComposer();   // кнопка живе в композері, а той сам про режим не чує: перемалювати
   composerPick?.sync();                                   // B3b: інший приціл, інструмент модуля, «Огляд»/«Флоу», «Задачі», чистий перегляд, зниклий композер — вибір знімається
 }
 setTimeout(paintIslandAgent, INTRO_MS + 50);   // intro скінчився: марка переходить у позу стану
@@ -3771,6 +3773,7 @@ function agmPaintComposer() {
   if (!agm || !composerPlaced()) return;   // композер ніде не стоїть (панель закрита, острівцевого нема): малювати нікуди
   if (!agm.hostWanted()) return;
   const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: { on: !!composerPick?.active, can: !composerPickBlocked() } };
+  composerPickCan = opts.pick.can;
   const parts = agm.composerParts(opts);
   if (!parts) composerPick?.cancel();          // композер ховається: вибирати нема куди
   if (!parts) { if (slot.firstElementChild) slot.hidden = true; return; }

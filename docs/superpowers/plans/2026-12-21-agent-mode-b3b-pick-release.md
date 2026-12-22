@@ -3978,6 +3978,7 @@ Replace with:
 ```js
 let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 let composerPick = null;   // B3b: вибір елемента кнопкою композера (створюється нижче; до того перемальовки його просто не бачать)
+let composerPickCan = null;   // чи кнопка вибору намальована живою
 ```
 
 **Edit 117: `app/app.js`**
@@ -4006,6 +4007,7 @@ Replace with:
 
 ```js
   outFocusNow();                                          // картка над острівцем уже в секції: фокус, якого просили
+  if (composerPick && composerPickCan === composerPickBlocked()) agmPaintComposer();   // кнопка живе в композері, а той сам про режим не чує: перемалювати
   composerPick?.sync();                                   // B3b: інший приціл, інструмент модуля, «Огляд»/«Флоу», «Задачі», чистий перегляд, зниклий композер — вибір знімається
 ```
 
@@ -4037,6 +4039,7 @@ Replace with:
 
 ```js
   const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: { on: !!composerPick?.active, can: !composerPickBlocked() } };
+  composerPickCan = opts.pick.can;
   const parts = agm.composerParts(opts);
   if (!parts) composerPick?.cancel();          // композер ховається: вибирати нема куди
 ```
@@ -4450,17 +4453,18 @@ test("1: вибір дає чип без піна й форми; повідом�
   assert.equal(await OUTLINE(page).evaluate((e) => getComputedStyle(e).outlineColor), "rgb(251, 188, 85)", "обвідка коментатора");
   await page.mouse.click(x, y);
   await page.waitForSelector(CHIP, { timeout: 10000 });
-  assert.match(await page.locator(`${P} .ds-chip__label`).innerText(), /^h1 «t1»$/);
+  assert.match(await page.locator(`${P} .ds-chip__label`).innerText(), /^h1 «holovna»$/);
   assert.equal(await comments(page), 0, "піна нема");
   assert.equal(await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose").count(), 0, "форми нема");
   assert.equal(await page.locator(PICK).getAttribute("aria-pressed"), "false");
   await field(page).fill("зроби більшим");
   await send(page).click();
   await page.waitForSelector(`${P} .agc-msg--user .agc-ubr__t`, { timeout: 20000 });
-  assert.equal(await page.locator(`${P} .agc-msg--user .agc-ubr__t`).innerText(), "h1 «t1»");
+  assert.equal(await page.locator(`${P} .agc-msg--user .agc-ubr__t`).innerText(), "h1 «holovna»");
   await page.waitForSelector(CHIP, { state: "detached" });
+  for (let i = 0; i < 200 && !contents(a.log).length; i++) await page.waitForTimeout(50);   // репліка в чаті зʼявляється раніше, ніж підробка прочитає свій рядок
   const [blocks] = contents(a.log);
-  assert.match(blocks.at(-1).text, /^Context elements the designer picked[\s\S]*Context element 1: \{.*"selector": "body > h1".*<h1>t1<\/h1>/);
+  assert.match(blocks.at(-1).text, /^Context elements the designer picked[\s\S]*Context element 1: \{.*"selector": "body > h1".*<h1>holovna<\/h1>/);
   assert.deepEqual(page.__errors, []);
 });
 
@@ -4520,8 +4524,12 @@ test("5: «Огляд» знімає вибір, і вибирати там не
   await page.locator(PICK).click();
   await COVER(page).waitFor({ timeout: 10000 });
   await page.locator(MODE("overview")).click();
-  await page.waitForFunction(() => document.querySelector('[data-agm-act="pick"]')?.disabled === true, null, { timeout: 10000 });
+  await page.waitForSelector(PICK, { state: "detached", timeout: 10000 });   // поза «Макетом» композера нема зовсім, тож і кнопки
+  await COVER(page).waitFor({ state: "detached", timeout: 10000 });   // і покриття не лишається в рамці під полотном
+  await page.locator(MODE("layout")).click();
+  await page.waitForFunction(() => document.querySelector('[data-agm-act="pick"]')?.disabled === false, null, { timeout: 10000 });
   assert.equal(await page.locator(PICK).getAttribute("aria-pressed"), "false");
+  assert.equal(await COVER(page).count(), 0);
 });
 
 test("6: Esc під час вибору вертає фокус на кнопку, і другий Esc закриває композер над острівцем", async (t) => {
@@ -5454,7 +5462,7 @@ _ROWS = [
     ('pick-style-query-kept', 'app/pick-snapshot.js', 'if (name === "style") return value.replace(CSS_URL, cssUrl);', '', U('pick-snapshot')),
     # ---- Task 4: chips and the send
     ('chip-no-label-tip', 'app/agent-views.js', 'attrs: `data-tip="${esc(x.trimmed ?', 'attrs: `data-x="${esc(x.trimmed ?', U('agent-context-chips')),
-    ('chip-trim-unsaid', 'app/agent-views.js', 'x.trimmed ? `${x.selector} · ${tr("agmContextTrimmed")}` : x.selector', 'x.selector', U('agent-context-chips')),
+    ('chip-trim-unsaid', 'app/agent-views.js', 'x.trimmed ? `${x.label} · ${tr("agmContextTrimmed")}` : x.label', 'x.label', U('agent-context-chips')),
     ('chip-not-painted', 'app/agent-views.js', 'chipsHTML(pins) + contextChipsHTML(context);', 'chipsHTML(pins);', U('agent-context-chips')),
     ('chip-queue-silent', 'app/agent-views.js', ' + contextRows(turn.context, "agc-q-row");', ';', U('agent-context-chips')),
     ('chip-message-silent', 'app/agent-views.js', '${contextRows(row.context, "agc-ubr")}', '', U('agent-context-chips')),
@@ -5516,7 +5524,7 @@ _ROWS = [
     ('lv-pick-crosshair', 'app/page-agent.js', '.cv.own{cursor:default}', '.cv.own{}', L('agent-pick', '1: вибір дає чип')),
     ('lv-pick-outline-blue', 'app/page-agent.js', 'outline:2px solid #FBBC55;', 'outline:2px solid #3D8BFF;', L('agent-pick', '1: вибір дає чип')),
     ('lv-pick-c-ignored', 'app/app.js', '  rival: () => cmtAim || !!aimReqShown() || !!inspectorApi()?.on,', '  rival: () => false,', L('agent-pick', '3: один приціл')),
-    ('lv-pick-mode-keeps', 'app/app.js', "pickBlocked({ layout: mode3() === 'layout',", 'pickBlocked({ layout: true,', L('agent-pick', '5: «Огляд»')),
+    ('lv-pick-mode-keeps', 'app/composer-pick.js', '    end(r);\n', '', L('agent-pick', '5: «Огляд»')),
     ('lv-pick-chip-lost-on-reload', 'app/app.js', 'const agmContextStore = createContextStore({ storage: (() => { try { return sessionStorage; }', 'const agmContextStore = createContextStore({ storage: (() => { try { return null; }', L('agent-pick', '4: чип переживає')),
     ('lv-pick-esc-loses-focus', 'app/composer-pick.js', '    if (!el) onCancelled();', '    if (false) onCancelled();', L('agent-pick', '6: Esc під час вибору')),
     ('lv-pick-cover-left-behind', 'app/composer-pick.js', '    end(r);\n', '', L('agent-pick', '7: чистий перегляд')),
