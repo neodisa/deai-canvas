@@ -92,8 +92,8 @@ export function waysHTML({ way = "outside" } = {}) {
   return segmentHTML({
     label: tr("agmWaysLabel"), size: "sm", value: way,
     items: [
-      { value: "inside", icon: "agent", tip: tr("agmWayInside") },
-      { value: "outside", icon: "ext", tip: tr("agmWayOutside") },
+      { value: "inside", icon: "wayin", tip: tr("agmWayInside") },
+      { value: "outside", icon: "wayout", tip: tr("agmWayOutside") },
     ],
     attrs: 'data-agm="ways"',
   });

@@ -71,6 +71,11 @@ Changed with the set: the flow tree's chevron went from its own 10 px drawing to
 ## Decisions
 
 - **B over A and C (owner, 02.12.2026).** Known cost: on a 1× screen, a 1.25 line in `--ds-fg-3` on the dark panel goes soft. Keep 1.25 for every icon and don't thicken single icons. A heavier set is a rule change for the whole set.
+- **B3a icons (20.12.2026).** `pick`, `way-inside` and `way-outside` were drawn by these rules and looked at in a render sheet beside `external`, `agent`, `element`, `select` and `dock-*`.
+  - `pick` (app name `pick`): the element frame (10 × 10, radius 2) with the pointer's gap cut out of it by `cut` (1.25 + half the line), and the pointer as a closed body. It means "choose an element on the page". It is not `select` (the plain cursor) and not `inspect` (the crosshair).
+  - `way-inside` (`wayin`): the window frame (12 × 10) with a solid dot, radius 1.75, at the centre. The agent is inside the canvas window.
+  - `way-outside` (`wayout`): the `external` frame and arrow with a solid dot, radius 1.25, at (5.5, 10.5). The agent is in its own window, outside. They replace `agent` and `ext` in the panel's way switch; those two names stay for their other uses.
+  - `dock-panel` and `dock-island` were already in the set from B2a; the render sheet confirmed them, so they were not redrawn.
 - **Names are an API, so none of them disappears.**
   - Who uses them: code calls icons by name (`ico('…')`, `KIND_ICON`, `ROLE_ICONS`), and so do module manifests (`docs/modules/authoring.md`: an unknown name is refused).
   - Every name from before the set stays and points to an object: `iter` → iteration, `ango` → arrow-right, `globe` → language, `pin` → comment (our pin is the bubble), `redo` → undo mirrored.
