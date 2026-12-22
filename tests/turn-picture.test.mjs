@@ -116,6 +116,7 @@ test("чого знімок не малює", async () => {
 
 test("звичайне (разом із 2d-полотном) і те, що поза ділянкою, не заважає", async () => {
   assert.equal(await why(el("canvas", { rect: at, context: "2d" })), "");
+  assert.equal(await why(el("canvas", { rect: at })), "", "полотно без контексту — порожнє");
   assert.equal(await why(el("video", { rect: [10, 900, 100, 50] })), "");
   assert.equal(await why(el("div", { "data-comment-layer": "", rect: at }, el("iframe", { rect: at }))), "");
 });
@@ -296,7 +297,9 @@ test("без пінів: застосунок у закріпленій обго
 test("та сама адреса впала лише в одному завантаженні — нерівні; інша адреса чи однаковий провал — ні", () => {
   assert.equal(flaky({ a: true, b: false }, { a: true, b: true }), true);
   assert.equal(flaky({ a: false }, { a: false }), false);
-  assert.equal(flaky({ a: false }, { b: true }), false);
+  assert.equal(flaky({ a: false }, { b: true }), true, "впала в єдиному завантаженні, де була");
+  assert.equal(flaky({ b: true }, { a: false }), true);
+  assert.equal(flaky({ a: true }, { b: true }), false);
   assert.equal(flaky(undefined, { a: true }), false);
 });
 
@@ -316,4 +319,116 @@ test("пін, що не вліз у ділянку висотою в екран,
   const sent = make();
   const got = planBefore({ chains: [chainOf(sent.top, sent.win, fp), chainOf(sent.far, sent.win, fp)], text: [] }, make().win).aim();
   assert.deepEqual([got.box.h, got.inside], [700, 1]);
+});
+
+/* Ознака називає елемент лише тоді, коли була тільки в нього. Поле без тексту, над ним додали друге: бібліотека роздала номери заново. */
+const field = (id) => el("input", { id });
+
+test("номер — не імʼя: id з лічильника, що дістався сусідові, не веде до нього", () => {
+  for (const [mine, next] of [[":r2:", ":r3:"], ["«r2»", "«r3»"], ["_r_a_", "_r_b_"], ["radix-:r2:", "radix-:r3:"], ["radix-_r_a_", "radix-_r_b_"],
+    ["headlessui-menu-button-2", "headlessui-menu-button-3"], ["field«a»", "field«b»"], ["menu:open", "menu:shut"]]) {
+    const a = el("body", {}, el("form", {}, field(mine)));
+    const b = el("body", {}, el("form", {}, field(mine), field(next)));
+    assert.equal(findAgain(mark(a, a.children[0].children[0]), b), null, mine);
+  }
+});
+
+test("номер — не імʼя й для testid та підпису; data-comment-id пишуть навмисно — він лишається", () => {
+  for (const name of ["data-testid", "aria-label"]) {
+    const a = el("body", {}, el("button", { [name]: "row 2" }));
+    assert.equal(findAgain(mark(a, a.children[0]), el("body", {}, el("button", { [name]: "row 2" }))), null, name);
+  }
+  const a = el("body", {}, el("button", { "data-comment-id": "c-12" }, "Buy"));
+  const b = el("body", {}, el("p", {}, "x"), el("button", { "data-comment-id": "c-12" }, "Order now"));
+  assert.equal(findAgain(mark(a, a.children[0]), b), b.children[1]);
+});
+
+test("написаний руками id і власний підпис кнопки-значка знаходять свій елемент", () => {
+  const a = el("body", {}, el("div", {}, el("button", { id: "save" }, "Save"), el("button", { "aria-label": "Close" })));
+  const b = el("body", {}, el("p", {}, "new"), el("footer", {}, el("button", { id: "save" }, "Зберегти зміни"), el("button", { "aria-label": "Close" })));
+  assert.equal(findAgain(mark(a, a.children[0].children[0]), b), b.children[1].children[0]);
+  assert.equal(findAgain(mark(a, a.children[0].children[1]), b), b.children[1].children[1]);
+});
+
+const panel = (title) => el("section", {}, el("h3", {}, title), el("button", { "aria-label": "Close" }, "×"));
+
+test("два «Close», пін на одному, його прибрали: другий не видається за нього", () => {
+  for (const titles of [["Cart", "Help"], ["Cart", "Cart"]]) {
+    const a = el("body", {}, ...titles.map(panel));
+    const b = el("body", {}, panel(titles[1]));
+    assert.equal(findAgain(mark(a, a.children[0].children[1]), b), null, titles.join("+"));
+    assert.equal(findAgain(mark(a, a.children[1].children[1]), b), titles[0] === titles[1] ? null : b.children[0].children[1], titles.join("+"));
+  }
+});
+
+test("підпис, спільний на відправці, не рахується, хоч тепер він лише один", () => {
+  const a = el("body", {}, el("button", { "data-testid": "row" }, "Ann"), el("button", { "data-testid": "row" }, "Bob"));
+  const b = el("body", {}, el("button", { "data-testid": "row" }, "Bob"));
+  assert.equal(findAgain(mark(a, a.children[0]), b), null);
+  assert.equal(findAgain(mark(a, a.children[1]), b), b.children[0]);
+});
+
+test("спільний на відправці підпис, якого тепер кілька, не заважає знайти за текстом", () => {
+  const rows = () => el("body", {}, el("button", { "data-testid": "row" }, "Ann"), el("button", { "data-testid": "row" }, "Bob"));
+  const a = rows(), b = rows();
+  for (const n of [0, 1]) assert.equal(findAgain(mark(a, a.children[n]), b), b.children[n]);
+});
+
+test("дві однакові картки, хід переписав одну: ні її кнопка, ні сусідова не вгадуються", () => {
+  for (const [first, second] of [[card("Pro"), card("Free")], [card("Free"), card("Pro")]]) {
+    const a = el("body", {}, card("Free"), card("Free"));
+    const b = el("body", {}, first, second);
+    for (const n of [0, 1]) assert.equal(findAgain(mark(a, a.children[n].children[1]), b), null, `картка ${n}`);
+  }
+});
+
+const after = (change, y = 300) => {
+  const sent = shop(300);
+  const before = planBefore(spec(sent.win, sent.b), shop(300).win).aim();
+  const next = shop(y);
+  change(next);
+  return { before, got: planAfter(before, next.win).aim() };
+};
+
+test("«стало»: якір сховано чи обрізано — картки нема", () => {
+  assert.equal(after((s) => { s.b.style.visibility = "hidden"; }).got, null);
+  assert.equal(after((s) => { s.card.style.overflow = "hidden"; s.card.rect = [80, 280, 440, 70]; }).got, null);
+});
+
+test("«стало»: ділянка не виходить за жоден край сторінки", () => {
+  const moved = (x, y) => after((s) => { s.b.rect = [x, y, 120, 40]; }).got.box;
+  assert.equal(moved(10, 340).x, 0);
+  assert.equal(moved(870, 340).x, 1000 - 320);
+  assert.equal(moved(100, 20).y, 0);
+  assert.equal(moved(100, 2950).y, 3000 - 180);
+});
+
+test("«стало»: дріб позиції зберігається — елемент лягає на ту саму частку пікселя, що й у «було»", () => {
+  const sent = shop(300);
+  const first = shop(300);
+  first.b.rect = [100.25, 340.5, 120.5, 40];
+  const before = planBefore(spec(sent.win, sent.b), first.win).aim();
+  const next = shop(300);
+  next.b.rect = [100.75, 540.25, 120.5, 40];
+  const got = planAfter(before, next.win).aim();
+  assert.equal(next.b.rect[0] - got.box.x, first.b.rect[0] - before.box.x);
+  assert.equal(next.b.rect[1] - got.box.y, first.b.rect[1] - before.box.y);
+  assert.deepEqual([got.box.w, got.box.h], [before.box.w, before.box.h]);
+});
+
+test("кілька пінів: якір — найвищий, у якому порядку їх не дано", () => {
+  const make = () => {
+    const low = el("button", { rect: [100, 600, 120, 40] }, "Low"), high = el("button", { rect: [100, 100, 120, 40] }, "High");
+    return { win: page(el("body", {}, low, high)), low, high };
+  };
+  const sent = make(), fresh = make();
+  planBefore({ chains: [chainOf(sent.low, sent.win, fp), chainOf(sent.high, sent.win, fp)], text: [] }, fresh.win);
+  assert.deepEqual([fresh.high.scrolls.length, fresh.low.scrolls.length], [1, 0]);
+});
+
+test("OBJECT у ділянці — не знімаємо; шрифти ще вантажаться — сторінка не стала", async () => {
+  assert.equal(await why(el("object", { rect: at })), "frame-or-video");
+  const win = page(el("body"));
+  win.document.fonts.status = "loading";
+  assert.equal(settled(win, 10_000, 0), false);
 });

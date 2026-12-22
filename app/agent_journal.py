@@ -101,7 +101,7 @@ class Journal:
         """Події чату від найстарішої; зіпсований рядок (обрив запису) пропускається."""
         out = []
         try:
-            with open(self.path(chat), encoding='utf-8') as f:
+            with open(self.path(chat), encoding='utf-8', errors='replace') as f:      # обрив посеред літери псує свій рядок, не весь журнал
                 for ln in f:
                     try:
                         ev = json.loads(ln)

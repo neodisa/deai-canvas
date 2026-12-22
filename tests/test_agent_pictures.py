@@ -147,6 +147,21 @@ class HubTest(Base):
             hub.picture('s', 't', cid, t['id'], 'before', url())
         self.assertEqual(seen, [{'pending': {t['id']}}])
 
+    def test_the_last_finished_turn_of_each_conversation_is_pending_until_it_has_a_card(self):
+        hub, cid, first = self.turn()
+        second = hub.send('s', 't', 'again')['id']
+        self.assertTrue(self.finished('s', 't', second))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        other = hub.new_chat('s', 't')['id']
+        third = hub.send('s', 't', 'there', chat_id=other)['id']
+        self.assertTrue(self.finished('s', 't', third))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        seen = []
+        with mock.patch.object(agent_pictures, 'prune', lambda d, **kw: seen.append(kw)):
+            self.held(first)
+            hub.picture('s', 't', cid, first, 'after', url(), self.META)
+        self.assertEqual(seen, [{'pending': {second, third}}])
+
     def test_the_turn_records_the_stamp_of_each_iteration_at_its_start_and_at_its_end(self):
         hub, cid, _tid = self.turn()
         self.assertEqual([(ev['phase'], ev['stamps']) for ev in hub.journal.replay(cid) if ev.get('type') == 'turn'], [('start', {'v1': 1.5}), ('end', {'v1': 2.5})])
@@ -227,8 +242,10 @@ class HubTest(Base):
         hub, cid = self.deletable()
         with open(hub.journal.path(cid), 'ab') as f:
             f.write('{"type":"text","text":"ї'.encode('utf-8')[:-1])
+        self.assertIn('turn', [ev.get('type') for ev in hub.journal.replay(cid)])      # зіпсований рядок пропущено, решта на місці
         hub.delete_chat('s', 't', cid)
         self.assertIsNone(hub.index.get(cid))
+        self.assertEqual(self.files(), [])                                             # ходи знайдено, їхні картинки прибрано
 
     def test_before_is_taken_while_the_turn_runs_and_never_after_it_ended_or_got_its_row(self):
         hub = self.make('long_perm')

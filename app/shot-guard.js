@@ -156,10 +156,24 @@
   w.__dcResources = function () {
     var out = {};
     var entries = w.performance && w.performance.getEntriesByType ? w.performance.getEntriesByType('resource') : [];
-    entries.forEach(function (r) { if (r.initiatorType === 'css') out[r.name] = !(r.responseStatus >= 400); });      // тла з CSS подій не мають
+    var own = ((w.location && w.location.origin) || '') + '/';
+    entries.forEach(function (r) {                                                   // тла з CSS подій не мають
+      if (r.initiatorType !== 'css') return;
+      if (r.responseStatus !== 0) out[r.name] = !(r.responseStatus >= 400);
+      else if (r.name.indexOf(own) === 0) out[r.name] = false;                       // статус 0 в чужої адреси — невідомо, у власної — не завантажилась
+    });
     loaded.forEach(function (ok, address) { out[address] = ok; });
     return out;
   };
+
+  /* Вид першого контексту кожного полотна: спитати пізніше, не створивши контекст, не можна, а створений зламав би сторінці пізніший WebGL. */
+  var kinds = new WeakMap(), C = w.HTMLCanvasElement && w.HTMLCanvasElement.prototype, context = C && C.getContext;
+  if (context) C.getContext = function (kind) {
+    var made = context.apply(this, arguments);
+    if (made && !kinds.has(this)) kinds.set(this, String(kind));
+    return made;
+  };
+  w.__dcCanvas = function (canvas) { return kinds.get(canvas) || ''; };
 
   var mark = function () { w.__dcChanged = realNow(); };
   mark();

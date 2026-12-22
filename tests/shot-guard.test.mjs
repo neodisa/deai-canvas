@@ -36,7 +36,7 @@ function run({ local, session, frame, cookies, more = {} } = {}) {
   const w = { Storage, localStorage: originals.local, sessionStorage: originals.session, Date: class extends Date {}, Math: Object.create(Math),
     frameElement: { dataset: frame || {}, dcSnapshot: snapshot },
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe(t, o) { observed.push([this.fn, t, o]); } takeRecords() { return this.fn.pending || []; } disconnect() { off.push(1); } },
-    Document, document, location: { pathname: "/t/a/commented" }, HTMLMediaElement: Media, BroadcastChannel: Channel, AudioContext: Audio,
+    Document, document, location: { pathname: "/t/a/commented", origin: "http://c" }, HTMLMediaElement: Media, BroadcastChannel: Channel, AudioContext: Audio,
     speechSynthesis: { speak: () => { throw new Error("голос"); } }, ...more };
   new Function("window", SRC)(w);
   return { w, observed, played, off, Media, Audio, Storage, Document, ...originals };
@@ -203,4 +203,25 @@ test("що завантажилось і що ні: картинки, стилі
   load({ target: { tagName: "DIV" } });
   fonts.listeners.loadingerror({ fontfaces: [{ family: "Inter", weight: "400", style: "normal" }] });
   assert.deepEqual(w.__dcResources(), { "http://c/bg.png": false, "http://c/a.png": true, "http://c/s.css": false, "font:Inter|400|normal": false });
+});
+
+test("тло з CSS зі статусом 0: власної адреси — не завантажилось, чужої — невідомо", () => {
+  const css = (name, responseStatus) => ({ name, initiatorType: "css", responseStatus });
+  const { w } = run({ more: { performance: { getEntriesByType: () => [css("http://c/own.png", 0), css("http://cdn/x.png", 0), css("http://c.evil/y.png", 0),
+    css("http://c/ok.png", 200), css("http://cdn/gone.png", 404), css("http://c/old.png", undefined)] } } });
+  assert.deepEqual(w.__dcResources(), { "http://c/own.png": false, "http://c/ok.png": true, "http://cdn/gone.png": false, "http://c/old.png": true });
+});
+
+test("полотно: запамʼятовується вид першого створеного контексту; саме питання нічого не створює", () => {
+  const asked = [];
+  class Canvas { getContext(kind, opts) { asked.push([kind, opts]); return kind === "nope" ? null : { kind }; } }
+  const { w } = run({ more: { HTMLCanvasElement: Canvas } });
+  const c = new Canvas(), idle = new Canvas();
+  assert.deepEqual([w.__dcCanvas(c), c.getContext("nope")], ["", null]);
+  assert.equal(w.__dcCanvas(c), "", "відмова — контексту нема");
+  const opts = { alpha: false };
+  assert.deepEqual(c.getContext("webgl2", opts), { kind: "webgl2" });
+  c.getContext("2d");
+  assert.deepEqual([w.__dcCanvas(c), w.__dcCanvas(idle)], ["webgl2", ""]);
+  assert.deepEqual(asked, [["nope", undefined], ["webgl2", opts], ["2d", undefined]]);
 });

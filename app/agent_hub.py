@@ -363,10 +363,7 @@ class Hub:
             e.deleting = True
         try:
             task_dir = self._task_dir(space, task)                     # один раз: тека, що зникне далі, не лишає розмову ні живою, ні видаленою
-            try:
-                turns = {ev.get('id') for ev in self.journal.replay(chat_id) if ev.get('type') == 'turn'}      # до видалення журналу: лише він знає ходи розмови
-            except ValueError:                                         # журнал обірвано посеред літери: картинки приберуться за обмеженнями
-                turns = set()
+            turns = {ev.get('id') for ev in self.journal.replay(chat_id) if ev.get('type') == 'turn'}      # до видалення журналу: лише він знає ходи розмови
             self.store(task_dir).forget_chat(chat_id)                  # тексти й елементи її ходів не лишаються у файлі пачки; спершу вони, бо збій тут лишає розмову цілою
         except Exception:
             e.deleting = False
@@ -582,10 +579,11 @@ class Hub:
                 'selector': selector if isinstance(selector, str) and len(selector) <= 500 else '',
                 **{k: meta[k] if isinstance(meta.get(k), str) and len(meta[k]) <= 500 else '' for k in ('state', 'hash')}}
 
-    def _pending(self):
-        """Ходи, що ще йдуть чи чекають у черзі."""
+    def _pending(self, task_dir):
+        """Ходи, чиє «стало» ще попереду: ті, що йдуть чи чекають у черзі, і останній закінчений хід кожної розмови (вікно віддає «стало» вже після кінця)."""
+        last = {t.get('chat'): t['id'] for t in self.store(task_dir).snapshot()['turns'] if t['state'] not in agent_batch.LIVE}
         with self._lock:
-            return {q['turn'] for q in self._queue} | {e.turn_id for e in self._entries.values() if e.turn_id}
+            return {q['turn'] for q in self._queue} | {e.turn_id for e in self._entries.values() if e.turn_id} | set(last.values())
 
     def turn_stamps(self, space, task, chat_id, turn):
         """Відбитки ходу з журналу розмови: вікно знає, коли хід почався й скінчився, навіть коли ця розмова не на екрані.
@@ -618,7 +616,7 @@ class Hub:
                        for ev in self.journal.replay(chat_id)):
                     raise HubError('stale')
                 agent_pictures.save(task_dir, before, raw)
-                agent_pictures.prune(task_dir, pending=self._pending())
+                agent_pictures.prune(task_dir, pending=self._pending(task_dir))
                 return {'stored': True}
             got = self._picture_meta(meta)
             if got is None:
@@ -637,7 +635,7 @@ class Hub:
             self._replay(e)                                   # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
             e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
                    'pins': got['pins'], 'total': got['total'], 'box': got['box'], 'selector': got['selector'], 'state': got['state'], 'hash': got['hash']})
-            agent_pictures.prune(task_dir, pending=self._pending())
+            agent_pictures.prune(task_dir, pending=self._pending(task_dir))
             return {'stored': True}
         except ValueError as ex:
             raise HubError(str(ex) if str(ex) in ('bad-request', 'too-large') else 'bad-request')

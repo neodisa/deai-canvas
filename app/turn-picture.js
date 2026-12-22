@@ -43,7 +43,8 @@ export function markOf(el, root, fingerprint) {
   const fp = fingerprint(el, root);
   const twins = all(root, fp.tag).filter((e) => norm(e.textContent) === fp.text);
   const ctx = context(el);
-  return { tag: fp.tag, stableId: fp.stableId || null, text: fp.text, path: fp.path, ctx, twins: twins.length, exact: twins.filter((e) => context(e) === ctx).length };
+  const ids = named(all(root, fp.tag), fp.stableId).length;
+  return { tag: fp.tag, stableId: fp.stableId || null, ids, text: fp.text, path: fp.path, ctx, twins: twins.length, exact: twins.filter((e) => context(e) === ctx).length };
 }
 
 const ID_READ = {
@@ -53,14 +54,21 @@ const ID_READ = {
   aria: (e) => norm(e.getAttribute('aria-label')),
 };
 
+/** Номер, який роздає бібліотека (`useId`, лічильник): після ходу той самий дістається сусідові. `cid` (`data-comment-id`) пишуть навмисно. */
+const NUMBERED = /[0-9:«]|_r_[^_]*_/i;
+
+/** Елементи з `c`, які називає ознака `stableId`; номер нікого не називає. */
+function named(c, stableId) {
+  if (!stableId) return [];
+  const at = stableId.indexOf(':'), kind = stableId.slice(0, at), want = stableId.slice(at + 1), read = ID_READ[kind];
+  return read && (kind === 'cid' || !NUMBERED.test(want)) ? c.filter((e) => read(e) === want) : [];
+}
+
 /** Той самий елемент у новому документі, або `null`: краще нічого, ніж не той. */
 export function findAgain(mark, root) {
   const c = all(root, mark.tag);
-  if (mark.stableId) {
-    const at = mark.stableId.indexOf(':');
-    const read = ID_READ[mark.stableId.slice(0, at)];
-    const want = mark.stableId.slice(at + 1);
-    const by = read ? c.filter((e) => read(e) === want) : [];
+  if (mark.ids === 1) {                                          // ознака рахується, лише коли на відправці була тільки в нього
+    const by = named(c, mark.stableId);
     if (by.length === 1) return by[0];
     if (by.length > 1) return null;
   }
@@ -69,7 +77,7 @@ export function findAgain(mark, root) {
   const exact = same.filter((e) => context(e) === mark.ctx);
   const atPath = (e) => tagPath(e, root).join('>') === mark.path.join('>');
   if (exact.length > 1 && exact.length === mark.exact) return exact.find(atPath) || null;    // однакові близнюки: за місцем
-  if (exact.length === 1) return exact[0];
+  if (exact.length === 1 && mark.exact === 1) return exact[0];     // з двох однакових лишився один — невідомо, котрий
   if (same.length === 1 && mark.twins === 1) return same[0];
   if (same.length) return null;
   const at = c.filter(atPath);
@@ -122,7 +130,8 @@ export async function blockers(win, box, pause = () => Promise.resolve()) {
     if (el.closest('[data-comment-layer],[data-canvas-inspector]') || !meets(docBox(el, win), box)) continue;
     const tag = el.tagName.toUpperCase();
     if (tag === 'VIDEO' || tag === 'IFRAME' || tag === 'FRAME' || tag === 'EMBED' || tag === 'OBJECT') return { why: 'frame-or-video', images };
-    if (tag === 'CANVAS' && !el.getContext('2d')) return { why: 'webgl', images };
+    // Не `getContext`: він створив би контекст. Вид першого памʼятає охоронець; без контексту полотно просто порожнє.
+    if (tag === 'CANVAS' && !['', '2d'].includes(win.__dcCanvas?.(el) || '')) return { why: 'webgl', images };
     if (tag === 'IMG') {
       try {
         const u = new URL(el.currentSrc || el.src, win.document.baseURI);
@@ -263,7 +272,8 @@ export function planAfter(before, win) {
     aim() {
       if (!seen(hit.el, win) || clipped(hit.el, win)) return null;
       const at = docBox(hit.el, win), { page } = viewOf(win), { w, h } = before.box;
-      const box = { x: Math.round(Math.max(0, Math.min(at.x + rel.dx, page.w - w))), y: Math.round(Math.max(0, Math.min(at.y + rel.dy, page.h - h))), w, h };
+      // Дріб `x`, `y` лишається: елемент лягає на ту саму частку пікселя, що й на «було», інакше однаковий малюнок різниться.
+      const box = { x: Math.max(0, Math.min(at.x + rel.dx, page.w - w)), y: Math.max(0, Math.min(at.y + rel.dy, page.h - h)), w, h };
       return { box, selector: selectorOf(hit.el) };
     },
   };
@@ -279,7 +289,9 @@ export function selectorOf(el) {
   return parts.length ? `body > ${parts.join(' > ')}` : '';
 }
 
-/** Та сама адреса завантажилась в одному кадрі й не завантажилась в іншому: картинки різняться не через хід. Інша адреса — робота ходу, не перешкода. */
+/** Та сама адреса завантажилась в одному кадрі й не завантажилась в іншому, чи не завантажилась у єдиному, де її питали: картинки можуть різнитися
+ *  не через хід. Нова адреса, що завантажилась, — робота ходу, не перешкода. */
 export function flaky(a, b) {
-  return Object.keys(a || {}).some((address) => address in (b || {}) && a[address] !== b[address]);
+  const x = a || {}, y = b || {};
+  return Object.keys({ ...x, ...y }).some((address) => (address in x && address in y ? x[address] !== y[address] : (address in x ? x : y)[address] === false));
 }
