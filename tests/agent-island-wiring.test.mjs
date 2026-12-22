@@ -113,7 +113,8 @@ test("пілюля: відкрито де завгодно — закрити й
   assert.match(t, /if \(at === 'panel'\) \{ closeAgent\(\); focusPill\(\); \}/);
   assert.match(t, /else if \(at === 'island'\) closeIslandComposer\(\{ focus: true \}\);/);
   assert.match(t, /else openAgentAtPlace\(\);/);
-  assert.match(fn("openAgentAtPlace"), /if \(agentPlaceNow\(\) === 'island'\) openIslandComposer\(\); else openAgent\(\);/);
+  assert.match(fn("openAgentAtPlace"), /agmOpenNow\(\);/);   // поки місце невідоме, натискання чекає (`press-wait.test.mjs`)
+  assert.match(fn("agmOpenNow"), /if \(agentPlaceNow\(\) === 'island'\) openIslandComposer\(\); else openAgent\(\);/);
   assert.match(src, /const focusPill = \(\) => islandEl\.querySelector\('\[data-island="agent"\]'\)\?\.focus/);
 });
 

@@ -112,6 +112,7 @@ import { mountIsland, updateIsland, watchIsland } from './island-host.js';
 import { setIslandTop } from './ds-island.js';
 import { PLACES, isPlaceEvent, placeOf, readPlace, writePlace } from './agent-place.js';
 import { outsideModel, ownCardModel } from './outside-model.js';
+import { createPressWait, placeKnown } from './press-wait.js';
 import { composerVisibleOf, isShellAct, moveInto } from './composer-host.js';
 import { paintComposerParts, relabelComposer, syncComposerValue } from './ds-composer.js';
 import { createDrafts } from './agent-drafts.js';
@@ -227,6 +228,7 @@ const composerEl = document.createElement('div');
 composerEl.className = 'agc-cmp';
 composerEl.dataset.agm = 'composer-slot';
 let islandCmpOpen = false;   // композер над острівцем відкрито (стан цієї вкладки; запамʼятовується лише МІСЦЕ, не відкритість)
+const agmPress = createPressWait({ known: () => agmPlaceKnown(), open: () => agmOpenNow(), repaint: () => agmPressPaint() });   // натискання «Агента», поки місце ще невідоме
 const agmMenuBound = new WeakSet();
 /** Композер стоїть там, де його видно (чи може бути видно): над острівцем або під чатом у панелі. */
 const composerPlaced = () => islandCmpOpen || composerEl.parentNode === agentHost;
@@ -1693,7 +1695,7 @@ function paintIslandAgent() {
   /* Число — в одному місці (правило 2): «Тут» — торець «↑ N» над пачкою (`agmCapModel`), інакше нейтральне число в пілюлі (відкриті елементи агента, ті, що чекають відповіді, — першими). */
   const cap = capOf(agmCapModel());
   const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
-  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen, place: agentPlaceNow(),
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agentPlaceNow(),
     send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: cards.show, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
@@ -3660,6 +3662,7 @@ function agmLostText(key, text) {
   agmDraftStore.sendFailed(key, text);
 }
 function agmDrop() {
+  if (agm) agmPress.cancel();   // інша задача, простір чи вид: натискання, що чекало цього контролера, більше нічого не відкриває
   /* Чернетку ведуть правки й відправка (контролер), тож тут нічого не зберігаємо: `dispose` лише дописує відкладені записи. Текст, що відправляється, давно зник із чернетки (`sendStart`). */
   agmComposing = false;
   if (agm) agm.dispose();
@@ -3702,6 +3705,7 @@ function agmSchedule(parts) {
 }
 function agmPaintParts(ps) {
   if (!agm) return;
+  agmPress.settle();   // читання (чати, середовище чи його збій) могло щойно сказати, де відкривати агента
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
@@ -3859,6 +3863,7 @@ function agentRefresh() {
 
 function openAgent({ scope, focus } = {}) {
   if (homeOpen || cleanView) return;
+  agmPress.cancel();   // агента відкривають просто зараз: те, що чекало, вже не потрібне
   const wasOpen = agentOpen;                              // фокус просить лише той виклик, що картку справді відкрив (повторний виклик на відкритій панелі фокус не краде)
   closeModTool();
   closeHistory();
@@ -3902,13 +3907,31 @@ function closeAgent() {
 }
 /** Пілюля «Агент»: відкрито де завгодно — закрити (друге натискання), фокус — на пілюлю; закрито — відкрити там, де агент відкривався востаннє. */
 function toggleAgent() {
+  if (agmPress.cancel()) return;                                   // друге натискання знімає те, що чекало
   const at = agentAt();
   if (at === 'panel') { closeAgent(); focusPill(); }
   else if (at === 'island') closeIslandComposer({ focus: true });
   else openAgentAtPlace();
 }
-/** Відкрити агента там, де він відкривається зараз (збережене місце; панель, де «Тут» не пропонується). */
-function openAgentAtPlace() { if (agentPlaceNow() === 'island') openIslandComposer(); else openAgent(); }
+/** Відкрити агента там, де він відкривається зараз (збережене місце; панель, де «Тут» не пропонується). Поки це невідомо (дані задачі, чати чи середовище ще не прочитані),
+ *  натискання чекає (`agmPress`); збережене «панель» чекати не має чого. */
+function openAgentAtPlace() {
+  if (homeOpen || cleanView) return;
+  agmEnsure();
+  if (agmSavedPlace() !== 'panel' && !agmPlaceKnown()) { agmPress.hold(); return; }
+  agmOpenNow();
+}
+function agmOpenNow() { if (agentPlaceNow() === 'island') openIslandComposer(); else openAgent(); }
+/** Пілюля показує, що натискання зараховане. До першого малювання острівця (дані задачі ще в дорозі) пігулка стоїть зі стартової розмітки, і `paintIslandAgent` нічого не робить: ставимо атрибут самі. */
+function agmPressPaint() {
+  if (islandReady) paintIslandAgent();
+  else islandEl.querySelector('[data-island="agent"]')?.setAttribute('aria-pressed', String(agmPress.waiting()));
+}
+function agmSavedPlace() { try { return readPlace(localStorage); } catch (e) { return null; } }
+function agmPlaceKnown() {
+  return placeKnown({ booting: curTask === null && !tasksErr && mode3() === 'layout', controller: !!agm, loaded: !!agm && agm.loaded(), failed: !!agm && agm.loadFailed(),
+    way: agm ? agm.way() : undefined, runtimeSeen: !!agm && agm.state.runtime !== null });
+}
 const focusPill = () => islandEl.querySelector('[data-island="agent"]')?.focus({ preventScroll: true });
 
 /* ═══ «Зовні»: картка «агент у вашому вікні» (B3a, O5) ═══ */
@@ -4014,6 +4037,7 @@ function agmCapModel() {
 }
 function openIslandComposer() {
   if (homeOpen || cleanView || islandCmpOpen) return;
+  agmPress.cancel();
   agmEnsure();
   if (!agm || !(agm.canCompose() || outWay())) { openAgent(); return; }   // острівцевої секції нема (ні композера «Тут», ні картки «Зовні»): панель
   closeModTool(); closeHistory(); closeAgentRivals();         // ті самі сусіди, що й в `openAgent` (N1)
@@ -4060,6 +4084,7 @@ function agentScope(fid, nid) {
 }
 /** Узгодження з оболонкою (`paintBar`): панель не живе над «Задачами», в чистому перегляді й поряд з іншою правою панеллю; далі — перемалювати й узгодити опитування. */
 function agentSync() {
+  if (homeOpen || cleanView || mode3() !== 'layout' || cmtOpen || modOpen || histOpen || inspectorApi()?.on) agmPress.cancel();   // пішов з «Макета» чи відкрив іншу праву панель
   if (islandCmpOpen && (homeOpen || cleanView || !agmAllowed())) closeIslandComposer();   // «Дім», чистий перегляд, Флоу й Огляд: композера над острівцем там нема (C9)
   if (agentOpen && (homeOpen || cleanView || cmtOpen || modOpen || histOpen || inspectorApi()?.on)) closeAgent();
   paintAgent();
@@ -4664,6 +4689,7 @@ function toggleClean(on = !cleanView) {
   if (on) closeModTool();                      // і панель інструмента модуля
   if (on) closeHistory();                      // і історія ітерації
   if (on) closeAgent();                        // і панель «Агент»
+  if (on) agmPress.cancel();                   // і натискання, що чекало читання
   applyClean(document, frame, on, { label: t('cleanExit'), title: t('cleanExitTitle'),
     onExit: () => toggleClean(false), onChord: () => toggleClean() });
 }
@@ -4770,6 +4796,7 @@ async function goTo(loc, { stillWanted = () => true } = {}) {
  * теж робить один `render()`; два рендери поспіль перезавантажили б рамку двічі.
  */
 async function switchTask(val) {
+  agmPress.cancel();
   try {
     const sw = await post('/api/task-switch', { id: val });
     /* Увесь пер-задачний стан — ОДНИМ викликом (`resetPerTaskState`, його
@@ -12945,6 +12972,7 @@ document.addEventListener('keydown', (ev) => {
   if (cmtFree && cmtOpen && cmtDelAsk && ev.key === 'Escape') { ev.preventDefault(); closeDelAsk(true); return; }
   if (cmtFree && cmtOpen && cmtReplyDelAsk && ev.key === 'Escape') { ev.preventDefault(); closeReplyDelAsk(true); return; }
   if (cmtFree && (cmtAim || aimReqShown()) && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }
+  if (cmtFree && ev.key === 'Escape' && agmPress.cancel()) { ev.preventDefault(); return; }
   if (cmtFree && islandCmpOpen && ev.key === 'Escape' && !composerEl.querySelector('.ds-menu:popover-open')) { ev.preventDefault(); closeIslandComposer({ focus: true }); return; }   // B2a: Esc — приціл, потім композер над острівцем (з поля Esc веде `composerEl`)   // 0.42: Esc спершу знімає приціл, панель лишається (у полі вводу цього не доходить: `typingIn` вище)
   if (cmtFree && cmtOpen && ev.key === 'Escape') { setCommentsOpen(false); return; }
   /* Літера інструмента модуля — ПІСЛЯ літер ядра (`modKeyMap` їх не віддає), лише «Макет»: той самий перемикач, що кнопка. */

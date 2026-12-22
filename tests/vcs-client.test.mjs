@@ -572,6 +572,7 @@ function mkEnv(over = {}) {
     glKey: null, glSeq: 0, glBusyTimer: null, glBusyFor: null, glBusyTries: 0,
     homeOpen: false,
     closeModTool: () => {},
+    agmPress: { cancel: () => {} },
     picked: "it3",
     noVcs: () => false,
     status: {},
