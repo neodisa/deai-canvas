@@ -934,3 +934,15 @@ test("подія «закрито» від меню, якого вже нема 
   gone.on.toggle({ newState: "closed" });
   assert.equal(h.c.view().picker.open, true);
 });
+
+test("лише читання з чернеткою на тій самій основі: ні флеш, ні таймер нічого не шлють", async () => {
+  const sv = server();
+  sv.own.p = own("файл", { readonly: "unwritable" });
+  const storage = new Map([[KEY, JSON.stringify({ base: "#файл", text: "набране" })]]);
+  const h = harness(sv, { storage });
+  await h.c.load();
+  await h.c.flush();
+  await h.tick();
+  assert.equal(sv.posts.length, 0);
+  assert.equal(h.c.view().draft, "набране");
+});
