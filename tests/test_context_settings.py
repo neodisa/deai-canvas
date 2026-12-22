@@ -428,6 +428,14 @@ class Apply(Space):
         cs.apply('p', self.c, disconnect=True)
         self.assertNotIn('permissions', json.loads(self.get()), '«Відключити» прибирає й заборону')
 
+    def test_a_folder_that_was_never_granted_gets_no_deny_while_we_are_not_sure(self):
+        agent_clients.connect(self.space, 'claude', self.c)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        connected = self.get()
+        for state in ('timeout', 'missing', 'path-in-space'):
+            cs.apply('p', self.c, states={self.repo: state})
+            self.assertEqual(self.get(), connected, state)
+
     def test_the_designers_own_allow_does_not_cost_the_deny_on_a_slow_folder(self):
         agent_clients.connect(self.space, 'claude', self.c)
         doc = json.loads(self.get())

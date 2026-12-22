@@ -1,5 +1,6 @@
 """Замки реєстру й файла налаштувань між ДВОМА процесами на одному `DEAI_HOME` (D1): два канваси не затирають одне одного.
 Справжні процеси; тимчасові HOME і DEAI_HOME."""
+import fcntl
 import json
 import os
 import shutil
@@ -116,6 +117,27 @@ class Locks(unittest.TestCase):
         os.environ.pop('DEAI_HOME')
         with mock.patch.dict(os.environ, {'DC_TASKS_FILE': os.path.join(self.home, 't.json')}), spaces.WRITE_LOCK, cs._LOCK:
             self.assertEqual(os.listdir(self.deai), ['spaces.json'])
+
+    def free(self, name):
+        """Чи вільний файл замка: `flock` з нового дескриптора береться одразу."""
+        with open(os.path.join(self.deai, name), 'a') as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+        return True
+
+    def test_the_file_is_held_once_by_the_outer_holder_and_let_go_with_it(self):
+        before = time.monotonic()
+        with cs._LOCK:
+            with cs._LOCK:
+                pass
+            self.assertFalse(self.free('context.lock'), 'вкладений захват не відпускає зовнішній')
+        self.assertTrue(self.free('context.lock'))
+        self.assertLess(time.monotonic() - before, 1.0, 'вкладений захват не чекає сам себе')
+        with spaces.WRITE_LOCK:
+            self.assertFalse(self.free('spaces.lock'))
+        self.assertTrue(self.free('spaces.lock'))
 
     def test_the_registry_lock_is_still_the_thread_lock_of_the_other_writers(self):
         with spaces.WRITE_LOCK:

@@ -176,6 +176,18 @@ class Folders(Disk):
 
 
 class Slowness(Disk):
+    def test_slow_details_of_a_folder_do_not_block_the_check_of_its_state(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        sc.start(('folder', '/p'), release.wait, owner='o', path='/p')
+        later = time.monotonic() + sc.PROBE_S + 1
+        with mock.patch.object(sc.time, 'monotonic', lambda: later):
+            self.assertIsNone(sc.start(('same', '/p'), release.wait, owner='o', path='/p'), 'решта читань — одне на теку, що висить')
+            self.assertIsNotNone(sc.start(('state', '/p'), release.wait, owner='o', path='/p'))
+        even_later = later + sc.PROBE_S + 1
+        with mock.patch.object(sc.time, 'monotonic', lambda: even_later):
+            self.assertIsNone(sc.start(('state', '/p', 'again'), release.wait, owner='o', path='/p'), 'але й перевірка стану — одна')
+
     def test_a_hung_disk_answers_in_time_and_starts_one_thread_for_one_folder(self):
         release = threading.Event()
         self.addCleanup(release.set)
