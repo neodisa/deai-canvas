@@ -262,7 +262,7 @@ test("вихідний код: рух лише через `canMove`, `duration`,
 });
 
 test("CSS секції: острівець у повному розмірі лише з `data-top`, ширина — токеном-змінною, ряд по центру, радіус верху — `--_r`", () => {
-  assert.match(CSS, /\.ds-island\[data-top\]\{--_top-w:560px;width:var\(--_top-w\)\}/);
+  assert.match(CSS, /\.ds-island\[data-top\]\{--_top-w:var\(--ds-w-top\);width:var\(--_top-w\)\}/);   // B3a: ширина — токен `--ds-w-top` (560 px), а не літерал у правилі
   assert.match(CSS, /\.ds-island\[data-top\]>\.ds-island__row\{justify-content:center\}/);
   assert.match(CSS, /\.ds-island__top\{[^}]*border-radius:var\(--_r\) var\(--_r\) 0 0/);
 });

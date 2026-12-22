@@ -57,6 +57,7 @@ test("шкали — ті, що в спеці (зміна шкали — ріш�
     "--ds-h-1": "24px", "--ds-h-2": "28px", "--ds-h-3": "32px", "--ds-h-4": "36px",
     "--ds-h-tabs": "40px", "--ds-h-head": "52px", "--ds-h-island": "var(--ds-h-4)",
     "--ds-h-island-chips": "calc(var(--ds-h-2) + var(--ds-g-2) + var(--ds-g-4))", "--ds-ctl": "var(--ds-h-3)",
+    "--ds-w-top": "560px", "--ds-w-top-min": "320px",
     "--ds-d-1": "calc(100ms*var(--ds-motion))", "--ds-d-2": "calc(160ms*var(--ds-motion))",
     "--ds-d-3": "calc(240ms*var(--ds-motion))", "--ds-d-4": "calc(320ms*var(--ds-motion))",
     "--ds-ease-out": "cubic-bezier(.2,.8,.2,1)", "--ds-ease-in-out": "cubic-bezier(.6,0,.2,1)",
