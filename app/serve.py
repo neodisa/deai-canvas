@@ -10888,7 +10888,11 @@ class Handler(SimpleHTTPRequestHandler):
         own = agents_md.own_view(sp['path'], version=updater.current_version(UPDATER_ROOT))
         #: Прочитано не все (не читається, понад 64 КБ, не UTF-8) — заборони могли загубитись: пошук тоді нічого не відмічає.
         text = None if own['readonly'] in ('unreadable', 'too-big', 'not-utf8') else own['text']
-        found = context_find.find(space_context.norm(sp.get('context')), _find_env(sp), text)
+        try:
+            found = context_find.find(space_context.norm(sp.get('context')), _find_env(sp), text)
+        except space_context.Slow:       # `~/.claude.json` не відповів
+            self._send_json({'ok': False, 'code': 'find-timeout'}, no_store=True)
+            return
         self._send_json({'ok': True, 'space': sp['id'], **found}, no_store=True)
 
     def _space_context_post(self, payload):

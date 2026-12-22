@@ -559,10 +559,8 @@ def find(ctx, env, instructions, timeout=TIMEOUT_S):
     її не прочитано цілою: заборон у ній не видно, тож наперед не відмічається нічого."""
     unread, instructions = instructions is None, unicodedata.normalize('NFC', instructions or '')
     until = time.monotonic() + timeout
-    try:
-        paths = sc.bounded(('projects', env.home), lambda: context_projects.project_paths(env.home), owner=env.space)
-    except sc.Slow:
-        return {'seen': 0, 'slow': 1, 'folders': [], 'skills': [], 'pipeline': None}
+    #: Переліку не дочекались — це збій (`Slow` іде далі), а не «нічого не знайдено».
+    paths = sc.bounded(('projects', env.home), lambda: context_projects.project_paths(env.home), owner=env.space)
     try:
         days = sc.bounded(('days', env.home), lambda: context_projects.used_days(paths, context_projects.sessions_dir(env.home)),
                           owner=env.space)

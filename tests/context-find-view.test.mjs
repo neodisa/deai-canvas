@@ -46,7 +46,8 @@ test("у голові «Знайти контекст» є лише в непо�
 test("пошук: стан сказано, «Скасувати», рядки-заглушки сховані від зчитувача, лічильника нема", () => {
   const h = main({ state: "searching" });
   assert.deepEqual(buttons(h), ["find-cancel"]);
-  assert.match(h, /role="status"[^]*Шукаю контекст/);
+  assert.match(h, /Шукаю контекст/);
+  assert.match(contextBodyHTML(view({ find: { state: "searching" } })), /<span class="ctx-live" role="status" data-ctx="said">Шукаю контекст<\/span><div data-ctx="main">/);
   assert.equal((h.match(/ctx-skel" aria-hidden="true"/g) || []).length, 3);
   assert.match(h, /aria-busy="true"/);
   assert.doesNotMatch(text(h), /переглянуто/);

@@ -246,6 +246,26 @@ const skillWhy = (s) => (s.why.kind === "agents" ? t("ctxNamedIn", "AGENTS.md") 
 /** Тека серед пропонованих, з якої скіл `s` (її ще нема в контексті); інакше −1. */
 export const ownerRow = (r, s) => r.folders.findIndex((f) => f.path === s.from);
 
+/** Чи рядок `key` (`f:N`, `s:N`) уже в контексті (додало інше вікно чи попереднє додавання): тоді його в переліку нема. */
+export function held(v, key) {
+  const [kind, i] = key.split(":");
+  const row = v.find.r[kind === "f" ? "folders" : "skills"][Number(i)];
+  return kind === "f" ? v.data.folders.some((f) => f.path === row.path) : v.data.skills.some((s) => s.name === row.name && s.from === row.from);
+}
+/* Нові рядки з їхніми номерами: номери не зсуваються, тож позначки й фокус лишаються на своїх. */
+const fresh = (v, kind) => v.find.r[kind === "f" ? "folders" : "skills"].map((row, i) => [row, `${kind}:${i}`]).filter(([, key]) => !held(v, key));
+
+/** Слова для вузла стану (`data-ctx="said"`): він стоїть завжди, тож зчитувач оголошує кожну зміну. */
+export function saidText(v) {
+  const f = v.find;
+  if (!f) return "";
+  if (f.state === "searching") return t("ctxFinding");
+  if (f.state === "failed") return t("ctxLoadFailed");
+  const [folders, skills] = [fresh(v, "f").length, fresh(v, "s").length];
+  return folders || skills ? `${t("ctxFound")}: ${t("ctxFoundN", folders, skills)}` : `${nothingText(v)}, ${t("ctxSeen", f.r.seen)}`;
+}
+const nothingText = (v) => t(v.data.folders.length || v.data.skills.length ? "ctxNothingNew" : "ctxNothing");
+
 /** Скільки тек і скілів буде після «Додати вибране». */
 export function taken(v) {
   const sel = v.find.sel;
@@ -261,7 +281,7 @@ export function canTick(v, key) {
   if (kind === "f") return n.folders < v.data.limits.folders;
   if (n.skills >= v.data.limits.skills) return false;
   const own = ownerRow(v.find.r, v.find.r.skills[Number(i)]);
-  return own < 0 || v.find.sel.has(`f:${own}`) || n.folders < v.data.limits.folders;
+  return own < 0 || held(v, `f:${own}`) || v.find.sel.has(`f:${own}`) || n.folders < v.data.limits.folders;
 }
 
 /* Позначка з рядком. Рядок цілком — ціль для миші (`data-v="row"`); назва позначки — імʼя й другий рядок, решта — її опис. */
@@ -281,17 +301,17 @@ function foundRow(v, key, { icon, name, subCls = "", sub, why, weight = "", badg
 
 function rowsHTML(v) {
   const { r } = v.find;
-  const folders = r.folders.map((f, i) => foundRow(v, `f:${i}`, {
+  const folders = fresh(v, "f").map(([f, key]) => foundRow(v, key, {
     icon: "folder", name: f.name, why: folderWhy(f), weight: f.tokens ? t("ctxTk", num(f.tokens)) : "",
     /* Обрізається лише шлях: чи є `CLAUDE.md` і скільки скілів, видно завжди. */
     subCls: " ctx-sub",
     sub: `<span class="ctx-short" title="${esc(f.path)}">${esc(f.short)}</span><span class="ctx-rest">`
       + `${esc([f.claudeMd ? "CLAUDE.md" : "", f.skills ? t("ctxSkillsN", f.skills) : ""].filter(Boolean).map((x) => ` · ${x}`).join(""))}</span>`,
   })).join("");
-  const skills = r.skills.map((s, i) => {
-    const pipe = r.pipeline?.name === s.name && r.pipeline?.from === s.from;
+  const skills = fresh(v, "s").map(([s, key]) => {
+    const pipe = !v.data.pipeline && r.pipeline?.name === s.name && r.pipeline?.from === s.from;
     const source = s.from === "user" ? t("ctxMine") : s.from.startsWith("plugin:") ? t("ctxPluginOne") : s.from.split("/").pop();
-    return foundRow(v, `s:${i}`, { icon: pipe ? "flow" : "code", name: s.name, sub: esc(source), why: skillWhy(s),
+    return foundRow(v, key, { icon: pipe ? "flow" : "code", name: s.name, sub: esc(source), why: skillWhy(s),
       badge: pipe ? ` ${badgeHTML({ text: t("ctxPipeBadge"), tone: "accent", size: "sm" })}` : "" });
   }).join("");
   const group = (title, rows) => (rows ? `<h3 class="ctx-grp">${esc(title)}</h3>${rows}` : "");
@@ -318,21 +338,22 @@ function findHTML(v) {
   const cancel = btn("find-cancel", t("ctxCancel"), { disabled: !!f.busy });     // зміна вже в дорозі: скасувати її нема чим
   if (f.state === "searching") {
     return `${h2(t("ctxBoth"), `<div class="ctx-meta">${cancel}</div>`)}<div class="set-rows" aria-busy="true">`
-      + `<div class="set-row" role="status"><span class="ctx-spin ctx-spin--lg" aria-hidden="true"></span><span class="set-row-t">${esc(t("ctxFinding"))}</span></div>`
+      + `<div class="set-row"><span class="ctx-spin ctx-spin--lg" aria-hidden="true"></span><span class="set-row-t">${esc(t("ctxFinding"))}</span></div>`
       + '<div class="set-row ctx-skel" aria-hidden="true"><span class="fr-ic"></span><div class="set-row-l"><i></i><i></i></div></div>'.repeat(3) + "</div>";
   }
   if (f.state === "failed") return oneRow(t("ctxLoadFailed"), "", btn("find", t("retry"), { icon: "refresh" }) + cancel);
   const { r } = f;
   const slow = r.slow ? t("ctxSlow", r.slow) : "";
-  if (!r.folders.length && !r.skills.length) {
-    const held = v.data.folders.length || v.data.skills.length;
+  const [folders, skills] = [fresh(v, "f").length, fresh(v, "s").length];
+  if (!folders && !skills) {
+    const any = v.data.folders.length || v.data.skills.length;
     const again = btn("find", t("ctxFindAgain"), { icon: "refresh" });
     const byHand = btn("folder-open", t("ctxAddFolder"), { icon: "plus" }) + addSkill(v);
-    return oneRow(t(held ? "ctxNothingNew" : "ctxNothing"), [t("ctxSeen", r.seen), slow].filter(Boolean).join(" · "),
-      held ? cancel + again : byHand + again);
+    return oneRow(nothingText(v), [t("ctxSeen", r.seen), slow].filter(Boolean).join(" · "),
+      any ? cancel + again : byHand + again);
   }
   const refused = Object.keys(f.refused).length ? `<div class="note" role="alert">${ico("warn", 16)}<p>${esc(t("ctxRefusedRows"))}</p></div>` : "";
-  return `<div class="ctx-h"><h2 class="sub" id="ctx-found-h">${esc(t("ctxFound"))}</h2><div class="ctx-meta"><span class="ctx-tk">${esc(t("ctxFoundN", r.folders.length, r.skills.length))}</span></div></div>`
+  return `<div class="ctx-h"><h2 class="sub" id="ctx-found-h">${esc(t("ctxFound"))}</h2><div class="ctx-meta"><span class="ctx-tk">${esc(t("ctxFoundN", folders, skills))}</span></div></div>`
     + `${refused}<div class="set-rows" role="group" aria-labelledby="ctx-found-h">${rowsHTML(v)}`
     + `${slow ? `<div class="set-row"><span class="set-row-s">${esc(slow)}</span></div>` : ""}`
     + `<div class="set-row ctx-foot"><span class="ctx-tk set-row-l" role="status" data-ctx="sum">${esc(sumText(v))}</span><div class="set-row-a">${cancel}${addButtonHTML(v)}</div></div></div>`;
@@ -364,7 +385,7 @@ export function contextBodyHTML(v) {
     + `<div class="ctx-h"><h2 class="sub" id="ctx-notes-h">${esc(t("ctxNotes"))}</h2>${statusHTML(v)}</div>`
     + `<div class="set-rows ctx-notes"><textarea id="ctx-notes" class="ctx-ta" data-space="${esc(v.space ?? "")}" rows="5" aria-labelledby="ctx-notes-h" placeholder="${esc(t("ctxNotesPh"))}"${ro ? " readonly" : ""}>\n${esc(v.draft ?? "")}</textarea></div>`
     + (ro ? `<p class="ctx-file">${esc(v.ins.path)}</p>` : "")
-    + mainHTML(v) + menuPartHTML(v);
+    + `<span class="ctx-live" role="status" data-ctx="said">${esc(v.find ? saidText(v) : "")}</span>` + mainHTML(v) + menuPartHTML(v);
 }
 
 /** Одна частина за назвою — нею контролер перемальовує лише змінене. */

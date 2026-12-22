@@ -158,7 +158,7 @@ test("3: лише клавіатурою — від кнопки до «Дода
   assert.deepEqual(seen, ["ctx-s0", "find-cancel", "add-picked"]);
   await page.keyboard.press("Enter");
   await page.waitForSelector('[data-v="folder-remove"]');
-  await page.waitForFunction(() => document.activeElement?.dataset?.v === "folder-remove");
+  await page.waitForFunction(() => document.activeElement?.dataset?.v === "find");
   assert.deepEqual(added(), ["demo-repo"]);
   assert.deepEqual(errors, []);
 });

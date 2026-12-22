@@ -185,6 +185,13 @@ class Offered(Case):
         self.assertLess(time.monotonic() - before, 2.0)
         self.assertEqual((self.names(got), got['slow']), (['quick'], 1))
 
+    def test_a_config_that_does_not_answer_is_a_failure_not_an_empty_find(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(cp, 'project_paths', lambda *a: release.wait(30)), mock.patch.object(sc, 'PROBE_S', 0.3):
+            with self.assertRaises(sc.Slow):
+                self.find()
+
     def test_slow_dates_lose_no_folder(self):
         self.project('Work/kept', days=1)
         release = threading.Event()

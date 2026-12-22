@@ -11,7 +11,7 @@
  * після перезавантаження записалась би поверх чужої зміни без вибору.
  * Поповер «Додати скіл», поки відкритий, перемальовує лише свої рядки й список за ним.
  */
-import { PARTS, alertLines, canTick, ctxBroken, ownerRow, pickRows, statusClass, statusWordHTML, sumText } from "./context-view.js";
+import { PARTS, alertLines, canTick, ctxBroken, held, ownerRow, pickRows, saidText, statusClass, statusWordHTML, sumText } from "./context-view.js";
 import { searchKey } from "./ds-menu.js";
 import { graftAround } from "./dom-graft.js";
 
@@ -87,6 +87,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     const wasReadonly = !!s.ins?.readonly;
     s.data = r;
     s.failed = null;
+    const pruned = prune(s);
     if (ins) {
       s.ins = { readonly: ins.readonly, path: ins.path };
       if (first) {
@@ -123,6 +124,25 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       if (field) field.value = s.draft;
     }
     paintParts(s, ...PAGE);
+    if (pruned) say(s);
+  };
+
+  /* Зі знайденого йде те, що вже в контексті: ні позначки, ні місця в запиті воно не має. `true` — щось пішло. */
+  function prune(s) {
+    const f = s.find;
+    if (f?.state !== "done") return false;
+    let gone = false;
+    for (const key of [...f.sel, ...Object.keys(f.refused)]) {
+      if (held(s, key)) { f.sel.delete(key); delete f.refused[key]; gone = true; }
+    }
+    const seen = [["f", f.r.folders], ["s", f.r.skills]].flatMap(([kind, rows]) => rows.map((_, i) => held(s, `${kind}:${i}`))).join();
+    if (seen !== f.seen) { f.seen = seen; gone = true; }
+    return gone;
+  }
+  /* Вузол стану пошуку лишається тим самим: міняється лише текст. */
+  const say = (s) => {
+    const node = s === cur && shown() && s.data ? root()?.querySelector('[data-ctx="said"]') : null;
+    if (node) node.textContent = saidText(s);
   };
 
   const q = (space) => `?space=${encodeURIComponent(space)}`;
@@ -292,22 +312,27 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     s.adding = { open: false };
     s.err = null;
     paintParts(s, "alerts", "findbtn", "main");
+    say(s);
     focus(sel("find-cancel"));
     let r = null;
     try { r = await api(`/api/space-find${q(s.space)}`); } catch { /* нижче — «не вдалося» */ }
     if (s.find !== mine) return;                       // скасовано
     const ticked = (rows, kind) => rows.flatMap((x, i) => (x.tick ? [`${kind}:${i}`] : []));
-    s.find = r ? { state: "done", r, sel: new Set([...ticked(r.folders, "f"), ...ticked(r.skills, "s")]), busy: false, refused: {} } : { state: "failed" };
+    s.find = r && r.ok !== false ? { state: "done", r, sel: new Set([...ticked(r.folders, "f"), ...ticked(r.skills, "s")]), busy: false, refused: {} } : { state: "failed" };
+    prune(s);
     if (s !== cur || !shown()) return;                  // інший простір чи розділ: ні малювання, ні фокуса
     const waiting = root()?.querySelector(sel("find-cancel"))?.matches?.(":focus");   // людина тим часом пише — фокус не забираємо
     paintParts(s, "findbtn", "main");
-    if (waiting) focus(r?.folders.length ? "#ctx-f0" : r?.skills.length ? "#ctx-s0" : sel("find"));
+    say(s);
+    const first = s.find.state === "done" && [...s.find.r.folders.map((_, i) => `f:${i}`), ...s.find.r.skills.map((_, i) => `s:${i}`)].find((key) => !held(s, key));
+    if (waiting) focus(first ? `#ctx-${first.replace(":", "")}` : sel("find"));
   }
   const findClose = (s) => {
     if (s.find?.busy) return;                           // додавання вже в дорозі
     s.find = null;
     s.err = null;
     paintParts(s, "alerts", "findbtn", "main");
+    say(s);
     focus(sel("find"));
   };
 
@@ -328,7 +353,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     if (f.sel.has(key)) untick(f, key);
     else {
       const [kind, i] = key.split(":");
-      if (kind === "s") { const own = ownerRow(f.r, f.r.skills[Number(i)]); if (own >= 0) f.sel.add(`f:${own}`); }
+      if (kind === "s") { const own = ownerRow(f.r, f.r.skills[Number(i)]); if (own >= 0 && !held(s, `f:${own}`)) f.sel.add(`f:${own}`); }
       f.sel.add(key);
     }
     delete f.refused[key];
@@ -353,7 +378,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     paintParts(s, "rows", "addbtn");
     const picked = (rows, kind) => rows.filter((_, i) => f.sel.has(`${kind}:${i}`));
     const skills = picked(f.r.skills, "s").map(({ name, from }) => ({ name, from }));
-    const pipe = skills.find((k) => k.name === f.r.pipeline?.name && k.from === f.r.pipeline?.from) ?? null;
+    const pipe = s.data.pipeline ? null : skills.find((k) => k.name === f.r.pipeline?.name && k.from === f.r.pipeline?.from) ?? null;
     return queue(async () => {
       let r;
       try { r = await post("/api/space-context", { space: s.space, op: "add-many", folders: picked(f.r.folders, "f").map((x) => x.path), skills, pipeline: pipe }); }
@@ -387,7 +412,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       }
       arrived(s, r, () => { s.find = null; });
       paintParts(s, "findbtn", "main");
-      back(s, sel(s.data.folders.length ? "folder-remove" : "skill-remove", 0));
+      back(s, sel("find"));                              // кнопка пошуку в голові: «×» прибирав би без питання
     });
   }
 

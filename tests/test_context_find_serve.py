@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_context_serve as base  # noqa: E402
+import context_find  # noqa: E402
 
 serve, space_context, spaces = base.serve, base.space_context, base.spaces
 spaces_guard = base.spaces_guard
@@ -131,6 +132,11 @@ class Find(base.Case):
             st, d = self.find()
         self.assertEqual((st, [f['path'] for f in d['folders']]), (200, [self.repo]))
         self.assertLess(time.monotonic() - started, 20)
+
+    def test_a_config_that_does_not_answer_is_said_as_a_failure(self):
+        with mock.patch.object(context_find, 'find', side_effect=space_context.Slow()):
+            st, d = self.find()
+        self.assertEqual((st, d), (200, {'ok': False, 'code': 'find-timeout'}))
 
     def test_a_foreign_page_reads_nothing(self):
         st, text = self.get(f'/api/space-find?space={self.p_id}', headers={'Origin': 'http://evil.example'})

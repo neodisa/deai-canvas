@@ -20,8 +20,8 @@ const fail = (code) => Object.assign(new Error(code), { code });
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 
 function harness({ data = DATA, selection } = {}) {
-  const h = { kv: {}, space: "p", sec: true, painted: {}, focused: [], gets: [], posts: [], found: FOUND, data, held: null, answer: null, breakFind: false, onCancel: true, sum: "" };
-  const node = (name) => (name === "sum" ? { set textContent(v) { h.sum = v; } } : { set outerHTML(v) { h.painted[name] = v; } });
+  const h = { kv: {}, space: "p", sec: true, painted: {}, focused: [], gets: [], posts: [], found: FOUND, data, held: null, answer: null, breakFind: false, onCancel: true, sum: "", said: [] };
+  const node = (name) => (name === "sum" ? { set textContent(v) { h.sum = v; } } : name === "said" ? { set textContent(v) { h.said.push(v); } } : { set outerHTML(v) { h.painted[name] = v; } });
   h.c = createContext({
     api: async (url) => {
       h.gets.push(url);
@@ -175,7 +175,7 @@ test("«Додати вибране»: одна зміна з усім відм�
   assert.deepEqual(h.posts, [{ space: "p", op: "add-many", folders: ["/w/web"], skills: [{ name: "dev-pipeline", from: "user" }],
     pipeline: { name: "dev-pipeline", from: "user" } }]);
   assert.equal(h.find(), null);
-  assert.equal(h.focused.at(-1), `${S("folder-remove")}[data-id="0"]`);
+  assert.equal(h.focused.at(-1), S("find"), "на кнопку в голові, а не на «×», що прибирає без питання");
   assert.match(h.painted.main, /~\/web/);
 });
 
@@ -459,4 +459,74 @@ test("рядок без місця й рядок під час додаванн�
   assert.deepEqual(b.sel(), ["f:0", "s:0"]);
   g.open();
   await run;
+});
+
+const HELD_WEB = { path: "/w/web", name: "web", short: "~/web", state: "ok", claudeMd: true, skills: 1, tokens: 1000 };
+
+test("контекст змінили в іншому вікні: те, що вже в ньому, зникає з переліку, з лічильника й із запиту", async () => {
+  const h = await open();
+  h.data = { ...DATA, rev: 2, folders: [HELD_WEB], pipeline: null, skills: [] };
+  await h.c.load();
+  assert.deepEqual(h.sel(), ["s:0"]);
+  assert.doesNotMatch(h.painted.main, /id="ctx-f0"/);
+  assert.match(h.painted.main, /id="ctx-f1"/);
+  assert.match(h.painted.main, /Знайдено.*1 тека · 2 скіли/s);
+  assert.match(h.painted.main, /Додати вибране · 1/);
+  assert.match(h.painted.main, /data-ctx="sum"><\/span>/, "вага вже доданої теки не рахується");
+  await h.c.act("add-picked");
+  assert.deepEqual([h.posts[0].folders, h.posts[0].skills.map((k) => k.name)], [[], ["dev-pipeline"]]);
+});
+
+test("вже доданий скіл і зайнятий пайплайн у запит не йдуть", async () => {
+  const h = await open();
+  h.data = { ...DATA, rev: 2, skills: [{ name: "dev-pipeline", from: "user", found: true }], pipeline: { name: "dev-pipeline", from: "user" } };
+  await h.c.load();
+  assert.deepEqual(h.sel(), ["f:0"]);
+  assert.doesNotMatch(h.painted.main, /id="ctx-s0"/);
+  await h.c.act("add-picked");
+  assert.deepEqual([h.posts[0].skills, h.posts[0].pipeline], [[], null]);
+});
+
+test("скіл теки, яку вже додано, відмічається сам, без її рядка", async () => {
+  const h = await open();
+  h.data = { ...DATA, rev: 2, folders: [{ ...HELD_WEB, path: "/w/old", name: "old" }] };
+  await h.c.load();
+  h.c.act("tick", "s:1");
+  assert.deepEqual(h.sel(), ["f:0", "s:0", "s:1"]);
+});
+
+test("знайдене, яке вже все в контексті, — «нічого нового»", async () => {
+  const h = await open();
+  h.data = { ...DATA, rev: 2, folders: [HELD_WEB, { ...HELD_WEB, path: "/w/old", name: "old" }],
+    skills: [{ name: "dev-pipeline", from: "user", found: true }, { name: "e2e", from: "/w/old", found: true }] };
+  await h.c.load();
+  assert.match(h.painted.main, /Нових тек із CLAUDE\.md чи скілами не знайдено/);
+  assert.match(h.said.at(-1), /Нових тек/);
+});
+
+test("стан пошуку оголошується в одному й тому самому вузлі: шукаю, нічого, не вдалося, знайдено", async () => {
+  const h = harness();
+  h.found = { ...FOUND, folders: [], skills: [], pipeline: null };
+  await h.c.load();
+  await h.c.act("find");
+  assert.equal(h.said[0], "Шукаю контекст");
+  assert.match(h.said.at(-1), /^Тек із CLAUDE\.md чи скілами не знайдено/);
+  h.breakFind = true;
+  await h.c.act("find");
+  assert.equal(h.said.at(-1), "Не вдалося прочитати");
+  h.breakFind = false;
+  h.found = FOUND;
+  await h.c.act("find");
+  assert.match(h.said.at(-1), /^Знайдено/);
+  h.c.act("find-cancel");
+  assert.equal(h.said.at(-1), "");
+});
+
+test("сервер не дочекався `.claude.json` — це збій із «Повторити», а не «нічого»", async () => {
+  const h = harness();
+  h.found = { ok: false, code: "find-timeout" };
+  await h.c.load();
+  await h.c.act("find");
+  assert.equal(h.find().state, "failed");
+  assert.match(h.painted.main, /Не вдалося прочитати/);
 });
