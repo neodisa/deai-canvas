@@ -1623,7 +1623,19 @@ Create `tests/fixtures/pick-attr-cases.json`:
  ["href", "\u200bjavascript:alert(1)", null],
  ["href", "java\tscript:alert(1)", null],
  ["href", "\u202ahttps://x.test/?t=SECRET", "https://x.test/"],
- ["data-state", "o\u200bpen", "open"]
+ ["data-state", "o\u200bpen", "open"],
+ ["href", "https://u:pa(s)@h.test/x", "https://h.test/x"],
+ ["href", "https://u:pa ss@h.test/x", "https://h.test/x"],
+ ["title", "see https://u:pa(s)w)@x.test/ now", "see https://x.test/ now"],
+ ["title", "see https://u:pa ss@x.test/ now", "see https://x.test/ now"],
+ ["style", "background:url(https://u:pa(s)@x.test/a.png) no-repeat", "background:url(https://x.test/a.png) no-repeat"],
+ ["style", "background:url(https://u:pa ss@x.test/a.png) no-repeat", "background:url(https://x.test/a.png) no-repeat"],
+ ["srcset", "https://u:pa ss@x.test/a.png 1x, /b@2x.png 2x", "https://x.test/a.png 1x, /b@2x.png 2x"],
+ ["title", "https://x.test:8080 ask a@b.test", "https://x.test:8080 ask a@b.test"],
+ ["title", "(https://x.test:8080), mail: a@b.test", "(https://x.test:8080), mail: a@b.test"],
+ ["title", "https://x.test: ask a@b.test", "https://x.test: ask a@b.test"],
+ ["title", "(https://x.test) ask: a@b.test", "(https://x.test) ask: a@b.test"],
+ ["title", "https://u:pw@x.test b@c.test", "https://x.test b@c.test"]
 ]
 ```
 
@@ -2206,7 +2218,9 @@ DROP_ATTRS = frozenset({'value', 'srcdoc', 'nonce', 'integrity', 'checked', 'sel
 _DATA = re.compile(r'(^|[\s("\'=,])data:', re.I)        # вбудований ресурс: значення цілком міняється на позначку
 _FILE = re.compile(r'(^|[\s("\'=,])file:(?=[/\\])', re.I)   # шлях на машині: так само
 #: `логін:пароль@` перед хостом адреси.
-_USERINFO = re.compile(r'((?:^|[\s("\'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})[^/\\?#\s"\'()]*@', re.I)
+# У паролі бувають дужки й пробіли, тож після `логін:` межа — `@`, а не пробіл; `хост:порт` перед пробілом чи дужкою — не пароль, і сусіди в довшому тексті лишаються.
+_USERINFO = re.compile(r'((?:^|[\s("\'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})'
+                       r'(?:[^/\\?#\s"\'():@]*:(?!\s|\d{1,5}(?:[\s),;"\']|$))[^/\\?#"\'<>@]*@(?:[^/\\?#\s"\'()<>@]*@)*|[^/\\?#\s"\'()]*@)', re.I)
 #: Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`).
 URL_ATTRS = frozenset({'href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href', 'cite', 'background', 'imagesrcset'})
 _PLAIN = re.compile(r'[A-Za-z0-9_-]{1,32}')              # значення `data-*` лишається лише таким; інакше імʼя без значення
@@ -3010,7 +3024,7 @@ const DROP_ATTRS = new Set(["value", "srcdoc", "nonce", "integrity", "checked", 
 const DATA = /(^|[\s("'=,])data:/i;
 const FILE = /(^|[\s("'=,])file:(?=[/\\])/i;                              // шлях на машині: так само
 /** `логін:пароль@` перед хостом адреси. */
-const USERINFO = /((?:^|[\s("'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})[^/\\?#\s"'()]*@/gi;
+const USERINFO = /((?:^|[\s("'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})(?:[^/\\?#\s"'():@]*:(?!\s|\d{1,5}(?:[\s),;"']|$))[^/\\?#"'<>@]*@(?:[^/\\?#\s"'()<>@]*@)*|[^/\\?#\s"'()]*@)/gi;   // пароль буває з дужками й пробілом; `хост:порт` перед пробілом — не пароль
 /** Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`). */
 const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "srcset", "xlink:href", "cite", "background", "imagesrcset"]);
 const PLAIN = /^[A-Za-z0-9_-]{1,32}$/;                                     // значення `data-*` лишається лише таким; інакше імʼя без значення

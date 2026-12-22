@@ -59,5 +59,17 @@
  ["href", "\u200bjavascript:alert(1)", null],
  ["href", "java\tscript:alert(1)", null],
  ["href", "\u202ahttps://x.test/?t=SECRET", "https://x.test/"],
- ["data-state", "o\u200bpen", "open"]
+ ["data-state", "o\u200bpen", "open"],
+ ["href", "https://u:pa(s)@h.test/x", "https://h.test/x"],
+ ["href", "https://u:pa ss@h.test/x", "https://h.test/x"],
+ ["title", "see https://u:pa(s)w)@x.test/ now", "see https://x.test/ now"],
+ ["title", "see https://u:pa ss@x.test/ now", "see https://x.test/ now"],
+ ["style", "background:url(https://u:pa(s)@x.test/a.png) no-repeat", "background:url(https://x.test/a.png) no-repeat"],
+ ["style", "background:url(https://u:pa ss@x.test/a.png) no-repeat", "background:url(https://x.test/a.png) no-repeat"],
+ ["srcset", "https://u:pa ss@x.test/a.png 1x, /b@2x.png 2x", "https://x.test/a.png 1x, /b@2x.png 2x"],
+ ["title", "https://x.test:8080 ask a@b.test", "https://x.test:8080 ask a@b.test"],
+ ["title", "(https://x.test:8080), mail: a@b.test", "(https://x.test:8080), mail: a@b.test"],
+ ["title", "https://x.test: ask a@b.test", "https://x.test: ask a@b.test"],
+ ["title", "(https://x.test) ask: a@b.test", "(https://x.test) ask: a@b.test"],
+ ["title", "https://u:pw@x.test b@c.test", "https://x.test b@c.test"]
 ]
