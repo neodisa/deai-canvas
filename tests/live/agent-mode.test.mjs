@@ -309,6 +309,36 @@ test("13: сторінку перезавантажили, поки агент �
   assert.deepEqual(page.__errors, []);
 });
 
+test("13b: довга розмова, перезавантаження з відкритим запитом: картка стоїть після повідомлення, що її викликало, і видна без прокрутки (H-1)", async (t) => {
+  const para = (n) => ({ op: "text", chunks: [`Абзац ${n}: ` + "довгий рядок відповіді агента ".repeat(14)] });
+  const write = { op: "tool", id: "toolu_1", name: "Write", input: { file_path: "<TASK>/a.css", content: "x" }, permission: true, result: "File created" };
+  const { page } = await boot(t, PERM_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: FAKE_DOC({ turns: [Array.from({ length: 40 }, (_, i) => para(i + 1)), [write, { op: "wait" }]] }) });
+  await openInside(page);
+  await field(page).fill("long"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  await field(page).fill("write it"); await send(page).click();
+  await page.locator(`${P} .agc-card--perm`).waitFor({ timeout: 20000 });
+  const placed = () => page.evaluate(() => {
+    const chat = document.querySelector('#agent-panel [data-agm="chat"]'), card = chat.querySelector(".agc-card--perm");
+    const said = [...chat.querySelectorAll("*")].filter((n) => !n.children.length && n.textContent.trim() === "write it").at(-1);
+    const c = chat.getBoundingClientRect(), k = card.getBoundingClientRect();
+    return { cards: chat.querySelectorAll(".agc-card--perm").length, afterMessage: !!said && !!(said.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING),
+      seen: k.top >= c.top - 1 && k.bottom <= c.bottom + 1, long: chat.scrollHeight > chat.clientHeight + 200 };
+  });
+  const want = { cards: 1, afterMessage: true, seen: true, long: true };
+  assert.deepEqual(await placed(), want, "до перезавантаження");
+  for (let i = 1; i <= 3; i += 1) {
+    await page.reload();
+    await page.waitForSelector(COUNTER, { timeout: 15000 });
+    await openInside(page);
+    await page.locator(`${P} .agc-card--perm`).waitFor({ timeout: 20000 });
+    await page.getByText("Абзац 40:").first().waitFor({ state: "attached", timeout: 20000 });
+    await page.waitForTimeout(700);                        // потік дочитано, усе домальовано
+    assert.deepEqual(await placed(), want, `після перезавантаження ${i}`);
+  }
+  assert.deepEqual(page.__errors, []);
+});
+
 test("14: фікстура герметична: завантаження сторінки не запускає `claude` (заглушка на початку `PATH` не викликана, домівка без `.claude`), рантайм каже `no-claude`, діалог «Підключити агента» не зʼявляється (carry-over 15, F-6)", async (t) => {
   const { page, server } = await boot(t, WAY_PORT_BASE, null, ["t1"], {}, { quiet: false });   // БЕЗ `quietAgentsOffer` і без шва: так відкривають сторінку всі старі тести
   await page.reload();                                                    // друге завантаження: саме на ньому спрацьовувала пропозиція

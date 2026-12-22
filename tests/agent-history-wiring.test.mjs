@@ -78,7 +78,7 @@ test("поле композера, про яке просить контроле
 /* Наполовину вибрані відповіді переживають перелік розмов: `agmPaintChat` з `app.js` на фальшивій панелі, де «перемальовка» губить вибір, як справжня. */
 function chatPanel() {
   const ask = (q) => ({ kind: "ask", request: "r1", answered: null, message: q, questions: [] });
-  const panel = { picks: {}, hist: false, html: "", scrollTop: 0, scrollHeight: 0, clientHeight: 0, querySelectorAll: () => [], querySelector: () => (panel.hist ? {} : null),
+  const panel = { picks: {}, hist: false, html: "", scrollTop: 0, scrollHeight: 0, clientHeight: 0, dataset: {}, querySelectorAll: () => [], querySelector: () => (panel.hist ? {} : null),
     set innerHTML(v) { panel.picks = {}; panel.hist = v === "hist"; } };
   const model = { open: false, chat: { rows: [ask("Колір?")] }, chatId: "c1" };
   const agm = { historyOpen: () => model.open, bodyHTML: () => (model.open ? "hist" : "chat"), state: { get chatId() { return model.chatId; }, get chat() { return model.chat; } } };

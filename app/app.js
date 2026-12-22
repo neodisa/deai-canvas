@@ -3766,8 +3766,16 @@ function agmMountHost() {
   if (!agm || !agm.hostWanted()) return false;
   if (agentHost.firstElementChild) { agmPlaceComposer(); return false; }
   agentHost.innerHTML = '<div class="agc-chat" data-agm="chat"></div>';
+  const chat = agentHost.firstElementChild;
+  new ResizeObserver(() => agmChatShown(chat)).observe(chat);
   agmPlaceComposer();
   return true;
+}
+/** Чат, намальований схованим (перезавантаження: потік малює історію раніше, ніж панель зʼявляється), отримавши висоту, стає в кінець — там і відкрита картка. */
+function agmChatShown(el) {
+  if (!el.dataset.unseen || !el.clientHeight) return;
+  delete el.dataset.unseen;
+  el.scrollTop = el.scrollHeight;
 }
 /** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку. */
 let agmKeptAsks = null;      // вибране в картках питань, поки замість чату стоїть перелік розмов
@@ -3788,6 +3796,8 @@ function agmPaintChat() {
   restoreAsks(el, kept ?? picked);
   if (isHist) { if (!wasHist) el.scrollTop = 0; }      // перелік відкривається згори й не тікає вниз на перемальовці
   else if (near || wasHist) el.scrollTop = el.scrollHeight;
+  if (isHist) delete el.dataset.unseen;                 // перелік, намальований схованим, унизу не стає
+  else if ((near || wasHist) && !el.clientHeight) el.dataset.unseen = '1';   // панель чи вкладку сховано: прокручувати нікуди, це зробить поява (`agmChatShown`)
   agmRefocus(fk);
 }
 /** Куди контролер просить поставити фокус (перелік розмов відкрився, рядок видалено, перелік закрито): знімається, щойно елемент намальовано. */

@@ -47,9 +47,10 @@ test("«Стискати автоматично»: галочка розмови
   assert.match(check({ config: { autoCompact: "off", held: {} } }), /aria-checked="false".*data-value="on"/s);
   assert.match(check({ config: { autoCompact: "on", held: { autoCompact: "off" } } }), /aria-checked="false".*з наступного ходу/s);
   assert.match(check({ config: null }), /aria-checked="true"/);
-  /* Подія `config`, яку шле справжній сервер після зміни між ходами: поточне ще старе, нове — у `pending`. */
+  /* Подія `config`, яку шле справжній сервер після зміни між ходами: поточне ще старе, нове — у `pending`. Простій процес перезапуститься перед першим же повідомленням, тож «з наступного ходу» нема. */
   const real = { config: { autoCompact: "on", held: {}, pending: { autoCompact: "off" } } };
-  assert.match(check(real), /aria-checked="false".*з наступного ходу/s);
+  assert.match(check(real), /aria-checked="false"/);
+  assert.doesNotMatch(check(real), /з наступного ходу/);
   assert.match(check(real), /data-value="on"/);
   assert.doesNotMatch(check({ config: { autoCompact: "on", held: {}, pending: { autoCompact: "on" } } }), /з наступного ходу/);
   assert.match(check({ config: { autoCompact: "on", held: { autoCompact: "on" }, pending: { autoCompact: "off" } } }), /aria-checked="true"/, "відкладене під час ходу — найсвіжіше");

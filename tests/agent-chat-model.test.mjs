@@ -310,3 +310,49 @@ test("stateSeen: подія `closed` теж рахується баченим с
   assert.equal(c.stateSeen, true);
   assert.equal(c.state, "closed");
 });
+
+// H-1: відкрита картка дозволу чи питання стоїть у кінці, хоч би що прийшло першим — рядок чату (`pending`), історія, жива подія, `reset` чи `history reload`.
+const PERM = { type: "permission", request: "r1", tool: "Write", what: "edit", target: "a.css", options: ["allow_once", "reject_once"] };
+const ASK = { type: "ask", request: "q1", questions: [{ key: "q", label: "Яку?", options: [{ value: "A", label: "A" }], multi: false }] };
+const HISTORY = [{ type: "user", text: "перше" }, { type: "text", id: "m1", text: "відповідь" }, { type: "turn", phase: "end", id: "t1" }, { type: "user", text: "write it" }, { type: "tool", id: "w", kind: "edit", title: "Write a.css", status: "in_progress" }];
+const kinds = (c) => c.rows.map((r) => r.kind);
+
+test("H-1: картка з рядка чату, посіяна ДО історії, стоїть після всього, що принесла історія, і одна", () => {
+  const c = newChat();
+  seedPending(c, [PERM]);
+  for (const ev of [...HISTORY, PERM]) applyEvent(c, ev);
+  assert.deepEqual(kinds(c), ["user", "text", "turnEnd", "user", "tool", "permission"]);
+});
+
+test("H-1: дві відкриті картки лишаються в кінці в порядку появи; відповіджена лишається там, де була", () => {
+  const c = run([{ type: "user", text: "u" }, PERM, ASK, { type: "text", id: "m1", text: "далі" }, { type: "text", id: "m1", text: " ще" }]);
+  assert.deepEqual(kinds(c), ["user", "text", "permission", "ask"]);
+  assert.equal(c.rows[1].text, "далі ще", "шматки одного повідомлення зливаються й під карткою");
+  applyEvent(c, { type: "permission.done", request: "r1", outcome: "allow_once" });
+  applyEvent(c, { type: "tool", id: "w", kind: "edit", title: "Write", status: "completed" });
+  assert.deepEqual(kinds(c), ["user", "text", "permission", "tool", "ask"], "відповіджена картка не їде в кінець, відкрита — лишається останньою");
+});
+
+test("H-1: картка «в дорозі» (натиснута, ще без підсумку) лишається в кінці", () => {
+  const c = run([{ type: "user", text: "u" }, PERM]);
+  markAnswering(c, "permission", "r1");
+  applyEvent(c, { type: "text", id: "m1", text: "x" });
+  assert.deepEqual(kinds(c), ["user", "text", "permission"]);
+});
+
+test("H-1: `history reload` і `reset` — і знову картка з рядка чату: у кінці, один раз", () => {
+  for (const drop of [{ type: "history", phase: "reload" }, { type: "reset" }]) {
+    const c = run([...HISTORY, PERM]);
+    applyEvent(c, drop);
+    seedPending(c, [PERM]);
+    for (const ev of HISTORY) applyEvent(c, ev);
+    applyEvent(c, PERM);
+    assert.equal(kinds(c).at(-1), "permission", drop.type);
+    assert.equal(kinds(c).filter((k) => k === "permission").length, 1, drop.type);
+  }
+});
+
+test("H-1: один збій — один алерт і тоді, коли після рядка помилки стоїть відкрита картка", () => {
+  const c = run([PERM, { type: "error", kind: "auth", text: "" }, { type: "turn", phase: "end", id: "t", error: "auth" }]);
+  assert.equal(c.rows.find((r) => r.kind === "turnEnd").dup, true);
+});

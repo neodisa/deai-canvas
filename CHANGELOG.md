@@ -20,7 +20,8 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   error card for auth, limit, billing and process failures, «Перезапустити» after a crash and «Зупинити» / «Чекати далі» when the agent goes silent. A conversation that
   Claude Code no longer has says «Розмову вже не відкрити» and offers «Видалити». A chat survives a restart of the canvas: it reopens with its history and its «Завжди для цього» choices when you
   come back to it.
-  At the end of a turn every pin shows its result — closed, a question for you, back in the batch with «Повторити», or deleted.
+  At the end of a turn every pin shows its result — closed, a question for you, back in the batch with «Повторити», or deleted. The agent's answers are shown with their
+  headings, bold text, nested lists, tables and code; links stay plain text.
 - **Composer.** The DS reply field with the batch chips, the mode menu (Питати / Правки / План / Авто) and the model menu with the thinking level.
   The agent never runs with permissions skipped. A permission card offers «Завжди для цього» for a tool, and warns «Поза межами цієї задачі» when a path lies outside the task
   folder, where the «always» rule does not reach. A mode or model changed in the middle of a turn is marked «з наступного ходу» and applies from the next turn.

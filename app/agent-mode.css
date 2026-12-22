@@ -56,6 +56,14 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-msg--agent{max-width:100%}
 .agc-p{margin:0 0 var(--ds-g-4)}
 .agc-list{margin:0 0 var(--ds-g-4);padding-left:var(--ds-g-6)}
+.agc-list li+li{margin-top:var(--ds-g-2)}
+.agc-list .agc-list{margin:var(--ds-g-2) 0 0}
+.agc-h{color:var(--ds-fg-1);font-weight:var(--ds-fw-3)}
+.agc-hr{margin:0 0 var(--ds-g-4);border:0;border-top:1px solid var(--ds-line-1)}
+.agc-tbl{margin:0 0 var(--ds-g-4);overflow-x:auto}
+.agc-tbl table{border-collapse:collapse;font-size:var(--ds-fs-2)}
+.agc-tbl :is(th,td){padding:var(--ds-g-2) var(--ds-g-3);border:1px solid var(--ds-line-1);text-align:start;vertical-align:top}
+.agc-tbl th{font-weight:var(--ds-fw-3)}
 .agc-code{padding:0 var(--ds-g-2);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
 .agc-pre{margin:0 0 var(--ds-g-4);padding:var(--ds-g-4);overflow:auto;border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
 
@@ -91,6 +99,8 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-opt:has(input:checked){border-color:var(--ds-accent)}
 .agc-opt:has(input:focus-visible){outline:2px solid var(--ds-focus);outline-offset:1px}
 .agc-opt span{min-width:0;overflow-wrap:anywhere}
+/* Тему сторінки рідні поля самі не знають: без `color-scheme` порожнє радіо — білий кружок і виглядає обраним. */
+.agc-opt input{color-scheme:dark;accent-color:var(--ds-fg-1)}
 @media (pointer:coarse){.agc-opt{min-height:var(--ds-h-3)}}
 .agc-custom{padding:var(--ds-g-3) var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-1);background:var(--ds-bg-base);color:var(--ds-fg-1);font:inherit}
 

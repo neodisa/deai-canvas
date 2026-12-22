@@ -36,6 +36,13 @@ test("правила не вживають літералів: лише var(--ds
   for (const m of body.matchAll(/(?:animation|transition)\s*:([^;}]*)/g)) if (m[1].trim() !== "none") assert.match(m[1], /var\(--ds-d-\d\)/, "рух лише через токен тривалості: " + m[1]);
 });
 
+test("радіо й галочки картки питання темні: порожні не виглядають обраними", () => {
+  const rule = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/(?:^|})\s*\.agc-opt input\s*\{([^}]*)\}/);
+  assert.ok(rule, "правило є");
+  assert.match(rule[1], /(?:^|;)\s*color-scheme\s*:\s*dark\s*(?:;|$)/);
+  assert.match(rule[1], /(?:^|;)\s*accent-color\s*:\s*var\(--ds-fg-1\)\s*(?:;|$)/);
+});
+
 test("жоден клас agc-* не містить слова pin (запобіжник principle6)", () => {
   assert.deepEqual([...used].filter((c) => /pin/i.test(c)), []);
 });

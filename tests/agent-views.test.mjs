@@ -167,14 +167,17 @@ test("режим «Авто»: постійна тиха позначка на �
   assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /data-agm-mode="auto"/, "показаний режим (з наступного ходу) теж позначений");
 });
 
-test("відкладене (`held`) і чекаюче наступного запуску (`pending`, не те, що застосовано) показано на кнопці й галочці «з наступного ходу»; `pending` рівне застосованому — не показуємо", () => {
+test("позначка «з наступного ходу» — лише для зміненого ПІД ЧАС ходу (`held`); вибране в спокої (`pending`) просто показано: наступний хід і так перший", () => {
   for (const patch of [{ held: { model: "sonnet" } }, { pending: { model: "sonnet" } }]) {
     const h = modelMenuHTML(cfg(patch));
-    assert.match(h, /Sonnet 5\.5 · from the next turn/);
+    assert.match(h, /Sonnet 5\.5/);
+    assert.equal(/Sonnet 5\.5 · from the next turn/.test(h), !!patch.held, JSON.stringify(patch));
     assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
     assert.match(h, /aria-checked="false"[^>]*data-config="model" data-value="opus"/);
   }
   assert.doesNotMatch(modelMenuHTML(cfg({ pending: { model: "opus" } })), /from the next turn/);
+  assert.doesNotMatch(modelMenuHTML(cfg({ model: null, pending: { model: "opus", effort: "max" } })), /from the next turn/, "розмову відкрито знову, нічого не працює: позначка лише розтягувала б кнопку");
+  assert.doesNotMatch(modeMenuHTML(cfg({ pending: { mode: "auto" } })), /from the next turn/);
   assert.match(modelMenuHTML(cfg({ held: { effort: "max" } })), /Opus 5\.5 · from the next turn/, "відкладене зусилля теж позначає кнопку моделі (меню одне)");
   assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /Auto · from the next turn/);
 });
@@ -620,4 +623,10 @@ test("кожен код, яким сервер відмовляє у відпр�
     if (code) assert.ok(x !== code && !/[a-z]+-[a-z]+/.test(x), `сирий код «${code}» у «${x}»`);
   }
   assert.match(errorText("cancelled"), /cancelled/);
+});
+
+test("H-4: поле свого тексту на картці питання названо й на екрані, не лише для читача", () => {
+  setLang("en");
+  const h = askCardHTML({ request: "q", questions: [{ key: "k", label: "L", options: [], multi: false, custom: true }], answered: null });
+  assert.match(h, /<input class="agc-custom" type="text" maxlength="500" placeholder="Your own answer" aria-label="Your own answer">/);
 });

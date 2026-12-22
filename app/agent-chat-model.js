@@ -9,10 +9,16 @@ const arr = (x) => (Array.isArray(x) ? x : []);
 export const newChat = () => ({ rows: [], byId: new Map(), closedReq: new Set(), state: "closed", usage: null, config: null, commands: [], closedReason: null, open: new Set(), turnOpen: false, pendingError: null, gap: false, gone: false, stateSeen: false });
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 
+/** Картка дозволу чи питання без підсумку (зокрема «в дорозі»: натиснута, відповіді ще нема). */
+const isOpenCard = (r) => (r.kind === "permission" || r.kind === "ask") && (r.answered === null || r.answered === "pending");
+
 /** Накопичити подію в стані чату (мутує й повертає `chat`). `reset` — чистий аркуш: клієнт відстав за кільце й перечитує потік із нуля. */
 export function applyEvent(chat, ev) {
   if (!ev || typeof ev !== "object") return chat;
-  const push = (row) => { chat.rows.push(row); return row; };
+  /* Відкрита картка стоїть у кінці: вона чекає на дизайнера, а рядок чату (`pending`) сіє її ще до історії. Усе інше лягає ПЕРЕД відкритими картками; відповіджена лишається там, де була. */
+  const tail = () => { let i = chat.rows.length; while (i && isOpenCard(chat.rows[i - 1])) i -= 1; return i; };
+  const lastRow = () => chat.rows[tail() - 1];
+  const push = (row) => { chat.rows.splice(isOpenCard(row) ? chat.rows.length : tail(), 0, row); return row; };
   switch (ev.type) {
     case "reset": return Object.assign(chat, newChat(), { gap: true, config: chat.config });   // налаштування лишаються: старе `config` могло випасти з кільця
     case "history": {
@@ -23,7 +29,7 @@ export function applyEvent(chat, ev) {
     case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null, ...(typeof ev.command === "string" ? { command: ev.command } : {}), ...(Array.isArray(ev.context) ? { context: ev.context } : {}) }); break;
     case "compacted": push({ kind: "compacted" }); if (chat.usage) chat.usage = { ...chat.usage, used: null }; break;
     case "text": case "thought": {
-      const last = chat.rows[chat.rows.length - 1];
+      const last = lastRow();
       if (last && last.kind === ev.type && last.id === ev.id && ev.id) last.text += String(ev.text || "");
       else push({ kind: ev.type, id: ev.id || null, text: String(ev.text || "") });
       break;
@@ -54,7 +60,7 @@ export function applyEvent(chat, ev) {
         chat.pendingError = null;
         // Збій ДО ходу (немає `turn start`): окремий рядок `error` уже стоїть в історії (для `gone` — з «Видалити»), а підсумок ходу приходить з тим самим видом помилки.
         // Підсумок позначаємо `dup` і не малюємо: один збій — ОДИН алерт.
-        const last = chat.rows[chat.rows.length - 1];
+        const last = lastRow();
         const dup = !!(err && !had && last && last.kind === "error" && last.errKind === err.errKind);
         // `usage`, `cost`, `denials`, `contextWindow` — про хід: зберігаємо (їх читає A4), нічого не малюємо
         push({ kind: "turnEnd", dup, state: ev.state || null, error: err, cancelled: !!ev.cancelled, results: ev.results || {}, turn: ev.id || null,
@@ -93,14 +99,15 @@ const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "a
 const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user", "usage", "compacted"]);   // `usage` — рядок про ліміт плану (B3a) і кільце контексту; `compacted` — кільце
 export const partsFor = (type) => [...(CHAT_EVENTS.has(type) ? ["chat"] : []), ...(COMPOSER_EVENTS.has(type) ? ["composer"] : [])];
 
-/** Показане значення налаштування: відкладене під час ходу (`held`) → чекає наступного запуску (`pending`) → застосоване; позначка «з наступного ходу», коли воно не застосоване. */
+/** Показане значення налаштування: відкладене під час ходу (`held`) → чекає наступного запуску (`pending`) → застосоване. Позначка «з наступного ходу» —
+ *  лише для `held`: у спокої вибране й так діє з першого ж повідомлення. */
 export function shownOf(config, key) {
   const cfg = config || {};
   const held = cfg.held && typeof cfg.held === "object" ? cfg.held[key] : null;
   const pend = cfg.pending && typeof cfg.pending === "object" ? cfg.pending[key] : null;
   const cur = cfg[key] ?? null;
   const value = held ?? pend ?? cur;
-  return { value, later: held != null || (pend != null && pend !== cur) };
+  return { value, later: held != null };
 }
 
 /** Відновити відкриті картки з рядка чату (`pending`: поля події + `request` і `type`) — після перезавантаження вкладки, `reset` і `history reload`. Ідемпотентно. */
