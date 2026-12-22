@@ -1595,12 +1595,15 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       return { url: null, failed: true };
     },
 
-    // Бібліотека знімка: джерела по черзі (`libSources`), на кожне свій бюджет 8 с; жодне не відповіло — `null`.
+    // Бібліотека знімка: джерела по черзі (`libSources`), 8 с на весь пошук; жодне не відповіло — `null`.
     async _shotLib() {
+      const until = Date.now() + 8000;
       for (const url of libSources(shotLibSrc(this.opts && this.opts.shotLib), SHOT_LIB, SHOT_CDN)) {
+        const left = until - Date.now();
+        if (left <= 0) break;
         const libP = loadShotLib(url);
         try {
-          const lib = await raceTimeout(libP, 8000);
+          const lib = await raceTimeout(libP, left);
           if (lib === SHOT_TIMEOUT) dropShotLib(url, libP); else if (typeof lib === 'function') return lib;
         } catch (e) { /* наступне джерело */ }
       }
@@ -1622,7 +1625,10 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         if (!target.isConnected) return { miss: 'detached' };   // поки вантажилась бібліотека, ціль могли прибрати
         const r = target.getBoundingClientRect();
         let ground = '#ffffff';
-        try { ground = realBackground(target.parentElement || target, (n) => getComputedStyle(n), canvasColorConverter(document)); } catch (e) { /* білий, як було */ }
+        try {
+          const prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          ground = realBackground(target.parentElement || target, (n) => getComputedStyle(n), canvasColorConverter(document), prefersDark);
+        } catch (e) { /* білий, як було */ }
         const base = { backgroundColor: ground, scale: shotScale(r.width, r.height, window.devicePixelRatio), useCORS: true, logging: false };
         if (picked.classList) picked.classList.remove('cl-hl');
         target.classList.remove('cl-hl');            // don't bake the hover outline into the shot
@@ -1632,14 +1638,21 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
           const set = (n, v) => el.style.setProperty(n, v, 'important');
           set('width', r.width + 'px'); set('height', r.height + 'px'); set('box-sizing', 'border-box');
           set('flex', '0 0 auto'); set('max-width', 'none'); set('min-width', '0'); set('max-height', 'none');
-          // Переходи в клоні вимкнути, сучасні кольори (color-mix/oklab/oklch…) переписати в rgba — html2canvas їх не розбирає.
-          try { normalizeClone(doc, el, canvasColorConverter(document)); } catch (e) { /* збій нормалізації не губить знімок, що вдався б і так */ }
-          try { still.apply(doc); } catch (e) { /* те саме */ }
+          // Спершу значення анімацій без кінця, бо серед них теж бувають сучасні кольори; потім переходи в клоні вимкнути, а color-mix/oklab/oklch…
+          // переписати в rgba — html2canvas їх не розбирає.
+          try { still.apply(doc); } catch (e) { /* збій заморозки не губить знімок, що вдався б і так */ }
+          try { normalizeClone(doc, el, canvasColorConverter(document)); } catch (e) { /* те саме для нормалізації */ }
         };
         let canvas, still = { apply() {}, undo() {} };
         try {
           try { still = freezeEndless(document, (n) => getComputedStyle(n)); } catch (e) { /* без заморозки, як було */ }
-          canvas = await raceTimeout(h2c(target, { ...base, ignoreElements: shotScope(target, trim.roots), onclone }), 8000);
+          const scope = shotScope(target, trim.roots);
+          let walked = false;
+          const run = h2c(target, { ...base, ignoreElements: (node) => { walked = true; return scope(node); }, onclone });
+          /* 1.4.1 обходить і клонує документ синхронно, ще в цьому виклику: мітки з живої сторінки знімаються одразу. Інша збірка, що обхід
+             відклала (`walked` ще хибний), отримає їх цілими, а зніме `finally`. */
+          if (walked) still.undo();
+          canvas = await raceTimeout(run, 8000);
         } catch (e) { return { miss: 'render' }; } finally { still.undo(); }
         if (canvas === SHOT_TIMEOUT) return { miss: 'timeout' };
         if (!canvas) return { miss: 'render' };

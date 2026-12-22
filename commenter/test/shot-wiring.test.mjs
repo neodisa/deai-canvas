@@ -1,0 +1,112 @@
+// Проводка знімка піна на справжньому коді шару з підставними `window`, `document` і `html2canvas`: що саме доходить до бібліотеки,
+// коли знімаються мітки з живої сторінки, звідки береться бібліотека й скільки на це є часу. Пікселі перевіряє лише браузер.
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const BESIDE = "http://host.test/app/vendor/html2canvas.min.js";
+const CDN = "https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js";
+const net = { asked: [], removed: [], answer: () => "error" };          // answer(url): "load" | "error" | "hang" | мілісекунди до помилки
+
+const canvasEl = () => {
+  const ctx = { fillStyle: "#000000", clearRect() {}, fillRect() {}, drawImage() {}, getImageData: () => ({ data: [1, 2, 3, 255] }) };
+  return { width: 20, height: 10, getContext: () => ctx, toDataURL: () => "data:image/jpeg;base64,eA==" };
+};
+const script = () => { const s = { parentNode: null }; return s; };
+const animations = [];
+globalThis.window = { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) };
+globalThis.document = {
+  currentScript: { src: "http://host.test/app/vendor/comment-layer.min.js?v=7" },
+  createElement: (tag) => (tag === "canvas" ? canvasEl() : script()),
+  head: {
+    appendChild(s) {
+      net.asked.push(s.src);
+      s.parentNode = { removeChild: () => net.removed.push(s.src) };
+      const how = net.answer(s.src);
+      if (how === "load") queueMicrotask(() => { window.html2canvas = net.lib; s.onload(); });
+      else if (how === "error") queueMicrotask(() => s.onerror());
+      else if (typeof how === "number") setTimeout(() => s.onerror(), how);
+    },
+  },
+  getAnimations: () => animations,
+};
+globalThis.getComputedStyle = (el) => el.cs;
+await import("../src/comment-layer.js");
+const layer = (opts = {}) => Object.assign(Object.create(window.CommentLayer), { opts });
+const settle = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
+
+test("бібліотека: на всі джерела разом 8 с; завислий тег прибирається, далі вже не питаємо", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  net.asked = []; net.removed = []; net.answer = (url) => (url === "http://host.test/slow.js" ? 5000 : "hang");
+  let got = "pending";
+  layer({ shotLib: "http://host.test/slow.js" })._shotLib().then((v) => { got = v; });
+  await settle();
+  t.mock.timers.tick(5000); await settle();
+  assert.deepEqual(net.asked, ["http://host.test/slow.js", BESIDE], "перше відповіло помилкою — пробуємо наступне");
+  t.mock.timers.tick(2999); await settle();
+  assert.equal(got, "pending");
+  t.mock.timers.tick(1); await settle();
+  assert.equal(got, null, "8 с минуло на все разом");
+  assert.deepEqual([net.asked.length, net.removed], [2, ["http://host.test/slow.js", BESIDE]], "CDN уже не питали: часу нема");
+});
+
+test("бібліотека: опція, файл поруч із шаром, CDN останнім — і та, що завантажилась, повертається", async () => {
+  net.asked = []; net.lib = () => {}; net.answer = (url) => (url === CDN ? "load" : "error");
+  assert.equal(await layer({ shotLib: "http://host.test/mine.js" })._shotLib(), net.lib);
+  assert.deepEqual(net.asked, ["http://host.test/mine.js", BESIDE, CDN]);
+  delete window.html2canvas;
+});
+
+const el = (cs, extra = {}) => {
+  const set = {}, attrs = {};
+  return { nodeType: 1, namespaceURI: "http://www.w3.org/1999/xhtml", isConnected: true, cs, attrs, set, tagName: "DIV", parentElement: null,
+    classList: { remove() {} }, style: { setProperty: (n, v) => { set[n] = v; } }, setAttribute: (n, v) => { attrs[n] = v; }, removeAttribute: (n) => { delete attrs[n]; },
+    getElementsByTagName: () => [], getElementsByTagNameNS: () => [], getBoundingClientRect: () => ({ width: 100, height: 40 }),
+    contains: () => false, closest: () => null, getAttribute: () => null, ...extra };
+};
+/** Ціль із безкінечним пульсом на темному предку; `h2c` повторює порядок 1.4.1: обхід документа синхронно, `onclone` пізніше. */
+function scene({ walks = true, fails = false } = {}) {
+  const html = el({ backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none", colorScheme: "normal" });
+  const dark = el({ backgroundColor: "rgb(20, 24, 30)", backgroundImage: "none" }, { parentElement: html });
+  const target = el({ animationName: "pulse", animationIterationCount: "infinite", getPropertyValue: () => "oklch(0.7 0.1 200)" }, { parentElement: dark });
+  target.ownerDocument = { getElementById: () => null };
+  animations.length = 0;
+  animations.push({ effect: { target, getComputedTiming: () => ({ iterations: Infinity }), getKeyframes: () => [{ offset: 0, color: "red" }] } });
+  const seen = {};
+  window.html2canvas = (node, options) => {
+    if (fails) throw new Error("boom");
+    seen.options = options;
+    if (walks) options.ignoreElements(el({}));
+    seen.during = Object.keys(target.attrs);
+    const clone = el({}, { querySelectorAll: () => [] });
+    const read = (n) => ({ getPropertyValue: (p) => n.set[p] || "" });
+    const doc = { createElement: () => ({}), head: { appendChild() {} }, documentElement: null, body: null, defaultView: { getComputedStyle: read },
+      querySelector: () => clone, querySelectorAll: () => [] };
+    return new Promise((resolve) => { seen.finish = () => { options.onclone(doc, clone); seen.clone = clone.set; resolve(canvasEl()); }; });
+  };
+  return { target, seen };
+}
+
+test("до html2canvas доходить справжнє тло; значення пульсу лягають у клон РАНІШЕ за переписування кольорів; мітки з живої сторінки знято одразу після клону", async () => {
+  const { target, seen } = scene();
+  const shot = layer()._captureShot(target);
+  await settle();
+  assert.equal(seen.options.backgroundColor, "rgb(20, 24, 30)");
+  assert.deepEqual(seen.during, ["data-shot-still"], "під час обходу мітка стоїть");
+  assert.deepEqual(Object.keys(target.attrs), [], "клон зроблено — мітки на живій сторінці вже нема, хоч знімок ще рендериться");
+  seen.finish();
+  assert.ok((await shot).shot);
+  assert.equal(seen.clone["animation-name"], "none");
+  assert.equal(seen.clone.color, "rgba(1, 2, 3, 1)", "oklch з анімації переписано: інакше бібліотека кидає");
+});
+
+test("бібліотека, що не обходить документ одразу: мітки чекають кінця рендеру; кинула — теж знімаються", async () => {
+  const late = scene({ walks: false });
+  const shot = layer()._captureShot(late.target);
+  await settle();
+  assert.deepEqual(Object.keys(late.target.attrs), ["data-shot-still"]);
+  late.seen.finish(); await shot;
+  assert.deepEqual(Object.keys(late.target.attrs), []);
+  const bad = scene({ fails: true });
+  assert.deepEqual(await layer()._captureShot(bad.target), { miss: "render" });
+  assert.deepEqual(Object.keys(bad.target.attrs), []);
+});

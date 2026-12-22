@@ -432,7 +432,7 @@ def _foreign(s):
 
 #: Чого рендер сторінки не малює: агент не повинен читати порожнє місце на знімку як порожнє місце в макеті.
 PICTURE_LIMITS = ('The pictures of the pins are renderings of the page: video, WebGL, embedded frames, images from other sites, '
-                  'gradient text and CSS filters may be missing or wrong in them.')
+                  'gradient text, CSS filters, background images behind an element and the faded opacity of its parents may be missing or wrong in them.')
 
 
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
