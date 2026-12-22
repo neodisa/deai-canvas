@@ -48,5 +48,6 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.mode !== "navigate" || req.method !== "GET") return;
+  if (["iframe", "frame", "object", "embed"].includes(req.destination)) return;   // навігацію в рамку worker не перехоплює: вона йде нативно зі своїм `Sec-Fetch-Dest`, і сервер не віддасть у рамку токен UI (A3)
   event.respondWith(fetch(req).catch(offlinePage));
 });

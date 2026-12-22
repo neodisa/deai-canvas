@@ -1,0 +1,147 @@
+/* Режим агента «Тут» (agent-views.js): лише токени ДС, жодних літералів кольору, кегля, радіуса, тіні й тривалості (рух — лише через `--ds-d-*`).
+   Панель `#agent-panel` — колонка: `.ag-cards` (шапка, смуга статусів, картки правок) і `.agc-host` (середовище, чат, черга, композер). */
+.ag-cards{display:flex;flex-direction:column;flex:1;min-height:0}
+.agc-host{flex:none;min-height:0;display:flex;flex-direction:column}
+.insp.ag:not([data-agc-tab="chat"]):not([data-agc-fail]) .agc-host{display:none}
+.insp.ag[data-agc-tab="chat"] .ag-cards{flex:none}
+.insp.ag[data-agc-tab="chat"] .ag-cards .ag-body{display:none}
+.insp.ag[data-agc-tab="chat"] .agc-host{flex:1}
+.agc-statusbar{flex:none;padding:0 var(--ds-g-4) var(--ds-g-3)}
+/* Чотири вкладки з лічильниками не вміщуються в панель зі штатними відступами пунктів (на одній цифрі сегмент ~335 при 283): тісніші пункти — підписи й лічильники цілі */
+.agc-statusbar .ds-seg__item{padding:0 var(--ds-g-2);gap:var(--ds-g-2)}
+.agc-chat{flex:1;min-height:0;overflow:auto;padding:var(--ds-g-3) 0}
+
+.agc-rt{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5);padding:var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-2);background:var(--ds-bg-raised)}
+.agc-rt__name{color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+.agc-rt__state{color:var(--ds-fg-2);font-size:var(--ds-fs-3);flex:1}
+.agc-rt[data-state="ready"] .agc-rt__state{color:var(--ds-ok)}
+.agc-rt__ver{color:var(--ds-fg-3);font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
+.agc-rt__busy{color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-rt__why{flex-basis:100%;color:var(--ds-fg-3);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.agc-rt__warn{flex-basis:100%;margin:0;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-rt__acts{display:flex;flex-wrap:wrap;gap:var(--ds-g-2)}
+
+.agc-host .agc-cwrap{border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
+/* У ПАНЕЛІ кнопка місця стоїть своїм рядком над чипами: чипи дістають усю ширину й стають по два в ряд. Над острівцем — як у ДС. */
+.agc-host .ds-composer__head:has(>:not(:empty)){flex-direction:column-reverse;align-items:stretch}
+.agc-host .ds-composer__lead{flex:none}
+.agc-host .ds-composer__lead:empty,.agc-host .ds-composer__top:empty{display:none}
+.agc-host .ds-composer__top{justify-content:flex-end}
+.agc-host .ds-composer__chips>.ds-chip{max-width:calc(50% - var(--ds-g-2) / 2)}
+.ds-composer__bar [data-agm-mode="auto"]::after{content:"";flex:none;width:var(--ds-g-2);height:var(--ds-g-2);border-radius:50%;background:var(--ds-warn)}
+.agc-cwrap{flex:none;display:flex;flex-direction:column}
+.agc-host .agc-cwrap:has(.agc-queue){border-top:0}
+.agc-queue{display:grid;gap:var(--ds-g-1);margin:0 var(--ds-g-5);padding:var(--ds-g-2);border-radius:var(--ds-r-3) var(--ds-r-3) 0 0;background:var(--ds-bg-sunken);border:1px solid var(--ds-line-1);border-bottom:0;color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
+.agc-queue__h{display:flex;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-3)}
+.agc-queue__n{color:var(--ds-fg-1);font-weight:var(--ds-fw-2)}
+.agc-queue__why{flex:1;min-width:0}
+.agc-queue__more{flex:none;color:var(--ds-fg-3)}
+.agc-q-row{display:flex;align-items:center;gap:var(--ds-g-2);min-height:var(--ds-h-2);padding-left:var(--ds-g-3);min-width:0}
+.agc-q-row__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.agc-msg{padding:var(--ds-g-2) var(--ds-g-5);color:var(--ds-fg-1);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);overflow-wrap:anywhere}
+.agc-msg--user{display:flex;flex-direction:column;gap:var(--ds-g-2);align-items:flex-end}
+.agc-user{max-width:85%;padding:var(--ds-g-3) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-raised);white-space:pre-wrap}
+.agc-ub{display:grid;gap:var(--ds-g-3);max-width:85%}
+.agc-ubr{display:flex;align-items:flex-start;gap:var(--ds-g-3)}
+.agc-ubr .ds-bubble{flex:none;margin-top:1px}
+.agc-ubr__t{flex:1;min-width:0;overflow-wrap:anywhere;text-align:start}
+.agc-ubr__edit{flex:none;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-ubr>.ic{flex:none;margin-top:2px;color:var(--ds-fg-3)}
+.agc-q-row>.ic{flex:none;color:var(--ds-fg-3)}
+.agc-msg--agent{max-width:100%}
+.agc-p{margin:0 0 var(--ds-g-4)}
+.agc-list{margin:0 0 var(--ds-g-4);padding-left:var(--ds-g-6)}
+.agc-list li+li{margin-top:var(--ds-g-2)}
+.agc-list .agc-list{margin:var(--ds-g-2) 0 0}
+.agc-h{color:var(--ds-fg-1);font-weight:var(--ds-fw-3)}
+.agc-hr{margin:0 0 var(--ds-g-4);border:0;border-top:1px solid var(--ds-line-1)}
+.agc-tbl{margin:0 0 var(--ds-g-4);overflow-x:auto}
+.agc-tbl table{border-collapse:collapse;font-size:var(--ds-fs-2)}
+.agc-tbl :is(th,td){padding:var(--ds-g-2) var(--ds-g-3);border:1px solid var(--ds-line-1);text-align:start;vertical-align:top}
+.agc-tbl th{font-weight:var(--ds-fw-3)}
+.agc-code{padding:0 var(--ds-g-2);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
+.agc-pre{margin:0 0 var(--ds-g-4);padding:var(--ds-g-4);overflow:auto;border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);font-family:var(--ds-mono);font-size:var(--ds-fs-2)}
+
+.agc-work{display:flex;gap:var(--ds-g-3);align-items:baseline;padding:var(--ds-g-2) var(--ds-g-5);font-size:var(--ds-fs-3)}
+.agc-work__t{color:transparent;background:linear-gradient(90deg,var(--ds-fg-3) 40%,var(--ds-fg-1) 50%,var(--ds-fg-3) 60%) 100% 0/250% 100% no-repeat;-webkit-background-clip:text;background-clip:text;animation:agc-shimmer calc(var(--ds-d-4)*5) linear infinite}
+@keyframes agc-shimmer{from{background-position:100% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){.agc-work__t{animation:none;color:var(--ds-fg-2);background:none}}
+.agc-work__what{color:var(--ds-fg-3);font-size:var(--ds-fs-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.agc-details{margin:0 var(--ds-g-5);color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-details summary{cursor:pointer;padding:var(--ds-g-2) 0}
+.agc-tool{display:flex;gap:var(--ds-g-3);padding:var(--ds-g-1) 0}
+.agc-tool__title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agc-tool[data-status="failed"] .agc-tool__title{color:var(--ds-fg-2)}
+.agc-tool__stop{color:var(--ds-fg-2)}
+.agc-thought{padding:var(--ds-g-2) 0;color:var(--ds-fg-3)}
+
+.agc-card{display:flex;flex-direction:column;gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5);padding:var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-2);background:var(--ds-bg-raised)}
+.agc-card--perm{border-inline-start:2px solid var(--ds-accent)}
+.agc-card--ask{border-inline-start:2px solid var(--ds-pick)}
+.agc-card--silent,.agc-card--crash{border-inline-start:2px solid var(--ds-warn)}
+.agc-card__head{color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+.agc-card__target{padding:var(--ds-g-3);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);color:var(--ds-fg-1);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.agc-card__full{color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
+.agc-card__full summary{cursor:pointer;padding:var(--ds-g-2) 0}
+.agc-card__warn{color:var(--ds-fg-1);font-size:var(--ds-fs-2)}
+.agc-card__acts{display:flex;gap:var(--ds-g-3);flex-wrap:wrap}
+.agc-card__done{color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
+.agc-q{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:var(--ds-g-3)}
+.agc-q legend{padding:0 0 var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+.agc-opt{display:flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+/* Тему сторінки рідні поля самі не знають: без `color-scheme` порожнє радіо — білий кружок і виглядає обраним. */
+.agc-opt input{color-scheme:dark;accent-color:var(--ds-fg-1)}
+.agc-custom{padding:var(--ds-g-3) var(--ds-g-4);border:1px solid var(--ds-line-2);border-radius:var(--ds-r-1);background:var(--ds-bg-base);color:var(--ds-fg-1);font:inherit}
+.agc-custom::placeholder{color:var(--ds-fg-3)}
+
+.agc-turn{display:flex;gap:var(--ds-g-3);flex-wrap:wrap;margin:var(--ds-g-3) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
+.agc-turn--err{color:var(--ds-fg-1)}
+.agc-sep{display:flex;align-items:center;gap:var(--ds-g-4);margin:var(--ds-g-2) var(--ds-g-5);color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-sep::before,.agc-sep::after{content:"";flex:1;height:1px;background:var(--ds-line-1)}
+.agc-results{list-style:none;margin:var(--ds-g-3) var(--ds-g-5);padding:0;display:grid;gap:var(--ds-g-2)}
+.agc-res{display:flex;align-items:center;gap:var(--ds-g-3);min-height:var(--ds-h-2);padding:var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);font-size:var(--ds-fs-2);color:var(--ds-fg-2)}
+.agc-res .ds-bubble{flex:none}
+.agc-res__s{flex:none}
+.agc-res__t{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ds-fg-1)}
+.agc-res--done .agc-res__s{color:var(--ds-ok)}
+.agc-res--question .agc-res__s{color:var(--ds-fg-1)}
+.agc-res--back .agc-res__s,.agc-res--deleted .agc-res__s{color:var(--ds-fg-3)}
+.agc-queue-slot:empty{display:none}
+/* картки запитів агента над острівцем (B2b): ті самі `.agc-card`, що в чаті, але без відступів чату; стоять над усім острівцем (також над відкритим композером) */
+.island>.isl-cards{position:absolute;left:50%;bottom:calc(100% + var(--ds-g-3));transform:translateX(-50%);box-sizing:border-box;width:min(var(--ds-w-top),calc(100vw - var(--ds-g-8)));pointer-events:auto}
+.island>.isl-cards:empty{display:none}
+.island>.isl-cards{max-height:max(8rem, calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px) - var(--ds-h-head)));overflow:auto}   /* короткі вікна: картки не вилазять над верх вікна, а гортаються; `--ds-h-head` — місце над ними для ОДНОГО тосту (F-11); `8rem` — підлога (F-17): картка з кнопками завжди придатна, у дуже короткому вікні тост може лягти на її верх, але не навпаки */
+html:has(body:not(.home-open) .ds-island__chips) .island>.isl-cards{max-height:max(8rem, calc(100vh - var(--ds-g-8) * 4 - var(--island-top-h,0px) - var(--ds-h-head) - var(--ds-h-island-chips)))}   /* тост стоїть вище на висоту рядка чипів: місця над картками більше */
+.isl-cards__list{display:flex;flex-direction:column;gap:var(--ds-g-3)}
+.isl-cards .agc-card{margin:0}
+/* ширина секції над острівцем при правій панелі (C15): острівець стоїть по центру ВІКНА, тож не заходить під панель, коли ширина ≤ вікно − 2 × панель − відступ; не вужче за `--ds-w-top-min` */
+body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist) .island>.ds-island[data-top]{--_top-w:min(var(--ds-w-top),max(var(--ds-w-top-min),calc(100vw - var(--insp-w) * 2 - var(--ds-g-8))))}
+body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist) .island>.isl-cards{width:min(var(--ds-w-top),max(var(--ds-w-top-min),calc(100vw - var(--insp-w) * 2 - var(--ds-g-8))))}
+/* картка «агент у вашому вікні» («Зовні»): замість композера, над острівцем чи внизу панелі; DS-блок фрази й рядки агентів — свої, тут лише розкладка */
+.agc-own{display:flex;flex-direction:column;gap:var(--ds-g-3);min-width:0;box-sizing:border-box;padding:var(--ds-g-4) var(--ds-g-4) var(--ds-g-3)}
+.agc-own-slot:empty{display:none}
+.insp.ag>.agc-own-slot{flex:none;border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
+.agc-own__head{display:flex;align-items:center;gap:var(--ds-g-3)}
+.agc-own__status{flex:1;min-width:0;display:flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3)}
+.agc-own__dot{flex:none;width:var(--ds-g-3);height:var(--ds-g-3);border-radius:var(--ds-r-full);background:var(--ds-fg-4)}
+.agc-own[data-own="connected"] .agc-own__dot{background:var(--ds-ok)}
+.agc-own__top{display:flex;flex:none;gap:var(--ds-g-1)}
+.agc-own__line{margin:0;color:var(--ds-fg-2);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3)}
+.agc-own__rows{min-width:0}
+.agc-own__chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-2);min-width:0;max-height:calc(var(--ds-h-2) * 4);overflow:auto}
+.agc-own__list{list-style:none;margin:0;padding:0;display:grid;gap:var(--ds-g-2);max-height:calc(var(--ds-h-2) * 6);overflow:auto}
+.agc-own__item{display:flex;align-items:center;gap:var(--ds-g-3);min-height:var(--ds-h-2);padding:var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);font-size:var(--ds-fs-2);color:var(--ds-fg-2)}
+.agc-own__item .ds-bubble{flex:none}
+.agc-own__t{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ds-fg-1)}
+.agc-own__item .ds-badge{flex:none}
+/* меню «/» у полі композера: у потоці перед полем (не поверх: секція над острівцем обрізала б накладене), довгий перелік прокручується */
+.agc-slash-slot:empty{display:none}
+.agc-slash{display:flex;flex-direction:column;gap:var(--ds-g-1);max-height:calc(var(--ds-h-2) * 5);overflow:auto;padding:var(--ds-g-1);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken)}
+.agc-slash__o{display:flex;align-items:baseline;gap:var(--ds-g-3);min-height:var(--ds-h-1);padding:var(--ds-g-1) var(--ds-g-3);border-radius:var(--ds-r-1);cursor:pointer;color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+.agc-slash__o:hover{background:var(--ds-selected)}
+.agc-slash__o[aria-selected="true"]{background:var(--ds-selected)}
+.agc-slash__n{flex:none;font-family:var(--ds-mono)}
+.agc-slash__d{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-fg-3)}
+

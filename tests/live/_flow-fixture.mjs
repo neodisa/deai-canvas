@@ -31,7 +31,9 @@ import { shotKey } from "../../app/flow-model.js";
 import { LOGO_TIP_X } from "../../app/logo.js";
 import { startServer, taskFixture } from "./fixture.mjs";
 import { startMemo } from "./_memo.mjs";
+import { closeTeamComments, openTeamComments } from "./_comments-entry.mjs";
 import { ANCHOR, TARGETS, shootAll, t45Task } from "./_t45-fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const VIEW = { width: 1440, height: 900 };
@@ -430,16 +432,10 @@ export async function armTool(page, tool = "C") {
     await page.waitForSelector("#flow-root .fv-lock-comment", { timeout: 5000 });
   } catch { throw new Error(`armTool(${tool}): коментування не ввімкнулось (замка полотна нема)`); }
 }
-/** 0.42: «Коментарі» відкриває лише кнопка острівця (C більше не панель). Ідемпотентно: уже відкрита — нічого не робить. */
-export async function openCommentsPanel(page) {
-  if (await page.locator("#cmt-panel").evaluate((e) => e.hidden)) await page.locator('#isl-tools [data-act="comments"]').click();
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-}
-/** 0.42: закриває панель «Коментарі» кнопкою острівця; закрита — нічого не робить. */
-export async function closeCommentsPanel(page) {
-  if (!(await page.locator("#cmt-panel").evaluate((e) => e.hidden))) await page.locator('#isl-tools [data-act="comments"]').click();
-  await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
-}
+/** 0.42: «Коментарі» відкриває лише кнопка острівця. Ідемпотентно: уже відкрита — нічого не робить. LT-1: сам вхід знає лише `_comments-entry.mjs`. */
+export const openCommentsPanel = openTeamComments;
+/** 0.42: закриває панель «Коментарі» кнопкою острівця; закрита — нічого не робить. LT-1: див. `_comments-entry.mjs`. */
+export const closeCommentsPanel = closeTeamComments;
 /** 0.42: у відкритій формі піна обрати адресата чипом (`local` — «Агент», `project` — «Коментарі»); без перемикача (команди нема / лежить) — нічого не робить. Повертає, чи чип натиснуто. */
 export async function pickAudience(page, aud) {
   const chip = page.locator(`[data-comment-layer] .compose .caud .caud-b[data-pick="${aud}"]`);

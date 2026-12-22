@@ -13,7 +13,7 @@
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 import { t } from "./i18n.js";
-import { blockedHelp, notesReasonClass, notesToBlocks } from "./update-model.js";
+import { AGENTS_CODE, blockedHelp, notesReasonClass, notesToBlocks } from "./update-model.js";
 
 /** Пігулка в смузі. `m` — контрол `update` з `bar-model.js`: `{version, restart}`. */
 export function updatePillHTML(m) {
@@ -78,11 +78,14 @@ export function updateDialogHTML(d) {
     ? `<div class="up-cmd"><code>${esc(help.command)}</code>`
       + `<button type="button" data-copy="${esc(help.command)}">${esc(t("upCopyCmd"))}</button></div>`
     : "";
+  const agentN = Number.isInteger(x.agentTasks) && x.agentTasks > 0 ? x.agentTasks : 1;
   const why = restart
     ? `<p class="up-why up-restart" id="up-why" role="alert">${ico("warn", 13)}<span>${esc(t("upRestartManual"))}</span></p>`
     : help
-      ? `<p class="up-why" id="up-why" role="status">${ico("warn", 13)}<span>${esc(t(help.key, help.code))}</span></p>${cmd}`
+      ? `<p class="up-why" id="up-why" role="status">${ico("warn", 13)}<span>${esc(t(help.key, help.code === AGENTS_CODE ? agentN : help.code))}</span></p>${cmd}`
       : "";
+  /* Агенти режиму «Тут» ще працюють: «Оновити» глуха, замість неї дві дії на власному рядку (`data-up-act`; їх клікає `openUpdateDialog`). */
+  const agents = !!help && help.code === AGENTS_CODE && !restart && !x.applying;
   const off = !!(help || restart || x.applying);
   return `<form class="cv-form up" novalidate role="dialog" aria-modal="true" aria-labelledby="up-h"${x.applying ? ' aria-busy="true"' : ""}>
     <h2 class="cv-form-h" id="up-h">${esc(t("upTitle"))}</h2>
@@ -93,9 +96,10 @@ export function updateDialogHTML(d) {
     <div class="up-notes" data-up-notes role="region" tabindex="0" aria-label="${esc(t("upWhatsNew"))}">${updateNotesHTML({ sections: x.sections ?? null, reason: x.notesReason ?? null })}</div>
     <p class="up-st" data-up-status role="status"${x.applying ? "" : " hidden"}>${x.applying ? esc(t("upApplying")) : ""}</p>
     <p class="cv-form-err" id="cv-form-err" role="alert" data-form-error${x.error ? "" : " hidden"}>${esc(x.error || "")}</p>
+    ${agents ? `<div class="cv-ask-row"><button type="submit" data-up-act="idle">${esc(t("upAgents_idle"))}</button><button type="submit" class="cv-ask-danger" data-up-act="stop">${esc(t("upAgents_stop"))}</button></div>` : ""}
     <div class="cv-ask-row">
       <button type="button" data-a="cancel" data-autofocus>${esc(t(restart ? "askClose" : "askCancel"))}</button>
-      <button type="submit" data-a="ok"${off ? " disabled" : ""}${restart ? " hidden" : ""}${off && !x.applying ? ' aria-describedby="up-why"' : ""}>${esc(t(x.applying ? "upApplying" : "upApply"))}</button>
+      <button type="submit" data-a="ok"${off ? " disabled" : ""}${restart || agents ? " hidden" : ""}${off && !x.applying ? ' aria-describedby="up-why"' : ""}>${esc(t(x.applying ? "upApplying" : "upApply"))}</button>
     </div>
   </form>`;
 }

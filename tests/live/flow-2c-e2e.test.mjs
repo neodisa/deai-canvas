@@ -24,6 +24,7 @@ import {
   armTool, clickAt, clickOnFrame, createPinInFlow, elementPoint, openFlow, openFlowSolo, openFlowWithTeam, openMockupMode, pinCenter, pinPoint, post, putFlow, readJson, readLocalComments, readTeamComments,
   resetComments, resetTeamComments, setupFlowFixture, settleFlow, teardownFlowFixture, waitComment, withoutNode, zoomTo,
 } from "./_flow-fixture.mjs";
+import { teamCommentsOpen, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
@@ -41,10 +42,9 @@ const FLOW_EN = { version: 3, flows: [{ id: "f", title: "News", nodes: [
 const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const ICON = '#bar button[data-dd="export"]';
 const ITEM = (k) => `#bar [data-act="export"][data-val="${k}"]`;
-const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
-const BTN_ASK = '#hud [data-act="askagent"]';
-/* 0.42: `BTN_ASK` — пігулка «Агент» (приціл на один коментар, aria-pressed = приціл); `PILL` — окрема кнопка-лічильник поруч (панель «Агент», aria-pressed = панель). */
-const PILL = '#hud [data-island="count"][data-act="agent"]';
+const BTN_COMMENTS = TEAM_COMMENTS_ENTRY;   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
+/* B2a: `PILL` — пілюля «Агент» (панель «Агент», aria-pressed = панель відкрита); приціл на один коментар — клавіші C / G, а пілюлю він не натискає. */
+const PILL = '#hud [data-island="agent"][data-act="agent"]';
 const WALK = ".fv-walk:not([hidden])";
 const WALKBTN = "#flow-head #walkbtn";
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
@@ -66,7 +66,7 @@ const waitPins = (page, want, what, ms = 15000) => until(async () => (await pins
 const pressed = (page, sel) => page.locator(sel).getAttribute("aria-pressed");
 const aim = (page) => page.evaluate(() => window.__dcCmtAim());   // 0.42: приціл коментування (раніше `__dcPinAud` — адресат інструмента)
 const openAgent = async (page) => { if (!(await panelOpen(page, "#agent-panel"))) await page.click(PILL); await agentUp(page); };   // 0.42: C/G панелей не відкривають — «Агент» відкриває лічильник
-const openCmt = async (page) => { if (!(await panelOpen(page, "#cmt-panel"))) await page.click(BTN_COMMENTS); await cmtUp(page); };
+const openCmt = async (page) => { if (!(await panelOpen(page, "#cmt-panel"))) await toggleTeamComments(page); await cmtUp(page); };
 const lock = (page) => page.evaluate(() => window.__dcFvLock());
 const panelOpen = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.hidden && getComputedStyle(e).display !== "none"; }, sel);
 const agentUp = (page) => page.waitForSelector("#agent-panel:not([hidden])");
@@ -117,18 +117,17 @@ test("1: виключність (0.42): C — приціл без панелі �
   await page.keyboard.press("c");                                          // C — приціл на ОДИН коментар; панелей не відкриває
   await page.waitForSelector("#flow-root .fv-lock-comment");
   assert.equal(await aim(page), true);
-  assert.equal(await pressed(page, BTN_ASK), "true", "пігулка «Агент» натиснута, поки приціл");
+  assert.equal(await pressed(page, PILL), "false", "приціл пілюлю не натискає (вона — агент)");
   assert.equal(await panelOpen(page, "#cmt-panel"), false, "C «Коментарі» не відкриває");
-  assert.equal(await pressed(page, BTN_COMMENTS), "false");
+  assert.equal(await teamCommentsEntryState(page), "pressed", "B2b: кнопка групи натиснута, поки приціл");
   await startWalk(page);                                                   // «Пройти» знімає приціл
   assert.equal(await aim(page), false, "приціл знято");
-  assert.equal(await pressed(page, BTN_ASK), "false");
   assert.equal(await lock(page), "walk");
   await page.keyboard.press("Escape");                                     // вихід із проходу
   await walkGone(page);
   await page.keyboard.press("c");
   await page.waitForSelector("#flow-root .fv-lock-comment");
-  await page.click(PILL);                                                  // лічильник відкриває «Агент»; приціл лишається (панелі від нього не залежать)
+  await page.click(PILL);                                                  // пілюля відкриває «Агент»; приціл лишається (панелі від нього не залежать)
   await agentUp(page);
   assert.equal(await panelOpen(page, "#cmt-panel"), false);
   assert.equal(await aim(page), true, "панель «Агент» приціл не знімає");
@@ -137,11 +136,12 @@ test("1: виключність (0.42): C — приціл без панелі �
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
   assert.equal(await aim(page), false);
   assert.equal(await panelOpen(page, "#agent-panel"), true, "Esc із прицілом панель «Агент» не закрив");
-  await page.click(BTN_COMMENTS);                                          // «Коментарі» закривають «Агент» (права панель одна), приціл не чіпають
+  await toggleTeamComments(page);                                          // «Коментарі» закривають «Агент» (права панель одна), приціл не чіпають
   await cmtUp(page);
   assert.equal(await panelOpen(page, "#agent-panel"), false);
   assert.equal(await aim(page), false);
-  assert.equal(await pressed(page, BTN_COMMENTS), "true");
+  assert.equal(await teamCommentsOpen(page), true, "B2b: панель відкрито пунктом меню; кнопка групи не натиснута — приціл знято");
+  assert.equal(await teamCommentsEntryState(page), "idle");
   await page.keyboard.press("Escape");                                     // без прицілу Esc закриває панель
   await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
   await startWalk(page);
@@ -336,7 +336,7 @@ test("B+C: C (приціл) + чип «Коментарі» → пін `_aud:'pr
     if (Date.now() - t0 > 8000) assert.fail(`meta.assignee не знято: ${JSON.stringify(readTeamComments(page).find((x) => x.id === id)?.meta)}`);
     await page.waitForTimeout(100);
   }
-  await page.click(BTN_COMMENTS);
+  await toggleTeamComments(page);
   await cmtUp(page);
   await page.waitForSelector(card);
   assert.equal(await page.locator(card).count() >= 1, true, "у «Коментарях» коментар на місці");

@@ -27,9 +27,11 @@ def lines(*msgs):
 
 
 class Process(unittest.TestCase):
-    def run_server(self, text, *args):
+    def run_server(self, text, *args, **extra_env):
         home = tempfile.mkdtemp(prefix='deai-mcp-')
-        env = dict(os.environ, HOME=home, DEAI_HOME=os.path.join(home, 'deai'), DEAI_PORT=str(free_port()))
+        env = dict(os.environ, HOME=home, DEAI_HOME=os.path.join(home, 'deai'), DEAI_PORT=str(free_port()), **extra_env)
+        if 'DEAI_AGENT_RUNNER' not in extra_env:
+            env.pop('DEAI_AGENT_RUNNER', None)                # прапор процесу-батька не просочується в сервер
         r = subprocess.run([sys.executable, '-B', SCRIPT, *args], input=text, capture_output=True, text=True, env=env,
                            cwd=home, timeout=60)
         return r
@@ -55,6 +57,24 @@ class Process(unittest.TestCase):
         self.assertIn('(canvas-down)', got[2]['result']['content'][0]['text'])
         self.assertEqual(got[3]['result']['supportedVersions'], ['2026-07-28'])
         self.assertEqual(got[4]['error']['code'], -32700)
+
+    def heartbeat(self, **env):
+        r = self.run_server(lines(
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
+            {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+             'params': {'name': 'heartbeat', 'arguments': {'task': 'x', 'status': 'in_progress', 'note': 'n'}}}), '--space', 'p', **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [json.loads(x) for x in r.stdout.splitlines()][-1]['result']
+
+    def test_the_runner_flag_of_the_process_environment_makes_the_heartbeat_a_noop(self):
+        """Канвас дає СВОЄМУ агентові сервер `deai` із `DEAI_AGENT_RUNNER=1` (план A2): справжній процес сервера його читає, і удар нічого не шле (канвас тут навіть не запущено)."""
+        flagged = self.heartbeat(DEAI_AGENT_RUNNER='1')
+        self.assertFalse(flagged.get('isError'))
+        self.assertIn('the canvas reports your state', flagged['content'][0]['text'])
+        plain = self.heartbeat()
+        self.assertTrue(plain['isError'], 'без прапора удар іде в канвас, якого нема')
+        self.assertIn('(canvas-down)', plain['content'][0]['text'])
 
     def test_help_and_empty_input(self):
         self.assertEqual(self.run_server('').returncode, 0)

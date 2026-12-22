@@ -490,7 +490,7 @@ test("етап Е: розділ «Налаштувань» — памʼятає�
   assert.match(src, /let connSec = \(\(\) => \{ try \{ return readSec\(localStorage\.getItem\(SEC_KEY\)\); \}/);
   assert.match(fnc("setConnSec"), /connAsk = null;\s*connSec = readSec\(sec\);\s*try \{ localStorage\.setItem\(SEC_KEY, connSec\); \} catch/);
   assert.match(fnc("enterHome"), /if \(connFocusRole\) setConnSec\('mods'\);\s*paintHome\(\);\s*loadConn/, "вхід із роллю → «Модулі»");
-  assert.match(fnc("wireHome"), /case 'csec': if \(readSec\(v\) !== connSec\) \{ setConnSec\(v\); paintHome\(\); if \(connSec === 'agents'\) loadAgents\(\); if \(connSec === 'upd'\) pollUpdate\(\); \} break;/);
+  assert.match(fnc("wireHome"), /case 'csec': if \(readSec\(v\) !== connSec\) \{ setConnSec\(v\); paintHome\(\); if \(connSec === 'agents'\) loadAgents\(\); if \(connSec === 'agent'\) \{ agmRtLoad\(true\); agbLoad\(\); \} if \(connSec === 'upd'\) pollUpdate\(\); \} break;/);
   const settings = /\n  settings: async \(\) => \{[\s\S]*?\n  \},/.exec(src)[0];
   assert.doesNotMatch(settings, /setConnSec/, "шестерня веде в ОСТАННІЙ розділ, не скидає його");
   assert.match(src, /sec: connSec, ask: connAsk, agents: agentsSt\.data, agentsBusy: agentsSt\.busy,/, "connView несе розділ, питання «Вимкнути?» і стан AGENTS.md у розмітку");
@@ -634,4 +634,26 @@ test("AGENTS.md, рядки агентів (план В): кнопка рядк�
   assert.match(a, /v === 'othercopy'\) \{ const cfg = otherAgentConfig\(a\?\.paths\?\.mcp, a\?\.space\); if \(cfg\) agentsCopy\(cfg, 'frAgentOtherCopied', null\); \}/);
   assert.doesNotMatch(a, /await/, "writeText — у тому ж такті, що й клік");
   assert.doesNotMatch(src, /agentsClaude|agentsUnhook|agentsRowCall|claudeToastKey|unhookToastKey/, "рядок «Claude Code» 0.33–0.41 прибрано");
+});
+
+test("налаштування «Режим агента»: кнопки картки (`data-agm-act`) обробляє клік екрана «Дім»; копіювання — через ТОЙ САМИЙ `frCopy`, що в панелі", () => {
+  const wire = fnc("wireHome");
+  assert.match(wire, /const rt = ev\.target\.closest\('\[data-agm-act\]'\);\n {4}if \(rt && connOpen\(\)\) \{ agmRtAction\(rt\.dataset\.agmAct\); return; \}/);
+  assert.ok(wire.indexOf("closest('[data-agm-act]')") < wire.indexOf("closest('[data-th]')"), "картка середовища обробляється до `data-th`");
+  const body = fnc("agmRtAction");
+  assert.match(body, /frCopy\(LOGIN_CMD, 'upCopied'\)/);
+  assert.doesNotMatch(body, /navigator\.clipboard/, "другого обробника копіювання нема");
+});
+
+test("налаштування «Режим агента»: мертвий токен (`ui-token`) не лишає рядок на «Перевіряю…» — без знімка читання ставить `failed`, і порядок відповідей тут не важить", () => {
+  const body = fnc("agmRtRead");
+  assert.match(body, /if \(!agmUiDead\(e\) && seq !== agmRt\.seq\) return;/, "стара відповідь відкидається, мертвий токен — завжди кінець");
+  assert.match(body, /if \(agmRt\.data === null && !agmRt\.failed\) \{ agmRt\.failed = true; repaintSettingsSec\('agent'\); \}/);
+});
+
+test("налаштування «Режим агента»: `loadConn` (повтор, перевірка модуля, перемикання простору…) питає середовище лише коли показано розділ «Режим агента»; знімок для перемальовки бачить `warning` і `claude.tested`", () => {
+  const body = fnc("loadConn");
+  assert.match(body, /\n {2}if \(connSec === 'agent'\) agmRtLoad\(true\);\n/, "свіже читання (запуск `claude`) лише в розділі «Режим агента»");
+  assert.equal((body.match(/agmRtLoad\(/g) || []).length, 1, "жодного безумовного читання");
+  assert.match(src, /const rtSig = \(d\) => JSON\.stringify\(d \? \[[^\]]*d\.claude\?\.tested[^\]]*d\.warning[^\]]*\] : null\);/, "змінене попередження перемальовується без перезавантаження");
 });

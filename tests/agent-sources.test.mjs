@@ -127,3 +127,11 @@ test("canEdit: пін агента new/awaiting — так; закритий —
   const [tn] = tunerItems({ status: "ready", editCount: 1, elements: [{ selector: "a", edits: [{ prop: "p", from: 1, to: 2 }] }] }, { t, lookup: LOOK });
   assert.equal(tn.canEdit, false);
 });
+
+test("inBatch: лише піни агента, яких назвала пачка «Тут»; без довідника — завжди false", () => {
+  const cs = [C({ id: "a" }), C({ id: "b" }), C({ id: "t", _aud: "project", meta: { version: "1/welcome", assignee: "claude" } })];
+  const r = commentItems(snap(...cs), { t, lookup: LOOK, me: "Я", inBatch: (id) => id === "a" || id === "t" });
+  assert.deepEqual(r.pin.map((x) => [x.id, x.inBatch]), [["a", true], ["b", false]]);
+  assert.equal(r.team[0].inBatch, false, "командні в пачку не потрапляють");
+  assert.equal(run(C({ id: "a" })).pin[0].inBatch, false);
+});

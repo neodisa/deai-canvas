@@ -61,6 +61,7 @@ import { CLUSTER_W } from "../../app/overview-pins.js";
 import { startServer } from "./fixture.mjs";
 import { LIGA_SB_HOST, hermeticLiga } from "./_liga-supabase.mjs";
 import { ANCHOR, TARGETS, seedPins, shootAll, t45Task } from "./_t45-fixture.mjs";
+import { teamCommentsBadge, toggleTeamComments } from "./_comments-entry.mjs";
 
 const PORT_BASE = 12090;
 const VIEW = { width: 1440, height: 900 };
@@ -94,7 +95,7 @@ const shellPanelOpen = (page) => page.evaluate(() => !document.getElementById("c
 const agentPinKeys = (page) => page.evaluate(() => window.__dcAgentItems().filter((k) => k.startsWith("pin:")));
 const agentOpen = (page) => page.evaluate(() => !document.getElementById("agent-panel").hidden);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS" };
-const islCount = (page) => page.evaluate(() => document.querySelector('#isl-tools [data-act="comments"] .isl-count')?.textContent ?? null);
+const islCount = (page) => teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 const commenting = (page) => page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting"));
 
 /** Справжнє натискання: `mouse.down/up`, не `locator.click()` — див. шапку. */
@@ -346,7 +347,7 @@ test("F: колесо над піном зумить полотно; з відк
   await zoomWheel(page, 0, -120);
   const mid = (await settleCam(page)).scale;
   assert.ok(mid > before * 1.05, "колесо над піном не дійшло до полотна");
-  await page.click('#isl-tools [data-act="comments"]');   // панель оболонки (0.42: C — приціл, панель відкриває лише кнопка острівця)
+  await toggleTeamComments(page);   // панель оболонки (0.42: C — приціл, панель відкриває лише кнопка острівця)
   await page.waitForSelector(SHELL_PANEL);
   /* Панель — СУСІД `#canvas`, а не його нащадок, і слухач колеса висить на полотні: «колесо над панеллю не зумить» зеленіло б
      саме собою. Справжня охорона — розкладка: з панеллю (`body.with-cmt`) полотно мусить закінчуватись там, де вона починається,
@@ -400,7 +401,7 @@ test("J: шапка панелі коментарів — під смугою о
   // Знайдено живим оглядом на boss-interface: вкладки «Клод/Команда» й ✕ були недосяжні.
   // Тепер панель оболонки: її шапка (перемикач каналу, ✕) мусить ловити клік, а не смуга.
   const page = await overview();
-  await page.click('#isl-tools [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector(SHELL_PANEL);
   await page.waitForTimeout(450);
   const r = await page.evaluate(() => {
@@ -850,7 +851,7 @@ test("V10: перше читання Supabase впало (402) — у робоч
   await page.goto(`${server.url}/app/`);
   const frame = await (await page.waitForSelector("#frame")).contentFrame();
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
-  await page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel .cmt-teamdown", { timeout: 15000 });
   assert.equal(await frame.evaluate(() => !!document.getElementById("cl-down")), false, "банер __clDown замість смуги в панелі");
   const SH = "document.querySelector('[data-comment-layer]').shadowRoot";

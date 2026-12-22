@@ -75,6 +75,29 @@ class Specs(unittest.TestCase):
                 self.assertEqual((s['type'], s['additionalProperties']), ('object', False))
                 self.assertLessEqual(set(s.get('required', [])), set(s['properties']))
 
+    def test_every_field_says_what_it_takes(self):
+        """B3a (F-owner-1): на першому справжньому запуску агент поклав у `show.comment` речення, бо в поля не було опису. Тепер описане кожне поле кожного інструмента."""
+        for t in self.tools:
+            for name, spec in t['inputSchema']['properties'].items():
+                with self.subTest(tool=t['name'], field=name):
+                    d = spec.get('description')
+                    self.assertIsInstance(d, str)
+                    self.assertTrue(d.strip(), 'the description is not empty')
+                    self.assertLessEqual(len(d), 160, 'a field description is one short sentence: tools/list is read on every session')
+
+    def test_comment_fields_say_id_not_text(self):
+        by = {t['name']: t['inputSchema']['properties'] for t in self.tools}
+        for tool, field in (('show', 'comment'), ('comment_reply', 'id'), ('comment_resolve', 'ids')):
+            with self.subTest(tool=tool, field=field):
+                d = by[tool][field]['description'].lower()
+                self.assertIn('id', d)
+                self.assertRegex(d, r'not its text|never the text|never its text')
+        self.assertIn('from comments', by['show']['comment']['description'], 'where the id comes from')
+
+    def test_field_descriptions_stay_light(self):
+        total = sum(len(s['description']) for t in self.tools for s in t['inputSchema']['properties'].values())
+        self.assertLessEqual(total, 2600, 'all field descriptions together')
+
     def test_description_budgets(self):
         topics = {name for name, _path in agents_md.topics()}
         for t in self.tools:
@@ -373,6 +396,34 @@ class ReviewB(unittest.TestCase):
                               {'task': 'x', 'it': 'it1', 'selector': 'a'})
         self.assertIn('field selector (bad-show).', out['text'])
 
+    def test_a_refusal_with_a_field_says_what_was_expected(self):
+        for field, want in (('comment', 'the id of a comment'), ('it', 'an iteration id such as it3'), ('page', 'a page id from pages'),
+                            ('task', 'a task id from tasks'), ('selector', 'a CSS selector of the element')):
+            with self.subTest(field=field):
+                out, _err = self.tool({'/api/agent-show': (400, {'ok': False, 'error': 'bad-show', 'field': field})}, 'show', {'task': 'x', 'it': 'it1', 'comment': 'Fix the button, please'})
+                self.assertIn(f'field {field} (bad-show). Expected: {want}', out['text'])
+                self.assertTrue(out['text'].endswith('Guide: call guide with topic mcp.'), out['text'])
+
+    def test_a_field_without_a_known_expectation_adds_no_sentence(self):
+        out, _err = self.tool({'/api/agent-show': (400, {'ok': False, 'error': 'bad-show', 'field': 'bogus'})}, 'show', {'task': 'x', 'it': 'it1'})
+        self.assertNotIn('Expected', out['text'])
+        out, _err = self.tool({'/api/agent-show': (400, {'ok': False, 'error': 'bad-show', 'field': ['comment']})}, 'show', {'task': 'x', 'it': 'it1'})
+        self.assertNotIn('Expected', out['text'], 'a field that is not a string never reaches the table')
+        self.assertTrue(out['text'].startswith('The canvas answered 400 (bad-show).'), out['text'])
+        out, _err = self.tool({'/api/agent-show': (404, {'ok': False, 'code': 'unknown-task', 'error': 'unknown task: x'})}, 'show', {'task': 'x', 'it': 'it1'})
+        self.assertNotIn('Expected', out['text'], 'an error with no field is as it was')
+
+    def test_every_field_the_canvas_can_name_has_an_expectation(self):
+        """Поля, які `agent_show.clean` може назвати у відмові, і таблиця очікувань — одні й ті самі: нове поле без очікування червонить тест."""
+        named = set()
+        for bad in ({}, {'task': 'x'}, {'task': 'x', 'it': 'a b'}, {'task': 'x', 'it': 'it1', 'page': 'a b'}, {'task': 'x', 'it': 'it1', 'comment': 'Fix the button, please'},
+                    {'task': 'x', 'it': 'it1', 'selector': ''}, {'task': ' ', 'it': 'it1'}):
+            try:
+                agent_show.clean(bad)
+            except agent_show.BadShow as e:
+                named.add(str(e))
+        self.assertEqual(named, set(mt.SHOW_EXPECT))
+
     def test_shoot_error_is_cut(self):
         out, err = self.tool({'/api/shoot': (200, {'ok': False, 'error': 'e' * 5000})}, 'shoot', {'task': 'x', 'it': 'it1'})
         self.assertLessEqual(len(out['data']['error']), 300)
@@ -388,9 +439,9 @@ class Live(base.Fixture):
         self.addCleanup(lambda: os.path.exists(self.local_file) and os.remove(self.local_file))
         self.tools = self.make()
 
-    def make(self, space='', cwd=None):
+    def make(self, space='', cwd=None, env=None):
         return mt.Tools(mt.Canvas(lambda: self.port), lambda: importlib.import_module('inbox'),
-                        space=self.p_id if space == '' else space, cwd=cwd)
+                        space=self.p_id if space == '' else space, cwd=cwd, env={} if env is None else env)
 
     def call(self, name, tools=None, **args):
         out = io.StringIO()
@@ -489,6 +540,60 @@ class Live(base.Fixture):
         self.assertEqual((pin['status'], pin['resolveReason']), ('resolved', 'кнопку перенесено в шапку'))
         self.assertEqual(self.ok('comments')['comments'], [])
 
+    def test_comments_mark_the_pins_of_the_canvas_agent_batch(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        _write(os.path.join(self.x_dir, '.dc-agent-batch.json'), {'v': 1, 'pending': ['aaaaaaaa-1'], 'turns': []})
+        got = {c['id']: c['inBatch'] for c in self.ok('comments')['comments']}
+        self.assertEqual(got, {'aaaaaaaa-1': True, 'bbbbbbbb-2': False})
+
+    def test_comments_survive_a_malformed_batch_file(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        path = os.path.join(self.x_dir, '.dc-agent-batch.json')
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        for content in ('{nope', {'v': 1, 'pending': [], 'turns': [{'id': 't-1', 'chat': 'a-1', 'state': 'running'}]},
+                        {'v': 1, 'pending': [], 'turns': [{'id': 't-1', 'chat': 'a-1', 'state': 'running', 'pins': 5}]}):
+            _write(path, content)
+            got = {c['id']: c['inBatch'] for c in self.ok('comments')['comments']}
+            self.assertEqual(got, {'aaaaaaaa-1': False, 'bbbbbbbb-2': False})
+            self.assertEqual(self.ok('state')['waiting']['local'], 2)
+
+    def test_pin_refs_match_the_way_inbox_does(self):
+        self.pins(self.pin('cccccc-open-1'), self.pin('cccccc-shut-2', status='resolved'), self.pin('ab-1'), self.pin('ab-2'))
+        refs = lambda *p: [r['id'] for r in self.tools._pin_refs('x', list(p))]       # noqa: E731
+        self.assertEqual(refs('cccccc'), ['cccccc-open-1'], 'a closed sibling does not make the prefix ambiguous')
+        self.assertEqual(refs('CCCCCC'), ['cccccc-open-1'], 'the prefix is case-insensitive, like inbox')
+        self.assertEqual(refs('ab'), [], 'below MIN_PREFIX only a full id matches')
+        self.assertEqual(refs('ab-1'), ['ab-1'])
+        r = self.ok('comment_reply', id='CCCCCC', text='Це про кнопку?')
+        self.assertEqual([p['id'] for p in r['pins']], ['cccccc-open-1'])
+
+    def test_reply_and_resolve_answers_name_the_full_pin_id_and_number(self):
+        pin = self.pin('cccccccc-3-long-tail')
+        pin['meta']['seq'] = 7
+        self.pins(pin)
+        r = self.ok('comment_reply', id='cccccccc', text='Це про кнопку?')
+        self.assertEqual(r['pins'], [{'id': 'cccccccc-3-long-tail', 'n': 7}])
+        r = self.ok('comment_resolve', ids=['cccccccc'], reason='готово')
+        self.assertEqual(r['pins'], [{'id': 'cccccccc-3-long-tail', 'n': 7}])
+
+    def test_an_ambiguous_prefix_names_no_pin(self):
+        self.pins(self.pin('dddddddd-1'), self.pin('dddddddd-2'))
+        res, err = self.call('comment_reply', id='dddddddd', text='?')
+        self.assertTrue(err)                                  # inbox.py відмовляє; повного id MCP не вигадує
+        refs = self.tools._pin_refs('x', ['dddddddd', 'dddddddd-1', 'zzzz'])
+        self.assertEqual([r['id'] for r in refs], ['dddddddd-1'])      # неоднозначний і невідомий префікси пропущено, однозначний названо
+
+    def test_heartbeat_is_a_noop_for_the_agent_the_canvas_runs(self):
+        saved = dict(serve.CLAUDE_BEATS)
+        serve.CLAUDE_BEATS.clear()
+        self.addCleanup(lambda: (serve.CLAUDE_BEATS.clear(), serve.CLAUDE_BEATS.update(saved)))
+        runner = self.make(env={'DEAI_AGENT_RUNNER': '1'})
+        res = self.ok('heartbeat', tools=runner, status='in_progress', note='x')
+        self.assertEqual((res['ok'], res['task'], res['noop']), (True, 'x', 'the canvas reports your state'))
+        self.assertEqual(dict(serve.CLAUDE_BEATS), {})         # удару не записано: канвас не бачить «зовнішнього» агента там, де працює його власний
+        self.assertEqual(self.ok('heartbeat', tools=self.make(env={}), status='in_progress', note='x'), {'ok': True, 'task': 'x'})
+        self.assertTrue(serve.CLAUDE_BEATS)                    # а звичайний агент удар лишає
+
     def test_write_errors(self):
         self.pins(self.pin('dddddddd-4'))
         self.fails('comment_reply', 'inbox-1', id='zzzzzzzz', text='?')
@@ -567,6 +672,13 @@ class Live(base.Fixture):
                                           'mode': 'layout', 'visible': True})
         self.assertEqual(self.ok('show', it='it1')['designer'], 'looking')
         self.assertTrue(self.fails('show', 'iteration-not-found', it='it9').endswith('Call state to see what is open.'))
+
+    def test_show_refuses_a_sentence_in_comment_and_says_what_it_wants(self):
+        res, err = self.call('show', it='it1', comment='Fix the button, please')
+        self.assertTrue(err)
+        text = res['text']
+        self.assertIn('field comment (bad-show). Expected: the id of a comment (letters, digits, - and _), not its text: take it from comments.', text)
+        self.assertEqual(self.ok('show', it='it1', comment='c_0123abcd')['queued'], True, 'an id goes through')
 
     def test_no_task(self):
         text = self.fails('comments', 'no-task', tools=self.make(space=self.e_id))

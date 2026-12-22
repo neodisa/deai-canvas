@@ -13,13 +13,12 @@
  *   5 маршрут за адресатом         — `DualStore` за `_aud`: «Коментарі» → рядки панелі, «Агент» → картка `pin:<id>`.
  *   6 простір без команди          — `noTeamComments()` → одна аудиторія, перемикача нема.
  *   7 превʼю                       — `PREVIEW_HOST_ARG` без `live` і без `audiences`: нічого не змінилось.
- *   8 острівець                    — лічильник окремою кнопкою (`agent.counter`), «+» нема, пігулка — приціл (`aria-pressed` = приціл).
+ *   8 острівець                    — пілюля одна й відкриває агента (`aria-pressed` = агент відкрито), «+» і лічильника нема, приціл — клавіші C / G.
  *   9–10 ⌥ всюди (власник 04.12)   — «Флоу» й «Огляд»: `commentsHost().gesture` → `cmtGestureOk(вид)`, `_altAim` на полотні — `anchors.hit`;
  *                                    охорона ⌥-натискань (вибору й «відкрити кадр» нема); у проході «Флоу» ⌥ не діє (`!walk`).
  */
 import "./_env.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { userInfo } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -27,19 +26,20 @@ import test from "node:test";
 import { chromium } from "playwright";
 
 import { startMemo } from "./_memo.mjs";
-import { freePort } from "./_port.mjs";
+import { staticServer } from "./_static-dir.mjs";
 import { startServer } from "./fixture.mjs";
 import { t45Task } from "./_t45-fixture.mjs";
 import { VIEW, postJson, sleep, stop } from "./_spaces-kit.mjs";
+import { seedPanelPlace } from "./_island-pill.mjs";
 import {
   elementPoint, flowLayerReady, openFlowSolo, openFlowWithTeam, readLocalComments as readLocal, readTeamComments as readTeam, resetComments, settleFlow,
   setupFlowFixture, teardownFlowFixture, waitComment,
 } from "./_flow-fixture.mjs";
+import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 /* Власна смуга портів файла (назви `*PORT_BASE` бачить `tests/live-ports.test.mjs`): головний сервер 61100, команда +100 (61200), «solo» +400 (61500) — це дає `_flow-fixture.mjs`; превʼю — 61700 (сервер) і 61800 (статика). */
 const PORT_BASE = 61100;
 const PREVIEW_PORT_BASE = 61700;
-const STATIC_PORT_BASE = 61800;
 
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
   { id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } },
@@ -52,10 +52,11 @@ const DRAFT = "[data-comment-layer] .pin.draft";
 const PIN = "[data-comment-layer] .pin:not(.draft)";
 const SUB = "[data-testid=subscribe]";           // інтерактивний елемент прототипу: кнопка, що на клік міняє свій стан (див. `wireProto`)
 const PILL = ".ds-island__pill";
-const COUNTER = ".ds-island__counter";
+const COUNTER = '#hud [data-island="agent"][data-act="agent"]';
 
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
-const agentShown = (page) => page.locator("#agent-panel").isVisible();
+/** «Агент» відкритий у будь-якому з двох місць: панель чи секція над острівцем (B3a: «Зовні» теж ставить картку над острівцем). */
+const agentShown = async (page) => (await page.locator("#agent-panel").isVisible()) || (await page.locator("#hud .ds-island__top").count()) > 0;
 const cmtShown = (page) => page.locator("#cmt-panel").isVisible();
 const frameLayer = (page) => page.evaluate(() => !!document.getElementById("frame").contentWindow?.CommentLayer?.commentMode);
 const waitAim = (page, want) => page.waitForFunction((w) => window.__dcCmtAim() === w, want, { timeout: 8000 });
@@ -93,9 +94,11 @@ async function openTeam() {
   const page = await openFlowWithTeam(FLOW, { mode: "none" });
   resetComments(page);
   const frame = await toLayout(page);
-  await page.waitForSelector('[data-act="comments"]');             // є командний канал: кнопка «Коментарі» в острівці
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);             // є командний канал: кнопка «Коментарі» в острівці
   return { page, frame };
 }
+/** Місце агента — панель, явно: сторінка вже відкрита, а без вибору «Зовні» ставить картку над острівцем (B3a). */
+const seedPanelPlaceNow = (page) => page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
 async function openSolo() {
   const page = await openFlowSolo(FLOW, { mode: "none" });
   resetComments(page);
@@ -216,7 +219,7 @@ test("0.42: C і G озброюють приціл на ОДИН комента�
     await focusShell(page);
     await page.keyboard.press(key);
     await waitAim(page, true);
-    await pressed(page, PILL, true);
+    await pressed(page, PILL, false);                                // B2a: приціл пілюлю не натискає
     assert.equal(await agentShown(page), false, `${key.toUpperCase()} відкрив «Агент»`);
     assert.equal(await cmtShown(page), false, `${key.toUpperCase()} відкрив «Коментарі»`);
     assert.equal(await frameLayer(page), true, "шар рамки не озброєно");
@@ -308,12 +311,13 @@ test("0.42: коментар «Коментарям» лише в панелі �
   assert.equal(readKind(page, idTeam), "team");
   assert.equal(readKind(page, idAgent), "agent");
   /* «Коментарі»: рядок командного, агентського нема. */
-  await page.locator('[data-act="comments"]').first().click();
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await page.waitForSelector(`#cmt-panel .cmt-row[data-cid="${idTeam}"]`);
   assert.equal(await page.locator(`#cmt-panel .cmt-row[data-cid="${idAgent}"]`).count(), 0, "пін агента потрапив у «Коментарі»");
   assert.equal(await agentShown(page), false, "«Коментарі» відкрили й «Агент»");
   /* «Агент»: картка pin:<id> агентського, командного нема. */
+  await seedPanelPlaceNow(page);                   // «Зовні» відкриває картку там, де агента відкривали востаннє; тут перевіряється панель
   await page.locator(COUNTER).click();
   await page.waitForSelector("#agent-panel:not([hidden])");
   await page.waitForFunction((id) => window.__dcAgentItems().includes(`pin:${id}`), idAgent, { timeout: 8000 });
@@ -334,7 +338,7 @@ function readKind(page, id) {
 
 test("0.42: простір без командного каналу: у формі нема перемикача адресата, пін іде агенту", async () => {
   const { page, frame } = await openSolo();
-  assert.equal(await page.locator('[data-act="comments"]').count(), 0, "кнопка «Коментарі» без команди");
+  assert.equal(await teamEntryPresent(page), false, "вхід у список команди без команди (B2b: кнопка групи є — приціл на агента)");
   const ta = await altClick(frame, SUB);
   await frame.locator(DRAFT).waitFor();
   assert.equal(await frame.locator(`${COMPOSE} .caud`).count(), 0, "перемикач адресата без команди");
@@ -397,11 +401,8 @@ test("0.42: опубліковане превʼю: у формі нема пер
   const body = await res.json();
   assert.equal(res.status, 200, `POST /api/publish: ${JSON.stringify(body)}`);
   const out = path.join(server.home, "deai-published", SPACE, TASK);
-  const port = await freePort(STATIC_PORT_BASE);
-  const stat = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "-d", out], { stdio: "ignore" });
+  const { child: stat, base } = await staticServer(out);
   t.after(() => stat.kill());
-  const base = `http://127.0.0.1:${port}`;
-  await until(async () => { try { return (await fetch(`${base}/manifest.json`)).ok; } catch { return false; } }, "статичний сервер превʼю");
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -410,6 +411,7 @@ test("0.42: опубліковане превʼю: у формі нема пер
   await ctx.route((u) => !isLocal(u.href), (route) => (new URL(route.request().url()).hostname === CDN
     ? route.fulfill({ status: 200, contentType: "application/javascript", body: "" }) : route.abort("blockedbyclient")));
   await ctx.addInitScript(([k, v]) => { try { localStorage.setItem(k, v); } catch { /* пісочниця */ } }, [USER_KEY, "Рецензент"]);   // імʼя відоме: без діалогу імені
+  await seedPanelPlace(ctx);                       // B2a: цей файл перевіряє панель; композер над острівцем — у `agent-island-composer`
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message ?? e)));
@@ -438,35 +440,34 @@ test("0.42: опубліковане превʼю: у формі нема пер
 
 /* ═══════════ 8: острівець ═══════════ */
 
-test("0.42: острівець: «+» нема; лічильник — окрема кнопка панелі «Агент»; пігулка не відкриває панель, а озброює приціл", async () => {
+test("B2a: острівець: «+» й окремого лічильника нема; пілюля «Агент» відкриває й закриває агента, приціл лише на C / G / ⌘K і пілюлю не натискає", async () => {
   const { page } = await openTeam();
   await page.waitForSelector(COUNTER);
   assert.equal(await page.locator('[data-island="add"]').count(), 0, "кнопка «+» лишилась");
-  const counter = page.locator(COUNTER).first(), pill = page.locator(PILL).first();
-  assert.equal(await counter.getAttribute("data-act"), "agent");
-  assert.equal(await counter.getAttribute("aria-label"), await T(page, "agPanel"));
-  assert.equal(await pill.getAttribute("data-act"), "askagent");
-  assert.equal(await counter.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator(".ds-island__counter, #hud [data-island=\"count\"]").count(), 0, "окремий лічильник лишився");
+  const pill = page.locator(COUNTER).first();
+  assert.equal(await pill.getAttribute("data-act"), "agent");
+  assert.equal(await page.locator('#hud [data-act="askagent"]').count(), 0, "приціл на пілюлі лишився");
+  assert.equal(await pill.getAttribute("aria-pressed"), "false");
   assert.equal(await agentShown(page), false);
-  /* Лічильник відкриває й закриває панель «Агент», приціл не чіпає. */
-  await counter.click();
+  /* Пілюля відкриває й закриває агента (місце — панель, задане явно), приціл не чіпає. */
+  await seedPanelPlaceNow(page);
+  await pill.click();
   await page.waitForSelector("#agent-panel:not([hidden])");
   await pressed(page, COUNTER, true);
-  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "лічильник озброїв приціл");
-  assert.equal(await pill.getAttribute("aria-pressed"), "false", "пігулка притиснута панеллю (а не прицілом)");
-  await counter.click();
+  assert.equal(await page.evaluate(() => window.__dcCmtAim()), false, "пілюля озброїла приціл");
+  await pill.click();
   await pressed(page, COUNTER, false);
-  assert.equal(await agentShown(page), false, "другий клік по лічильнику не закрив панель");
-  /* Пігулка: панель не відкриває, озброює приціл; повторний клік знімає. */
-  await pill.click();
+  assert.equal(await agentShown(page), false, "другий клік по пілюлі не закрив агента");
+  /* Приціл: G озброює без панелей, пілюля лишається не натиснутою; повторне G знімає. */
+  await focusShell(page);
+  await page.keyboard.press("g");
   await waitAim(page, true);
-  await pressed(page, PILL, true);
-  assert.equal(await agentShown(page), false, "пігулка відкрила панель «Агент»");
-  assert.equal(await counter.getAttribute("aria-pressed"), "false");
+  await pressed(page, COUNTER, false);
+  assert.equal(await agentShown(page), false, "приціл відкрив агента");
   assert.equal(await frameLayer(page), true);
-  await pill.click();
+  await page.keyboard.press("g");
   await waitAim(page, false);
-  await pressed(page, PILL, false);
   assert.equal(await agentShown(page), false);
   assert.deepEqual(page.__errors, []);
   await page.close();

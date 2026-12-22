@@ -26,3 +26,19 @@ export function keyHint(text, mac) {
   const m = mac === undefined ? isMacPlatform() : mac === true;
   return m || typeof text !== "string" ? text : text.replaceAll("⇧⌘", "Ctrl+Shift+").replaceAll("⌘", "Ctrl+");
 }
+
+const ARIA_MODS = { "⌃": "Control", "⌥": "Alt", "⇧": "Shift" };
+const ARIA_NAMED = { Esc: "Escape", "↵": "Enter", "⎋": "Escape", "⌫": "Backspace", "⇥": "Tab", "␣": "Space" };
+/**
+ * Значення `aria-keyshortcuts` для клавіші з підказки (`data-tip-kbd`, чисто): одна латинська літера чи цифра — як є («C»), символи модифікаторів і
+ * стрілка Enter — іменами («⌘↵» → «Meta+Enter»; ⌘ — `Meta` на Apple, `Control` деінде, тим самим розпізнаванням, що й `keyHint`; `mac` — для тесту). Те, що в синтаксисі ARIA не записати (кирилиця, «⇧⌘\\»), дає порожній рядок: атрибут тоді не ставимо,
+ * а читач екрана не оголошує двійника клавіші іншою розкладкою.
+ */
+export function ariaKeys(kbd, mac) {
+  const cmd = (mac === undefined ? isMacPlatform() : mac === true) ? "Meta" : "Control";
+  let rest = String(kbd ?? "").trim();
+  const parts = [];
+  while (rest && (rest[0] === "⌘" || ARIA_MODS[rest[0]])) { parts.push(rest[0] === "⌘" ? cmd : ARIA_MODS[rest[0]]); rest = rest.slice(1); }
+  const key = ARIA_NAMED[rest] ?? rest;
+  return /^(?:[A-Za-z0-9]|Enter|Escape|Backspace|Tab|Space)$/.test(key) ? [...parts, key].join("+") : "";
+}

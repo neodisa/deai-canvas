@@ -223,21 +223,21 @@ html.cv-clean #flow-root>.fv-host{top:0!important}
 .isl-tools{display:inline-flex;align-items:center;gap:2px}
 .isl-btn{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:999px;background:none;color:inherit;cursor:pointer}
 .isl-btn:hover{background:rgba(255,255,255,.1)}
-.isl-btn--on{background:rgba(255,255,255,.18)}
+.isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:rgba(255,255,255,.18)}   /* натиснутість — лише aria-pressed (клас `isl-btn--on` прибрано); `:where` лишає вагу класу, тож наведення, як і раніше, сильніше */
 .isl-btn:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
 .isl-btn{position:relative}
 .isl-count{position:absolute;top:1px;right:0;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:var(--sel);color:var(--on-sel);font-size:10px;font-weight:600;line-height:15px;text-align:center;box-sizing:border-box}
 .isl-sep{width:1px;height:20px;margin:0 4px;background:rgba(255,255,255,.18)}
 .isl-modes{display:inline-flex;align-items:center;gap:2px}
-.isl-freeze--on{color:var(--open)}
+.isl-freeze--on{color:var(--open)}   /* «Заморозити» лишається як була: її натиснутість показує колір (`isl-freeze--on`), не тло; B2-3 замінює цю кнопку меню режимів */
 /* Острівець хвилі 4 (спека компонентів 8.1): вигляд дає `.ds-island` (ds.css), тут — інструменти всередині нього на токенах.
    База `.isl-btn` вище лишається: її вживає смуга превʼю. Наведення миттєве (М1). */
 .island:empty{display:none}
 .ds-island .isl-tools{display:flex;align-items:center;gap:var(--ds-g-1)}
 .ds-island .isl-btn{width:var(--ds-h-3);height:var(--ds-h-3);color:var(--ds-fg-1)}
 .ds-island .isl-btn:hover{background:var(--ds-hover)}
-.ds-island .isl-btn--on{background:var(--ds-selected)}
-.ds-island .isl-btn--on:hover{background:var(--ds-selected)}
+.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)){background:var(--ds-selected)}
+.ds-island .isl-btn:where([aria-pressed="true"]:not(.isl-freeze)):hover{background:var(--ds-selected)}
 .ds-island .isl-btn:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .ds-island .isl-sep{background:var(--ds-line-2)}
 /* «Задачі»: стан агента — про макет, якого там нема */
@@ -254,6 +254,20 @@ html:not(.cv-clean) .cv-notice{bottom:106px}
 /* Тости ДС (`.ds-toasts`, 0.44, нотатка a675964c): у галереї ДС вони внизу вікна (24px), а в оболонці там острівець (14px + висота) —
    піднімаємо на ту саму висоту, що `.cv-toast`; з рядком чипів — вище на його висоту. Галерея (`ds.html`) styles.css не вантажить. */
 html:not(.cv-clean) .ds-toasts{bottom:64px}
+/* F-19/F-20: межа, вище за яку затиснутий тост не підіймається, — ОДИН раз і ВІД верхніх смуг (`--h-top`: вкладки + панель, z 100): нижній край тосту на `--h-top` + 48px (тост 40px + відступ), тож його верх не заходить під смуги; на `body`, бо без вкладок `--h-top` перевизначено саме там. Плашка стоїть ще на `--isl-notice-off` (висота плашки з кнопками ≈48px + відступ) нижче, щоб затиснуті тост і плашка не лягали на одну лінію. Пріоритет у короткому вікні: (1) кнопка відповіді картки завжди видима й клікабельна; (2) тост/плашка ніколи не під смугами; (3) коли місця нема для обох — тост може сховатись ПІД карткою (він тимчасовий). */
+body{--isl-toast-top:calc(var(--h-top) + 48px);--isl-notice-off:50px}
+/* F-19: у дуже короткому вікні з картками запитів затиснутий тост може лягти на картку; запит агента важливіший — тости, плашка й тост ДС лежать на шарі `--z-widget`, ПІД HUD (`--z-widget` + 1), тож кнопка відповіді завжди видима й клікабельна (тост лише частково ховається за карткою); вище за панелі (`--z-panel`) вони лишаються. */
+@media (max-height:480px){
+  html:has(.island>.isl-cards:not(:empty)) .cv-toast,html:has(.island>.isl-cards:not(:empty)) .cv-notice,html:has(.island>.isl-cards:not(:empty)) .ds-toasts{z-index:var(--z-widget)}
+}
+/* B2b, Task 5: картки запитів і композер над острівцем піднімають тост і плашку ще вище (`--island-lift`, його міряє `watchIsland`; без нього — 0, тож усе як було). Правила вище не чіпаємо:
+   ці — пізніші й накривають їх. F-17: підйом затиснуто `min(…, 100vh - 72px)` — у дуже короткому вікні тост не виходить за верх вікна (72px = тост ≈40px + відступ), а ЛИШЕ може лягти на верх карток, які завжди лишаються придатними (підлога висоти в `agent-mode.css`). */
+html:not(.cv-clean) .cv-toast{bottom:min(calc(64px + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
+html:not(.cv-clean) .cv-notice{bottom:min(calc(106px + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top) - var(--isl-notice-off)))}
+html:not(.cv-clean) .ds-toasts{bottom:min(calc(64px + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-toast{bottom:min(calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .cv-notice{bottom:min(calc(106px + var(--ds-h-island-chips) + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top) - var(--isl-notice-off)))}
+html:not(.cv-clean):has(body:not(.home-open) .ds-island__chips) .ds-toasts{bottom:min(calc(64px + var(--ds-h-island-chips) + var(--island-lift,0px)), calc(100vh - var(--isl-toast-top)))}
 /* «Змінено щойно» в рядках панелі. */
 .row-recent-dot{width:6px;height:6px;border-radius:50%;background:var(--sel);flex:none;margin-left:4px}
 .cv-ctx{position:fixed;z-index:200;background:var(--s1);border:1px solid var(--line2);
@@ -422,6 +436,8 @@ html:not(.cv-clean) .ds-toasts{bottom:64px}
 .up .up-list{margin:4px 0;padding-left:18px}
 .up .up-notes code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:var(--s1);padding:0 3px;border-radius:3px;overflow-wrap:anywhere}
 .up .up-st{margin:0;font-size:13px;color:var(--mid)}
+.up .cv-ask-row{flex-wrap:wrap}
+.set-row>.agc-rt{flex:1;margin:0;padding:0;border:0;background:none}
 .up[aria-busy="true"] .up-notes{opacity:.6}
 /* Пігулка оновлення в смузі: звичайний контрол смуги з рамкою; підпис ховається з рештою на 1180 (`.lbl-upd`, див. контейнерні запити). */
 .upd-pill{flex:none;margin-right:2px}
@@ -2138,6 +2154,16 @@ body:not(.home-open) .cn-drawer{display:none}
    Червоний — лише крапка стану й причина помилки (текст `--bad` дає AA лише на `--s1`, тож причину на `--s2` не фарбуємо). */
 .mg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
 h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
+/* «Хуки» і «Скіли» в «Режимі агента» (A5): голова частини — заголовок і керування в один ряд, як у погодженому прототипі. */
+.agb-head{max-width:760px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 10px}
+.agb-head .sub{margin:0}
+.agb-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.agb-part .set-row-l{min-width:0}
+.agb-part .set-row-t,.agb-part .set-row-s,.agb-part .set-row-v{overflow-wrap:anywhere}
+.agb-ev{display:flex;flex-wrap:wrap;gap:4px}
+.agb-state{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-height:56px;padding:12px 14px}
+.agb-state-t{flex:1;min-width:180px;color:var(--dim)}
+.agb-mono{font-family:var(--ds-mono);font-size:var(--ds-fs-2);color:var(--mid);word-break:break-all}
 .mc{position:relative;display:flex;flex-direction:column;gap:12px;min-width:0;padding:12px;border:1px solid var(--line);
   border-radius:var(--r-lg);background:var(--s2)}
 .mc:hover{border-color:var(--line2)}
@@ -2772,6 +2798,11 @@ body.with-panel.with-agent .cv-stage,
 body.with-panel.with-agent .cv-canvas,body.with-panel.with-agent #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-agent .cv-stage,
 body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-collapsed.with-agent #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
+/* Вузьке вікно: капсула острівця стоїть по центру вікна й заходить на лівий край панелі — кнопка вибору переїздить праворуч, перед «Модель». */
+@media (max-width:899px){
+  .agc-host .ds-composer__l{margin-inline-start:auto}
+  .agc-host .ds-composer__l:not(:empty)+.ds-composer__r{margin-inline-start:0}
+}
 .insp.ag{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--s2);overflow:visible}
 /* Бейдж об'єкта на полотні: біля лівого верхнього кута вузла (`translate(-30%,-55%)` від кута); бурштинова рамка — є відповідь, якої чекають. */
 .fv-obadges{position:absolute;inset:0;pointer-events:none}
@@ -2892,8 +2923,8 @@ body.fx-printing #fx-print{display:block}
 .ag-editing .cmt-acts{margin-top:8px}
 /* Під замком проходу полотно лише читається: ручки вибору й «+»-порти не малюємо (контур `.cur` лишається). */
 .fv-lock-walk .fv-handle,.fv-lock-walk .fv-port,.fv-lock-walk .fv-ports .fv-end{display:none}
-.isl-btn[data-act="fxtool"]:disabled{cursor:default;opacity:.4}
-.isl-btn[data-act="fxtool"]:disabled:hover{background:none}
+.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]){cursor:default;opacity:.4}
+.isl-btn[data-act="fxtool"]:is(:disabled,[aria-disabled="true"]):hover{background:none}
 
 /* flow-2g: Г1 */
 /* P8: крихти — тихі посилання з шевроном замість «/» (шапка полотна темна: токени оболонки) */

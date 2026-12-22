@@ -10,6 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const H2C = readFileSync(path.join(ROOT, "tests", "fixtures", "vendor", "html2canvas-1.4.1.min.js"), "utf8");
@@ -30,7 +31,7 @@ test("локальний пін: файл знімка в теці задачі,
   const page = await ctx.newPage();
   await page.route("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js", (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: H2C }));
   await page.goto(`${url}/app/`);
-  await page.waitForSelector('#hud [data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   const frame = await (await page.$("#frame")).contentFrame();
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   // 0.42: кнопка «Коментарі» лише відкриває панель; приціл на один коментар дає G (як C, пігулка «Агент»)

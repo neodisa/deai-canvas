@@ -118,6 +118,15 @@ function spaceChip(model, state, openDd) {
   </div>`;
 }
 
+/** Ключ керованого елемента смуги для відновлення фокуса після перемальовки (`bar.innerHTML` знищує вузол): тег і його `data-*`-ідентичність (`data-act`, `data-val`, `data-dd`, …); без жодного — `null`. */
+const FOCUS_ATTRS = ["data-act", "data-val", "data-dd", "data-it", "data-id", "data-f"];
+export function barFocusSelector(el) {
+  if (!el || typeof el.getAttribute !== "function") return null;
+  const parts = FOCUS_ATTRS.map((a) => [a, el.getAttribute(a)]).filter(([, v]) => v !== null);
+  if (!parts.length) return null;
+  return String(el.localName) + parts.map(([a, v]) => `[${a}="${String(v).replace(/["\\]/g, "\\$&")}"]`).join("");
+}
+
 /**
  * Підсвітка збігів. ⛔ Порядок: спершу `esc` КОЖНОГО шматка, потім `<mark>`.
  * Навпаки (вставити тег у сирий текст і екранувати все) зробило б теги

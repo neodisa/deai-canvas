@@ -23,7 +23,7 @@ export const panelForPins = (list) => (arr(list).some((c) => c && audOf(c) === "
 
 const stateOf = (c) => (c.status === "resolved" ? "done" : repliesOf(c).at(-1)?.agent === true ? "awaiting" : "new");
 
-function itemOf(c, source, { t, lookup, me }) {
+function itemOf(c, source, { t, lookup, me, inBatch = null }) {
   const tg = pinTarget(c);
   const page = tg ? str(lookup?.pageTitle?.(tg.page)) || tg.page : "";
   const place = typeof lookup?.pinNodes === "function" ? lookup.pinNodes(c) : null;
@@ -36,6 +36,7 @@ function itemOf(c, source, { t, lookup, me }) {
       : { who: "other", name: str(r.author), text: str(r.text) }));
   return {
     key: `${source}:${c.id}`, source, id: c.id, n: c.n, at: stampMs(c.ts), type: source, state, title: str(c.text), where,
+    inBatch: source === "pin" && typeof inBatch === "function" && inBatch(c.id) === true,                 // піни в пачці чи в ході режиму «Тут»: острівець не рахує їх «очікує агента»
     flow: str(place?.flow), nodes: arr(place?.nodes), edge: null, diff: null, thread,
     last: state === "awaiting" && lastR ? str(lastR.text) : "",
     askFirst: false, canUndo: false, canHistory: false, canEdit: source === "pin" && state !== "done",

@@ -59,7 +59,8 @@
      "description": "Task id; default: the task in state."
     },
     "all": {
-     "type": "boolean"
+     "type": "boolean",
+     "description": "true: every open team pin, not only those assigned to you."
     },
     "offset": {
      "type": "integer",
@@ -201,12 +202,14 @@
      "description": "Iteration id such as it3."
     },
     "page": {
-     "type": "string"
+     "type": "string",
+     "description": "A page id from pages, not its title."
     },
     "vp": {
      "type": "integer",
      "minimum": 240,
-     "maximum": 3840
+     "maximum": 3840,
+     "description": "Viewport width in px, 240 to 3840."
     }
    },
    "additionalProperties": false,
@@ -234,11 +237,13 @@
      "description": "Task id; default: the task in state."
     },
     "id": {
-     "type": "string"
+     "type": "string",
+     "description": "A pin id from comments (the full id or its first 6 characters or more), never the text of the comment."
     },
     "text": {
      "type": "string",
-     "maxLength": 4000
+     "maxLength": 4000,
+     "description": "Your reply: a question, or what you will do."
     }
    },
    "additionalProperties": false,
@@ -270,10 +275,12 @@
      "items": {
       "type": "string"
      },
-     "minItems": 1
+     "minItems": 1,
+     "description": "The pins to close. Each item: a pin id from comments (the full id or its first 6 characters or more), never the text of the comment."
     },
     "reason": {
-     "type": "string"
+     "type": "string",
+     "description": "What you changed, in a sentence the designer reads."
     }
    },
    "additionalProperties": false,
@@ -301,17 +308,20 @@
      "description": "Task id; default: the task in state."
     },
     "id": {
-     "type": "string"
+     "type": "string",
+     "description": "A flow edit id (fe_…) from flow_edits."
     },
     "action": {
      "enum": [
       "take",
       "resolve",
       "reply"
-     ]
+     ],
+     "description": "take before you build it; resolve when done; reply to ask or to note."
     },
     "text": {
-     "type": "string"
+     "type": "string",
+     "description": "The reason for resolve, the reply for reply; not used by take."
     }
    },
    "additionalProperties": false,
@@ -343,7 +353,8 @@
      "description": "Iteration id such as it3."
     },
     "note": {
-     "type": "string"
+     "type": "string",
+     "description": "What this iteration is, in one line."
     }
    },
    "additionalProperties": false,
@@ -375,12 +386,14 @@
      "description": "Iteration id such as it3."
     },
     "all": {
-     "type": "boolean"
+     "type": "boolean",
+     "description": "true: every frame, not only the out-of-date ones."
     },
     "vp": {
      "type": "integer",
      "minimum": 240,
-     "maximum": 3840
+     "maximum": 3840,
+     "description": "Viewport width in px, 240 to 3840."
     }
    },
    "additionalProperties": false,
@@ -432,14 +445,17 @@
       "in_progress",
       "waiting",
       "done"
-     ]
+     ],
+     "description": "in_progress while you work, waiting when you need the designer, done when finished."
     },
     "phase": {
-     "type": "string"
+     "type": "string",
+     "description": "understanding, design, dev, checks or fixation; default design."
     },
     "note": {
      "type": "string",
-     "maxLength": 200
+     "maxLength": 200,
+     "description": "What you are doing, in a short line."
     }
    },
    "additionalProperties": false,
@@ -470,14 +486,17 @@
      "description": "Iteration id such as it3."
     },
     "page": {
-     "type": "string"
+     "type": "string",
+     "description": "A page id from pages, not its title."
     },
     "comment": {
-     "type": "string"
+     "type": "string",
+     "description": "The id of a comment (a pin) from comments, never its text."
     },
     "selector": {
      "type": "string",
-     "maxLength": 300
+     "maxLength": 300,
+     "description": "A CSS selector of the element, on one line."
     }
    },
    "additionalProperties": false,

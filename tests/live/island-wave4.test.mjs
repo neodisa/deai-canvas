@@ -13,6 +13,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { armAim } from "./_island-pill.mjs";
 import { quietAgentsOffer } from "./_spaces-kit.mjs";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +21,7 @@ import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
 import { SPEC_POSE, SPEC_WORDS, SPEC_NAME, SPEC_CHANGED } from "../_island-words.mjs";
 /** 0.42: лічильник агента — окрема кнопка панелі, її назва — `agPanel` (раніше поруч стояв «+» зі `SPEC_ASK`, його прибрано). Літерал, як і таблиця спеки. */
-const SPEC_PANEL = { en: "Agent panel", uk: "Панель агента" };
+const SPEC_PILL_TIP = { en: "Open the agent in the panel", uk: "Відкрити агента в панелі" };   // B2a: підказка пілюлі за місцем (панель засіяно)
 
 const PORT_BASE = 41000;
 const SHOTS = process.env.DC_SHOT_DIR || null;
@@ -265,27 +266,27 @@ for (const lang of ["uk", "en"]) {
   });
 }
 
-test("G: інструменти поруч із капсулою на місці й клікабельні; пігулка озброює приціл (без панелі); лічильник поруч відкриває панель агента; «+» нема (0.42)", async () => {
+test("G: інструменти поруч із капсулою на місці й клікабельні; пілюля відкриває панель агента, приціл (G) її не натискає; «+» нема (0.42)", async () => {
   Object.assign(ctl, { view: null, hook: "ok", recent: [] });
   const page = await open();
   try {
     await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CanvasInspector, null, { timeout: 15000 });
     await page.waitForFunction(() => document.getElementById("frame").contentWindow?.CommentLayer?._inited, null, { timeout: 15000 });   // приціл цілить у шар рамки
-    assert.deepEqual(await acts(page), ["askagent", "agent", "comments", "inspector", "feedback"]);
+    assert.deepEqual(await acts(page), ["agent", "cmtaim", "inspector", "feedback"]);   // B2b: кнопка групи «Коментарі» — `cmtaim`
     assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, "«+» нема");
     const small = await page.$$eval("#hud button[data-act]", (els) => els.filter((e) => e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.act, Math.min(r.width, r.height)]; }).filter(([, m]) => m < 28));
     assert.deepEqual(small, [], "ціль кліку менша за 28");
-    const counter = page.locator('#hud [data-island="count"][data-act="agent"]');
-    assert.equal((await counter.innerText()).trim(), "0", "лічильник завжди з числом («0», коли нічого)");
-    await counter.click(); await page.waitForSelector("#agent-panel:not([hidden])");
-    assert.equal(await counter.getAttribute("aria-pressed"), "true");
-    await counter.click(); await page.waitForSelector("#agent-panel", { state: "hidden" });
-    assert.equal(await counter.getAttribute("aria-pressed"), "false");
-    const pill = page.locator('#hud [data-act="askagent"]');
-    await pill.click(); await page.waitForFunction(() => document.querySelector('#hud [data-act="askagent"]').getAttribute("aria-pressed") === "true");
+    const pill = page.locator('#hud [data-island="agent"][data-act="agent"]');
+    assert.equal(await page.locator("#hud .ds-island__tally").count(), 0, "B2a: нуль не малюється");
+    await pill.click(); await page.waitForSelector("#agent-panel:not([hidden])");
+    assert.equal(await pill.getAttribute("aria-pressed"), "true");
+    await pill.click(); await page.waitForSelector("#agent-panel", { state: "hidden" });
+    assert.equal(await pill.getAttribute("aria-pressed"), "false");
+    await armAim(page); await page.waitForFunction(() => window.__dcCmtAim() === true);
     assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель агента не відкриває");
-    assert.equal(await counter.getAttribute("aria-pressed"), "false", "приціл лічильник не натискає");
-    await pill.click(); await page.waitForFunction(() => document.querySelector('#hud [data-act="askagent"]').getAttribute("aria-pressed") === "false");
+    assert.equal(await page.locator("#hud .ds-island__top").count(), 0, "і секції над острівцем не відкриває");
+    assert.equal(await pill.getAttribute("aria-pressed"), "false", "приціл пілюлю не натискає");
+    await armAim(page); await page.waitForFunction(() => window.__dcCmtAim() === false);
     assert.deepEqual(page.__errors, []);
   } finally { await page.close(); }
 });
@@ -297,7 +298,7 @@ test("H: правки Флоу — рядки таблиці 8.1: чекають
       flowFiles([edit("fe_aaaaaa", 1, { status: "working", replies: QUESTION })]);
       let page = await open({ lang }); await openFlow(page);
       await stateIs(page, "waiting");
-      assert.equal((await page.locator('#hud [data-island="count"] .ds-badge--warn').textContent()).trim(), "1");
+      assert.equal(await page.locator('#hud [data-island="agent"] .ds-island__tally').count(), 0, "правка з питанням чекає власника, а не агента: у «Зовні» числа нема (B3a)");
       await introOver(page);
       assert.equal((await read(page)).pose, "ask");
       await shoot(page, lang, "waiting-flow-edits");
@@ -319,27 +320,27 @@ test("H: правки Флоу — рядки таблиці 8.1: чекають
   } finally { flowClean(); }
 });
 
-test("Мова: перемикання UK→EN через ⌘K перебудовує статичні частини капсули (резерв ширини, лічильник «Панель агента», підказки); ширина стала в станах EN", async () => {
+test("Мова: перемикання UK→EN через ⌘K перебудовує статичні частини капсули (резерв ширини, підказка пілюлі, підписи); ширина стала в станах EN", async () => {
   Object.assign(ctl, { view: null, hook: "ok", recent: [] });
   const page = await open({ lang: "uk" });
   try {
     await introOver(page);
     const stat = () => page.evaluate(() => {
-      const isl = document.querySelector("#hud .ds-island"), add = isl.querySelector('[data-island="count"]'), pill = isl.querySelector(".ds-island__pill");   // 0.42: «+» нема — поруч лічильник-кнопка панелі
-      return { addLabel: add.getAttribute("aria-label"), addTip: add.getAttribute("data-tip"), group: isl.querySelector(".ds-island__agent").getAttribute("aria-label"),
+      const isl = document.querySelector("#hud .ds-island"), pill = isl.querySelector(".ds-island__pill");   // B2a: «+» і лічильника нема — пілюля одна
+      return { pillDesc: pill.getAttribute("aria-description"), group: isl.querySelector(".ds-island__agent").getAttribute("aria-label"),
         tip: pill.getAttribute("data-tip"), reserve: [...isl.querySelectorAll("[data-reserve]")].map((e) => e.textContent).sort(),
-        tools: document.getElementById("isl-tools") === isl.querySelector(".ds-island__tools #isl-tools"), act: [pill.dataset.act, add.dataset.act] };
+        tools: document.getElementById("isl-tools") === isl.querySelector(".ds-island__tools #isl-tools"), act: [pill.dataset.act] };
     });
-    assert.equal((await stat()).addLabel, SPEC_PANEL.uk);
+    assert.equal((await stat()).pillDesc, SPEC_PILL_TIP.uk);
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("English");
     await page.keyboard.press("Enter");
-    await page.waitForFunction((x) => document.querySelector('#hud [data-island="count"]')?.getAttribute("aria-label") === x, SPEC_PANEL.en, { timeout: 8000 });
+    await page.waitForFunction((x) => document.querySelector('#hud [data-island="agent"]')?.getAttribute("aria-description") === x, SPEC_PILL_TIP.en, { timeout: 8000 });
     const s = await stat();
-    assert.equal(s.addTip, SPEC_PANEL.en); assert.equal(s.group, SPEC_NAME.en); assert.equal(s.tip, SPEC_NAME.en);
+    assert.equal(s.pillDesc, SPEC_PILL_TIP.en); assert.equal(s.group, SPEC_NAME.en); assert.equal(s.tip, SPEC_PILL_TIP.en, "підказка пілюлі — дія («Відкрити агента…»), назва лишається в aria-label");
     assert.deepEqual(s.reserve, [...new Set(Object.values(SPEC_WORDS.en))].sort(), "резерв ширини лишився українським");
     assert.equal(s.tools, true, "вузол інструментів мусить лишитись тим самим і стояти в капсулі");
-    assert.deepEqual(s.act, ["askagent", "agent"], "міст data-act втрачено");
+    assert.deepEqual(s.act, ["agent"], "міст data-act втрачено");
     const widths = new Set();
     for (const [state, view] of SESSION) {
       ctl.view = view; await poll(page); await stateIs(page, state); await page.waitForTimeout(450);

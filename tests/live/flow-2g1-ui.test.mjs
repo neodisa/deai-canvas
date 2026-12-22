@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   armTool, clickAt, elementPoint, openFlowMode, openFlowWithTeam, page0, setupFlowFixture, settleFlow, teardownFlowFixture,
 } from "./_flow-fixture.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 const PORT_BASE = 63400;
 
@@ -25,7 +26,7 @@ const FLOW = { version: 3, flows: [
 
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const WALKBTN = "#flow-head #walkbtn";
-const BTN_COMMENTS = '#isl-tools [data-act="comments"]';
+const BTN_COMMENTS = TEAM_COMMENTS_ENTRY;   // B2b: кнопка групи = приціл (C); список команди відкриває `toggleTeamComments`
 
 test.before(async () => { await setupFlowFixture({ portBase: PORT_BASE }); });
 test.after(async () => { await teardownFlowFixture(); });
@@ -96,7 +97,7 @@ test("3 (UI-14): відкриття правої панелі «Коментар
     return { dx: n.left + n.width / 2 - (r.left + r.width / 2), dy: n.top + n.height / 2 - (r.top + r.height / 2), rw: r.width };
   });
   const before = await off();
-  await page.locator(BTN_COMMENTS).click();                              // 0.42: панель відкриває лише кнопка «Коментарі» (C — приціл)
+  await toggleTeamComments(page);                              // 0.42: панель відкриває лише кнопка «Коментарі» (C — приціл)
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await page.waitForTimeout(600);                                       // панель виїхала, ResizeObserver відпрацював
   await settleFlow(page);
@@ -328,19 +329,21 @@ test("7 (UI-17/19): рамка видимої області мінікарти 
   await page.close();
 });
 
-test("8 (UI-21): підказка пігулки «Агент» стоїть по центру пігулки (±2 px)", async () => {
+test("8 (UI-21): підказка пігулки «Агент» — ДС, над острівцем, по центру пігулки (±2 px); загальна підказка в острівці мовчить", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
   const pill = page.locator("#hud .ds-island__pill");
   const box = await pill.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForSelector("#dc-tip.on");
+  await page.waitForSelector(".ds-tip:popover-open");
   await page.waitForTimeout(100);
   const c = await page.evaluate(() => {
-    const t = document.getElementById("dc-tip").getBoundingClientRect(), p = document.querySelector("#hud .ds-island__pill").getBoundingClientRect();
-    return { tip: t.left + t.width / 2, pill: p.left + p.width / 2 };
+    const t = document.querySelector(".ds-tip").getBoundingClientRect(), p = document.querySelector("#hud .ds-island__pill").getBoundingClientRect();
+    return { tip: t.left + t.width / 2, pill: p.left + p.width / 2, above: t.bottom <= p.top, legacy: document.getElementById("dc-tip")?.classList.contains("on") ?? false };
   });
   assert.ok(Math.abs(c.tip - c.pill) <= 2, `підказка не по центру пігулки: ${JSON.stringify(c)}`);
+  assert.equal(c.above, true, "підказка острівця — над ним");
+  assert.equal(c.legacy, false, "загальна підказка в острівці мовчить: дві не показуються разом");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -406,13 +409,14 @@ test("11 (UI-13): форма піна на кнопці називає її «к
   await page.close();
 });
 
-test("12 (UI-07c, 0.42): кнопка «Коментарі» острівця — aria-label із числом, без aria-keyshortcuts (C — приціл, не панель), title «Коментарі»", async () => {
+test("12 (UI-07c, B2b): кнопка «Коментарі» острівця — aria-label із числом, aria-keyshortcuts C (клік = клавіша C), підказка ДС «Коментарі» з клавішею (data-tip, без title)", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
-  const b = await page.locator(BTN_COMMENTS).evaluate((e) => ({ label: e.getAttribute("aria-label"), ks: e.getAttribute("aria-keyshortcuts"), title: e.getAttribute("title") }));
+  const b = await page.locator(BTN_COMMENTS).evaluate((e) => ({ label: e.getAttribute("aria-label"), ks: e.getAttribute("aria-keyshortcuts"), title: e.getAttribute("title"), tip: e.getAttribute("data-tip") }));
   assert.match(b.label, /^Коментарі(, відкритих: \d+)?$/, `aria-label: ${b.label}`);
-  assert.equal(b.ks, null, "0.42: кнопка — лише панель, гарячої клавіші нема");
-  assert.equal(b.title, "Коментарі");
+  assert.equal(b.ks, "C", "B2b: клік по кнопці = клавіша C");
+  assert.equal(b.tip, "Коментарі");
+  assert.equal(b.title, null, "дві підказки одночасно: title на кнопці острівця нема");
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
@@ -452,15 +456,13 @@ test("14 (іконки): рядок «Поза флоу» — колір тек�
   await page.close();
 });
 
-test("15 (UI-09/лічильник/порт): острівець непрозорий, «+» нема (0.42), лічильник агента — кнопка без рамки, обвідка порту 1,7 px", async () => {
+test("15 (UI-09/лічильник/порт): острівець непрозорий, «+» нема (0.42), окремого лічильника агента нема, обвідка порту 1,7 px", async () => {
   const page = await openFlowWithTeam(FLOW);
   await settleFlow(page);
   const bg = await page.locator(".ds-island").first().evaluate((e) => getComputedStyle(e).backgroundColor);
   assert.ok(bg !== "transparent" && !/rgba\([^)]*,\s*0(\.\d+)?\)/.test(bg) && !/\/\s*[\d.%]+\s*\)/.test(bg), `фон острівця прозорий або з альфою: ${bg}`);
   assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, "«+» прибрано з острівця (0.42)");
-  const cnt = await page.locator('#hud [data-island="count"]').evaluate((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, bt: getComputedStyle(e).borderTopWidth }; });
-  assert.equal(cnt.bt, "0px", `лічильник без рамки: ${JSON.stringify(cnt)}`);
-  assert.ok(cnt.w >= 20 && cnt.h >= 20, `лічильник — кнопка не менше 20 px: ${JSON.stringify(cnt)}`);
+  assert.equal(await page.locator('#hud [data-island="count"], #hud .ds-island__counter').count(), 0, "окремого лічильника агента нема (B2a): число — торець «↑ N» капсули, коли є пачка");
   const free = await freeNode(page);
   await page.locator(`.fv-node[data-node="${free}"]`).hover();
   await page.waitForSelector(".fv-port");

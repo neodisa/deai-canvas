@@ -97,7 +97,7 @@ const shot = async (name) => {
 };
 const pickBtn = () => panel().locator("#pick");
 const waitPicking = (on) => waitFrame((v) => !!document.querySelector("[data-deai-marks]")?.shadowRoot.querySelector(".cv") === v, on);
-const openByKey = async (k) => { await page.click(`${BTN}[title$="(${k})"]`); await panelOpen(); };
+const openByKey = async (k) => { await page.click(`${BTN}[data-tip-kbd="${k}"]`); await panelOpen(); };
 /** Опитування умови (панель — ізольована рамка без `contentDocument`, її читаємо лише локаторами). */
 async function until(fn, what, timeout = 15000) {
   const end = Date.now() + timeout;
@@ -138,8 +138,8 @@ test("налаштування: простір, два модулі, довір�
   await waitBarReady(page, 15000);
   await page.waitForSelector(".panel [data-page]", { timeout: 15000 });
   await page.waitForFunction(() => document.getElementById("frame").contentDocument?.querySelector("[data-comment-layer]"), null, { timeout: 15000 });
-  await page.waitForSelector(`${BTN}[title$="(K)"]`, { timeout: 15000 });
-  await page.waitForSelector(`${BTN}[title$="(R)"]`, { timeout: 15000 });
+  await page.waitForSelector(`${BTN}[data-tip-kbd="K"]`, { timeout: 15000 });
+  await page.waitForSelector(`${BTN}[data-tip-kbd="R"]`, { timeout: 15000 });
   await waitFrame(() => window.__clicks === 0);
 });
 

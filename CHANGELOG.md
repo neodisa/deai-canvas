@@ -3,6 +3,75 @@
 All notable changes to Deai Canvas, newest first. Format follows
 [Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
 
+## [Unreleased]
+
+Agent mode, the «Тут» way (stage A): the «Агент» panel can run Claude Code itself. Leave agent pins on the mockup, press send, and watch the agent work on them,
+answer its questions and see, pin by pin, what came back. Deai runs your own `claude`, installs nothing and never touches your Claude login.
+Not on Windows yet: there the panel says so and runs nothing. The Dock badge for waiting agents needs the installed app (the PWA); a plain browser tab does not show it.
+
+### Додано
+- **The «Тут» way in the «Агент» panel.** Two tabs in the panel head switch between «Тут» (the agent runs inside the canvas) and «Зовні» (today's panel,
+  unchanged). A status line «Чат · Відкриті · В роботі · Готові» sits under the head; «Відкриті», «В роботі» and «Готові» are today's cards, filtered by state.
+  «Тут» can be chosen in every state of the environment: when it is not ready, a card with the one fitting action stands where the chat would be.
+- **A batch of pins.** An agent pin left in «Тут» joins the batch as a numbered chip with ×; × keeps the pin an open comment. The send button shows the batch
+  count inside it; while a turn runs, Stop sits beside it and send queues the next batch («Наступна пачка · N»). A pin edited after it was sent is marked.
+  Pins of the batch no longer count as «waiting for the agent» in the three state lines of the agent, and the MCP `comments` tool lists them with `inBatch`.
+- **A chat with the agent.** «Працює…» with the current activity in words, «Деталі» for tool calls and thoughts, permission and question cards inline, an
+  error card for auth, limit, billing and process failures, «Перезапустити» after a crash and «Зупинити» / «Чекати далі» when the agent goes silent. A conversation that
+  Claude Code no longer has says «Розмову вже не відкрити» and offers «Видалити». A chat survives a restart of the canvas: it reopens with its history and its «Завжди для цього» choices when you
+  come back to it.
+  At the end of a turn every pin shows its result — closed, a question for you, back in the batch with «Повторити», or deleted. The agent's answers are shown with their
+  headings, bold text, nested lists, tables and code; links stay plain text.
+- **Composer.** The DS reply field with the batch chips, the mode menu (Питати / Правки / План / Авто) and the model menu with the thinking level.
+  The agent never runs with permissions skipped. A permission card offers «Завжди для цього» for a tool, and warns «Поза межами цієї задачі» when a path lies outside the task
+  folder, where the «always» rule does not reach. A mode or model changed in the middle of a turn is marked «з наступного ходу» and applies from the next turn.
+- **Parallel work.** Up to three agents work at once on different tasks; a fourth turn waits for a free slot and starts by itself. A second send on a running
+  task is queued behind it and names the chat it waits for; «Зняти з черги» takes it back. When an agent of yours works in the same task from your own window, the send
+  button warns you. A task whose agent waits for your answer lights «AI чекає на вас» on its tab.
+- **Settings → «Режим агента».** A section in the space group of Settings, next to AGENTS.md. Its first row shows the state of the environment — whether Claude Code
+  was found and whether you are logged in — with the one action that fits: check again, or copy the login command; a quiet note appears when your Claude Code is newer or
+  older than the version Deai was tested with. The state is read when you open the section. Nothing is installed for you.
+- **A background question is announced once.** When an agent in another task waits for you, one toast names the task and offers «Відкрити» (several waiting
+  agents are announced by one toast with their number; a question in the task whose chat you are looking at gives no toast while its card is in front of you), and the
+  Dock badge shows how many agents are waiting for you. A task whose agent waits for your answer shows an amber dot on its tab (screen readers say «AI чекає на вас»).
+- **«Хуки» and «Скіли» per space.** In Settings → «Режим агента» every space chooses how its agent works, in Claude Code's own words. «Хуки»: «Вимкнені» (the default:
+  no hook of yours or of a plugin runs inside a canvas agent) or «Усі» (Deai disables nothing; the hooks your Claude Code loads run); in «Усі» the section lists what
+  is configured, read from your settings, the space's project and local settings and your enabled plugins, and marks a hook that calls this canvas with «Канвас». «Скіли»:
+  your own skills and those of your enabled plugins, each with a checkbox, a search field and the number switched on; a switched-on skill is named to the agent in one line, the others
+  stay available as in the terminal. The choice is yours alone, stored per space on this machine. A change of hooks or of skills reaches a chat at its next message (a new
+  chat takes it at once); a running turn is never restarted. Deai only reads those files and never changes them.
+- **The canvas knows its own agent.** A hook that runs inside a canvas agent and calls `/api/autosync` is applied to the agent's task, not to the task open on screen
+  (and is skipped while the turn-end sync covers it); a hook beat from a canvas agent is no longer taken for an agent in your own window. Recognised by the process of
+  the caller (a descendant of a `claude` process the canvas started) on macOS and Linux; where it cannot be recognised, nothing changes.
+
+### Змінено
+- **The update waits for the agents.** While agents work, the update dialog says in how many tasks and offers «Оновити, коли закінчать» (the update starts by itself when no
+  turn and no queue is left) and «Зупинити й оновити» (turns are stopped; a text that had not been sent goes back into the field of its task). An update that cannot be
+  applied is refused before anything is stopped, and the dialog says why in words. «Зупинити й оновити» stops turns only while the update is still waiting: once it installs,
+  the dialog offers no action and says what is happening. While the update installs, the canvas says so; if it cannot restart itself, it tells you to restart it by hand.
+  When the new process is up, whether the dialog is still open or was closed, a toast offers «Оновити сторінку»; the page never reloads itself over what you were typing,
+  and a text that went back to its task survives the reload.
+- **A guard on `/api/agent/*` and on the shell page.** The agent routes that the page calls need the UI token of the running canvas (`X-Deai-UI`, or a query token for the
+  event stream); the permission bridge of a running turn uses its own secret per chat. The shell hands the token only to a browser opening `/app/` itself, not to a frame,
+  a page script or a plain `curl`. This keeps the agents' own tools out of the routes; it is not a wall against a local program that forges browser headers.
+  After a restart the page shows a toast «Оновити сторінку» once.
+- **Island tooltips in the design system.** The tool buttons of the island (comments, inspector, modes, flow tools, bug report) show the design-system tooltip: the name with its
+  key in a key cap, always above the island, kept inside the window. The long inspector hint no longer hangs on hover; it stays in the button's description for screen readers.
+  A pressed tool is marked by `aria-pressed` alone.
+
+### Виправлено
+- **The press that starts a comment is no longer lost.** C, G, the «Агент» pill and «+» in «Коментарі» did nothing when pressed in the first moments after a switch to
+  «Огляд» or «Флоу», after a change of task, or while the mockup reloaded: the layer that takes the click was not up yet, so the aim looked as if it had gone off by
+  itself. Now the press is remembered and the button shows the aim as on at once; the aim starts the moment the view is ready, and the crosshair on the mockup
+  appears with it. The same key again cancels, Esc cancels, «+» after C asks for the team's aim instead; a change of view, task or space, the inspector, a module tool,
+  «Сховати інтерфейс», the walk of «Флоу» and the «Задачі» screen drop the waiting press. If the view is not ready within 12 seconds the button goes back by itself.
+- **A waiting press is read as «on» everywhere.** While a press waits for the view, the letter keys of «Флоу» (V, H, S, D, A) stay silent, as under a real aim. And when the
+  frame is reloading and the button still shows the aim as on, a press of C or G now turns it off instead of arming it again after the reload.
+- **The «Агент» pill opens the agent where you left it.** One click opens and closes the agent: above the island, in a composer (the first time, in the «Тут» way with a ready
+  environment), or in the right panel; «У панель» and «В острівець» move the same composer, with its draft and cursor, between the two, and the place is remembered on this machine. A draft you did
+  not send survives a reload of the tab. The separate counter button next to the pill is gone: the number sits in the pill, and in «Тут», while no composer is open, the «↑ N» end-cap of the capsule sends the batch
+  (never a text you cannot see; when a batch is queued the cap is hollow, and a click takes it back). A failed send says why in the composer. The pill no longer arms a comment: C, G and ⌘K do.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover

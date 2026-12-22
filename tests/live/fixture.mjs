@@ -9,12 +9,15 @@
 import "./_env.mjs";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort } from "./_port.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+let sharedHome = null;
+/** Одна тимчасова домівка `.deai` на процес тестів — для серверів без ізоляції, коли прогон не дав власної (див. `legacyHome`). */
+const throwawayHome = () => (sharedHome ??= realpathSync(mkdtempSync(path.join(tmpdir(), "dc-live-deai-"))));
 
 /** Вигадані адреса й ключ Supabase простору ЛІГА. Хост не існує, а сторінкові запити до нього перехоплює `_liga-supabase.mjs` —
  *  справжньої мережі й справжнього проєкту тут нема. 4d-4b: рантайм оригіналів кореня `tasks.json` НЕ читає — адреса й ключ живуть у
@@ -154,6 +157,18 @@ export function taskFixture({ html, pages = ["holovna", "poshuk"] }) {
  */
 export async function startServer(taskDir, { portBase, extraTasks = {}, title = "Фікстура", profile = "", env = {}, root = ROOT, spaces, supabase = false, liga = false, legacyExtra = {}, machine = null, deaiDir = ".deai" }) {
   const cfgDir = mkdtempSync(path.join(tmpdir(), "dc-live-cfg-"));
+  /* ⛔ Справжній `claude` для живого тесту недосяжний. A1 `Runtime._find_claude_now` (app/agent_runtime.py) спершу дивиться в `PATH` (`shutil.which`, абсолютний виконуваний
+     збіг) і повертає його, не доходячи до `~/.local/bin`, Homebrew чи оболонки входу. Тому тека з заглушкою `claude`, поставлена НА ПОЧАТОК `PATH` дочірнього сервера,
+     перекриває справжній `claude`, навіть якщо знято всі інші запобіжники: заглушка дописує свої аргументи в `calls.log` і виходить із кодом 1. Тест читає `calls.log`. */
+  const claudeBin = path.join(cfgDir, "bin");
+  mkdirSync(claudeBin);
+  writeFileSync(path.join(claudeBin, "claude"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${claudeBin}/calls.log"\nexit 1\n`);
+  chmodSync(path.join(claudeBin, "claude"), 0o755);
+  const childPath = `${claudeBin}${path.delimiter}${(env.PATH ?? process.env.PATH) || ""}`;
+  /* Сервер без ізоляції (без `spaces`/`liga`/`supabase`/`machine`) раніше успадковував `DEAI_HOME` прогону, а без нього — справжній `~/.deai`. Тепер: явний `env.DEAI_HOME`; інакше `DEAI_HOME` прогону, ЯКЩО він не справжній
+     `~/.deai` (рекомендований запуск — з тимчасовим); інакше ОДНА тимчасова домівка на процес тестів (спільна між серверами файла: старі тести покладаються на збережений між серверами стан, свіжа домівка на кожен сервер
+     повертала б їм вітальні діалоги). `HOME` не чіпаємо (git і старі тести). */
+  const legacyHome = env.DEAI_HOME ?? (process.env.DEAI_HOME && path.resolve(process.env.DEAI_HOME) !== path.resolve(homedir(), ".deai") ? process.env.DEAI_HOME : throwawayHome());
   const tasksFile = machine ? machine.legacyFile : path.join(cfgDir, "tasks.json");
   /* 4d-4b: `supabase: true` без `spaces` — ТА САМА задача, але в МІГРОВАНІЙ ЛІЗІ (простір `liga`, `legacy: true`, явні записи ролей), бо
      оригіналів кореня рантайм не читає, а при вимкненому шарі (лише `DC_TASKS_FILE`) ролей ЛІГИ нема взагалі. */
@@ -182,6 +197,10 @@ export async function startServer(taskDir, { portBase, extraTasks = {}, title = 
       JIRA_EMAIL: "", JIRA_TOKEN: "",
       /* ⛔ Мережі в живих тестах нема: перевірка оновлень у remote вимкнена, а порожній DEAI_FEEDBACK_URL ВИМИКАЄ приймач, навіть той, що постачається в app/feedback.json (T7 підставляє фейковий приймач). */
       DEAI_NO_UPDATE_CHECK: "1", DEAI_FEEDBACK_URL: "", DEAI_FEEDBACK_KEY: "",
+      /* ⛔ Справжнього `claude` у живих тестах нема: з A3 кожне завантаження сторінки читає `GET /api/agent/runtime`, а справжній рантайм запускає `claude` (він пише `~/.claude`
+         і `~/.claude.json` у домівку прогону → у просторі зʼявляється «знайдений» Claude Code і діалог «Підключити агента» накриває кожен тест, що його не гасить). Тест, якому потрібен інший стан,
+         шле власний шов у `env` — навіть порожній рядок: перевірка `!== undefined`, а не «правдивість». */
+      ...(env.DEAI_AGENT_CLAUDE_CMD !== undefined || env.DEAI_AGENT_RUNTIME_FAKE !== undefined ? {} : { DEAI_AGENT_RUNTIME_FAKE: "no-claude" }),
       /* Лише з `spaces`: домівка й реєстр — тимчасові, а git не питає про особу
          (інакше `git commit` у теці нової задачі мовчки не відбувся б). */
       /* Окремо від того, що простір без інтеграцій «не ходить назовні» (це й перевіряють
@@ -192,8 +211,9 @@ export async function startServer(taskDir, { portBase, extraTasks = {}, title = 
         DC_MIRRORS_DIR: path.join(iso.home, ".mirrors"), GIT_SSH_COMMAND: "false", GIT_TERMINAL_PROMPT: "0",
         GIT_AUTHOR_NAME: "Live", GIT_AUTHOR_EMAIL: "live@example.invalid",
         GIT_COMMITTER_NAME: "Live", GIT_COMMITTER_EMAIL: "live@example.invalid",
-      } : {}),
+      } : { DEAI_HOME: legacyHome }),
       ...env,
+      PATH: childPath,                                  // заглушка `claude` — ПЕРША в `PATH` (після `...env`: його власний `PATH` уже врахований у `childPath`)
     },
     stdio: "ignore",
   });
@@ -204,7 +224,7 @@ export async function startServer(taskDir, { portBase, extraTasks = {}, title = 
   for (let i = 0; i < 60; i += 1) {
     try {
       const res = await fetch(`${url}${probe}`);
-      if (res.ok) return { child, url, tasksFile, ...(iso ? { home: iso.home, deaiHome: iso.deaiHome, spaces: iso.spaces, legacyFile: tasksFile } : {}) };
+      if (res.ok) return { child, url, tasksFile, claudeBin, childPath, ...(iso ? { home: iso.home, deaiHome: iso.deaiHome, spaces: iso.spaces, legacyFile: tasksFile } : { deaiHome: legacyHome }) };
     } catch {}
     await new Promise((done) => setTimeout(done, 250));
   }

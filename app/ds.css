@@ -34,6 +34,19 @@
 .ds-chip__label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds-chip:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-hover)}
 .ds-chip:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:1px}
+/* чип-елемент (вміст композера, очікувані піни «Зовні»): 24 px, не кнопка — без наведення й курсора; «×» — окрема кнопка 24 px із зоною натискання 28 px
+   (`::before` виходить за кнопку на `--ds-g-1`) і власним кільцем ДС усередині; довгий текст — трикрапка, повний — підказка */
+.ds-chip--item{--_h:var(--ds-h-1);--_w:16ch;gap:var(--ds-g-2);padding:0 var(--ds-g-1) 0 var(--ds-g-3);background-color:var(--ds-selected);box-shadow:none;
+  color:var(--ds-fg-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);font-weight:var(--ds-fw-1);cursor:default}
+.ds-chip--item:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-selected)}
+.ds-chip--item>.ico{color:var(--ds-fg-3)}
+.ds-chip--item .ds-chip__label{max-width:var(--_w)}
+.ds-chip--ro{padding-right:var(--ds-g-3)}
+.ds-chip__x{--_hit:calc(var(--ds-g-1) * -1);--_in:-2px;position:relative;display:inline-grid;place-items:center;flex:none;width:var(--ds-h-1);height:var(--ds-h-1);padding:0;
+  border:0;border-radius:var(--ds-r-full);background:none;color:var(--ds-fg-3);cursor:pointer}
+.ds-chip__x::before{content:"";position:absolute;inset:var(--_hit)}
+.ds-chip__x:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover);color:var(--ds-fg-1)}
+.ds-chip__x:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:var(--_in)}
 
 /* ───── Кнопка ───── */
 .ds-btn{--_h:var(--ds-ctl);--_press:.02;display:inline-flex;align-items:center;justify-content:center;gap:var(--ds-g-3);
@@ -286,15 +299,48 @@
 .ds-island__word{display:grid;justify-items:start;white-space:nowrap}
 .ds-island__w{grid-area:1/1}
 .ds-island__w[data-reserve]{visibility:hidden}
+/* перелив слова «у роботі» (`agent.shimmer`): один на слово разом із трикрапкою, без окремої анімації крапок. Рухається лише градієнт у тексті
+   (`background-position`, як перелив чату в `agent-mode.css`): розкладки він не чіпає. Тривалість × `--ds-move`: без руху — не йде; «менше руху» —
+   рівний колір `fg-2`, без градієнта. Найтемніша точка перелива — `fg-2` (`fg-3` на справжньому тлі пігулки — капсула, наведення, натиснута — давав 3,2:1): 4,5:1 на всіх трьох тлах, тест із токенів. */
+.ds-island__w--busy{--_a:30%;--_b:70%;--_span:250%;--_from:100%;--_to:-50%;--_beats:7;color:transparent;-webkit-background-clip:text;background-clip:text;
+  background-image:linear-gradient(to right,var(--ds-fg-2) var(--_a),var(--ds-fg-1) 50%,var(--ds-fg-2) var(--_b));background-size:var(--_span) 100%;
+  background-position:var(--_from) 0;animation:ds-island-shimmer calc(var(--ds-d-4) * var(--_beats) * var(--ds-move)) var(--ds-ease-in-out) infinite}
+@keyframes ds-island-shimmer{to{background-position:var(--_to) 0}}
+@media (prefers-reduced-motion:reduce){.ds-island__w--busy{animation:none;color:var(--ds-fg-2);background-image:none}}
 .ds-island__count{display:contents}
-/* лічильник окремою кнопкою (Deai 0.42, `agent.counter`): бейдж поруч із пігулкою, відкриває й закриває панель «Агент» */
-.ds-island__counter{--_h:var(--ds-h-3);display:inline-grid;place-items:center;flex:none;min-width:var(--_h);height:var(--_h);padding:0 var(--ds-g-2);
-  border:0;border-radius:var(--ds-r-full);background:transparent;color:var(--ds-fg-1);font:inherit;cursor:pointer}
-.ds-island__counter:is(:hover,[data-ds-force~="hover"]){background:var(--ds-hover)}
-.ds-island__counter[aria-pressed="true"]{background:var(--ds-selected)}
-.ds-island__counter:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:-1px}
+/* число «Зовні» — нейтральний торець пігулки (`count.cap`): без стрілки й заливки акцентом, тонкий шов; вся капсула — одна кнопка */
+.ds-island__pill:has(>.ds-island__count>.ds-island__tally){padding-right:0}
+.ds-island__tally{display:inline-flex;align-items:center;align-self:stretch;margin-left:var(--ds-g-2);padding:0 var(--ds-g-5) 0 var(--ds-g-4);
+  border-radius:0 var(--ds-r-full) var(--ds-r-full) 0;background:var(--ds-press);box-shadow:inset 1px 0 0 var(--ds-line-2);font-variant-numeric:tabular-nums}
+/* торець капсули (`agent.send`, рішення 07.12 «Зрощена»): капсула двоколірна — пігулка зліва, торець справа до самого краю. Капсула обрізає
+   зовнішнє кільце, тож фокус малюється всередині торця: `--ds-focus` на звичайному й на порожньому «у черзі» (`aria-pressed`), `--ds-on-accent` лише на заливці primary */
+.ds-island__agent[data-cap="send"]{overflow:hidden}
+.ds-island__agent[data-cap="send"]>.ds-island__pill{border-radius:var(--ds-r-full) 0 0 var(--ds-r-full)}
+.ds-island__send.ds-btn{--_h:var(--ds-h-3);--_in:-4px;--_edge:1.5px;flex:none;gap:var(--ds-g-2);padding:0 var(--ds-g-5) 0 var(--ds-g-4);
+  border-radius:0 var(--ds-r-full) var(--ds-r-full) 0;box-shadow:inset 1px 0 0 var(--ds-line-2);font-variant-numeric:tabular-nums}
+.ds-island__send.ds-btn--primary{box-shadow:none}
+.ds-island__send-n{font-weight:var(--ds-fw-3)}
+.ds-island__send.ds-btn:is(:focus-visible,[data-ds-force~="focus"]){outline:2px solid var(--ds-focus);outline-offset:var(--_in)}
+.ds-island__send.ds-btn--primary:not([aria-pressed="true"]):is(:focus-visible,[data-ds-force~="focus"]){outline-color:var(--ds-on-accent)}
+.ds-island__send.ds-btn[aria-pressed="true"]{background-color:transparent;background-image:none;box-shadow:inset 0 0 0 var(--_edge) var(--ds-accent);color:var(--ds-fg-1)}
+.ds-island__send.ds-btn[aria-pressed="true"]:is(:hover,[data-ds-force~="hover"]){background-color:var(--ds-hover)}
+.ds-island__send.ds-btn[aria-pressed="true"]:is(:focus-visible,[data-ds-force~="focus"]){outline-color:var(--ds-focus)}
+/* верхня секція (композер над островком): острівець у повному розмірі (`--_top-w`, не ширше вікна), ряд по центру під нею; розкриває її `setIslandTop` */
+.ds-island[data-top]{--_top-w:var(--ds-w-top);width:var(--_top-w)}
+.ds-island[data-top]>.ds-island__row{justify-content:center}
+.ds-island__top{box-sizing:border-box;min-width:0;border-radius:var(--_r) var(--_r) 0 0;box-shadow:inset 0 -1px 0 var(--ds-line-1)}
+/* група «Коментарі» + меню режимів без роздільника; тригер меню — кнопка з шевроном; крапка «не заморожено» — янтарна (`--ds-warn`), у назві кнопки теж */
+.ds-island .isl-group{display:inline-flex;align-items:center;gap:var(--ds-g-1)}
+.ds-island .isl-btn.isl-menu{display:inline-flex;align-items:center;justify-content:center;gap:var(--ds-g-1);width:auto;padding:0 var(--ds-g-3) 0 var(--ds-g-4)}
+.ds-island .isl-menu>.ico:last-of-type{color:var(--ds-fg-3)}
+.ds-island .isl-menu__dot{position:absolute;top:var(--ds-g-3);right:var(--ds-g-2);width:var(--ds-g-3);height:var(--ds-g-3);border-radius:var(--ds-r-full);
+  background:var(--ds-warn);box-shadow:0 0 0 2px var(--ds-bg-raised)}
 .ds-island__alert{--_d:7px;--_x:24px;--_y:5px;position:absolute;left:var(--_x);top:var(--_y);width:var(--_d);height:var(--_d);
   border-radius:var(--ds-r-full);background:var(--ds-danger);box-shadow:0 0 0 2px var(--ds-bg-raised)}
+.ds-island__alert--wait{background:var(--ds-warn)}
+/* тісне вікно (B2b, Task 5; `data-narrow` ставить `watchIsland`): слово спокою «Агент» згортається ПЕРШИМ — лишається марка; слова «працює», «чекає» й торець відправки не згортаються ніколи */
+.ds-island[data-narrow][data-state="idle"] .ds-island__word{display:none}
+.ds-island[data-narrow][data-state="idle"] .ds-island__pill:not(:has(>.ds-island__count>.ds-island__tally)){padding:0 var(--ds-g-3)}
 /* жива область стану: прихована, але читається */
 .ds-island__live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .ds-island__tools{display:flex;align-items:center;gap:var(--ds-g-1);flex:none}
@@ -354,6 +400,18 @@
 .ds-bubble--ink::before{opacity:1;transition:none}
 .ds-bubble--ask{background:var(--ds-warn);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper)}
 .ds-bubble--done{background:none;color:var(--ds-fg-3);box-shadow:inset 0 0 0 1px var(--ds-line-2)}
+/* рядок агента в панелі: зелена крапка «у роботі» (`live`) і галочка «зроблено» замість номера (`check`); обидві — друга мова поруч зі словом рядка (М11) */
+.ds-bubble--live{--_dot:6px;--_off:-2px}
+.ds-bubble--live::after{content:"";position:absolute;top:var(--_off);right:var(--_off);width:var(--_dot);height:var(--_dot);border-radius:var(--ds-r-full);
+  background:var(--ds-ok);box-shadow:0 0 0 var(--_halo) var(--ds-pin-paper);pointer-events:none}
+.ds-bubble__check{position:relative;display:inline-flex}
+
+/* ───── Блок промпта («Зовні»): готовий текст і «Скопіювати»; текст виділяється одним кліком ───── */
+.ds-prompt{display:flex;align-items:flex-start;gap:var(--ds-g-4);padding:var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);
+  box-shadow:inset 0 0 0 1px var(--ds-line-1)}
+.ds-prompt__text{flex:1;min-width:0;padding-top:var(--ds-g-2);color:var(--ds-fg-1);font-family:var(--ds-mono);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);
+  overflow-wrap:anywhere;user-select:all}
+.ds-prompt>.ds-btn{flex:none}
 
 /* ───── Картка коментаря (5.4: шар «нове» й чорнило номера гаснуть повільно; вирішити — flipKeyed; відповідь — rise) ───── */
 .ds-cmt{position:relative;box-sizing:border-box;display:grid;gap:var(--ds-g-2);padding:var(--ds-g-5) var(--ds-g-4);border-radius:var(--ds-r-2);
@@ -392,3 +450,32 @@
 .ds-reply[data-open] .ds-reply__foot{--_rows:1fr}
 .ds-reply__clip{min-height:0;overflow:hidden}
 .ds-reply__bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--ds-g-2);padding:0 var(--ds-g-2) var(--ds-g-2) var(--_pad-x)}
+
+/* ───── Композер (дошка B, екран 2): один вигляд над острівцем і в панелі; поле без рамки, кнопки смуги круглі ───── */
+.ds-composer{display:flex;flex-direction:column;gap:var(--ds-g-3);min-width:0;box-sizing:border-box;padding:var(--ds-g-4) var(--ds-g-4) var(--ds-g-3)}
+.ds-composer__head{display:none}
+.ds-composer__head:has(>:not(:empty)){display:flex;align-items:flex-start;gap:var(--ds-g-3)}
+.ds-composer__lead{flex:1;min-width:0}
+/* коробка чипів кінчається посеред ряду (три ряди й половина четвертого): обрізаний чип показує, що список триває */
+.ds-composer__chips{--_rows:3.5;--_gaps:3;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-2);min-width:0;min-height:var(--ds-h-1);max-height:calc(var(--ds-h-1)*var(--_rows) + var(--ds-g-2)*var(--_gaps));overflow:auto}
+.ds-composer__top{display:flex;flex:none;gap:var(--ds-g-1)}
+.ds-composer__notes:empty,.ds-composer__l:empty{display:none}
+.ds-composer__note{display:flex;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);color:var(--ds-fg-2)}
+.ds-composer__note[data-tone="warn"]::before{content:"";flex:none;width:var(--ds-g-2);height:var(--ds-g-2);border-radius:50%;background:var(--ds-warn)}
+.ds-composer__note[data-tone="quiet"]{color:var(--ds-fg-3)}
+.ds-composer__field .ds-reply,.ds-composer__field .ds-reply:is(:hover,[data-ds-force~="hover"]),.ds-composer__field .ds-reply:is(:focus-within,[data-ds-force~="focus"]){background:none;box-shadow:none}
+.ds-composer__field .ds-reply__ta{padding-inline:var(--ds-g-2)}
+.ds-composer__field .ds-reply__foot{display:none}
+.ds-composer__bar{display:flex;align-items:center;gap:var(--ds-g-3)}
+.ds-composer__l,.ds-composer__r{display:flex;align-items:center;gap:var(--ds-g-1);min-width:0}
+.ds-composer__r{flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto}
+.ds-composer__bar .ds-btn{border-radius:var(--ds-r-full)}
+
+/* Посилені кольори системи (`forced-colors`): градієнта в тексті нема (колір дає система), а що трималось на тіні й заливці — справжні рамки: шов торців
+   (число «Зовні» і кнопка надсилання) і контур порожнього торця «у черзі» */
+@media (forced-colors:active){
+  .ds-island__w--busy{animation:none;color:CanvasText;background-image:none}
+  .ds-island__send.ds-btn{border-left:1px solid ButtonText}
+  .ds-island__send.ds-btn[aria-pressed="true"]{border:var(--_edge) solid Highlight}
+  .ds-island__tally{border-left:1px solid ButtonText}
+}

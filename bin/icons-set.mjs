@@ -188,6 +188,19 @@ def("flow", () => {
   return { body: [circ(...L, r), circ(...A, r), circ(...B, r)], parts: [edge(L, A), edge(L, B)] };
 });
 def("panel", () => ({ body: [box(2, 3, 14, 13)], parts: [line(P(6 + e, 3 + e), P(6 + e, 13 - e))] }));
+/* Композер агента: «у панель» — та сама рамка з правою колонкою; «в острівець» — рамка з короткою смугою внизу (острівець під вмістом). */
+def("dock-panel", () => ({ body: [box(2, 3, 14, 13)], parts: [line(P(10 - e, 3 + e), P(10 - e, 13 - e))] }));
+/* Спосіб агента в панелі (A7): «Тут» — агент усередині вікна канваса (крапка в рамці); «Зовні» — агент у власному вікні, поза канвасом (рамка розімкнена, вихід стрілкою). */
+def("way-inside", () => ({ body: [box(2, 3, 14, 13)], solid: [circ(8, 8, 1.75)] }));
+def("way-outside", () => ({ parts: [poly([P(6.5, 4 + e), P(2 + e, 4 + e), P(2 + e, 14 - e), P(12 - e, 14 - e), P(12 - e, 9.5)], [0, R, R, R, 0], false), line(P(7.25, 8.75), P(14 - e, 2 + e)), line(P(9, 2 + e), P(14 - e, 2 + e), P(14 - e, 7))], solid: [circ(5.5, 10.5, 1.25)] }));
+def("dock-island", () => ({ body: [box(2, 3, 14, 13)], parts: [line(P(5 + e, 10 - e), P(11 - e, 10 - e))] }));
+/* B3a: вибір елемента на сторінці — рамка елемента, з-під якої виходить вказівник (вирізання навколо нього — GAP). Тіло — рамка; вказівник — закрите тіло, що заливається разом із нею. */
+const inPoly = (p, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c; } return c; };
+const polyDist = (pts) => (p) => (inPoly(p, pts) ? 0 : Math.min(...pts.map((a, i) => segDist(p, a, pts[(i + 1) % pts.length]))));
+def("pick", () => {
+  const ptr = [P(7.5, 7.5), P(14, 9.9), P(11.1, 11.1), P(9.9, 14)];
+  return { body: [poly(ptr, [0.75, 0.75, RS, 0.75])], parts: cut([box(2, 2, 12, 12, R)], polyDist(ptr), GAP + e) };
+});
 def("layers", () => ({ body: [poly([P(8, 3), P(14 - e, 6), P(8, 9), P(2 + e, 6)], RS)], parts: [poly([P(2 + e, 9.25), P(8, 12.25), P(14 - e, 9.25)], [0, RS, 0], false)] }));
 
 /* ── Ширина перегляду ── */
@@ -398,6 +411,7 @@ export const APP_NAMES = {
   doc: "doc", agent: "agent", undo: "undo", redo: "redo", clock: "clock", flowedit: "flow-edit", revert: "revert", fxselect: "select",
   fxscreen: "screen", fxdecision: "decision", fxtransition: "transition", hand: "hand", kstart: "start", kend: "end", ksub: "subflow",
   kloose: "loose", andata: "data", aninput: "input", ango: "arrow-right", anexit: "exit",
+  dockpanel: "dock-panel", dockisland: "dock-island", pick: "pick", wayin: "way-inside", wayout: "way-outside",
   padx: "padding-x", pady: "padding-y", marx: "margin-x", mary: "margin-y", radius: "radius", strokew: "stroke-width",
   lineh: "line-height", letters: "letter-spacing", sides: "sides",
 };

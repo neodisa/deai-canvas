@@ -163,7 +163,7 @@ class ProviderCallersPinTheSpace(unittest.TestCase):
         ('app/serve.py', 'notify_resolve', 'provider', 'notify', 'absent'): 1,
         ('app/serve.py', 'vcs_provider', 'provider', 'vcs', 'absent'): 1,
         ('app/serve.py', 'Handler._publish', 'provider', 'publish', 'absent'): 1,
-        ('app/serve.py', 'Handler._overview_sync', 'provider', 'dashboard', 'absent'): 1,
+        ('app/serve.py', '_overview_sync_space', 'provider', 'dashboard', 'absent'): 1,
         ('app/serve.py', 'Handler._preview_password', 'provider', 'publish', 'absent'): 1,
         # Форма `name` — лише ВИГЛЯД аргументу в коді: змінна `space` може бути `None` під час роботи, і `serve.comments_provider` свідомо
         # ставить `space = None` (~3055: шар вимкнено чи простір запиту не зафіксовано → неявний простір → роль `comments` дає `None`, не збій).

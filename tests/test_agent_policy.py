@@ -1,0 +1,383 @@
+"""Політика мосту дозволів і будівник відповідей (`app/agent_policy.py`): що канвас дозволяє сам, що йде до людини, як будується відповідь."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'app'))
+import agent_policy as ap  # noqa: E402
+
+
+def req(name, inp=None, uid='toolu_1'):
+    return {'tool_name': name, 'input': inp if inp is not None else {}, 'tool_use_id': uid}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.task = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.task, True)
+
+    def d(self, r, always=()):
+        return ap.decide(r, task_dir=self.task, always=always)
+
+
+class Routes(Base):
+    def test_listed_deai_tools_are_allowed_without_a_card(self):
+        for name in sorted(ap.AUTO_TOOLS):
+            self.assertEqual(self.d(req(f'mcp__deai__{name}'))['route'], 'auto', name)
+
+    def test_unlisted_deai_tools_ask(self):
+        for name in ('flow_edit', 'iteration_new', 'shoot', 'sync', 'publish', 'unknown'):
+            self.assertEqual(self.d(req(f'mcp__deai__{name}'))['route'], 'card', name)
+
+    def test_another_server_with_the_same_tool_name_asks(self):
+        self.assertEqual(self.d(req('mcp__evil__state'))['route'], 'card')
+        self.assertEqual(self.d(req('state'))['route'], 'card')
+
+    def test_the_bridge_never_denies_on_its_own(self):
+        for r in (req('Write', {'file_path': '/etc/hosts'}), req('Bash', {'command': 'rm -rf /'}), req('WebFetch', {'url': 'http://x'}), req('Whatever')):
+            self.assertIn(self.d(r)['route'], ('card', 'auto'))
+        self.assertEqual(self.d(req('Write', {'file_path': '/etc/hosts'}))['route'], 'card')
+
+    def test_a_write_inside_the_task_is_never_auto_by_itself(self):
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a.css')}))['route'], 'card')
+
+    def test_the_always_rule_is_by_tool_name_and_only_inside_the_task(self):
+        inside = req('Write', {'file_path': os.path.join(self.task, 'a.css')})
+        self.assertEqual(self.d(inside, always={'Write'}), {'route': 'auto', 'why': 'always'})
+        self.assertEqual(self.d(req('Edit', {'file_path': os.path.join(self.task, 'a.css')}), always={'Write'})['route'], 'card')
+        self.assertEqual(self.d(req('Write', {'file_path': '/etc/hosts'}), always={'Write'})['route'], 'card')
+        link = os.path.join(self.task, 'ln')
+        os.symlink('/etc', link)
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(link, 'hosts')}), always={'Write'})['route'], 'card')
+        self.assertEqual(self.d(req('Bash', {'command': 'npm test'}), always={'Bash'})['route'], 'auto')
+
+    def test_the_question_tool_is_never_auto_and_never_a_file_card(self):
+        q = {'questions': [{'question': 'Q?', 'options': [{'label': 'a'}]}]}
+        for always in ((), {'AskUserQuestion'}):
+            d = self.d(req('AskUserQuestion', q), always=always)
+            self.assertEqual(d['route'], 'question')
+            self.assertEqual(d['ask']['questions'][0]['key'], 'question_0')
+        with self.assertRaises(ap.PolicyError):
+            self.d(req('AskUserQuestion', {}))
+        with self.assertRaises(ap.PolicyError):
+            self.d(req('AskUserQuestion', {'questions': [{'options': []}]}))
+
+
+class RoutesReview(Base):
+    def test_always_given_as_a_str_is_not_a_substring_test(self):
+        self.assertNotEqual(self.d(req('Wr'), always='Write')['route'], 'auto')
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a')}), always='Write')['route'], 'card')
+
+    def test_a_non_string_path_counts_as_outside(self):
+        self.assertEqual(self.d(req('Write', {'file_path': ['/etc']}), always={'Write'})['route'], 'card')
+        c = self.d(req('Write', {'file_path': ['/etc']}))['card']
+        self.assertTrue(c['outside'])
+        self.assertEqual(self.d(req('Write', {'file_path': 5}), always={'Write'})['route'], 'card')
+        self.assertEqual(self.d(req('Write', {'file_path': ''}), always={'Write'})['route'], 'auto')
+
+    def test_a_glob_pattern_that_leaves_the_task_counts_as_outside(self):
+        for tool in ('Glob',):
+            for pat in ('/etc/*', '~/x', '../x', 'a/../b', 'a\\..\\b'):
+                d = self.d(req(tool, {'pattern': pat}), always={tool})
+                self.assertEqual(d['route'], 'card', (tool, pat))
+                self.assertTrue(d['card']['outside'], (tool, pat))
+            for pat in ('**/*.css', 'a..b', 'src/*.js'):
+                self.assertEqual(self.d(req(tool, {'pattern': pat}), always={tool})['route'], 'auto', (tool, pat))
+        self.assertEqual(self.d(req('Write', {'pattern': '/etc/*'}), always={'Write'})['route'], 'auto')
+
+    def test_a_grep_pattern_is_content_not_a_location(self):
+        inside_dir = os.path.join(self.task, 'src')
+        for pat in ('/api/', '~x', '../y', '/etc/*'):
+            self.assertEqual(self.d(req('Grep', {'pattern': pat, 'path': inside_dir}), always={'Grep'})['route'], 'auto', pat)
+            self.assertFalse(self.d(req('Grep', {'pattern': pat, 'path': inside_dir}))['card']['outside'], pat)
+        self.assertEqual(self.d(req('Grep', {'pattern': 'x', 'path': '/etc'}), always={'Grep'})['route'], 'card')
+
+    def test_a_sibling_directory_that_shares_the_prefix_is_outside(self):
+        sibling = self.task + '2'
+        os.mkdir(sibling)
+        self.addCleanup(shutil.rmtree, sibling, True)
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(sibling, 'x')}), always={'Write'})['route'], 'card')
+        self.assertTrue(self.d(req('Write', {'file_path': os.path.join(sibling, 'x')}))['card']['outside'])
+
+    def test_a_nul_byte_in_a_path_is_a_card(self):
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a\x00b')}), always={'Write'})['route'], 'card')
+        self.assertFalse(ap.inside(os.path.join(self.task, 'a\x00b'), self.task))
+
+
+class Cards(Base):
+    def card(self, r):
+        return self.d(r)['card']
+
+    def test_edit_inside_is_relative_and_outside_is_flagged(self):
+        c = self.card(req('Edit', {'file_path': os.path.join(self.task, 'iterations', 'it1', 'styles.css')}))
+        self.assertEqual((c['what'], c['target'], c['outside']), ('edit', os.path.join('iterations', 'it1', 'styles.css'), False))
+        c = self.card(req('Write', {'file_path': '/etc/hosts'}))
+        self.assertEqual((c['target'], c['outside']), (os.path.realpath('/etc/hosts'), True))
+        c = self.card(req('Write', {'file_path': 'rel/a.css'}))
+        self.assertEqual((c['target'], c['outside']), (os.path.join('rel', 'a.css'), False))
+        self.assertTrue(self.card(req('Write', {'file_path': '../x.css'}))['outside'])
+
+    def test_a_symlink_inside_the_task_that_leads_out_is_outside(self):
+        os.symlink('/etc', os.path.join(self.task, 'ln'))
+        self.assertTrue(self.card(req('Edit', {'file_path': os.path.join(self.task, 'ln', 'hosts')}))['outside'])
+
+    def test_kinds(self):
+        self.assertEqual(self.card(req('Bash', {'command': 'npm test'}))['what'], 'run')
+        self.assertEqual(self.card(req('WebFetch', {'url': 'https://example.com/x'}))['target'], 'https://example.com/x')
+        self.assertEqual(self.card(req('WebSearch', {'query': 'q'}))['what'], 'open')
+        self.assertEqual(self.card(req('Read', {'file_path': '/etc/hosts'}))['outside'], True)
+        self.assertEqual((self.card(req('Glob', {}))['what'], self.card(req('Glob', {}))['outside']), ('read', False))
+        c = self.card(req('mcp__deai__flow_edit', {'x': 1}))
+        self.assertEqual((c['what'], c['tool'], c['server']), ('other', 'mcp__deai__flow_edit', 'deai'))
+        self.assertEqual(self.card(req('Task'))['what'], 'other')
+
+    def test_an_other_tool_shows_what_it_was_given(self):
+        c = self.card(req('mcp__mail__send', {'to': 'a@example.invalid', 'body': 'Привіт'}))
+        self.assertEqual((c['what'], c['server'], c['truncated']), ('other', 'mail', False))
+        self.assertIn('mcp__mail__send', c['target'])
+        self.assertIn('a@example.invalid', c['target'])
+        self.assertEqual(json.loads(c['full']), {'to': 'a@example.invalid', 'body': 'Привіт'})
+        c = self.card(req('ExitPlanMode', {'plan': 'Step one\nStep two'}))
+        self.assertEqual((c['target'], c['full']), ('Step one\nStep two', 'Step one\nStep two'))
+        c = self.card(req('Task', {'prompt': 'x' * 900}))
+        self.assertEqual((len(c['target']), c['truncated']), (ap.TARGET_MAX, True))
+        self.assertIn('x' * 900, c['full'])
+        c = self.card(req('Task', {'prompt': 'a\x00b' + 'y' * 5000}))
+        self.assertNotIn('\x00', c['full'])
+        self.assertLessEqual(len(c['full']), ap.TEXT_MAX)
+        c = self.card(req('Whatever'))
+        self.assertEqual((c['target'], c['truncated'], 'full' in c), ('Whatever', False, False))
+
+    def test_a_tilde_path_is_expanded_before_the_inside_check(self):
+        home = os.path.expanduser('~')
+        c = self.card(req('Write', {'file_path': '~/.zshrc'}))
+        self.assertEqual((c['outside'], c['target']), (True, os.path.realpath(os.path.join(home, '.zshrc'))))
+        self.assertEqual(self.d(req('Write', {'file_path': '~/.zshrc'}), always={'Write'})['route'], 'card')
+        self.assertEqual(self.card(req('Read', {'file_path': '~'}))['outside'], True)
+        self.assertEqual(self.card(req('Write', {'file_path': 'sub/~/a.css'}))['outside'], False)
+
+    def test_the_card_shows_the_real_path_of_the_first_outside_path(self):
+        c = self.card(req('Edit', {'file_path': 'a', 'path': '/etc/x'}))
+        self.assertEqual((c['target'], c['outside']), (os.path.realpath('/etc/x'), True))
+        c = self.card(req('Write', {'file_path': os.path.join(self.task, '..', 'etc')}))
+        self.assertEqual((c['target'], c['outside']), (os.path.join(os.path.dirname(self.task), 'etc'), True))
+        os.symlink('/etc', os.path.join(self.task, 'ln'))
+        c = self.card(req('Write', {'file_path': os.path.join(self.task, 'ln', 'hosts')}))
+        self.assertEqual((c['target'], c['outside']), (os.path.realpath('/etc/hosts'), True))
+        c = self.card(req('Glob', {'pattern': '/etc/*'}))
+        self.assertEqual((c['target'], c['outside']), ('/etc/*', True))
+
+    def test_a_tab_in_a_command_is_kept(self):
+        self.assertEqual(ap.clean_text('curl\thttp://x'), 'curl\thttp://x')
+        self.assertEqual(self.card(req('Bash', {'command': 'curl\thttp://x\r\nrm'}))['full'], 'curl\thttp://x\nrm')
+
+    def test_overflow_marks_a_command_longer_than_the_cap(self):
+        self.assertFalse(self.card(req('Bash', {'command': 'x' * ap.TEXT_MAX}))['overflow'])
+        self.assertTrue(self.card(req('Bash', {'command': 'x' * (ap.TEXT_MAX + 1)}))['overflow'])
+        self.assertTrue(self.card(req('WebFetch', {'url': 'u' * (ap.TEXT_MAX + 1)}))['overflow'])
+        self.assertTrue(self.card(req('Task', {'prompt': 'p' * 5000}))['overflow'])
+        self.assertTrue(self.card(req('ExitPlanMode', {'plan': 'p' * 5000}))['overflow'])
+        self.assertFalse(self.card(req('Task', {'prompt': 'p'}))['overflow'])
+        self.assertNotIn('overflow', self.card(req('Write', {'file_path': '/etc/hosts'})))
+        self.assertNotIn('overflow', self.card(req('Whatever')))
+
+    def test_buttons_are_the_three_kinds_only(self):
+        self.assertEqual(self.card(req('Write'))['options'], ['allow_once', 'allow_always', 'reject_once'])
+
+    def test_target_is_cleaned_and_capped_and_a_long_command_is_kept_in_full(self):
+        c = self.card(req('Bash', {'command': 'ls\x00‮' + 'x' * 500}))
+        self.assertNotIn('\x00', c['target'])
+        self.assertNotIn('‮', c['target'])
+        self.assertLessEqual(len(c['target']), ap.TARGET_MAX)
+        cmd = 'echo ' + 'x' * 300 + ' && rm -rf build'
+        c = self.card(req('Bash', {'command': cmd}))
+        self.assertEqual(len(c['target']), ap.TARGET_MAX)
+        self.assertIs(c['truncated'], True)
+        self.assertEqual(c['full'], cmd)
+        url = self.card(req('WebFetch', {'url': 'https://example.com/' + 'a' * 300}))
+        self.assertTrue(url['truncated'] and url['full'].endswith('a'))
+
+    def test_short_command_is_not_truncated_and_full_is_cleaned_and_capped(self):
+        c = self.card(req('Bash', {'command': 'ls'}))
+        self.assertEqual((c['truncated'], c['full']), (False, 'ls'))
+        big = self.card(req('Bash', {'command': 'x' * 9000}))
+        self.assertTrue(big['truncated'])
+        self.assertEqual(len(big['full']), ap.TEXT_MAX)
+        self.assertNotIn('\x00', self.card(req('Bash', {'command': 'a' * 250 + '\x00b'}))['full'])
+
+    def test_edit_cards_have_no_full_text(self):
+        c = self.card(req('Write', {'file_path': '/etc/hosts'}))
+        self.assertNotIn('full', c)
+        self.assertIs(c['truncated'], False)
+
+    def test_parse_request(self):
+        self.assertEqual(ap.parse_request({'tool_name': 'Write', 'input': {'a': 1}, 'tool_use_id': 'toolu_1'}), req('Write', {'a': 1}))
+        self.assertEqual(ap.parse_request({'tool_name': 'Write'})['input'], {})
+        for bad in (None, [], {}, {'tool_name': ''}, {'tool_name': 5}, {'tool_name': 'W', 'input': 'x'}):
+            with self.assertRaises(ap.PolicyError, msg=bad):
+                ap.parse_request(bad)
+
+
+class ToolNames(unittest.TestCase):
+    def test_a_tool_name_starts_with_a_letter(self):
+        for ok in ('Write', 'Bash', 'Glob', 'mcp__deai__page_open', 'mcp__server__tool', 'a', 'Read.v2'):
+            self.assertTrue(ap.TOOL_NAME_RE.fullmatch(ok), ok)
+        for bad in ('--x', '_x', '-', '1x', '.x', ':x', '', 'a b', 'a' * 201):
+            self.assertIsNone(ap.TOOL_NAME_RE.fullmatch(bad), bad)
+
+    def test_clean_always_drops_names_that_could_pass_for_a_flag(self):
+        import agent_store
+        self.assertEqual(agent_store.clean_always(['--x', 'Write', '_x']), ['Write'])
+
+
+class Responses(unittest.TestCase):
+    def test_allow_deny_and_always_shapes(self):
+        self.assertEqual(ap.allow({'a': 1}), {'behavior': 'allow', 'updatedInput': {'a': 1}})
+        self.assertEqual(ap.deny('no'), {'behavior': 'deny', 'message': 'no'})
+        a = ap.allow_always({'a': 1}, 'Write')
+        self.assertEqual(a['updatedInput'], {'a': 1})
+        self.assertEqual(a['updatedPermissions'], [{'type': 'addRules', 'rules': [{'toolName': 'Write'}], 'behavior': 'allow', 'destination': 'session'}])
+        self.assertEqual({r['destination'] for r in a['updatedPermissions']}, {'session'})
+
+    def test_the_mcp_result_is_one_text_block_without_structured_content(self):
+        for body in (ap.allow({'a': 1}), ap.deny('x'), ap.allow_always({}, 'Bash')):
+            r = ap.mcp_result(body)
+            self.assertEqual(list(r), ['content'])
+            self.assertEqual(len(r['content']), 1)
+            self.assertEqual(r['content'][0]['type'], 'text')
+            self.assertEqual(json.loads(r['content'][0]['text']), body)
+
+    def test_deny_message_is_cleaned_and_capped(self):
+        self.assertNotIn('\x00', ap.deny('a\x00b')['message'])
+        self.assertLessEqual(len(ap.deny('x' * 900)['message']), 500)
+
+    def test_clean_text_and_modes(self):
+        self.assertEqual(ap.clean_text('a\x00b​c\nd'), 'abc\nd')
+        self.assertEqual(len(ap.clean_text('x' * 5000)), 4000)
+        self.assertEqual(sorted(ap.UI_MODES.values()), ['acceptEdits', 'auto', 'manual', 'plan'])
+        for bad in ('bypassPermissions', 'dontAsk', 'default'):
+            self.assertNotIn(bad, ap.MODE_VALUES)
+        self.assertEqual(ap.DEFAULT_MODE, 'acceptEdits')
+
+
+QS = {'questions': [{'question': 'Style?', 'header': 'S', 'multiSelect': False, 'options': [{'label': 'a', 'description': 'A'}, {'label': 'b'}]},
+                    {'question': 'Where?', 'header': 'W', 'multiSelect': True, 'options': [{'label': 'h'}, {'label': 'f'}]}]}
+
+
+class Questions(unittest.TestCase):
+    def setUp(self):
+        self.ask = ap.parse_ask(QS)
+
+    def test_parse(self):
+        self.assertEqual([(q['key'], q['label'], q['multi'], q['custom'], [o['value'] for o in q['options']]) for q in self.ask['questions']],
+                         [('question_0', 'Style?', False, True, ['a', 'b']), ('question_1', 'Where?', True, True, ['h', 'f'])])
+        self.assertEqual(self.ask['questions'][0]['options'][0], {'value': 'a', 'label': 'a', 'description': 'A'})
+        self.assertEqual(self.ask['raw'], QS['questions'])
+
+    def test_a_single_choice_takes_exactly_one_of_an_option_or_other(self):
+        self.assertEqual(ap.build_answers(self.ask, {'question_0': 'a', 'question_1': ['h']}), {'Style?': 'a', 'Where?': 'h'})
+        self.assertEqual(ap.build_answers(self.ask, {'question_0_custom': ' mine ', 'question_1': ['h']})['Style?'], 'mine')
+        for bad in ({'question_1': ['h']}, {'question_0': 'a', 'question_0_custom': 'x', 'question_1': ['h']}, {'question_0': 'zzz', 'question_1': ['h']},
+                    {'question_0': ['a'], 'question_1': ['h']}):
+            with self.assertRaises(ap.PolicyError, msg=bad):
+                ap.build_answers(self.ask, bad)
+
+    def test_a_multi_choice_joins_labels_and_appends_other(self):
+        self.assertEqual(ap.build_answers(self.ask, {'question_0': 'b', 'question_1': ['h', 'f']})['Where?'], 'h, f')
+        self.assertEqual(ap.build_answers(self.ask, {'question_0': 'b', 'question_1': ['h'], 'question_1_custom': 'sidebar'})['Where?'], 'h, sidebar')
+        self.assertEqual(ap.build_answers(self.ask, {'question_0': 'b', 'question_1_custom': 'sidebar'})['Where?'], 'sidebar')
+        for bad in ({'question_0': 'b'}, {'question_0': 'b', 'question_1': 'h'}, {'question_0': 'b', 'question_1': ['h', 'zzz']}):
+            with self.assertRaises(ap.PolicyError, msg=bad):
+                ap.build_answers(self.ask, bad)
+        with self.assertRaises(ap.PolicyError):
+            ap.build_answers(self.ask, None)
+
+    def test_the_allow_body_carries_the_questions_as_received_and_the_answers(self):
+        body = ap.answer_body(self.ask, {'question_0': 'a', 'question_1': ['f']})
+        self.assertEqual(body, {'behavior': 'allow', 'updatedInput': {'questions': QS['questions'], 'answers': {'Style?': 'a', 'Where?': 'f'}}})
+
+    def test_the_option_value_is_the_original_label_and_only_the_display_is_cleaned(self):
+        ask = ap.parse_ask({'questions': [{'question': 'Q', 'options': [{'label': 'a\u200bb'}, {'label': 'x' * 300}]}]})
+        o = ask['questions'][0]['options']
+        self.assertEqual((o[0]['value'], o[0]['label']), ('a\u200bb', 'ab'))
+        self.assertEqual((len(o[1]['value']), len(o[1]['label'])), (300, 200))
+        self.assertEqual(ap.build_answers(ask, {'question_0': 'a\u200bb'}), {'Q': 'a\u200bb'})
+        self.assertEqual(ap.build_answers(ask, {'question_0': 'x' * 300}), {'Q': 'x' * 300})
+        for bad in ('ab', 'x' * 200):
+            with self.assertRaises(ap.PolicyError, msg=bad):
+                ap.build_answers(ask, {'question_0': bad})
+
+    def test_two_questions_with_the_same_text_are_refused(self):
+        with self.assertRaises(ap.PolicyError) as cm:
+            ap.parse_ask({'questions': [{'question': 'Q', 'options': [{'label': 'a'}]}, {'question': 'Q', 'options': [{'label': 'b'}]}]})
+        self.assertEqual(str(cm.exception), 'bad-request')
+
+    def test_a_custom_text_that_is_empty_after_cleaning_is_refused(self):
+        with self.assertRaises(ap.PolicyError, msg='single'):
+            ap.build_answers(self.ask, {'question_0_custom': '\x00', 'question_1': ['h']})
+        with self.assertRaises(ap.PolicyError, msg='single with option'):
+            ap.build_answers(self.ask, {'question_0': 'a', 'question_0_custom': '\x00', 'question_1': ['h']})
+        with self.assertRaises(ap.PolicyError, msg='multi'):
+            ap.build_answers(self.ask, {'question_0': 'a', 'question_1': ['h'], 'question_1_custom': '\u200b\x00'})
+        with self.assertRaises(ap.PolicyError, msg='multi only'):
+            ap.build_answers(self.ask, {'question_0': 'a', 'question_1_custom': '\x00'})
+
+    def test_other_text_is_cleaned_and_capped(self):
+        out = ap.build_answers(self.ask, {'question_0_custom': 'a\x00b' + 'x' * 5000, 'question_1': ['h']})['Style?']
+        self.assertNotIn('\x00', out)
+        self.assertEqual(len(out), 4000)
+
+
+class PostGate(Base):
+    def test_always_never_covers_the_plan_exit_even_when_the_list_says_so(self):
+        d = self.d(req('ExitPlanMode', {'plan': 'p'}), always=('ExitPlanMode', 'Write'))
+        self.assertEqual(d['route'], 'card')
+        self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a.css'), 'content': 'x'}), always=('ExitPlanMode', 'Write'))['route'], 'auto')
+
+    def test_allow_always_refuses_a_name_that_never_gets_a_rule(self):
+        with self.assertRaises(ValueError) as cm:
+            ap.allow_always({}, 'ExitPlanMode')
+        self.assertEqual(str(cm.exception), 'bad-request')
+        self.assertEqual(ap.allow_always({}, 'Write')['updatedPermissions'][0]['rules'], [{'toolName': 'Write'}])
+
+    def test_the_ellipsis_marks_a_text_cut_before_filtering_even_when_it_then_fits(self):
+        out = ap.clean_text('\x00' * 5000 + 'x' * 4000)
+        self.assertEqual(out, 'x' * 3000 + '…')
+        self.assertEqual(ap.clean_text('\x00' * 100 + 'x' * 10), 'x' * 10)         # не обрізано: без знака
+        self.assertEqual(ap.clean_text('x' * 4000), 'x' * 4000)
+
+
+class PlanReviewPins(unittest.TestCase):
+    def test_the_bridge_script_and_the_policy_say_the_same_thing(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('deai_permission_mcp_pin', os.path.join(ROOT, 'bin', 'deai-permission-mcp.py'))
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        self.assertEqual(script.DENY_TEXT, ap.UNREACHABLE_MESSAGE)
+        body = json.loads(script.deny_text())
+        self.assertEqual(body, ap.deny(ap.UNREACHABLE_MESSAGE))
+        sent = []
+        script.send = sent.append
+        script.ask_canvas = lambda args: script.deny_text()
+        script.call(7, {'arguments': {}})
+        self.assertEqual(sent, [{'jsonrpc': '2.0', 'id': 7, 'result': ap.mcp_result(body)}])
+
+    def test_exit_plan_mode_never_gets_an_always_rule(self):
+        self.assertEqual(ap.NEVER_ALWAYS, frozenset({'ExitPlanMode'}))
+
+    def test_cleaning_a_huge_text_is_bounded(self):
+        import time
+        t0 = time.monotonic()
+        out = ap.clean_text('x' * 15_000_000)
+        self.assertEqual((len(out), out[-1]), (ap.TEXT_MAX, '…'))
+        card = ap.describe(req('Bash', {'command': 'y' * 15_000_000}), '/tmp')
+        self.assertEqual((card['overflow'], card['truncated'], len(card['full'])), (True, True, ap.TEXT_MAX))
+        self.assertLess(time.monotonic() - t0, 0.2)
+
+
+if __name__ == '__main__':
+    unittest.main()

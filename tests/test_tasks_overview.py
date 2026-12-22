@@ -1218,6 +1218,12 @@ class TasksListMissingTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # ⛔ Шар просторів вимкнено лише коли є `DC_TASKS_FILE` і НЕМАЄ `DEAI_HOME`. Зовнішній `DEAI_HOME` вмикає шар, і `/api/tasks` створив би
+        # у ньому `spaces.json` (а якби він вказував на справжній дім — у справжньому реєстрі). Тому тест сам володіє `DEAI_HOME`: прибирає його, оточення повертає клас.
+        env = mock.patch.dict(os.environ)
+        env.start()
+        cls.addClassCleanup(env.stop)
+        os.environ.pop('DEAI_HOME', None)
         cls.root = tempfile.mkdtemp(prefix='dc-tl-')
         here = make_task(cls.root, 'here')
         ghost = {'dir': os.path.join(cls.root, 'нема-такої-теки'), 'title': 'Привид'}

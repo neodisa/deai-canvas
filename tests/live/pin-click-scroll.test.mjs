@@ -11,6 +11,7 @@ import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 const PAGE = () => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:40px">
 <main><h1 id="t">Заголовок</h1><p id="p">Абзац для коментаря</p></main></body></html>`;
@@ -36,10 +37,10 @@ test("клік по піну влучає, хоча макет шле scroll к�
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   t.after(() => page.close());
   await page.goto(`${url}/app/`);
-  await page.waitForSelector('#hud [data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   const frame = await (await page.$("#frame")).contentFrame();
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
-  await page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel .ag-top");   // Т-В20b: рядкова панель; пін локальний — картка pin:k1 живе в «Агенті» (DВ9)
   await until(() => frame.evaluate(() => !!document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".pin")));
   await frame.evaluate(() => { setInterval(() => window.dispatchEvent(new Event("scroll")), 30); });

@@ -14,6 +14,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { bootTeam, frameOf, openShell, fpOf, seedTeam, seenKey, until, sleep } from "./_team-env.mjs";
 import { pickTemplate } from "./_vp.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const PORT_BASE = 49000;
 let browser;
@@ -27,7 +28,7 @@ const toastText = (page) => page.evaluate(() => { const el = document.getElement
 /** Цільовий елемент у вікні рамки видно (після плавного скролу). */
 const inView = async (page, sel) => (await frameOf(page)).evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, sel);
 const openRows = async (page) => {
-  await page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");
 };
 /** Відкрита оболонка з базою маркера «бачив»: піни, що з'являться після, — «нові». */
@@ -77,7 +78,7 @@ test("3: ціль без розбору — мовчки; ітерації чи 
   const before = await src(page);
   const hide = async () => {   // «Показати» відкриває «Коментарі», а при відкритій панелі нові коментарі плашки не дають — закриваємо
     await page.evaluate(() => document.getElementById("cv-toast")?.classList.remove("show"));
-    if (await page.evaluate(() => !document.getElementById("cmt-panel").hidden)) await page.click('#hud [data-act="comments"]');
+    if (await page.evaluate(() => !document.getElementById("cmt-panel").hidden)) await toggleTeamComments(page);
   };
   const fp = await fpOf(env, "holovna", "h1");
   for (const [spec, text] of [[{ id: "g1", pageId: "zzz", it: "99" }, "Зниклий"], [{ id: "g3", pageId: "zzz", it: "2" }, "Нема сторінки"]]) {

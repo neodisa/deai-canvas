@@ -29,10 +29,10 @@ const act = (key) => {
   return src.slice(i, src.indexOf("\n  /*", i));
 };
 
-test("0.42: toggleAim і aimOff є; C/G/пігулка/⌘K — `BAR_ACTIONS.askagent` → toggleAim()", () => {
-  assert.match(src, /^function toggleAim\(aud\) \{/m);
+test("0.42: toggleAim і aimOff є; C/G/⌘K — `BAR_ACTIONS.askagent` → toggleAim()", () => {
+  assert.match(src, /^function toggleAim\(aud, \{ fromReady = false \} = \{\}\) \{/m);
   assert.match(src, /^function aimOff\(\) \{/m);
-  assert.match(act("askagent"), /askagent: \(v\) => \{ toggleAim\(v === 'local' \? 'local' : undefined\); \},/, "пігулка шле data-val=local, решта — без адресата");
+  assert.match(act("askagent"), /askagent: \(v\) => \{ toggleAim\(v === 'local' \? 'local' : undefined\); \},/, "`data-val=local` лишився для сумісності, решта — без адресата");
   assert.match(act("cmtadd"), /cmtadd: \(\) => \{ toggleAim\('project'\); \},/, "«+» у панелі — приціл команди");
   const t = fn("toggleAim");
   assert.match(t, /L\.setCommentMode\(on, on \? want : undefined\)/);
@@ -62,7 +62,7 @@ test("0.42: подія `mode` — лише cmtAim/cmtTool/paintIsland: пане�
 });
 
 test("0.42: Esc в оболонці — спершу приціл (панель лишається), потім панель «Коментарі»", () => {
-  const aim = src.indexOf("if (cmtFree && cmtAim && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }");
+  const aim = src.indexOf("if (cmtFree && (cmtAim || aimReqShown()) && ev.key === 'Escape') { ev.preventDefault(); aimOff(); return; }");
   const panel = src.indexOf("if (cmtFree && cmtOpen && ev.key === 'Escape') { setCommentsOpen(false); return; }");
   assert.ok(aim > 0 && panel > 0, "обидва рядки Esc є");
   assert.ok(aim < panel, "приціл — раніше за панель");
@@ -81,16 +81,18 @@ test("0.42: приціл знімається на екрані «Задачі»
   assert.match(fn("cmtViewSwitch"), /cmtAim = false; cmtAimAud = null; cmtTool = null;/, "перемикання виду — теж");
 });
 
-test("0.42: острівець: пігулка — приціл (aim), лічильник — панель «Агент» (panel); режими — за cmtAim; «+» нема", () => {
+test("B2a: острівець: пігулка — агент (open), приціл лише C, G, ⌘K; режими — за cmtAim; «+» нема", () => {
   const pa = fn("paintIslandAgent");
-  assert.match(pa, /aim: cmtAim, panel: agentOpen,/);
+  assert.match(pa, /open: agentOpen \|\| islandCmpOpen \|\| agmPress\.waiting\(\), place: agentPlaceNow\(\),/);
+  assert.doesNotMatch(pa, /aim: (?:cmtAim|aimShown)|panel: agentOpen/, "пігулка більше не знає про приціл");
   assert.doesNotMatch(pa, /addPressed|gArmed/);
-  assert.match(fn("paintIsland"), /aim: cmtAim,/);
-  assert.match(fn("paintComments"), /cmtTool = cmtAim && !homeOpen \? readTool\(cmtLayer\(\)\) : null;/);
+  assert.match(fn("paintIsland"), /aim: aimShown\(\)\.aim,/);
+  assert.match(fn("paintComments"), /cmtTool = cmtToolWanted\(\) \? readTool\(cmtLayer\(\)\) : null;/);
+  assert.match(fn("paintIsland"), /cmtTool = cmtToolWanted\(\) \? readTool\(cmtLayer\(\)\) : null;/, "острівець сам читає інструмент перед малюванням: ні панель, ні подія `mode` його не випереджають");
 });
 
 test("0.42: Flow-клавіші не блокує відкрита панель «Коментарі» — лише приціл", () => {
-  assert.match(fn("flowKeysEnabled"), /&& !cmtAim && !ev\.repeat/);
+  assert.match(fn("flowKeysEnabled"), /&& !aimShown\(\)\.aim && !ev\.repeat/);
   assert.doesNotMatch(fn("flowKeysEnabled"), /cmtOpen|gArmed/);
 });
 
@@ -139,4 +141,41 @@ test("0.42: HOST_ARG рамки — live, enterSends, gesture через window.
 test("0.42: «Агент» і «Коментарі» — підписи в обох мовах; кнопка острівця «Коментарі» має title cmtTitle", () => {
   for (const lang of ["uk", "en"]) for (const k of ["agPanel", "cmtTitle", "cmtFormPh", "ptComment", "cmtFormSend"]) assert.equal(typeof DICT[lang][k], "string", `${lang}.${k}`);
   assert.equal(DICT.uk.cmtTitle, "Коментарі");
+});
+
+/** Приціл живе в шарі документа рамки: коли документ іде, оболонка не сміє показувати його ввімкненим над новою сторінкою. */
+function frameAim({ surface = "frame", aim = true, taken = false } = {}) {
+  const calls = [];
+  const layer = { commentMode: aim, setCommentMode(on) { this.commentMode = on; calls.push(`layer:${on}`); } };
+  const made = new Function("layer", "calls", "cmtSurface", "aim", "taken", `
+    let cmtAim = aim, cmtAimAud = aim ? "local" : null, cmtTool = aim ? {} : null, aimReq = taken ? { taken: true } : { taken: false };
+    let frameCmtReady = true, cmtSnap = {}, cmtTeamDown = {};
+    const frame = { contentWindow: { CommentLayer: layer } };
+    const aimReqSet = (v) => { calls.push("req:" + v); aimReq = v; };
+    const paintCmtAdd = () => calls.push("add"), paintIsland = () => calls.push("island"), paintComments = () => calls.push("panel");
+    function frameAimOff() ${fn("frameAimOff")}
+    function dropFrameCmt({ sel = false } = {}) ${/\) \{\n {2}frameAimOff\(\);[\s\S]*?\n\}\n/.exec(src.slice(src.indexOf("function dropFrameCmt(")))[0].slice(2)}
+    function frameCmtGone() ${fn("frameCmtGone")}
+    return { gone: frameCmtGone, drop: dropFrameCmt, read: () => ({ cmtAim, cmtAimAud, cmtTool, frameCmtReady, aimReq }) };`)(layer, calls, () => surface, aim, taken);
+  return { ...made, calls, layer };
+}
+
+test("рамка пішла з прицілом: шар старого документа й оболонка вимикають його одразу, залишок узятого запиту гаситься, запит у черзі — ні", () => {
+  let h = frameAim();
+  h.gone();
+  assert.deepEqual([h.read().cmtAim, h.read().cmtAimAud, h.read().cmtTool, h.read().frameCmtReady, h.layer.commentMode], [false, null, null, false, false]);
+  assert.ok(h.calls.includes("island") && h.calls.includes("add"), "кнопки перемальовано");
+  assert.ok(!h.calls.some((c) => c.startsWith("req:")), "запит, що чекає шар, лишається");
+  h = frameAim({ taken: true });
+  h.gone();
+  assert.equal(h.read().aimReq, null);
+  h = frameAim({ surface: "flow" });
+  h.gone();
+  assert.deepEqual([h.read().cmtAim, h.read().frameCmtReady, h.calls], [true, true, []], "приціл «Флоу» — не рамки");
+  h.drop();   // чужий документ у схованій рамці, поки на екрані «Флоу»
+  assert.deepEqual([h.read().cmtAim, h.layer.commentMode], [true, true], "`dropFrameCmt` з іншого виду приціл не чіпає");
+});
+
+test("`pagehide` вішається на документ, що прислав `ready`: переходи повз `render()` теж гасять приціл", () => {
+  assert.match(fn("onCommentsEvent"), /if \(src === 'frame'\) \{ frameCmtReady = true; try \{ frame\.contentWindow\.addEventListener\('pagehide', frameCmtGone\);/);
 });

@@ -6,7 +6,9 @@
  */
 import { SPRITE } from "./icons.js";
 import { buttonHTML, splitButtonHTML, BUTTON_KINDS } from "./ds-button.js";
-import { badgeHTML, kbdHTML, chipHTML, TONES } from "./ds-tag.js";
+import { badgeHTML, kbdHTML, chipHTML, itemChipHTML, TONES } from "./ds-tag.js";
+import { promptHTML } from "./ds-prompt.js";
+import { composerShellHTML, composerNoteHTML } from "./ds-composer.js";
 import { fieldHTML } from "./ds-field.js";
 import { segmentHTML, attachSegment } from "./ds-segment.js";
 import { menuHTML, attachMenu } from "./ds-menu.js";
@@ -72,6 +74,14 @@ function tagCases() {
   out.push({ component: "kbd", variant: "combo", state: "rest", html: kbdHTML("⌘K") });
   const chip = chipHTML({ label: "Budgets", icon: "page" });
   for (const state of ["rest", "hover", "focus"]) out.push({ component: "chip", variant: "page", state, html: at(chip, state) });
+  /* чип-елемент: із «×» (вміст композера) і лише для читання (очікувані піни «Зовні»); стани «×» — примус на самій кнопці */
+  const item = itemChipHTML({ label: "Header", icon: "element", removeLabel: "Remove: Header" });
+  out.push({ component: "chip", variant: "item", state: "rest", html: item });
+  for (const state of ["hover", "focus"]) out.push({ component: "chip", variant: "item-x", state, html: item.replace('class="ds-chip__x"', `class="ds-chip__x" data-ds-force="${state}"`) });
+  out.push({ component: "chip", variant: "item", state: "pin", html: itemChipHTML({ label: "Make the header sticky", pin: 3, removeLabel: "Remove: Make the header sticky" }) });
+  out.push({ component: "chip", variant: "item", state: "long", html: itemChipHTML({ label: "A very long element name that does not fit", icon: "element", removeLabel: "Remove: A very long element name that does not fit" }) });
+  out.push({ component: "chip", variant: "item", state: "read-only", html: itemChipHTML({ label: "Make the header sticky", pin: 3 }) });
+  out.push({ component: "chip", variant: "item", state: "agent-pin", html: itemChipHTML({ label: "Make the header sticky", pin: 3, agent: true, removeLabel: "Remove: Make the header sticky" }) });
   return out;
 }
 
@@ -109,6 +119,15 @@ const MENU_ITEMS = [
   { label: "Publish", icon: "up", disabled: true, why: "Nothing changed since last publish" },
   { label: "Delete", icon: "trash", danger: true, attrs: 'data-value="delete"' },
 ];
+/** Режими коментування островка: вибір одного (`radio`) і «Заморозити» (`check`); меню відкривається над островком (`side`). */
+const MODE_ITEMS = [
+  { type: "radio", label: "Element", checked: true, attrs: 'data-value="element"', group: "mode" },
+  { type: "radio", label: "Text", attrs: 'data-value="text"', group: "mode" },
+  { type: "radio", label: "Several", attrs: 'data-value="multi"', group: "mode" },
+  { type: "radio", label: "Area", attrs: 'data-value="area"', group: "mode" },
+  { type: "sep" },
+  { type: "check", label: "Freeze the page", attrs: 'data-value="freeze"' },
+];
 const PAL_GROUPS = [
   { label: "Go to", items: [
     { id: "flow", label: "Flow", icon: "flow", kbd: "⌥1" },
@@ -141,6 +160,8 @@ function overlayCases() {
     { component: "menu", variant: "items", state: "rest", html: menu(1) },
     { component: "menu", variant: "items", state: "hover", html: menu(2).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="hover"') },
     { component: "menu", variant: "items", state: "focus", html: menu(3).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
+    { component: "menu", variant: "radio", state: "rest", html: inline(menuHTML({ id: "g-case-menu-radio", label: "Comment mode", items: MODE_ITEMS, side: "above" })) },
+    { component: "menu", variant: "radio", state: "focus", html: inline(menuHTML({ id: "g-case-menu-radio-focus", label: "Comment mode", items: MODE_ITEMS, side: "above" })).replace('tabindex="-1"', 'tabindex="-1" data-ds-force="focus"') },
     { component: "tooltip", variant: "plain", state: "rest", html: tipHTML({ text: "Inspect" }) },
     { component: "tooltip", variant: "kbd", state: "rest", html: tipHTML({ text: "Search", kbd: "⌘K" }) },
     { component: "toast", variant: "plain", state: "rest", html: toastHTML({ text: "Page published", closeLabel: "Dismiss" }) },
@@ -231,6 +252,15 @@ const islandTools = () => buttonHTML({ label: "Comments", icon: "comment", iconO
 /** Агент острівця вітрини; `key` — власний годинник марки кожного екземпляра. */
 const islandAgent = (state, key, more = {}) => ({ state, words: ISLAND_WORDS, name: "Agent", live: ISLAND_LIVE[state], key,
   add: { label: "Ask the agent", kbd: "G" }, ...more });
+/** Примус стану на торці капсули (`force` ставить його лише на корінь). */
+const sendAt = (html, state) => (state === "rest" ? html : html.replace('data-island="send"', `data-island="send" data-ds-force="${state}"`));
+const SHIMMER = { shimmer: true };
+/** Примус стану на пігулці (у ній торець-число «Зовні»). */
+const pillAt = (html, state) => (state === "rest" ? html : html.replace('data-island="agent"', `data-island="agent" data-ds-force="${state}"`));
+const TALLY = { text: 2, cap: true, label: "2 comments waiting" };
+const SEND = { text: "3", label: "Send the batch: 3 edits", tip: "Send · 3" };
+const SEND_BUSY = { text: "2", label: "Queue the batch: 2 edits", tip: "Next batch · 2 — goes after the current one", pressed: false };
+const SEND_QUEUED = { text: "2", label: "Queued: 2 edits. Press to cancel", tip: "Queued · 2", icon: "clock", pressed: true };
 const ISLAND_CHIPS = { chips: [{ label: "Home" }, { label: "Budgets" }], chipsLabel: "Changed 2 pages" };
 
 function islandCases() {
@@ -240,11 +270,24 @@ function islandCases() {
     ...["idle", "reading", "checking", "off"].map((state) => ({ component: "island", variant: "agent", state, html: isl(state, state) })),
     { component: "island", variant: "signals", state: "working", html: isl("working", "working", { count: { text: 3 } }) },
     { component: "island", variant: "signals", state: "waiting", html: isl("waiting", "waiting", { count: { text: 2, tone: "warn" }, alert: "1 canvas check pending" }) },
+    { component: "island", variant: "wait", state: "waiting", html: isl("wait", "waiting", { wait: true }) },
     { component: "island", variant: "signals", state: "stopped", html: isl("stopped", "stopped") },
     { component: "island", variant: "pressed", state: "open", html: isl("open", "idle", { pressed: true, add: { label: "Ask the agent", kbd: "G", pressed: true } }) },
     { component: "island", variant: "done", state: "chips", html: isl("done", "done", {}, ISLAND_CHIPS) },
-    /* Deai 0.42: лічильник окремою кнопкою поруч із пігулкою (панель «Агент»), без «+» */
-    { component: "island", variant: "counter", state: "open", html: isl("counter", "idle", { add: undefined, pressed: true, count: { text: 3, tone: "warn" }, counter: { label: "Agent panel", pressed: true } }) },
+    /* Торець капсули (рішення 07.12): число несе сам торець; «у черзі» — порожній, `aria-pressed` */
+    ...["rest", "hover", "focus"].map((state) => ({ component: "island", variant: "send", state, html: sendAt(isl(`send-${state}`, "idle", { add: undefined, send: SEND }), state) })),
+    { component: "island", variant: "send", state: "default", html: isl("send-default", "idle", { add: undefined, send: { ...SEND, kind: "default" } }) },
+    { component: "island", variant: "send", state: "default-focus", html: sendAt(isl("send-default-focus", "idle", { add: undefined, send: { ...SEND, kind: "default" } }), "focus") },
+    { component: "island", variant: "send", state: "busy", html: isl("send-busy", "working", { add: undefined, send: SEND_BUSY }) },
+    ...["queued", "queued-hover", "queued-focus"].map((state) => ({ component: "island", variant: "send", state,
+      html: sendAt(isl(`send-${state}`, "working", { add: undefined, send: SEND_QUEUED }), state.split("-")[1] ?? "rest") })),
+    /* верхня секція: острівець у повному розмірі, ряд по центру (композер — вміст викликача) */
+    { component: "island", variant: "top", state: "rest", html: isl("top", "idle", { add: undefined }, { topHTML: fieldHTML({ label: "Message", placeholder: "Ask the agent…" }) }) },
+    /* слова «у роботі» — з трикрапкою під одним переливом (`shimmer`); резерв ширини несе їх теж */
+    ...["reading", "working", "editing"].map((state) => ({ component: "island", variant: "shimmer", state, html: isl(`shimmer-${state}`, state, SHIMMER) })),
+    { component: "island", variant: "shimmer", state: "waiting", html: isl("shimmer-waiting", "waiting", SHIMMER) },
+    /* «Зовні»: число — нейтральний торець самої пігулки, не кнопка; вся капсула — одна кнопка */
+    ...["rest", "hover", "focus"].map((state) => ({ component: "island", variant: "tally", state, html: pillAt(isl(`tally-${state}`, "working", { add: undefined, count: TALLY }), state) })),
   ];
 }
 
@@ -269,7 +312,16 @@ function bubbleCases() {
     { component: "bubble", variant: "agent-wide", state: "ink", html: bubbleHTML({ n: 12, tone: "ink", agent: true }) },
     { component: "bubble", variant: "agent-logo", state: "ink", html: bubbleHTML({ tone: "ink", agent: true }) },
     { component: "bubble", variant: "wide", state: "paper", html: bubbleHTML({ n: 12 }) },
+    /* рядок агента в панелі: у роботі — чорнило із зеленою крапкою; зроблено — приглушена з галочкою замість номера */
+    { component: "bubble", variant: "live", state: "ink", html: bubbleHTML({ n: 2, tone: "ink", live: true }) },
+    { component: "bubble", variant: "check", state: "done", html: bubbleHTML({ n: 2, tone: "done", check: true }) },
   ];
+}
+
+/** Блок промпта «Зовні»: текст від викликача, назви кнопки — до й після копіювання. */
+const PROMPT = { text: "Take the open comments from Deai Canvas and work through them.", copyLabel: "Copy", copiedLabel: "Copied" };
+function promptCases() {
+  return [{ component: "prompt", variant: "block", state: "rest", html: promptHTML(PROMPT) }];
 }
 
 const CMT = { id: "g1", n: 3, author: "Anna", time: "12:04", text: "Make the header sticky on scroll." };
@@ -306,8 +358,27 @@ function replyCases() {
   ];
 }
 
+/** Композер (дошка B, екран 2): порожній, з пачкою, з рядком-приміткою, поки агент працює («Стоп» поруч із кнопкою відправки), з кнопками місця. */
+function composerCases() {
+  const field = (id, value = "") => replyFieldHTML({ id, value, placeholder: "Write to the agent", sendLabel: "Send", cancelLabel: "Stop", open: true });
+  const chips = ["Add the cost", "Leftover", "Food"].map((label, i) => itemChipHTML({ label, pin: i + 1, agent: true, removeLabel: `Remove from the batch: ${label}` })).join("");
+  const mode = buttonHTML({ label: "Edits", icon: "pencil", kind: "ghost", size: "sm" }), model = buttonHTML({ label: "Sonnet 5.5", kind: "ghost", size: "sm" });
+  const stop = buttonHTML({ label: "Stop", icon: "stop", iconOnly: true, kind: "line", size: "sm" });
+  const send = (n) => (n ? buttonHTML({ label: String(n), icon: "up", kind: "primary", size: "sm", attrs: 'aria-label="Send 3"' }) : buttonHTML({ label: "Send", icon: "up", iconOnly: true, kind: "primary", size: "sm", disabled: true }));
+  const head = buttonHTML({ label: "To the panel", icon: "dockpanel", iconOnly: true, kind: "ghost", size: "sm" }) + buttonHTML({ label: "Collapse", icon: "chevdown", iconOnly: true, kind: "ghost", size: "sm" });
+  return [
+    { component: "composer", variant: "empty", state: "rest", html: composerShellHTML({ fieldHTML: field("gc1"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "batch", state: "rest", html: composerShellHTML({ chipsHTML: chips, chipsLabel: "Pin batch", headHTML: head, fieldHTML: field("gc2", "Add it to the batch"), rightHTML: mode + model + send(3) }) },
+    { component: "composer", variant: "busy", state: "rest", html: composerShellHTML({ chipsHTML: chips, chipsLabel: "Pin batch", fieldHTML: field("gc3"), rightHTML: mode + model + stop + send(3) }) },
+    { component: "composer", variant: "left", state: "rest", html: composerShellHTML({ leftHTML: buttonHTML({ label: "Left slot", icon: "element", iconOnly: true, kind: "ghost", size: "sm" }), fieldHTML: field("gc7"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "note", state: "warn", html: composerShellHTML({ noteHTML: composerNoteHTML({ text: "The weekly limit is used up", tone: "warn" }), fieldHTML: field("gc4"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "note", state: "quiet", html: composerShellHTML({ noteHTML: composerNoteHTML({ text: "The weekly limit is almost used up", tone: "quiet" }), fieldHTML: field("gc5"), rightHTML: mode + model + send(0) }) },
+    { component: "composer", variant: "note", state: "plain", html: composerShellHTML({ noteHTML: composerNoteHTML({ text: "An agent in your own window is already working" }), fieldHTML: field("gc6"), rightHTML: mode + model + send(0) }) },
+  ];
+}
+
 export const CASES = Object.freeze([...buttonCases(), ...tagCases(), ...fieldCases(), ...segmentCases(), ...overlayCases(),
-  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...commentCases(), ...replyCases()]);
+  ...rowCases(), ...tabsCases(), ...panelCases(), ...islandCases(), ...inspectCases(), ...bubbleCases(), ...promptCases(), ...commentCases(), ...replyCases(), ...composerCases()]);
 
 /* ───── Мікровзаємодії (спека компонентів, 5.2–5.3) ───── */
 

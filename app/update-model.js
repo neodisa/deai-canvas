@@ -46,6 +46,47 @@ export const NOTES_REASONS = [
   "bad-remote", "no-remote",
 ];
 
+/**
+ * Оновлення стоїть, бо працюють агенти режиму «Тут». Сервер каже лише `busy` (датчик знає причину, оновлювач — ні), тому діалог питає легке `GET /api/agent/runtime?busy=1`
+ * (`{busy, tasks, idleUpdate}`: без проби `claude` і входу) і підміняє код сам. Це код ДІАЛОГУ, не контракту сервера: у `KNOWN_CODES` його нема.
+ */
+export const AGENTS_CODE = "agents";
+export const effectiveBlocked = (blocked, agentsAreBusy) => (blocked === "busy" && agentsAreBusy === true ? AGENTS_CODE : blocked);
+/** Агенти працюють: у легкому читанні `busy` (ходи й черга) — додатне число. */
+export const agentsBusy = (light) => !!light && Number.isInteger(light.busy) && light.busy > 0;
+/** У скількох задачах працюють агенти (для «Агенти працюють у N задачах»); не менше однієї: хід є, а список може бути порожнім. */
+export const agentTasks = (light) => Math.max(1, Array.isArray(light && light.tasks) ? light.tasks.length : 0);
+
+/** Скільки чекати, поки агенти закінчать, перш ніж облишити («Оновити, коли закінчать», діалог уже закрито): 30 хвилин. */
+export const IDLE_WAIT_MS = 30 * 60 * 1000;
+/**
+ * Крок опиту після «Оновити, коли закінчать» чи «Зупинити й оновити». `ctx = {prevBoot, startedAt, now, limit?}` (`limit` — стеля очікування, типово 30 хв; у відкритому діалозі — `RESTART_DEADLINE_MS`);
+ * `o` — що вийшло з `GET /api/update`: `{ok:false}` (сервер лежить: рестарт саме йде) або `{ok:true, boot, restart_failed}`; `idle` — `idleUpdate` з легкого `GET /api/agent/runtime?busy=1` (стан застосування,
+ * який веде СЕРВЕР: `none|waiting|applying|restarting|manual-restart|failed` + `code`) чи `null`. → `{step}`:
+ * `reload` (новий процес), `refused` (+ `code`: застосування відмовило), `manual` (оновлення на диску, перезапуск вручну: `manual-restart` і `failed` з кодом `restart-failed`), `give-up` (стеля), `wait`.
+ * Стан `manual-restart` — єдина відповідь сервера на `update-when-idle` у цьому стані (`{ok, waiting:false}` без решти), тож «перезапустіть вручну» каже інтерфейс.
+ */
+export function idleStep(ctx, o, idle) {
+  const resp = o && o.ok === true ? o : null;
+  const known = typeof ctx.prevBoot === "string" && ctx.prevBoot !== "";      // без відомого boot «новий процес» не вгадуємо
+  if (known && resp && typeof resp.boot === "string" && resp.boot !== ctx.prevBoot) return { step: "reload" };
+  if (known && resp && resp.boot === ctx.prevBoot && resp.restart_failed === true) return { step: "manual" };
+  const st = idle && typeof idle === "object" ? idle.state : null;
+  if (st === "failed") return idle.code === "restart-failed" ? { step: "manual" } : { step: "refused", code: typeof idle.code === "string" && idle.code ? idle.code : "error" };
+  if (st === "manual-restart") return { step: "manual" };
+  if (ctx.now - ctx.startedAt > (ctx.limit ?? IDLE_WAIT_MS)) return { step: "give-up" };
+  return { step: "wait" };
+}
+/** Що зараз робить застосування за `idleUpdate`: `applying` («Оновлюю…»), `restarting` («канвас перезапускається») чи `waiting` (все інше: агенти ще працюють, застосування не почалось). */
+export const idlePhase = (idle) => (idle && typeof idle === "object" && (idle.state === "applying" || idle.state === "restarting") ? idle.state : "waiting");
+/** Оновлення вже пішло далі за «чекає» (застосовується, перезапуск, ручний перезапуск, перезапуск не вдався): діалог не пропонує жодної дії, повторне «Зупинити й оновити» нічого не дасть. */
+export const idleBlocksActions = (idle) => !!idle && typeof idle === "object" && (idle.state === "applying" || idle.state === "restarting" || idle.state === "manual-restart" || (idle.state === "failed" && idle.code === "restart-failed"));
+/**
+ * Довідка до відмови ВІДКЛАДЕНОГО оновлення (`idleUpdate.code`, `409 {code}` маршрутів `update-when-idle` і `update-stop`): відомий код — своє речення (як `blockedHelp`, з командою для `dirty` і `diverged`),
+ * решта (`no-git`, код наступного релізу, порожнє) — ОДНЕ загальне `upIdleFailed` БЕЗ коду: сирий код дизайнерові не показуємо. `{key, code?, command?}`.
+ */
+export const idleFailHelp = (code, latest) => (KNOWN_CODES.includes(code) ? blockedHelp(code, latest) : { key: "upIdleFailed" });
+
 /** Ключ словника для коду відмови. Невідомий код — `upCode_generic` (там сам код іде аргументом). */
 export const codeKey = (code) => (KNOWN_CODES.includes(code) ? `upCode_${code.replace(/-/g, "_")}` : "upCode_generic");
 
@@ -55,6 +96,7 @@ export const codeKey = (code) => (KNOWN_CODES.includes(code) ? `upCode_${code.re
  */
 export function blockedHelp(code, latest) {
   const c = typeof code === "string" ? code : "";
+  if (c === AGENTS_CODE) return { key: "upAgents_why", code: AGENTS_CODE };
   const out = { key: codeKey(c), code: KNOWN_CODES.includes(c) ? c : String(c || "error").slice(0, 40) };
   if (c === "dirty") out.command = "git stash";
   else if (c === "diverged" && typeof latest === "string" && SEMVER.test(latest)) out.command = `git merge v${latest}`;

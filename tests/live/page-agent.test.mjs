@@ -46,8 +46,8 @@ let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-async function open(fixture = "/fixture.html") {
-  const page = await browser.newPage();
+async function open(fixture = "/fixture.html", context = browser) {
+  const page = await context.newPage();
   await page.route("http://agent.test/**", async (route) => {
     const u = new URL(route.request().url());
     if (u.pathname.startsWith("/app/") && u.pathname.endsWith(".js") && !u.pathname.includes("..")) {
@@ -1637,5 +1637,82 @@ test("відновлення скорочення цілком лише коли
     assert.equal(rv.v.reverted, 0);
     assert.equal(await sty(page, "#gp", "margin-left"), "9px", "декларація сторінки не знята");
     assert.equal(await sty(page, "#gp", "margin-top"), "4px", "частину, яку не відновити цілком, лишаємо як є");
+  } finally { await page.close(); }
+});
+
+/** Слухачі самого макета (B3b, L-5): на `document` і на `window`, на обох фазах; записують, що дійшло. */
+const HEARD = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "touchstart", "touchend"];
+const listen = (page) => inFrame(page, (d, types) => {
+  const w = d.defaultView;
+  w.HEARD = [];
+  for (const [name, target] of [["document", d], ["window", w]]) {
+    for (const t of types) {
+      target.addEventListener(t, () => w.HEARD.push(`${name} bubble ${t}`));
+      if (target === d) target.addEventListener(t, () => w.HEARD.push(`${name} capture ${t}`), true);
+    }
+  }
+}, HEARD);
+const heard = (page) => inFrame(page, (d) => d.defaultView.HEARD.splice(0));
+const beginPick = (page) => page.evaluate(() => { window.PICKED = undefined; window.A.pickElement().then((el) => { window.PICKED = el ? el.id : null; }); });
+const picked = (page) => page.waitForFunction(() => window.PICKED !== undefined).then(() => page.evaluate(() => window.PICKED));
+const centre = async (page, sel) => { const b = await page.frameLocator("#f").locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+
+test("вибір композера не доходить до макета: жодна з подій натискання — ні на document, ні на window", async () => {
+  const page = await open();
+  try {
+    await listen(page);
+    const [x, y] = await centre(page, "#cta");
+    await beginPick(page);
+    await page.mouse.click(x, y, { button: "right" });
+    await page.mouse.click(x, y, { button: "middle" });
+    assert.deepEqual(await heard(page), [], "правий і середній клік");
+    assert.equal(await page.evaluate(() => window.PICKED), undefined, "ними не вибирають");
+    await inFrame(page, (d) => d.querySelector("#cta").focus());
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await heard(page), [], "клік із клавіатури теж не доходить");
+    assert.equal(await page.evaluate(() => window.PICKED), undefined, "і нічого не вибирає (у нього нема місця)");
+    await inFrame(page, (d) => d.querySelector("#cta").click());
+    assert.ok((await heard(page)).includes("window bubble click"), "власний клік сторінки (скриптом) лишається її");
+    assert.equal(await page.evaluate(() => window.PICKED), undefined, "і вибору не робить");
+    await page.mouse.click(x, y);
+    assert.equal(await picked(page), "cta");
+    assert.deepEqual(await heard(page), [], "клік вибору");
+    await page.mouse.click(x, y);
+    assert.ok((await heard(page)).includes("window bubble click"), "після вибору макет чує знову");
+    /* Esc і зняття помічника посеред вибору теж прибирають слухачів. */
+    await beginPick(page);
+    await inFrame(page, (d) => d.dispatchEvent(new d.defaultView.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    assert.equal(await picked(page), null);
+    await page.mouse.click(x, y);
+    assert.ok((await heard(page)).includes("document capture pointerdown"), "після Esc макет чує");
+    await beginPick(page);
+    await page.evaluate(() => window.A.destroy());
+    await page.mouse.click(x, y);
+    assert.ok((await heard(page)).includes("document capture pointerdown"), "після зняття помічника макет чує");
+  } finally { await page.close(); }
+});
+
+test("вибір композера дотиком: елемент вибрано, макет не чує ні дотику, ні кліку", async () => {
+  const context = await browser.newContext({ hasTouch: true });
+  const page = await open("/fixture.html", context);
+  try {
+    await listen(page);
+    const [x, y] = await centre(page, "#cta");
+    await beginPick(page);
+    await page.touchscreen.tap(x, y);
+    assert.equal(await picked(page), "cta");
+    assert.deepEqual(await heard(page), []);
+  } finally { await context.close(); }
+});
+
+test("слухач, якого сторінка поставила на window у фазі захоплення раніше за вибір, його все одно чує (цього не зупинити)", async () => {
+  const page = await open();
+  try {
+    await inFrame(page, (d) => { const w = d.defaultView; w.EARLY = []; for (const t of ["pointerdown", "click"]) w.addEventListener(t, () => w.EARLY.push(t), true); });
+    const [x, y] = await centre(page, "#cta");
+    await beginPick(page);
+    await page.mouse.click(x, y);
+    assert.equal(await picked(page), "cta");
+    assert.deepEqual(await inFrame(page, (d) => d.defaultView.EARLY), ["pointerdown", "click"]);
   } finally { await page.close(); }
 });

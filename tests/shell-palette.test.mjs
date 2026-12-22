@@ -237,6 +237,18 @@ test("keysHTML: підкладка, довідка і клавіші I/Alt/Esc/�
   assert.match(html, /<kbd>Alt<\/kbd>/);
 });
 
+test("довідка клавіш: інспектор має всі свої клавіші — I, Alt, ↵, Esc (батько), ← → (сусід) — в обох мовах (B2b)", () => {
+  const rows = KEYS.filter((k) => k.group === "layout" && /^insp|^kInspector$/.test(k.labelKey)).map((k) => [k.labelKey, k.kbd]);
+  assert.deepEqual(rows, [["kInspector", "I"], ["inspKeyAlt", "Alt"], ["inspKeyChild", "↵"], ["inspKeyParent", "Esc"], ["inspKeyNeighbour", "← →"]]);
+  for (const lang of ["uk", "en"]) {
+    setLang(lang);
+    try {
+      for (const [key] of rows) assert.notEqual(t(key), key, `${lang}: нема тексту ${key}`);
+      assert.match(keysHTML(), /<dt>[^<]+<\/dt><dd><kbd>← →<\/kbd><\/dd>/);
+    } finally { setLang("uk"); }
+  }
+});
+
 test("KEYS ↔ аркуш `?`: аркуш малює рівно рядки KEYS, у порядку й групах", () => {
   assert.ok(KEYS.length >= 8, "KEYS порожній чи обрізаний");
   const html = keysHTML();
@@ -418,7 +430,8 @@ const sameMods = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 function allHints() {
   const out = [];
   // `KEYS` — єдине джерело довідки `?` і розділу «Гарячі клавіші»; що аркуш малює рівно його, стереже тест «KEYS ↔ аркуш».
-  for (const k of KEYS) out.push({ from: `довідка «${t(k.labelKey)}»`, ...parseHint(k.kbd) });
+  /* Рядок із кількома клавішами («← →») — кожна частина мусить мати свого обробника: перевірка лише суворішає. */
+  for (const k of KEYS) for (const part of k.kbd.split(" ")) out.push({ from: `довідка «${t(k.labelKey)}»`, ...parseHint(part) });
   /* Реєстр — на кількох станах: частина дій існує лише в своїй гілці
      (`inspector` тільки в макеті, `newit` тільки з ітерацією), і на одному
      стані їхні підказки просто не з'явились би. */

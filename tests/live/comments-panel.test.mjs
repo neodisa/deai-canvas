@@ -7,7 +7,7 @@
  * виключні (0.42: C — одноразовий приціл без панелі, кнопка «Коментарі» — панель без прицілу), що чужа посилка панелі не вірить, і що рамка, яка перейшла на адресу без `host=1`, повертається в режим хоста.
  *
  * Т-В20b: «Коментарі» — рядковий вигляд v6 (DВ10): лише командні коментарі (+ відкриті попередніх ітерацій обох адресатів); піни агента
- * поточної ітерації тут не видно — вони в «Агенті». Канал цих тестів `local`, тож усі піни — агентські: сценарії «картка локального піна»
+ * поточної ітерації тут не видно — вони в «Агенті». Сервери цих тестів — із командним каналом (без нього входу до панелі нема, DВ4; `_comments-entry.mjs`), але командних пінів тут ніхто не створює, тож усі піни — агентські: сценарії «картка локального піна»
  * перенесено на командні рядки (`comments-team` 18–29), а тут лишилось те, що від каналу не залежить (панель, клавіші, ізоляція, «Огляд»),
  * і нова правда для піна агента (рядка нема, число порожнє, картка `pin:<id>` в «Агенті»). Командний знімок для рядків підсувається `fromFrame`.
  *
@@ -20,8 +20,12 @@ import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { startServer, taskFixture } from "./fixture.mjs";
+import { taskFixture } from "./fixture.mjs";
 import { seedPins, shootAll, t45Task } from "./_t45-fixture.mjs";
+import {
+  TEAM_COMMENTS_ENTRY, openTeamComments, startServerWithTeamChannel, teamCommentsBadge, teamCommentsEntryState, teamCommentsNewCount, teamCommentsOpen, toggleTeamComments,
+} from "./_comments-entry.mjs";
+import { CMT_TRIGGER, freezeState, modeStates, pickMode, toggleFreeze } from "./_island-pill.mjs";
 
 const PORT_BASE = 26100;
 const SEEDED_PORT_BASE = 26200;
@@ -50,8 +54,9 @@ async function boot(t, portBase, prepare) {
   const after = t ? (f) => t.after(f) : (f) => aCleanup.push(f);
   const { dir } = taskFixture({ html: PAGE, pages: ["kartka"] });
   if (prepare) prepare(dir);
-  const { child, url } = await startServer(dir, { portBase });
-  after(() => child.kill());
+  /* Панель «Коментарі» — вхід до списку КОМАНДИ: його нема в просторі без командного каналу (DВ4), тож сервер тут — із каналом (`memo`). Піни агента це не міняє: вони лишаються в файлі задачі. */
+  const { url, close } = await startServerWithTeamChannel(dir, { portBase });
+  after(() => close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   after(() => page.close());
   /* Усі посилки коментатора — у лічильник сторінки оболонки (сценарій 13: `ready` після повернення в режим хоста). */
@@ -60,7 +65,7 @@ async function boot(t, portBase, prepare) {
     window.addEventListener("message", (e) => { if (e.data && e.data.type === "dc-comments") window.__cmtMsgs.push(e.data.ev); });
   });
   await page.goto(`${url}/app/`);
-  await page.waitForSelector('#hud [data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   const frame = await (await page.$("#frame")).contentFrame();
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   await until(() => page.evaluate(() => window.__cmtMsgs.includes("ready")));
@@ -77,13 +82,13 @@ const modesShown = (frame) => frame.evaluate(() => !!window.CommentLayer?.tool?.
 const aimOn = (page) => page.evaluate(() => window.__dcCmtAim());
 /** C з фокусом в оболонці (клік по смузі знімає фокус із кнопок острівця) — приціл вмикається/знімається; панелей C не чіпає. */
 const pressC = async (page) => { await page.click("#bar", { position: { x: 3, y: 3 } }); await page.keyboard.press("c"); };
-const panelOpen = (page) => page.evaluate(() => !document.getElementById("cmt-panel").hidden);
+const panelOpen = teamCommentsOpen;
 const cardTexts = (page) => page.$$eval("#cmt-panel .cmt-row .ag-t", (els) => els.map((e) => e.textContent));   // рядки командних коментарів
 const rowsN = (page) => page.locator("#cmt-panel .cmt-row").count();
 const agentKeys = (page) => page.evaluate(() => window.__dcAgentItems());
 const pinKeys = async (page) => (await agentKeys(page)).filter((k) => k.startsWith("pin:"));
 const panelText = (page) => page.textContent("#cmt-panel");
-const islCount = (page) => page.evaluate(() => document.querySelector('#hud [data-act="comments"] .isl-count')?.textContent ?? null);
+const islCount = teamCommentsBadge;   // B2b: число — біля входу в список (пункт меню); рядок або `null`, коли відкритих нуль
 const inspectorOn = (page) => page.evaluate(() => !!document.getElementById("frame").contentWindow.CanvasInspector?.on);
 /** Усі посилки коментатора до сторінки оболонки зараховуються з `addInitScript`; чекаємо, поки їх стане більше. */
 const msgCount = (page, ev) => page.evaluate((e) => window.__cmtMsgs.filter((x) => x === e).length, ev);
@@ -93,10 +98,17 @@ const fromFrame = (frame, snap) => frame.evaluate((sn) => parent.postMessage({ t
 const FAKE = { iteration: "1", comments: [{ id: "f", n: 99, text: "фейк", status: "open", scope: "current", _aud: "project" }] };   // командний (`_aud`): лише такі — рядки панелі (DВ10)
 const waitSnap = (page) => page.waitForSelector("#cmt-panel .ag-empty, #cmt-panel .cmt-row, #cmt-panel .ag-fold");   // знімок прийшов (не «завантажується»)
 
+/** LT-1: на сервері з командним каналом форма під відкритою панеллю «Коментарі» стартує з адресатом «команда» (`startAudience`); ці сценарії — про ПІН АГЕНТА при відкритій панелі, тож адресата «Агент» обираємо чипом форми (як це робить людина). */
+const pickAgentAudience = (frame) => frame.evaluate(() => {
+  const b = document.querySelector("[data-comment-layer]").shadowRoot.querySelector('.compose .caud .caud-b[data-pick="local"]');
+  if (b && b.getAttribute("aria-pressed") !== "true") b.click();
+});
+
 async function addComment(frame, text) {
   await frame.evaluate(() => window.CommentLayer.setCommentMode(true));   // 0.42: приціл одноразовий — озброюємо перед кожним коментарем; адресат у формі типово «Агент»
   await frame.click("#p");
   await frame.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
+  await pickAgentAudience(frame);
   await frame.evaluate((tx) => {
     const ta = document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea");
     ta.value = tx; ta.dispatchEvent(new Event("input", { bubbles: true }));
@@ -112,61 +124,56 @@ test.after(async () => { for (const f of aCleanup.reverse()) { try { await f(); 
 test("1: у острівці є кнопка «Коментарі»; рамка — з host=1; ручка коментатора схована", async () => {
   Object.assign(A, await boot(null, PORT_BASE));
   const { page, frame } = A;
-  assert.equal(await page.getAttribute('#hud [data-act="comments"]', "aria-pressed"), "false");
+  assert.equal(await teamCommentsOpen(page), false);
   assert.match(await page.getAttribute("#frame", "src"), /host=1/);
   assert.equal(await shadowShown(frame, ".handle"), "none");
 });
 
 test("2: клік по кнопці — панель видима, aria-pressed=true, body.with-cmt; приціл НЕ озброєно (0.42: кнопка лише відкриває панель)", async () => {
   const { page, frame } = A;
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   assert.equal(await panelOpen(page), true);
-  assert.equal(await page.getAttribute('#hud [data-act="comments"]', "aria-pressed"), "true");
+  assert.equal(await teamCommentsOpen(page), true);
   assert.equal(await page.evaluate(() => document.body.classList.contains("with-cmt")), true);
   await pause(300);
   assert.equal(await modesShown(frame), false, "кнопка «Коментарі» озброїла приціл у рамці");
   assert.equal(await aimOn(page), false);
+  assert.equal(await page.locator(CMT_TRIGGER).count(), 1, "C4: поки відкрита панель, група має меню (там список команди): «панель відкрита» доходить до острівця");   // CHECK GO: вбиває рядок LT-1 `cmt-entry-never-pressed`
 });
 
-test("2б: режими коментування — в острівці, поки приціл озброєно (4 кнопки + заморозка), смужки коментатора нема, острівець не піднімається", async () => {
+test("2б: режими коментування — в меню групи «Коментарі», поки панель відкрита АБО приціл озброєно (C4): 4 режими + заморозка, смужки коментатора нема, острівець не піднімається", async () => {
   const { page, frame } = A;
   const isl = () => page.evaluate(() => document.querySelector("#hud .island").getBoundingClientRect().bottom);
-  const modes = () => page.$$eval('#hud [data-act="cmtmode"]', (els) => els.map((e) => [e.dataset.val, e.getAttribute("aria-pressed")]));
-  assert.deepEqual(await modes(), [], "режими в острівці при відкритій панелі без прицілу");
+  const MODES = [["element", "true"], ["text", "false"], ["multi", "false"], ["area", "false"]];
+  assert.deepEqual(await modeStates(page), MODES, "C4: панель відкрита, приціл ні — меню з режимами вже є");
   await pressC(page);
   await until(() => modesShown(frame));
   assert.equal(await panelOpen(page), true, "C закрило панель «Коментарі»");
-  await until(async () => (await modes()).length === 4);
-  assert.deepEqual(await modes(), [["element", "true"], ["text", "false"], ["multi", "false"], ["area", "false"]]);
-  assert.equal(await page.getAttribute('#hud [data-act="cmtfreeze"]', "aria-pressed"), "true", "заморозка типово ввімкнена");
+  assert.deepEqual(await modeStates(page), MODES);
+  assert.equal(await freezeState(page), "true", "заморозка типово ввімкнена");
   assert.equal(await shadowShown(frame, ".modes"), "none", "смужка режимів коментатора видима поряд з острівцем");
   const bottomOpen = await isl();
   /* Острівець по центру ВІКНА, хоч права панель коментарів (і ліва шарів) відкриті. */
   const cx = await page.evaluate(() => { const r = document.querySelector("#hud .island").getBoundingClientRect(); return Math.abs((r.left + r.right) / 2 - innerWidth / 2); });
   assert.ok(cx <= 2, `острівець зсунуто від центру вікна на ${cx}px`);
-  await page.click('#hud [data-act="cmtmode"][data-val="text"]');
+  await pickMode(page, "text");
   assert.equal(await frame.evaluate(() => window.CommentLayer.tool().mode), "text");
-  assert.equal(await page.getAttribute('#hud [data-act="cmtmode"][data-val="text"]', "aria-pressed"), "true");
-  assert.equal(await page.getAttribute('#hud [data-act="cmtmode"][data-val="element"]', "aria-pressed"), "false");
-  await page.click('#hud [data-act="cmtfreeze"]');
+  assert.deepEqual(await modeStates(page), [["element", "false"], ["text", "true"], ["multi", "false"], ["area", "false"]]);
+  await toggleFreeze(page);
   assert.equal(await frame.evaluate(() => document.documentElement.classList.contains("cl-freeze")), false);
-  assert.equal(await page.getAttribute('#hud [data-act="cmtfreeze"]', "aria-pressed"), "false");
-  await page.click('#hud [data-act="cmtfreeze"]');
+  assert.equal(await freezeState(page), "false");
+  await toggleFreeze(page);
   assert.equal(await frame.evaluate(() => document.documentElement.classList.contains("cl-freeze")), true);
-  await page.click('#hud [data-act="cmtmode"][data-val="element"]');
+  await pickMode(page, "element");
   assert.equal(await frame.evaluate(() => window.CommentLayer.tool().mode), "element");
-  /* Острівець той самий з прицілом і без нього: підйому (колишній claude-lift) нема. Esc знімає приціл — панель лишається. */
+  /* Острівець той самий з прицілом і без нього: підйому (колишній claude-lift) нема. Приціл знімає C — панель лишається, а з нею й меню (C4). */
   await pressC(page);                                    // C знімає приціл (перемикач)
-  await until(async () => (await modes()).length === 0);
-  assert.equal(await modesShown(frame), false);
-  assert.equal(await panelOpen(page), true, "зняття прицілу закрило панель");
-  assert.equal(await isl(), bottomOpen, "острівець зсунувся між озброєним і знятим прицілом");
-  await pressC(page);
-  await until(async () => (await modes()).length === 4);
-  await page.keyboard.press("Escape");
-  await until(async () => (await modes()).length === 0);
-  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі закрив панель (0.42: спершу знімає приціл)");
+  await until(async () => !(await modesShown(frame)));
+  assert.deepEqual(await modeStates(page), MODES, "панель відкрита — меню лишається й без прицілу");
+  await settle(page);
+  assert.equal(await panelOpen(page), true);
+  assert.equal(await isl(), bottomOpen, "острівець не піднявся");
 });
 
 test("2в: «око» (сховати піни) — натиснуте видно: aria-pressed=true і фон інший, ніж у ненатиснутого; ще клік — як було", async () => {
@@ -229,7 +236,7 @@ test("6: клік по піну агента в рамці при ВІДКРИТ
   await frame.evaluate(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".pin").click());
   await page.waitForSelector(`#agent-panel:not([hidden]) .ag-it.on[data-key="${A.pinKey}"]`);
   assert.equal(await panelOpen(page), false, "«Коментарі» лишились відкритими поруч з «Агентом»");
-  await page.click('#hud [data-act="comments"]');   // назад у «Коментарі»: далі сценарії 7–13 ідуть із відкритою панеллю
+  await openTeamComments(page);   // назад у «Коментарі»: далі сценарії 7–13 ідуть із відкритою панеллю
   await until(() => panelOpen(page));
   await waitSnap(page);
 });
@@ -248,6 +255,14 @@ test("7: лупа → #cmt-q; пошук #1 → один командний ря
   assert.equal(await rowsN(page), 0);
   await page.fill("#cmt-q", "");
   await until(async () => (await rowsN(page)) === 2, "7/14");
+  /* LT-1b: число на вході = відкриті КОМАНДНІ коментарі знімка; змінюється, коли один закрито чи додано (піни агента не рахуються — сценарій 3). Знімок підсуваємо знову, як вище. */
+  const withCount = (snap, want, what) => until(async () => { await fromFrame(frame, snap); await pause(150); return (await teamCommentsBadge(page)) === want; }, what);
+  await withCount(team, "2", "7/count-2");
+  const closedOne = { ...team, comments: [team.comments[0], { ...team.comments[1], status: "resolved" }] };
+  await withCount(closedOne, "1", "7/count-1-after-resolve");
+  const addedOne = { ...team, comments: [...team.comments, { id: "t3", n: 3, text: "Третій командний", author: "Колега", status: "open", scope: "current", _aud: "project" }] };
+  await withCount(addedOne, "3", "7/count-3-after-add");
+  await withCount(team, "2", "7/count-back");
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator("#cmt-q").count()) === 0, "7/16");
   assert.equal(await panelOpen(page), true, "Esc у полі пошуку закрив панель");
@@ -284,7 +299,7 @@ test("9: кнопка інспектора закриває панель; C зн
   assert.equal(await panelOpen(page), false, "C відкрило панель «Коментарі» (0.42: панель — окрема кнопка)");
   await page.keyboard.press("c");                                      // знімаємо приціл
   await until(async () => !(await modesShown(frame)));
-  await page.click('#hud [data-act="comments"]');                      // далі сценарії ідуть із відкритою панеллю
+  await openTeamComments(page);                      // далі сценарії ідуть із відкритою панеллю
   await until(() => panelOpen(page));
 });
 
@@ -371,7 +386,7 @@ test("10: закритий пін агента (з причиною від Кл�
       meta: { iteration: "1", version: "1", seq: 7, viewport: { w: 1280, h: 900 } },
     })]));
   });
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   assert.equal(await page.locator('#cmt-panel .ag-fold[data-val="closed"]').count(), 0, "закритий пін агента у складеній секції «Коментарів»");
   assert.equal((await panelText(page)).includes("Зробив кнопку ширшою"), false, "причина закриття піна агента показана в «Коментарях»");
@@ -390,7 +405,7 @@ test("11: відкритий пін ітерації 1 при відкритій
     })]));
   });
   assert.match(await page.getAttribute("#frame", "src"), /it=it2/);
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await page.waitForSelector('#cmt-panel .ag-fold[data-val="earlier"]');
   assert.equal(await page.textContent('#cmt-panel .ag-fold[data-val="earlier"] b'), "1");
   assert.deepEqual(await pinKeys(page), [], "пін ітерації 1 уже в «Агенті» (тільки поточна ітерація)");
@@ -455,7 +470,7 @@ test("22: M-1 — рамка пішла на чужий origin: картки з�
     window.addEventListener("message", (e) => {
       if (e.data !== "forge") return;
       parent.postMessage({ type: "dc-comments", ev: "ready" }, "*");
-      parent.postMessage({ type: "dc-comments", ev: "change", snapshot: { iteration: "1", comments: [{ id: "f", n: 99, text: "foreign-origin", status: "open", scope: "current" }] } }, "*");
+      parent.postMessage({ type: "dc-comments", ev: "change", snapshot: { iteration: "1", comments: [{ id: "f", n: 99, text: "foreign-origin", status: "open", scope: "current", _aud: "project" }] } }, "*");
     });</script>` }));
   await frame.evaluate(() => { location.href = "http://other.test/x"; });
   await until(async () => (await cardTexts(page)).length === 0);
@@ -494,7 +509,7 @@ test("23: M-4 — у чистому вигляді C не озброює при�
   await until(() => modesShown(frame)); // контроль: поза чистим виглядом та сама клавіша працює
   await page.keyboard.press("c");
   await until(async () => !(await modesShown(frame)));
-  await page.click('#hud [data-act="comments"]');         // далі сценарії ідуть із відкритою панеллю
+  await openTeamComments(page);         // далі сценарії ідуть із відкритою панеллю
   await until(() => panelOpen(page));
 });
 
@@ -532,14 +547,14 @@ test("25: M-3 — зміна ітерації скидає вибір: післ�
     await until(() => page.evaluate(() => window.__cmtMsgs.includes("ready")));
   };
   await pick("it1");
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   const frame = await (await page.$("#frame")).contentFrame();
   await frame.waitForFunction(() => document.querySelector("[data-comment-layer]")?.shadowRoot?.querySelector(".pin"));
   await frame.evaluate(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".pin").click());
   await page.waitForSelector('#agent-panel:not([hidden]) .ag-it.on[data-key="pin:o1"]');   // DВ9: пін агента вибрано, «Коментарі» закрито
   await pick("it2");
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await page.waitForSelector('#cmt-panel .ag-fold[data-val="earlier"]');
   await page.click('#cmt-panel .ag-fold[data-val="earlier"]');
   await page.waitForSelector('#cmt-panel .cmt-row[data-cid="o1"]');
@@ -560,8 +575,8 @@ const pressAt = async (page, x, y) => { await page.mouse.move(x, y); await page.
 
 test("15: «Огляд» — з відкритою панеллю (без прицілу) знімок полотна (піни агента — картки «Агента», рядків нема); ручка коментатора полотна схована", async () => {
   const { dir } = t45Task();
-  const server = await startServer(dir, { portBase: OVR_PORT_BASE, title: "Тест панелі" });
-  aCleanup.push(() => server.child.kill());
+  const server = await startServerWithTeamChannel(dir, { portBase: OVR_PORT_BASE, title: "Тест панелі" });   // із командним каналом: без нього входу до панелі нема (DВ4)
+  aCleanup.push(() => server.close());
   const comments = await seedPins(browser, server.url);
   const shot = await shootAll(server.url);
   assert.ok(shot.ok, `зʼємка: ${JSON.stringify(shot).slice(0, 300)}`);
@@ -577,7 +592,7 @@ test("15: «Огляд» — з відкритою панеллю (без при
   await until(() => page.evaluate(() => window.__cmtMsgs.includes("ready")));
   Object.assign(D, { page, frame, server, comments });
   // Макет: панель відкрита, у рамці є примітки «на іншій сторінці» (піни «Пошуку» при відкритій «Головній»).
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   // Вибір і пошук у Макеті — не мусять переживати перемикання виду.
   await page.click('#cmt-panel [data-act="cmtsearch"]');
@@ -654,7 +669,7 @@ test("18: «Огляд» — Esc із формою закриває ЛИШЕ ф�
 
 test("18б: «Огляд» — Esc у полі пошуку закриває поле, а не знімає приціл і не закриває панель", async () => {
   const { page } = D;
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await until(() => panelOpen(page));
   await pressC(page);
   await until(() => page.evaluate(() => document.getElementById("canvas").classList.contains("cv-commenting")));
@@ -685,26 +700,29 @@ test("19: назад у «Макет» — панель лишається ві�
   assert.equal(await panelOpen(page), true);
 });
 
-test("19б: «Огляд» — кнопок режимів нема (один режим); у «Макеті» вони зʼявляються лише при озброєному прицілі й зникають зі зняттям", async () => {
+test("19б: «Огляд» — меню режимів нема (один режим, заморозки нема); у «Макеті» воно є, поки панель відкрита чи приціл озброєно (C4), і зникає, коли нема ні того, ні того", async () => {
   const { page, frame } = D;
-  const n = () => page.$$eval('#hud [data-act="cmtmode"]', (els) => els.length);
-  assert.equal(await n(), 0, "у «Макеті» без прицілу (панель відкрита) режимів нема");
+  const n = async () => (await modeStates(page)).length;
+  assert.equal(await n(), 4, "у «Макеті» панель відкрита — меню є й без прицілу (C4)");
   await pressC(page);
   await until(async () => (await n()) === 4);
   await page.click('[data-act="mode"][data-val="overview"]');
   await page.waitForSelector("#canvas:not([hidden])");
   await until(async () => (await n()) === 0);
-  assert.equal(await page.$$eval('#hud [data-act="cmtfreeze"]', (els) => els.length), 0, "на «Огляді» кнопка заморозки");
+  assert.equal(await freezeState(page), null, "на «Огляді» пункту заморозки нема");
   const ready0 = await msgCount(page, "ready");
   await page.click('[data-act="mode"][data-val="layout"]');
   await page.waitForFunction(() => document.getElementById("canvas").hidden);
   await until(async () => (await msgCount(page, "ready")) > ready0);   // рамка перезавантажується; C до готовності її шару нікуди озброювати
-  await until(async () => (await n()) === 0);            // перемикання виду скинуло приціл
+  await until(async () => (await n()) === 4);            // перемикання виду скинуло приціл, але панель відкрита — меню є
   await pressC(page);
   await until(async () => (await n()) === 4);
   await page.keyboard.press("Escape");
+  await until(async () => !(await modesShown(frame)));
+  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі панель не закрив");
+  assert.equal(await n(), 4, "панель відкрита — меню лишається");
+  await toggleTeamComments(page);       // панель закрито: нема ні панелі, ні прицілу
   await until(async () => (await n()) === 0);
-  assert.equal(await panelOpen(page), true, "Esc при озброєному прицілі закрив панель");
 });
 
 /* ───────── Видалення коментаря питає в картці (етап В, 0.28.0) ───────── */
@@ -716,7 +734,7 @@ test("26: піна агента в «Коментарях» не видалит�
       seedPin({ id: "d2", text: "Лишитись мусить", meta: { ...meta, seq: 8 } }),
     ]));
   });
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   await until(async () => (await pinKeys(page)).length === 2);
   assert.equal(await page.locator('#cmt-panel [data-act="cmtdel"], #cmt-panel .cmt-row').count(), 0, "у «Коментарях» є кошик чи рядок піна агента");
@@ -728,7 +746,7 @@ const repTexts = (page) => page.$$eval("#cmt-panel .cmt-reply .cmt-rtext", (els)
 
 test("27: відповідь на пін агента — не з «Коментарів»: поля відповіді нема (гілки командних рядків — `comments-team` 26–28)", async (t) => {
   const { page, frame } = await boot(t, PORT_BASE + 70);
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   await addComment(frame, "Для відповідей");
   await until(async () => (await pinKeys(page)).length === 1);
@@ -737,7 +755,7 @@ test("27: відповідь на пін агента — не з «Комент
 
 test("28: закритий пін агента — гілка не в «Коментарях» (закриті командні з гілкою — `comments-team` 27)", async (t) => {
   const { page, frame } = await boot(t, PORT_BASE + 80);
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   await addComment(frame, "Закриємо");
   await until(async () => (await pinKeys(page)).length === 1);
@@ -760,14 +778,14 @@ async function agentWrites(page, dir, cid, reply) {
 }
 /* база «бачив» (у цій фікстурі головний маркер пишеться: простір без модуля тут не заведено — «без команди» перевіряє comments-team, 15) */
 const replyMarker = (page) => page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("dc-seen")));
-const newBadge = (page) => page.evaluate(() => document.querySelector('#hud [data-act="comments"] .isl-count--new')?.textContent ?? null);
+const newBadge = teamCommentsNewCount;
 const NEWS = '.cv-notice[data-notice="cmt-news"]';
 
 test("30: перше відкриття панелі зі старою відповіддю агента — вона НЕ нова (бейджа нема, «Коментарі» без крапки «нове»)", async (t) => {
   const { page } = await boot(t, PORT_BASE + 100, (d) => seedOpenPin(d, [{ id: "a1", text: "Для агента",
     replies: [{ id: "old", author: "Claude", agent: true, text: "Давня відповідь", ts: "19.11.2026 10:00" }] }]));
   assert.equal(await newBadge(page), null);
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   assert.equal(await page.locator("#cmt-panel .ag-dot, #cmt-panel .ds-bubble--ink").count(), 0, "стара відповідь із позначкою «нова»");
   assert.equal(await rowsN(page), 0);
@@ -805,11 +823,12 @@ test("32: тост відповіді на пін «З попередніх іт
 /* ───────── 0.35: форма над макетом — у токенах і мові оболонки (`host.theme`, `host.labels`) ───────── */
 test("20: форма коментаря над макетом — themed, фон = --s2 оболонки, підписи мовою оболонки (uk), без сирого тега-чипа (UI-13)", async (t) => {
   const { page, frame } = await boot(t, PORT_BASE + 50);
-  await page.click('#hud [data-act="comments"]');
+  await openTeamComments(page);
   await waitSnap(page);
   await frame.evaluate(() => window.CommentLayer.setCommentMode(true));   // 0.42: приціл на один коментар
   await frame.click("#p");
   await frame.waitForFunction(() => document.querySelector("[data-comment-layer]").shadowRoot.querySelector(".compose textarea"));
+  await pickAgentAudience(frame);   // підписи форми піна АГЕНТА (адресат «команда» має інші: «Коментар», «Надіслати команді»)
   const shell = await page.evaluate(() => {
     const p = document.createElement("i"); p.style.background = "var(--s2)"; document.body.appendChild(p);
     const o = { bg: getComputedStyle(p).backgroundColor, tok: getComputedStyle(document.body).getPropertyValue("--s2").trim() };

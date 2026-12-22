@@ -26,13 +26,16 @@ import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { armAim } from "./_island-pill.mjs";
 
 import { chromium } from "playwright";
 
+import { seedPanelPlace } from "./_island-pill.mjs";
 import { startServer } from "./fixture.mjs";
 import { startMemo } from "./_memo.mjs";
 import { ANCHOR, t45Task } from "./_t45-fixture.mjs";
 import { VIEW, postJson, sleep, stop, guardRealDeai } from "./_spaces-kit.mjs";
+import { teamCommentsBadge, teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsNewCount } from "./_comments-entry.mjs";
 
 const PORT_BASE = 27000;
 const MODULE = "memo-comments";
@@ -99,6 +102,7 @@ async function boot(t, { tasks = ["fixture"], enable = true, twoIt = false } = {
   }
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
+  await seedPanelPlace(context);
   const outside = [];
   context.on("request", (r) => { if (!isLocal(r.url()) && new URL(r.url()).hostname !== CDN) outside.push(r.url()); });
   await context.route((u) => !isLocal(u.href), (route) => (new URL(route.request().url()).hostname === CDN
@@ -120,13 +124,13 @@ const SHADOW = "document.querySelector('[data-comment-layer]').shadowRoot";
 /** Оболонку відкрито, рамка підняла шар коментатора (і він готовий до режиму хоста). */
 async function openShell(env, { team = true } = {}) {
   await env.page.goto(`${env.url}/app/`);
-  await env.page.waitForSelector(team ? '#hud [data-act="comments"]' : '#hud [data-act="askagent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
+  await env.page.waitForSelector(team ? TEAM_COMMENTS_ENTRY : '#hud [data-island="agent"][data-act="agent"]');   // Т-В21 (DВ4): без команди кнопки C нема, лишається G
   const frame = await frameOf(env.page);
   await frame.waitForFunction(() => window.CommentLayer && window.CommentLayer._inited, null, { timeout: 20000 });
   return frame;
 }
 const openPanel = async (page) => {
-  await page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");   // Т-В20b: рядкова панель v6 (шапка `.ag-top`)
   /* 0.42: кнопка «Коментарі» лише відкриває панель — приціл (C) вона не вмикає; коментування озброює `aim`/`addPin`. */
 };
@@ -135,7 +139,7 @@ const rclick = async (page, sel) => { const i = sel.indexOf(" [data-act"); if (i
 const rowIds = (page) => page.$$eval("#cmt-panel .cmt-row", (els) => els.map((e) => e.dataset.cid));
 const onRows = (page) => page.$$eval("#cmt-panel .cmt-row.on", (els) => els.map((e) => e.dataset.cid));
 const sortedRows = async (page) => (await rowIds(page)).sort();
-const islBadge = (page) => page.evaluate(() => document.querySelector('#hud [data-act="comments"] .isl-count')?.textContent ?? null);
+const islBadge = (page) => teamCommentsBadge(page);   // B2b: число — біля входу в список (пункт меню)
 /** Ключі панелі «Агент» (`pin:<id>`, `team:<id>`): що в ній видно незалежно від того, відкрита вона. */
 const agentKeys = (page) => page.evaluate(() => window.__dcAgentItems());
 const lsGet = (page, k) => page.evaluate((key) => localStorage.getItem(key), k);
@@ -239,7 +243,7 @@ test("1 (0.42): C — одноразовий приціл без панелі; �
   assert.equal(await aim(), false, "після надсилання приціл не повернувся сам");
 
   /* Пігулка «Агент» (G) — новий приціл; вибір «Коментарі» не памʼятається: форма знову «Агент». */
-  await page.click('#hud [data-act="askagent"]');
+  await armAim(page);
   await until(aim, "пігулка озброїла приціл");
   assert.equal(await page.evaluate(() => document.getElementById("agent-panel").hidden), true, "пігулка відкрила панель «Агент»");
   await frame.click(".card:nth-child(2) h2");
@@ -303,7 +307,7 @@ test("3: вкладок «Усі / Claude / Команда» нема: у «Ко
   await until(async () => JSON.stringify(await rowIds(page)) === '["team-1"]', "лише командний рядок");
   assert.equal(await page.locator('#cmt-panel [data-act="cmtfilter"]').count(), 0, "вкладки фільтра лишились");
   await page.reload();
-  await page.waitForSelector('#hud [data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   await openPanel(page);
   await until(async () => JSON.stringify(await rowIds(page)) === '["team-1"]', "після перезавантаження — те саме");
   assert.equal(await lsGet(page, "dc-cmt-filter"), null, "ключ фільтра ще пишеться");
@@ -349,8 +353,8 @@ test("4: «Доручити AI» → meta.assignee у memo, позначка «�
 
 /* ── 5, 6: «нові від команди» ────────────────────────────────────────────────────────────────────── */
 
-const newCount = (page) => page.evaluate(() => document.querySelector('#hud [data-act="comments"] .isl-count--new')?.textContent ?? null);
-const totalCount = (page) => page.evaluate(() => document.querySelector('#hud [data-act="comments"] .isl-count')?.className ?? null);
+const newCount = (page) => teamCommentsNewCount(page);
+const totalCount = async (page) => ((await teamCommentsBadge(page)) === null ? null : "isl-count");   // B2b: «число є» — відкритих більше нуля
 const seenKey = (task = "fixture") => `dc-seen:${SPACE}:${task}`;
 
 test("5 (G): пін колеги → «нових» на острівці, плашка, число в дереві; «Показати» → «Коментарі» з вибраним рядком; маркер переживає перезавантаження", async (t) => {
@@ -382,7 +386,7 @@ test("5 (G): пін колеги → «нових» на острівці, пл�
 
   /* Маркер збережено: після перезавантаження пін — уже не новий. */
   await page.reload();
-  await page.waitForSelector('#hud [data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
   assert.equal(await totalCount(page), "isl-count", `після перезавантаження пін знову «новий»: ${await totalCount(page)}`);
   await sleep(1500);
@@ -403,7 +407,7 @@ test("5б: пін колеги, що прийшов при ВІДКРИТІЙ п
 
   /* Гілка відкритої панелі мусить сама зберегти маркер (`saveSeen`): інакше після перезавантаження пін знову «новий». */
   await page.reload();
-  await page.waitForSelector('#hud [data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   await until(async () => (await totalCount(page)) !== null, "число відкритих на острівці після перезавантаження");
   await sleep(1500);
   assert.equal(await newCount(page), null, "бейдж «нових» зʼявився після перезавантаження");
@@ -418,7 +422,7 @@ test("6: власний командний пін не «новий» — ні �
   await openPanel(page);
   await addPin(frame, "h1", "Мій для команди", { aud: "project" });   // 0.42: приціл + перемикач «Коментарі» → пін командний
   await until(() => (memo.store.get(channelOf("fixture")) ?? []).some((c) => c.text === "Мій для команди"), "пін у memo");
-  await page.click('#hud [data-act="comments"]');             // закрити панель
+  await toggleTeamComments(page);             // закрити панель
   await page.waitForSelector("#cmt-panel", { state: "hidden" });
   await until(async () => (await totalCount(page)) === "isl-count", "число відкритих на острівці");
   await sleep(2500);                                          // два періоди опитування memo
@@ -635,7 +639,7 @@ test("12: чужа відповідь у memo → «Нове» (крапка в 
   assert.equal(await newCount(page), null, "бейдж лишився при відкритій панелі");
 
   await page.reload();
-  await page.waitForSelector('#hud [data-act="comments"]');
+  await page.waitForSelector(TEAM_COMMENTS_ENTRY);
   await until(async () => (await totalCount(page)) !== null, "число відкритих після перезавантаження");
   /* Знімок уже оброблено (число відкритих є): стара відповідь не нова. Друга відповідь (інша id) доводить, що опитування живе, і що «нова» лише вона. */
   assert.equal(await newCount(page), null, "відповідь знову «нова» після перезавантаження");
@@ -735,7 +739,7 @@ test("15: БЕЗ команди (модуль не заведений) відп�
   assert.deepEqual(await keysOf(page, "dc-seen:"), [], "відкриття панелі створило головний маркер без команди");
 
   await page.reload();
-  await page.waitForSelector('#hud [data-act="askagent"]');
+  await page.waitForSelector('#hud [data-island="agent"][data-act="agent"]');
   await until(async () => (await agentKeys(page)).includes("pin:loc-1"), "знімок після перезавантаження оброблено (пін агента в «Агенті»)");
   assert.equal(await noticeN(), 0, "тост про вже бачену відповідь");
   const again = localList(env);
@@ -756,7 +760,7 @@ test("16: БЕЗ команди стара відповідь агента не 
   await sleep(1200);
   assert.equal(await page.locator('.cv-notice[data-notice="cmt-news"]').count(), 0, "давня відповідь стала новиною");
   assert.equal(await page.locator(".row-news").count(), 0, "стара відповідь із числом у дереві");
-  assert.equal(await page.locator('#hud [data-act="comments"]').count(), 0, "кнопки C без команди нема");
+  assert.equal(await teamEntryPresent(page), false, "входу в список команди без команди нема (B2b: кнопка групи є — приціл на агента)");
 });
 
 test("17: повільний командний канал — поки він не прочитався, смуги «модуль не підтримує відповідей» не блимає", async (t) => {
@@ -1223,11 +1227,11 @@ test("31 (І-2 + бейдж із дорученим): число на C = ком
   await page.waitForSelector('.cv-notice[data-notice="cmt-news"]', { timeout: 8000 });
   assert.equal(await newCount(page), null, "відповідь агента на локальний пін підняла «нове» на C");
   const seenText = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("dc-seen")).map((k) => localStorage.getItem(k)).join("|"));
-  await page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden]) .ag-top");
   await sleep(400);
   assert.equal((await seenText()).includes("rep-agent"), false, "відкриття «Коментарів» позначило відповідь агента «баченою»");
-  await page.click('#hud [data-act="comments"]');                       // закрити C
+  await toggleTeamComments(page);                       // закрити C
   await page.waitForSelector("#cmt-panel", { state: "hidden" });
 
   /* Відповідь на КОМАНДНИЙ коментар — «нове» на C. */

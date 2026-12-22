@@ -185,8 +185,13 @@ function collect(sources, checks, flowId, lookup, me, t) {
   }
   const open = all.filter((i) => i.state === "awaiting" || i.state === "working" || i.state === "new");
   const rows = checkRows(checks, allEdits, flowId, lookup);
+  const waiting = open.filter((i) => !(i.state === "new" && i.inBatch === true));   // пін у пачці «Тут» — не «чекає агента», але в списку лишається
+  const fresh = waiting.filter((i) => i.state === "new");
   const counts = {
-    open: open.length, awaiting: open.filter((i) => i.state === "awaiting").length, working: open.filter((i) => i.state === "working").length,
+    open: waiting.length, shown: open.length, awaiting: open.filter((i) => i.state === "awaiting").length, working: open.filter((i) => i.state === "working").length,
+    fresh: fresh.length,   // «Зовні»: відкриті й нікому не віддані (ні в пачці, ні в роботі, ні з відповіддю агента)
+    freshTuner: fresh.filter((i) => i.source === "tuner").length,   // пакет тюнера: жоден інструмент MCP його агенту у вашому вікні не віддає, тож «Зовні» його віднімає
+    freshOther: fresh.filter((i) => i.source !== "pin" && i.source !== "team" && i.source !== "tuner").length,   // не коментарі: тоді слово «коментарів» у назві пігулки неправда
     checks: rows.filter((r) => !r.delegated).length,
   };
   return { all, open, rows, counts, orphans };
@@ -195,7 +200,7 @@ function collect(sources, checks, flowId, lookup, me, t) {
 /** Зведення для пігулки острівця й бейджів по всіх джерелах: ті самі правила, що в панелі. */
 export function summaryOfSources(sources, checks, flowId, lookup = null, t = tr) {
   const { counts } = collect(sources, checks, flowId, lookup, "", t);
-  return { open: counts.open, awaiting: counts.awaiting, markState: counts.working > 0 ? "work" : counts.awaiting > 0 ? "ask" : "idle", redDot: counts.checks > 0 };
+  return { open: counts.open, awaiting: counts.awaiting, fresh: counts.fresh, freshTuner: counts.freshTuner, freshOther: counts.freshOther, working: counts.working, markState: counts.working > 0 ? "work" : counts.awaiting > 0 ? "ask" : "idle", redDot: counts.checks > 0 };
 }
 
 /** Зведення правок одного флоу (Б): обгортка над `summaryOfSources` з одним джерелом `flow`. */
@@ -223,7 +228,7 @@ export function panelModel({ sources = [], checks = [], query = "", scope = null
     orphans,
     done: shown.filter((i) => i.state === "done" || i.state === "withdrawn").sort(byWhen),
   };
-  const empty = filtering ? (sections.awaiting.length + sections.queue.length + sections.done.length === 0 ? "none" : null) : counts.open === 0 ? "clean" : null;
+  const empty = filtering ? (sections.awaiting.length + sections.queue.length + sections.done.length === 0 ? "none" : null) : counts.shown === 0 ? "clean" : null;
   const label = scope && typeof lookup?.nodeLabel === "function" ? str(lookup.nodeLabel(scope.flow, scope.node)) : scope ? str(scope.node) : "";
   const working = counts.working > 0;
   return {
@@ -308,18 +313,52 @@ function checkRowHTML(r, t) {
 
 const foldHTML = (action, label, n, open) => `<button class="ag-fold${open ? " open" : ""}" type="button" data-ag="${action}" aria-expanded="${open ? "true" : "false"}"><span>${esc(label)}</span><b>${n}</b></button>`;
 
-/** Усе тіло панелі рядком (для тестів і для `renderAgentPanel`). */
+/** Лічильники смуги статусів режиму «Тут»: відкриті (чекають і нові), в роботі, готові. */
+export function tabCounts(model) {
+  const s = model.sections;
+  return { open: s.awaiting.length + s.queue.filter((i) => i.state === "new").length, work: s.queue.filter((i) => i.state === "working").length, done: s.done.length };
+}
+
+/** Вкладка смуги статусів, де живе картка `key` (фокус із піна й скоуп з бейджа перемикають смугу на неї, щоб картка була видима): `open`, `work`, `done` чи `null`. */
+export function tabOfKey(model, key) {
+  const s = model.sections;
+  if (s.awaiting.some((i) => i.key === key)) return "open";
+  const q = s.queue.find((i) => i.key === key);
+  if (q) return q.state === "working" ? "work" : "open";
+  return s.done.some((i) => i.key === key) ? "done" : null;
+}
+
+/** Вкладка, на яку пошук переносить з «Чату» (картки лежать під вкладками статусів): перша зі збігами в порядку відкриті → в роботі → готові; збігів нема — відкриті. Лічильники моделі вже враховують запит. */
+export function tabForSearch(model) {
+  const c = tabCounts(model);
+  return c.open > 0 ? "open" : c.work > 0 ? "work" : c.done > 0 ? "done" : "open";
+}
+
+/** Секції під вкладку смуги статусів (`ui.tab`): `open`, `work`, `done`; будь-що інше (і `chat`) — без фільтра. Чек-ліст і «осиротілі» лише без фільтра. */
+function tabSections(s, tab) {
+  if (tab === "open") return { ...s, queue: s.queue.filter((i) => i.state === "new"), checks: [], orphans: 0, done: [] };
+  if (tab === "work") return { ...s, awaiting: [], queue: s.queue.filter((i) => i.state === "working"), checks: [], orphans: 0, done: [] };
+  if (tab === "done") return { ...s, awaiting: [], queue: [], checks: [], orphans: 0 };
+  return s;
+}
+
+/** Усе тіло панелі рядком (для тестів і для `renderAgentPanel`). Слоти режиму «Тут»: `ui.lead` (вкладки способу в шапці, перед пошуком), `ui.statusHTML`
+ *  (смуга статусів під шапкою), `ui.tab` (фільтр секцій). Без слотів розмітка така сама, як була. */
 export function panelHTML(model, t, ui) {
   const mark = agentMarkSlot(model.markState, 22, "agent-head");
   const head = ui.searching
     ? `<label class="ag-search"><input class="ag-q" value="${esc(ui.query)}" placeholder="${esc(t("agSearchPh"))}" aria-label="${esc(t("agSearch"))}"></label>`
     : `<span class="ag-title">${esc(t("agTitle"))}</span>`;
-  const top = `<div class="ag-top">${mark}${head}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
+  const lead = typeof ui.lead === "string" ? ui.lead : "";
+  const top = `<div class="ag-top">${mark}${head}${lead}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
     + `<button class="ag-ib" type="button" data-ag="close" title="${esc(t("agClose"))}" aria-label="${esc(t("agClose"))}">${ico("x", 16)}</button></div>`;
   const scope = model.scope ? `<div class="ag-scopebar"><button class="ag-scope" type="button" data-ag="unscope" title="${esc(t("agScopeAll"))}" aria-label="${esc(t("agScopeAll"))}">${esc(model.scope.label)}<span aria-hidden="true">×</span></button></div>` : "";
-  const s = model.sections;
+  const s = tabSections(model.sections, ui.tab);
+  const tabbed = ui.tab === "open" || ui.tab === "work" || ui.tab === "done";
+  const status = typeof ui.statusHTML === "string" && ui.statusHTML ? `<div class="agc-statusbar">${ui.statusHTML}</div>` : "";
   const parts = [];
-  if (model.empty) parts.push(`<div class="ag-empty">${agentMarkSlot(model.empty === "clean" ? "done" : "idle", 26, "agent-empty")}<span>${esc(t(model.empty === "clean" ? "agEmpty" : "agNone"))}</span></div>`);
+  if (tabbed && s.awaiting.length + s.queue.length + s.done.length === 0) parts.push(`<div class="ag-empty">${agentMarkSlot("idle", 26, "agent-empty")}<span>${esc(t("agNone"))}</span></div>`);
+  else if (!tabbed && model.empty) parts.push(`<div class="ag-empty">${agentMarkSlot(model.empty === "clean" ? "done" : "idle", 26, "agent-empty")}<span>${esc(t(model.empty === "clean" ? "agEmpty" : "agNone"))}</span></div>`);
   if (s.awaiting.length) parts.push(`<div class="ag-sec">${esc(t("agAwaiting"))}</div>`, ...s.awaiting.map((i) => cardHTML(i, t, ui)));
   if (s.queue.length) {
     if (s.awaiting.length) parts.push(`<div class="ag-sec">${esc(t("agQueue"))}</div>`);
@@ -331,11 +370,11 @@ export function panelHTML(model, t, ui) {
   }
   if (s.orphans > 0) parts.push(`<div class="ag-orph"><span>${esc(t("agOrphans", s.orphans))}</span><button class="ag-lnk" type="button" data-ag="orphans-clear">${esc(t("agOrphansClear"))}</button></div>`);
   if (s.done.length) {
-    const open = ui.doneOpen || model.forceDone;
+    const open = ui.doneOpen || model.forceDone || ui.tab === "done";
     parts.push(foldHTML("fold-done", t("agDone"), s.done.length, open));
     if (open) parts.push(...s.done.map((i) => cardHTML(i, t, ui)));
   }
-  return `${top}${scope}<div class="ag-body">${parts.join("")}</div>`;
+  return `${top}${scope}${status}<div class="ag-body">${parts.join("")}</div>`;
 }
 
 /** Поле правки росте з текстом: від 64 до 180 px, далі — прокрутка. */

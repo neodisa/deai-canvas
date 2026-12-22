@@ -157,6 +157,16 @@ class Formats(Base):
         pointers = {'CLAUDE.md', 'GEMINI.md'}
         self.assertEqual(self.exclude_lines(), ['/' + rel for files in golden().values() for rel in files if rel not in pointers])
 
+    def test_connect_never_gives_an_agent_the_runner_flag(self):
+        """`DEAI_AGENT_RUNNER=1` бачить лише агент, якого веде сам канвас; зовнішньому «Підключити» його не пише (heartbeat мусить працювати)."""
+        self.git_init()
+        for agent in golden():
+            with self.subTest(agent=agent):
+                self.assertEqual(ac.connect(self.space, agent, C)['state'], 'ok')
+        self.assertTrue(self.walk())
+        for rel in self.walk():
+            self.assertNotIn(b'DEAI_AGENT_RUNNER', self.get(rel), rel)
+
     def test_the_table_order_and_names(self):
         self.assertEqual([a.id for a in ac.AGENTS], ORDER)
         self.assertEqual(ac.BY_ID['devin'].name, 'Devin Desktop (Windsurf)')

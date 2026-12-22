@@ -1,8 +1,8 @@
 {
-  "src": "f771486423088380f6e9ac0ba1ac9e46268763a0bdc6ca9268a6e44826ff6bb6",
+  "src": "6a14d2bcd6ee381098cb1b58b824a18178fb975561401d0f86cafd6924f441f0",
   "esbuild": "0.25.12",
   "out": {
-    "comment-layer.min.js": "c7abca7e792066b13914254e1f22a469296ed44c469f0728447193073851c4c3",
+    "comment-layer.min.js": "28e06dbb6e9b77e78cabab3f8b91063377c61c54fd88dd909c26c424e3d66ef0",
     "anchor.min.js": "1478f9c69d124b3d918c3d85778d1b6a38fd284b2ac7a54b985f58b9a15d9c3c"
   }
 }

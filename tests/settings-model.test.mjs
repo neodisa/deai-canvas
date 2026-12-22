@@ -3,7 +3,7 @@ import test from "node:test";
 import { SECTIONS, SEC_KEY, navItems, readSec, trustWaitingOf } from "../app/settings-model.js";
 
 test("SECTIONS і SEC_KEY — як у спеці", () => {
-  assert.deepEqual(SECTIONS, ["space", "mods", "agents", "app", "upd", "keys"]);
+  assert.deepEqual(SECTIONS, ["space", "mods", "agents", "agent", "app", "upd", "keys"]);
   assert.equal(SEC_KEY, "deai.settingsSec");
 });
 
@@ -14,11 +14,11 @@ test("readSec: відомий розділ — як є, усе інше — mods
 
 test("navItems: порядок, групи, іконки, ключі підписів", () => {
   const it = navItems();
-  assert.deepEqual(it.map((x) => x.id), ["space", "mods", "agents", "app", "upd", "keys"]);
-  assert.deepEqual(it.map((x) => x.group), ["space", "space", "space", "app", "app", "app"]);
-  assert.deepEqual(it.map((x) => x.icon), ["palette", "puzzle", "doc", "desktop", "refresh", "keyboard"]);
+  assert.deepEqual(it.map((x) => x.id), ["space", "mods", "agents", "agent", "app", "upd", "keys"]);
+  assert.deepEqual(it.map((x) => x.group), ["space", "space", "space", "space", "app", "app", "app"]);
+  assert.deepEqual(it.map((x) => x.icon), ["palette", "puzzle", "doc", "agent", "desktop", "refresh", "keyboard"]);
   assert.deepEqual(it.map((x) => x.labelKey),
-    ["setSecSpace", "setSecMods", "setSecAgents", "setSecApp", "setSecUpd", "setSecKeys"]);
+    ["setSecSpace", "setSecMods", "setSecAgents", "setSecAgent", "setSecApp", "setSecUpd", "setSecKeys"]);
   assert.ok(it.every((x) => x.badge === undefined), "без аргументів бейджів нема");
 });
 

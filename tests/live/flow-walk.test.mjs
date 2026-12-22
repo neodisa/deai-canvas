@@ -15,9 +15,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { openTeamComments } from "./_comments-entry.mjs";
 import {
-  flowLayerReady, openFlow, openFlowSolo, openFlowTwoTasks, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
+  flowLayerReady, openFlow, openFlowSolo, openFlowTwoTasks, openFlowWithTeam, putFlow, readJson, settleFlow, setupFlowFixture, teardownFlowFixture, withTitle, withoutNode,
 } from "./_flow-fixture.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const NODE = (id, o = {}) => ({ id, ...o });
 /** `s → a → d → (Так: t | Ні: h) → e`; шлях `s a d h e`; `t` — бічна гілка. Сторінок у фікстурі дві (`holovna`, `poshuk`), а екран у флоу не повторюється — тож `h` — підфлоу `g`. */
@@ -46,8 +48,7 @@ const BTN = "#flow-head #walkbtn";
 const WALK = ".fv-walk";
 const LOCK_WALK = "#flow-root .fv-lock-walk";
 const aim = (page) => page.evaluate(() => window.__dcCmtAim());   // 0.42: приціл коментування (раніше `__dcPinAud`)
-const COUNTER = '#hud [data-island="count"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
-const CMT_BTN = '#isl-tools [data-act="comments"]';
+const COUNTER = '#hud [data-island="agent"][data-act="agent"]';   // 0.42: панель «Агент» — окрема кнопка-лічильник поруч із пігулкою
 const sel = (page) => page.evaluate(() => window.__dcFvSelection());
 const bar = (page) => page.locator(WALK).textContent();
 const walkGone = (page) => page.waitForFunction(() => !document.querySelector(".fv-walk") && !document.querySelector("#flow-root .fv-lock-walk"));
@@ -100,7 +101,7 @@ test("під замком проходу: ручок вибору й порті�
   const free = await freeNode(page);
   await page.locator(`.fv-node[data-node="${free}"]`).click();
   const handles = () => page.evaluate(() => [...document.querySelectorAll("#flow-root .fv-handle")].filter((h) => getComputedStyle(h).display !== "none").length);
-  const tools = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.disabled));
+  const tools = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.getAttribute("aria-disabled") === "true"));
   await page.waitForFunction(() => document.querySelectorAll("#flow-root .fv-handle").length > 0, null, { timeout: 4000 });
   assert.equal(await handles(), 4, "до проходу вибраний вузол має чотири ручки");
   const before = await tools();
@@ -111,6 +112,21 @@ test("під замком проходу: ручок вибору й порті�
   assert.equal(await handles(), 0, "під замком проходу видно ручки вибору");
   assert.equal(await page.locator(".fv-port").count(), 0, "під замком проходу портів нема");
   assert.deepEqual(await tools(), [true, true, true, true, true], "під замком проходу інструменти створення мусять бути вимкнені");
+  /* `aria-disabled` лишає кнопку клікабельною (підказка видна), тож відмову дає сам застосунок: клік і клавіша не міняють інструмент. */
+  const pressed = () => page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"][aria-pressed="true"]')].map((b) => b.dataset.val));
+  assert.deepEqual(await pressed(), ["select"], "до спроби активний «Вказівник»");
+  /* Відмову видно не лише в кінці: застосунок міг би на мить взяти інструмент і одразу повернути «Вказівник» — слід лишається в старих значеннях класу сцени. */
+  await page.evaluate(() => {
+    window.__toolTrace = [];
+    const mo = new MutationObserver((rs) => { for (const r of rs) window.__toolTrace.push(r.oldValue ?? ""); });
+    mo.observe(document.querySelector(".fv-stage"), { attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+  });
+  await page.locator('#hud [data-act="fxtool"][data-val="screen"]').click({ force: true });   // для Playwright `aria-disabled` — «не активна»; клік шлемо примусово, як це зробив би вказівник
+  assert.deepEqual(await pressed(), ["select"], "клік по заблокованому «Екрану» не міняє інструмент");
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press("d");
+  assert.deepEqual(await pressed(), ["select"], "клавіша D під замком не міняє інструмент");
+  assert.deepEqual(await page.evaluate(() => window.__toolTrace.filter((v) => /fv-tool-/.test(v))), [], "інструмент не брався навіть на мить");
   await page.keyboard.press("Escape");
   await walkGone(page);
   assert.equal(await handles(), 4, "після виходу ручки повернулись");
@@ -161,7 +177,7 @@ test("шлях менше 3 вузлів — кнопки нема; C під ч�
   const short = await openFlow({ version: 3, flows: [{ id: "f", title: "Коротко", nodes: [{ id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } }], edges: [{ from: "s", to: "a" }], path: ["s", "a"] }] });
   assert.equal(await short.locator(BTN).count(), 0);
   await short.close();
-  const page = await openFlow(FLOW_DECISION);
+  const page = await openFlowWithTeam(FLOW_DECISION);                                               // LT-1: «Коментарі» є лише в просторі з командним каналом (DВ4)
   await flowLayerReady(page);                                                                       // 0.42: C/G цілять у шар «Флоу»
   await start(page);
   await page.keyboard.press("c");
@@ -169,9 +185,11 @@ test("шлях менше 3 вузлів — кнопки нема; C під ч�
   assert.equal(await aim(page), true, "C озброєно приціл після зупинки проходу");
   assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 1, "замок `comment`, не `walk`");
   assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), true, "C панелі не відкриває");
-  await page.locator(CMT_BTN).click();                                                              // 0.42: панель — кнопкою; приціл вона не знімає
-  await page.waitForSelector("#cmt-panel:not([hidden])");
-  assert.equal(await aim(page), true, "панель «Коментарі» приціл не знімає");
+  await openTeamComments(page);                                                                     // 5a: список команди — пункт меню групи, для читання: приціл він знімає
+  assert.equal(await aim(page), false, "пункт «Коментарі команди» приціл знімає (список для читання)");
+  await page.keyboard.press("c");                                                                   // приціл знову озброєно — панель лишається відкритою
+  await page.waitForFunction(() => window.__dcCmtAim() === true);
+  assert.equal(await page.evaluate(() => document.getElementById("cmt-panel").hidden), false, "C панель не закриває");
   await page.locator(BTN).click();                                                                  // старт під прицілом і з відкритою панеллю
   await page.waitForSelector(`${WALK}:not([hidden])`);
   assert.equal(await aim(page), false, "прохід зняв приціл");
@@ -355,7 +373,7 @@ test("збій створення панельки проходу не лиша�
   await page.waitForFunction(() => window.__dcWalkBarFail === false);                      // збій спрацював
   assert.equal(await page.evaluate(() => window.__dcFvLock()), null, "замок `walk` лишився після збою");
   assert.equal(await page.locator(WALK).count(), 0, "напівзібрана панелька лишилась");
-  const tools = await page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.disabled));
+  const tools = await page.evaluate(() => [...document.querySelectorAll('#hud [data-act="fxtool"]')].map((b) => b.getAttribute("aria-disabled") === "true"));
   assert.equal(tools.length, 5);
   assert.ok(tools.every((d) => d === false), "інструменти створення острівця лишились вимкнені");
   await start(page);

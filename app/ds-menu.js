@@ -8,17 +8,19 @@ import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 import { placeEl } from "./ds-place.js";
 
-export const MENU_TYPES = Object.freeze(["item", "check", "header", "sep"]);
-const ITEMS = '[role="menuitem"],[role="menuitemcheckbox"]';
+export const MENU_TYPES = Object.freeze(["item", "check", "radio", "header", "sep"]);
+export const MENU_SIDES = Object.freeze(["above", "below"]);
+const ITEMS = '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]';
 
 function itemHTML(it) {
   const type = it.type ?? "item";
   if (!MENU_TYPES.includes(type)) throw new RangeError(`menu item type: ${type}`);
   if (type === "sep") return '<div class="ds-menu__sep" role="separator"></div>';
   if (type === "header") return `<div class="ds-menu__head" role="presentation">${esc(it.label)}</div>`;
-  const check = type === "check";
-  return `<button type="button" role="${check ? "menuitemcheckbox" : "menuitem"}" class="ds-menu__item${it.danger ? " ds-menu__item--danger" : ""}" tabindex="-1"`
+  const radio = type === "radio", check = type === "check" || radio;
+  return `<button type="button" role="${radio ? "menuitemradio" : check ? "menuitemcheckbox" : "menuitem"}" class="ds-menu__item${it.danger ? " ds-menu__item--danger" : ""}" tabindex="-1"`
     + (check ? ` aria-checked="${it.checked ? "true" : "false"}"` : "")
+    + (radio && it.group != null ? ` data-group="${esc(it.group)}"` : "")
     + (it.disabled ? ' aria-disabled="true"' : "")
     + (it.attrs ? ` ${it.attrs}` : "") + ">"
     + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : it.icon ? ico(it.icon, 16) : "")
@@ -27,12 +29,22 @@ function itemHTML(it) {
     + "</button>";
 }
 
-/** Меню. `id` потрібен для `aria-controls` кнопки; `label` стає `aria-label`. */
-export function menuHTML({ id = "", label = "", items = [], attrs = "" } = {}) {
+/** Меню. `id` потрібен для `aria-controls` кнопки; `label` стає `aria-label`. `side` — звідки відкривати (`above` / `below`): острівець внизу вікна
+ *  відкриває меню над собою; без нього — під кнопкою (`place` сам переносить угору, коли внизу нема місця). Пункти `radio` ділять вибір у межах
+ *  `group` (без нього — одна група на все меню): вибраний один, позначка — та сама, що в `check`. */
+export function menuHTML({ id = "", label = "", items = [], attrs = "", side = null } = {}) {
   if (!id) throw new Error("menu needs an id (aria-controls)");
   if (!label) throw new Error("menu needs a label (aria-label)");
-  return `<div class="ds-menu" id="${esc(id)}" popover="auto" role="menu" aria-label="${esc(label)}"${attrs ? ` ${attrs}` : ""}>`
+  if (side != null && !MENU_SIDES.includes(side)) throw new RangeError(`menu side: ${side}`);
+  return `<div class="ds-menu" id="${esc(id)}" popover="auto" role="menu" aria-label="${esc(label)}"${side ? ` data-side="${side}"` : ""}${attrs ? ` ${attrs}` : ""}>`
     + items.map(itemHTML).join("") + "</div>";
+}
+
+/** Вибір у групі `radio`: `list` — `[{ radio, group }]` пунктів меню, `picked` — індекс вибраного. Повертає `aria-checked` кожного: `true` — вибраний,
+ *  `false` — решта його групи (`group` однаковий, без `group` — одна група на все меню), `null` — не радіо або чужа група (не чіпати). Чиста. */
+export function radioChecks(list, picked) {
+  const group = list[picked].group;
+  return list.map((it, i) => (it.radio && it.group === group ? i === picked : null));
 }
 
 /** Клавіша на кнопці меню: Enter / Space / ↓ — відкрити на першому пункті, ↑ — на останньому; інше — `null`. */
@@ -73,7 +85,7 @@ export function menuKey({ labels = [], disabled = [], index = 0 }, key) {
 /**
  * Оживити меню: `trigger` — `<button>`, `menu` — елемент із `menuHTML`. Кнопка стає invoker-ом поповера
  * (`popovertarget`): клік і легке закриття веде браузер. `onSelect({ item, value, checked })` — після вибору пункту;
- * `value` — `data-value` пункту. Повертає `{ open(index), close(), destroy() }`.
+ * `value` — `data-value` пункту; `checked` — `true`/`false` для `check`, `true` для вибраного `radio`, `null` для решти. Повертає `{ open(index), close(), destroy() }`.
  */
 export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
   const items = () => [...menu.querySelectorAll(ITEMS)];
@@ -99,6 +111,11 @@ export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
     if (b.getAttribute("role") === "menuitemcheckbox") {
       checked = b.getAttribute("aria-checked") !== "true";
       b.setAttribute("aria-checked", String(checked));
+    } else if (b.getAttribute("role") === "menuitemradio") {
+      const list = items();
+      radioChecks(list.map((o) => ({ radio: o.getAttribute("role") === "menuitemradio", group: o.dataset.group })), list.indexOf(b))
+        .forEach((v, i) => { if (v !== null) list[i].setAttribute("aria-checked", String(v)); });
+      checked = true;
     }
     close(true);
     onSelect({ item: b, value: b.dataset.value ?? null, checked });
@@ -108,7 +125,7 @@ export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
   const onBefore = (e) => trigger.setAttribute("aria-expanded", String(e.newState === "open"));
   const onToggle = (e) => {
     if (e.newState !== "open") return;
-    placeEl(menu, trigger);
+    placeEl(menu, trigger, { side: menu.getAttribute("data-side") ?? undefined });
     items()[pending]?.focus();
     pending = 0;
   };

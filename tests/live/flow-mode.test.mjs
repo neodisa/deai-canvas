@@ -13,6 +13,7 @@ import { runShoot } from "../../bin/shoot.mjs";
 
 import { startServer, taskFixture } from "./fixture.mjs";
 import { pickTemplate } from "./_vp.mjs";
+import { toggleTeamComments, TEAM_COMMENTS_ENTRY, teamCommentsEntryEnabled, teamCommentsEntryState } from "./_comments-entry.mjs";
 
 const PORT_BASE = 56500;
 const VIEW = { width: 1400, height: 900 };
@@ -262,21 +263,21 @@ test("режим «Флоу» в оболонці", async (t) => {
     const page = await openApp(browser, url);
     await flowBtn(page).click();
     await pressedIs(page, "flow");
-    const btn = page.locator('#isl-tools [data-act="comments"]');
-    assert.equal(await btn.isDisabled(), false);
+    const btn = page.locator(TEAM_COMMENTS_ENTRY);
+    assert.equal(await teamCommentsEntryEnabled(page), true);
     assert.doesNotMatch((await btn.getAttribute("title")) ?? "", /етап С/);
     await page.waitForSelector("#flow-root [data-comment-layer]", { state: "attached", timeout: 10000 });   // C без шару — нікуди цілитись
     await page.keyboard.press("c");
     await page.waitForSelector("#flow-root .fv-lock-comment");
     assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "C панелі не відкриває");
-    assert.equal(await btn.getAttribute("aria-pressed"), "false", "приціл кнопку «Коментарі» не натискає");
+    assert.equal(await teamCommentsEntryState(page), "idle", "приціл кнопку «Коментарі» не натискає");
     await page.keyboard.press("c");
     await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
-    await btn.click();
+    await toggleTeamComments(page);                                  // B2b: список команди — пункт меню групи; кнопка групи — приціл (C)
     await page.waitForSelector("#cmt-panel:not([hidden])");
-    assert.equal(await btn.getAttribute("aria-pressed"), "true");
-    assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0, "кнопка «Коментарі» приціл не вмикає");
-    await btn.click();
+    assert.equal(await teamCommentsEntryState(page), "idle", "список команди приціл не вмикає, кнопка групи не натиснута");
+    assert.equal(await page.locator("#flow-root .fv-lock-comment").count(), 0, "список команди приціл не вмикає");
+    await toggleTeamComments(page);
     await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
     await page.close();
   });
@@ -392,7 +393,7 @@ test("режим «Флоу» в оболонці", async (t) => {
 
   await t.test("панель коментарів, відкрита в «Макеті», лишається відкритою при вході у «Флоу» (там свій коментатор) і при поверненні; приціл на вхід не озброюється (0.42)", async () => {
     const page = await openApp(browser, url);
-    await page.locator('#isl-tools [data-act="comments"]').click();
+    await toggleTeamComments(page);
     await page.waitForSelector("#cmt-panel:not([hidden])");
     await flowBtn(page).click();
     await pressedIs(page, "flow");
@@ -1713,9 +1714,9 @@ test("наскрізний сценарій «Флоу»: чотири стор�
   assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "C панелі не відкриває");
   await page.keyboard.press("c");
   await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
-  await page.locator('#isl-tools [data-act="comments"]').click();
+  await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
-  await page.locator('#isl-tools [data-act="comments"]').click();
+  await toggleTeamComments(page);
   await page.waitForFunction(() => document.getElementById("cmt-panel").hidden);
   await page.keyboard.press("Shift+Meta+Backslash");
   await page.waitForFunction(() => document.documentElement.classList.contains("cv-clean"));

@@ -9,12 +9,12 @@
  *   D зовнішнє превʼю (зібраний publish/ на статиці): той самий акорд і кнопка.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import test from "node:test";
 
 import { chromium } from "playwright";
 
 import { startServer, taskFixture } from "./fixture.mjs";
+import { staticServer } from "./_static-dir.mjs";
 
 const PORT_BASE = 16200;
 const VIEW = { width: 1400, height: 900 };
@@ -98,18 +98,6 @@ test("C: кнопка повертає; ⌘\\ лишився панеллю ша
     "⌘\\ увімкнув чистий режим");
 });
 
-async function staticServer(root, port) {
-  const child = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "-d", root],
-    { stdio: "ignore" });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 60; i += 1) {
-    try { if ((await fetch(`${base}/manifest.json`)).ok) return { child, base }; } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  child.kill();
-  throw new Error("статичний сервер превʼю не піднявся");
-}
-
 test("D: зовнішнє превʼю — акорд і кнопка", async (t) => {
   const { dir } = taskFixture({ html: PAGE, pages: ["holovna"] });
   const tool = await startServer(dir, { portBase: PORT_BASE + 200, liga: true });   // 4d-4b: збірка превʼю — через `vercel-publish` ЛІГИ
@@ -117,7 +105,7 @@ test("D: зовнішнє превʼю — акорд і кнопка", async (t
   const built = await (await fetch(`${tool.url}/api/publish`, { method: "POST",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify({ build_only: true }) })).json();
   assert.ok(built.ok, JSON.stringify(built));
-  const statics = await staticServer(built.dir, PORT_BASE + 290);
+  const statics = await staticServer(built.dir);
   t.after(() => statics.child.kill());
   const browser = await chromium.launch();
   t.after(() => browser.close());

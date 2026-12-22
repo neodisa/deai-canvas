@@ -18,6 +18,7 @@ import { chromium } from "playwright";
 
 import { startServer, taskFixture } from "./fixture.mjs";
 import { bootTeam, openShell, seedTeam } from "./_team-env.mjs";
+import { toggleTeamComments } from "./_comments-entry.mjs";
 
 const PORT_BASE = 15400;
 const PAGE = (id) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
@@ -91,7 +92,7 @@ test("A+B у оболонці (0.26.0; Т-В20b — командний рядо�
   const row = await seedTeam(env, { id: "ghost-1", text: g.text, fp: g.fp, seq: 1 });
   row.meta.shot = PNG;
   const frame = await openShell(env);
-  await env.page.click('#hud [data-act="comments"]');
+  await toggleTeamComments(env.page);
   await env.page.waitForSelector('#cmt-panel .cmt-row[data-cid="ghost-1"]', { timeout: 10000 });
   await env.page.click('#cmt-panel .cmt-row[data-cid="ghost-1"] .ag-t');   // деталі (примітка, знімок) — у вибраному рядку
   await env.page.waitForSelector('#cmt-panel .cmt-row.on[data-cid="ghost-1"] .cmt-note', { timeout: 10000 });

@@ -18,7 +18,8 @@ const BUILDER_OF = {
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",
   islandHTML: "island", numFieldHTML: "number", tokenFieldHTML: "token", commentHTML: "comment", replyHTML: "comment",
-  bubbleHTML: "bubble", replyFieldHTML: "reply",
+  bubbleHTML: "bubble", replyFieldHTML: "reply", itemChipHTML: "chip", promptHTML: "prompt",
+  composerShellHTML: "composer", composerNoteHTML: "composer", composerChipsHTML: "composer",
 };
 const has = (component, variant, state) => CASES.some((c) => c.component === component
   && (variant == null || c.variant === variant) && (state == null || c.state === state));

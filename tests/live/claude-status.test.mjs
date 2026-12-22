@@ -22,6 +22,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { armAim, CMT_TRIGGER } from "./_island-pill.mjs";
 import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -337,8 +338,8 @@ test("G: з озброєним прицілом коментування (0.42) 
   const gap = () => page.evaluate(() => innerHeight - document.querySelector("#hud .island").getBoundingClientRect().bottom);
   const rest = await gap();
   assert.ok(rest >= 8 && rest <= 24, `острівець у спокої не внизу: відступ ${rest}px`);
-  await page.click('#hud [data-act="askagent"]');   // 0.42: режими коментатора з'являються, поки озброєно приціл (пігулка «Агент»), а не коли відкрита панель «Коментарі»
-  await page.waitForSelector('#isl-tools [data-act="cmtmode"]', { timeout: 5000 });
+  await armAim(page);   // 0.42: режими коментатора з'являються, поки озброєно приціл (пігулка «Агент»), а не коли відкрита панель «Коментарі»
+  await page.waitForSelector(CMT_TRIGGER, { timeout: 5000 });   // B2b: режими — пункти меню групи «Коментарі», його тригер з'являється разом із прицілом
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(450);
@@ -350,11 +351,11 @@ test("G: з озброєним прицілом коментування (0.42) 
   await page.click('[data-act="mode"][data-val="overview"]');
   await page.waitForSelector("#canvas:not([hidden])");
   await page.waitForFunction(() => document.querySelector("#canvas [data-comment-layer]")?.shadowRoot?.querySelector(".handle"), null, { timeout: 15000 });
-  await page.click('#hud [data-act="askagent"]');
+  await armAim(page);
   await page.waitForFunction(() => document.getElementById("canvas").classList.contains("cv-commenting"));
   await page.waitForTimeout(450);
   assert.equal(await gap(), rest, "в «Огляді» острівець змістився");
-  assert.equal(await page.locator('#isl-tools [data-act="cmtmode"]').count(), 0);
+  assert.equal(await page.locator(CMT_TRIGGER).count(), 0, "«Огляд»: режим один і заморозки нема — меню нема");
 });
 
 test("H: острівець по центру ВІКНА за згорнутої панелі й відкритого інспектора", async (t) => {

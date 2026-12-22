@@ -1,0 +1,177 @@
+"""Сховища режиму агента на машині (спека decision 7 і A2): умовчання нових чатів (`agent.json`) та індекс чатів (`agent/chats.json`).
+
+Обидва — у `<DEAI_HOME>`, атомарно, під власним замком; ні в `space.json`, ні в git вони не потрапляють. stdlib.
+"""
+import json
+import os
+import re
+import threading
+import time
+import uuid
+
+import agent_policy
+import agent_stream
+from atomic_io import atomic_write_json
+
+PROVIDERS = ('claude',)
+OPTION_KEYS = ('model', 'effort')
+PREVIEW_MAX = 120
+CHAT_ID_RE = re.compile(r'a-[0-9a-f]{12}')       # рівно те, що робить `ChatIndex.create`
+ALWAYS_MAX = 50                       # правил «Завжди для цього» на чат
+TITLE_MAX = 80
+_LOCK = threading.Lock()              # один на всі екземпляри: хаб може створити їх кілька, а записи рідкісні
+
+
+def _mode_ok(m):
+    return isinstance(m, str) and m in agent_policy.MODE_VALUES        # нехешований режим (`[]`, `{}`) — не збій, а відмова
+
+
+def _value_ok(v):
+    return isinstance(v, str) and agent_stream.VALUE_RE.fullmatch(v) is not None
+
+
+def _read(path, default):
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, type(default)) else default
+    except (OSError, ValueError, RecursionError):
+        return default
+
+
+class Defaults:
+    """`<DEAI_HOME>/agent.json`: `{version, mode, providers: {id: {model, effort}}}`. Режим — останній вибір дизайнера для НОВИХ чатів."""
+
+    def __init__(self, home):
+        self.path = os.path.join(home, 'agent.json')
+        self._lock = _LOCK
+
+    def get(self):
+        raw = _read(self.path, {})
+        mode = raw.get('mode') if _mode_ok(raw.get('mode')) else agent_policy.DEFAULT_MODE
+        provs = {}
+        for pid, o in (raw.get('providers') or {}).items() if isinstance(raw.get('providers'), dict) else ():
+            if pid in PROVIDERS and isinstance(o, dict):
+                provs[pid] = {k: o[k] for k in OPTION_KEYS if isinstance(o.get(k), str) and agent_stream.VALUE_RE.fullmatch(o[k])}
+        return {'version': 1, 'mode': mode, 'providers': provs}
+
+    def _put(self, doc):
+        os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+        atomic_write_json(self.path, doc)
+
+    def set_mode(self, mode):
+        if not _mode_ok(mode):
+            raise ValueError('bad-mode')
+        with self._lock:
+            doc = self.get()
+            doc['mode'] = mode
+            self._put(doc)
+
+    def set_option(self, provider, key, value):
+        if provider not in PROVIDERS or key not in OPTION_KEYS or not isinstance(value, str) or not agent_stream.VALUE_RE.fullmatch(value):
+            raise ValueError('bad-option')
+        with self._lock:
+            doc = self.get()
+            doc['providers'].setdefault(provider, {})[key] = value
+            self._put(doc)
+
+
+def clean_always(names):
+    """Правила «Завжди для цього» (імена інструментів): лише коректні імена, без повторів, не більше `ALWAYS_MAX`; решта відкидається."""
+    out = []
+    for n in names if isinstance(names, (list, tuple)) else ():
+        if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n) and n not in agent_policy.NEVER_ALWAYS and n not in out:
+            out.append(n)
+    return out[:ALWAYS_MAX]
+
+
+class ChatIndex:
+    """`<DEAI_HOME>/agent/chats.json`: `{version, chats: [{id, space, task, provider, sessionId, title, createdAt, updatedAt, preview, model, effort, mode, always}]}`."""
+
+    def __init__(self, home, clock=time.time):
+        self.path = os.path.join(home, 'agent', 'chats.json')
+        self._lock = _LOCK
+        self._clock = clock
+
+    def _all(self):
+        raw = _read(self.path, {})
+        rows = raw.get('chats') if isinstance(raw.get('chats'), list) else []
+        return [n for n in (self._norm(r) for r in rows) if n is not None]
+
+    @staticmethod
+    def _norm(r):
+        """Рядок індексу з диска не довіряємо: перебудований лише зі знайомих ключів; без валідних id/space/task/provider — відкинуто."""
+        if not isinstance(r, dict) or any(not isinstance(r.get(k), str) for k in ('id', 'space', 'task', 'provider')) or not CHAT_ID_RE.fullmatch(r['id']):
+            return None
+        num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) else 0  # noqa: E731
+        return {'id': r['id'], 'space': r['space'], 'task': r['task'], 'provider': r['provider'],
+                'sessionId': r['sessionId'] if _value_ok(r.get('sessionId')) else None,
+                'title': agent_policy.clean_text(r['title'].strip().splitlines()[0] if r['title'].strip() else '', TITLE_MAX) if isinstance(r.get('title'), str) else '',
+                'createdAt': num(r.get('createdAt')), 'updatedAt': num(r.get('updatedAt')),
+                'preview': agent_policy.clean_text(r['preview'], PREVIEW_MAX) if isinstance(r.get('preview'), str) else '',
+                'model': r['model'] if _value_ok(r.get('model')) else None, 'effort': r['effort'] if _value_ok(r.get('effort')) else None,
+                'mode': r['mode'] if _mode_ok(r.get('mode')) else agent_policy.DEFAULT_MODE, 'always': clean_always(r.get('always'))}
+
+    def _save(self, rows):
+        d = os.path.dirname(self.path)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)                    # тека могла існувати вільнішою
+        atomic_write_json(self.path, {'version': 1, 'chats': rows})
+
+    def list(self, space, task):
+        """Чати задачі, свіжі першими."""
+        rows = [r for r in self._all() if r.get('space') == space and r.get('task') == task]
+        return sorted(rows, key=lambda r: r.get('updatedAt') or 0, reverse=True)
+
+    def get(self, chat_id):
+        return next((r for r in self._all() if r['id'] == chat_id), None)
+
+    def create(self, space, task, provider, *, mode, model=None, effort=None):
+        if not all(isinstance(v, str) for v in (space, task, provider)) or not _mode_ok(mode) \
+                or any(v is not None and not _value_ok(v) for v in (model, effort)):
+            raise ValueError('bad-chat')
+        now = int(self._clock())
+        row = {'id': 'a-' + uuid.uuid4().hex[:12], 'space': space, 'task': task, 'provider': provider, 'sessionId': None, 'title': '',
+               'createdAt': now, 'updatedAt': now, 'preview': '', 'model': model, 'effort': effort, 'mode': mode, 'always': []}
+        with self._lock:
+            rows = self._all()
+            rows.append(row)
+            self._save(rows)
+        return row
+
+    def update(self, chat_id, **fields):
+        """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ 120."""
+        with self._lock:
+            rows = self._all()
+            row = next((r for r in rows if r['id'] == chat_id), None)
+            if row is None:
+                return None
+            for k, v in fields.items():
+                if k == 'preview':
+                    v = agent_policy.clean_text(str(v or ''), PREVIEW_MAX)
+                elif k == 'title':
+                    if row['title']:
+                        continue                  # назва ставиться один раз
+                    v = agent_policy.clean_text(str(v or '').strip().splitlines()[0] if str(v or '').strip() else '', TITLE_MAX)
+                elif k == 'always':
+                    v = clean_always(v)
+                elif k == 'mode':
+                    if not _mode_ok(v):
+                        continue
+                elif k in ('sessionId', 'model', 'effort'):
+                    if v is not None and not (isinstance(v, str) and agent_stream.VALUE_RE.fullmatch(v)):
+                        continue                  # значення, що стало б прапором (`--x`), не записуємо: кожен новий чат падав би в `build_flags`
+                else:
+                    continue
+                row[k] = v
+            row['updatedAt'] = int(self._clock())
+            self._save(rows)
+            return dict(row)
+
+    def delete(self, chat_id):
+        with self._lock:
+            rows = self._all()
+            keep = [r for r in rows if r['id'] != chat_id]
+            if len(keep) != len(rows):
+                self._save(keep)
+            return len(keep) != len(rows)
