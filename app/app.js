@@ -6657,6 +6657,8 @@ let homeSeq = 0;
 /* IME-композиція в полі пошуку: перемальовка під час неї знищила б поле і
    обірвала набір (клас пастки `panelComposing`). */
 let homeComposing = false;
+/* Набір через метод уведення в полі «Контексту»: каретку тоді не чіпаємо. */
+let ctxComposing = false;
 let homePaintPending = false;
 /* Задача відкривається (запит у дорозі): другий Enter/клік не запускає друге. */
 let homeOpening = false;
@@ -6721,7 +6723,9 @@ function keepFocus(root, redo) {
   }
   n.focus({ preventScroll: true });
   const at = caret ?? ctxCaret;
-  if (at) { try { n.setSelectionRange(at[0], at[1]); } catch (e) {} }
+  if (at && !homeComposing && !ctxComposing && (n.selectionStart !== at[0] || n.selectionEnd !== at[1])) {
+    try { n.setSelectionRange(at[0], at[1]); } catch (e) {}
+  }
 }
 
 /** Жива форма «Нова задача» — у свій слот після перемальовки сітки: поля й набране переживають `innerHTML` сітки.
@@ -7245,7 +7249,7 @@ function enterHome({ spaces = true, page } = {}) {
   /* Чистий перегляд ховає смугу, а екран під нею (`html.cv-clean #tasks-home`)
      теж — вхід із нього (⌘K) дав би порожній екран без дороги назад. */
   if (cleanView) toggleClean(false);
-  homeComposing = false; homePaintPending = false;
+  homeComposing = false; homePaintPending = false; ctxComposing = false;
   homeOpen = true;
   openDd = null;
   document.body.classList.add('home-open');
@@ -7547,6 +7551,8 @@ function wireHome(el) {
   });
   el.addEventListener('compositionend', (ev) => { if (ev.target.id === 'agb-q') agbSearch(ev.target.value, false); });
   el.addEventListener('compositionstart', (ev) => { if (ev.target.id === 'th-q') homeComposing = true; });
+  el.addEventListener('compositionstart', (ev) => { if (ev.target.id?.startsWith('ctx-')) ctxComposing = true; });
+  el.addEventListener('compositionend', (ev) => { if (ev.target.id?.startsWith('ctx-')) ctxComposing = false; });
   el.addEventListener('compositionend', (ev) => {
     if (ev.target.id !== 'th-q') return;
     homeComposing = false;

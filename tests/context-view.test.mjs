@@ -247,3 +247,10 @@ test("жодних підписів, яких не просили; «попер�
   const empty = contextBodyHTML(view({ data: { ...DATA, folders: [], skills: [], pipeline: null } }));
   assert.doesNotMatch(empty, /set-row-s/);
 });
+
+test("скіл, чия тека не відповіла: «не відповідає», крапка в навігації; простір поля екранований", () => {
+  const data = { ...DATA, folders: [F], skills: [{ name: "slow", from: "user", found: null }], pipeline: null };
+  assert.match(contextBodyHTML(view({ data })), /set-row-s">Мої · не відповідає<\/span>/);
+  assert.equal(ctxBroken(data), true);
+  assert.match(contextBodyHTML(view({ space: '"><x' })), /data-space="&quot;&gt;&lt;x"/);
+});

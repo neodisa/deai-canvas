@@ -900,3 +900,37 @@ test("20 з 20: меню не додає; закрите — фокус не г�
   h.c.key({ target: { id: "ctx-q" }, key: "Escape" });
   assert.equal(h.focused.at(-1), '[data-th="ctx"][data-v="skill-remove"][data-id="19"]');
 });
+
+test("запізнілий перелік скілів старого меню нового не перемальовує", async () => {
+  const sv = server();
+  const real = sv.api;
+  let release;
+  let calls = 0;
+  sv.api = async (u) => {
+    if (u.startsWith("/api/space-skills") && ++calls === 1) await new Promise((done) => { release = done; });
+    return real(u);
+  };
+  const h = harness(sv);
+  await h.c.load();
+  const first = h.c.act("pick-open");
+  await new Promise((r) => setImmediate(r));
+  h.c.key({ target: { id: "ctx-q" }, key: "Escape" });
+  await h.c.act("pick-open");
+  delete h.painted.list;
+  release();
+  await first;
+  assert.equal(h.painted.list, undefined);
+  assert.equal(h.c.view().picker.open, true);
+});
+
+test("подія «закрито» від меню, якого вже нема на сторінці, відкритого не закриває", async () => {
+  const sv = server();
+  const h = harness(sv);
+  await h.c.load();
+  await h.c.act("pick-open");
+  const gone = h.menu;
+  gone.isConnected = false;
+  h.menu = null;
+  gone.on.toggle({ newState: "closed" });
+  assert.equal(h.c.view().picker.open, true);
+});
