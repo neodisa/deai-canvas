@@ -107,6 +107,35 @@ class Pack(unittest.TestCase):
         skill = self.skill(found)
         return {'folders': [self.folder(state)], 'skills': [skill], 'pipeline': skill}
 
+    def test_two_turns_of_one_space_do_not_pull_the_memory_from_under_each_other(self):
+        paused, go = threading.Event(), threading.Event()
+
+        class Paused(dict):
+            def __contains__(self, key):
+                found = dict.__contains__(self, key)
+                if threading.current_thread().name == 'slow':
+                    paused.set()
+                    go.wait(0.5)
+                return found
+        with mock.patch.object(cl, '_LAST', Paused({('p', self.plain): self.folder('ok')})):
+            got, failed = [], []
+
+            def slow():
+                try:
+                    got.append(cl.settle('p', {'folders': [self.folder('timeout')], 'skills': [], 'pipeline': None}))
+                except KeyError as e:
+                    failed.append(e)
+            first = threading.Thread(target=slow, name='slow')
+            first.start()
+            self.assertTrue(paused.wait(5))
+            second = threading.Thread(target=cl.settle, args=('p', {'folders': [], 'skills': [], 'pipeline': None}))
+            second.start()                  # теку прибрали з контексту, поки перший ще читає памʼять
+            second.join(0.2)
+            go.set()
+            first.join(5)
+            second.join(5)
+        self.assertEqual((failed, got[0]['folders'][0]['state']), ([], 'ok'))
+
     def test_what_does_not_answer_keeps_what_was_last_known(self):
         first = cl.settle('p', self.snap('timeout', None))
         self.assertEqual((first['folders'][0]['state'], first['skills'][0]['found']), ('timeout', None), 'ще не знали')

@@ -36,24 +36,26 @@ def fit(snap, room):
 
 #: (простір, тека чи скіл) → те, що про нього знали востаннє.
 _LAST = {}
+_LAST_LOCK = threading.Lock()           # ходи різних чатів одного простору читають і забувають разом
 
 
 def settle(space, snap):
     """Те, що цього разу не відповіло, лишається таким, яким його знали востаннє (з позначкою `stale`): повільна тека не міняє
     запуск процесу туди й назад. Чого ще не знали — так і «не відповіло»."""
-    def keep(key, row, unknown):
-        if not unknown:
-            _LAST[key] = row
-        return dict(_LAST[key], stale=True) if unknown and key in _LAST else row
-    here = {(space, f['path']) for f in snap['folders']}
-    for key in [k for k in list(_LAST) if len(k) == 2 and k[0] == space and k not in here]:
-        _LAST.pop(key, None)                # прибрану теку забуто: додана знову й мовчазна читання з памʼяті не дістає
-    folders = [keep((space, f['path']), f, f['state'] == 'timeout') for f in snap['folders']]
-    skills = [keep((space, s['from'], s['name']), s, s['found'] is None) for s in snap['skills']]
-    pipe = snap['pipeline']
-    if pipe:
-        pipe = next((s for s in skills if (s['from'], s['name']) == (pipe['from'], pipe['name'])), pipe)
-    return {'folders': folders, 'skills': skills, 'pipeline': pipe}
+    with _LAST_LOCK:
+        def keep(key, row, unknown):
+            if not unknown:
+                _LAST[key] = row
+            return dict(_LAST[key], stale=True) if unknown and key in _LAST else row
+        here = {(space, f['path']) for f in snap['folders']}
+        for key in [k for k in list(_LAST) if len(k) == 2 and k[0] == space and k not in here]:
+            _LAST.pop(key, None)                # прибрану теку забуто: додана знову й мовчазна читання з памʼяті не дістає
+        folders = [keep((space, f['path']), f, f['state'] == 'timeout') for f in snap['folders']]
+        skills = [keep((space, s['from'], s['name']), s, s['found'] is None) for s in snap['skills']]
+        pipe = snap['pipeline']
+        if pipe:
+            pipe = next((s for s in skills if (s['from'], s['name']) == (pipe['from'], pipe['name'])), pipe)
+        return {'folders': folders, 'skills': skills, 'pipeline': pipe}
 
 
 def own_refused(snap, env):
