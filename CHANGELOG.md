@@ -71,6 +71,19 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   not send survives a reload of the tab. The separate counter button next to the pill is gone: the number sits in the pill, and in «Тут», while no composer is open, the «↑ N» end-cap of the capsule sends the batch
   (never a text you cannot see; when a batch is queued the cap is hollow, and a click takes it back). A failed send says why in the composer. The pill no longer arms a comment: C, G and ⌘K do.
 
+### Додано: розмови й контекст
+- **Conversations of a task.** A clock button in the «Агент» panel head opens the list of this task's conversations: open an earlier one, start «Нова розмова», delete one.
+  A turn that is running goes on when you switch; when another conversation waits for your answer, a line above the composer says so and opens it. Deleting a
+  conversation removes Deai's own history of it, the texts of its messages in the task's batch file included (the results on your pins stay); Claude Code keeps its
+  transcript and removes it by its own schedule. The queue line and its × are about the conversation on screen; turns queued in other conversations are counted.
+  While any conversation of the task waits for your answer, the island says «Чекає»; with the agent closed, a click there opens that conversation.
+- **Context ring.** Left of the model and mode buttons: how full the conversation's context is, with «Стиснути зараз» and «Стискати автоматично». Switching the latter off
+  affects only the processes Deai starts; your Claude Code settings are read, never written.
+
+### Змінено: розмови й контекст
+- A message sent while another conversation of the same task has a turn waiting now queues its own turn; it no longer moves that turn to your conversation.
+- The options of the agent's question and the queue line are easier to read and to reach from the keyboard.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover
