@@ -669,8 +669,8 @@ def find(ctx, env, instructions, timeout=TIMEOUT_S):
         where = (f['path'], *f['raws'])
         #: Заборона у власному файлі сильніша за будь-який дозвіл у ньому.
         own = (any(_bare(n, forbidding) for n in f['names']) or any(_path_named(p, env.home, dropped) for p in where))
-        by_text = not own and (any(bases.count(n.casefold()) < 2 and named(n, said, command=False) for n in f['names'])
-                               or any(_path_named(p, env.home, instructions_said) for p in where))
+        by_text = (any(bases.count(n.casefold()) < 2 and named(n, said, command=False) for n in f['names'])
+                   or any(_path_named(p, env.home, instructions_said) for p in where))
         #: У рядку, що забороняє, назва — заборона й без лапок («Never touch the app folder»); у чужому `CLAUDE.md` — лише виділена.
         foreign = any(named(n, g['against'], command=False) for n in f['names'] for g in folders)
         f['mentioned'] = own or foreign or by_text or any(named(n, raw, command=False) for n in f['names'])

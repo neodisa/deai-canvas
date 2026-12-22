@@ -624,3 +624,9 @@ test("відмова прийшла, коли людина вже пише ін�
   assert.deepEqual(await run((h) => { h.typing = true; }), [0, 0]);
   assert.deepEqual(await run((h) => { h.sec = false; }), [0, 0]);
 });
+
+test("пайплайн уже позначено іншим скілом — знайдений скіл додається, а позначку не переносить", async () => {
+  const h = await open({ data: { ...DATA, pipeline: { name: "other", from: "user" } } });
+  await h.c.act("add-picked");
+  assert.deepEqual([h.posts[0].skills.map((k) => k.name), h.posts[0].pipeline], [["dev-pipeline"], null]);
+});

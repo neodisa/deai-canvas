@@ -313,6 +313,22 @@ class Skills(Case):
         self.assertEqual(len(got['skills']), cf.SKILLS_SHOWN)
         self.assertEqual((by.get('ds-check'), by.get('deploy')), (False, False))
 
+    def test_a_source_of_skills_that_is_silent_or_read_in_part_leaves_no_borrowed_tick(self):
+        """Назва лише з чийогось `CLAUDE.md`, а одного джерела скілів ми не бачили: така сама назва могла бути й там."""
+        self.project('Work/app', days=1, claude='Use a-kit.\n')
+        self.mine('a-kit')
+        self.assertEqual(self.ticked(self.find()['skills']), ['a-kit'])
+        with mock.patch.object(context_scan, 'plugin_skills', side_effect=OSError('silent')):
+            self.assertEqual(self.ticked(self.find()['skills']), [])
+        real = context_scan.user_skills
+
+        def unread(env):
+            got = real(env)
+            got.unread = True
+            return got
+        with mock.patch.object(context_scan, 'user_skills', unread):
+            self.assertEqual(self.ticked(self.find()['skills']), [])
+
     def test_a_skill_of_a_folder_is_ticked_only_with_its_folder(self):
         self.project('Work/shop-app', days=30, skills=['deploy-shop'])
         got = self.find('Use deploy-shop to ship.')
@@ -1030,6 +1046,7 @@ KEPT = (
     ('Use good-kit.\nNot prototypes.', 'good-kit'), ('Never hardcode colours. Use web-kit tokens.', 'web-kit'),
     ('## Дизайн без Figma\nМакети робимо в web-kit.', 'web-kit'),
     ('Не вигадуй своїх кольорів: бери `design-system`.', 'design-system'),
+    ('Never, ever, run old-kit. Бери `new-kit`.', 'new-kit'),
     ("Don't invent colours: take them from `design-system`.", 'design-system'),
     ('Беремо `new-kit` (не old-kit).', 'new-kit'),
     ('Бери `design-system` (не копіюй компоненти).', 'design-system'),
