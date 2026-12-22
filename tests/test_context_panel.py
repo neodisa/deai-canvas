@@ -40,7 +40,7 @@ class Panel(Case):
         entry = {'id': 'p', 'path': self.space}
         if context is not None:
             entry['context'] = context
-        h._entry = lambda space: entry
+        h._entry_read = lambda space: entry
         return h
 
     def panel(self, h):
@@ -72,6 +72,37 @@ class Panel(Case):
         slow = lambda *a: dict(real(*a), folders=[dict(f, state='timeout') for f in real(*a)['folders']])
         with mock.patch.object(cl.context_scan, 'snapshot', side_effect=slow):
             self.assertEqual([f['state'] for f in self.panel(h)['folders']], ['timeout', 'timeout'])
+
+    def test_a_registry_that_cannot_be_read_is_an_error_and_never_an_empty_context(self):
+        deai = os.environ['DEAI_HOME']
+        os.makedirs(deai)
+        path = agent_host.spaces.registry_path()
+        entry = {'id': 'p', 'path': self.space, 'context': self.context()}
+        with open(path, 'w') as f:
+            json.dump({'version': agent_host.spaces.VERSION, 'current': 'p', 'spaces': [entry]}, f)
+        h = agent_host.CanvasHost(port=1, deai=self.root, beat=lambda *a, **k: None, sync=lambda *a: None)
+        found = h.context('p')
+        self.assertTrue(found['folders'])
+        with open(path, 'w') as f:
+            f.write('{ broken')
+        for read in (lambda: h.context('p'), lambda: h.context_panel('p', found)):
+            with self.assertRaises(agent_host.spaces.SpacesError):
+                read()
+
+    def test_a_skill_source_that_cannot_be_read_is_unknown_and_not_gone(self):
+        user = os.path.join(self.root, '.claude', 'skills')
+        os.makedirs(os.path.join(user, 'mine'))
+        with open(os.path.join(user, 'mine', 'SKILL.md'), 'w') as f:
+            f.write('---\nname: mine\n---\n')
+        os.environ.pop('CLAUDE_CONFIG_DIR', None)
+        entry = {'id': 'p', 'path': self.space, 'context': {'folders': [], 'skills': [{'name': 'mine', 'from': 'user'}], 'rev': 1}}
+        before = cl.launch(cl.pack(entry), 5000)
+        os.chmod(user, 0)
+        self.addCleanup(os.chmod, user, 0o755)
+        after = cl.launch(cl.pack(entry), 5000)
+        self.assertEqual((after['sig'], after['block']), (before['sig'], before['block']), 'те, що знали, лишається')
+        cl._LAST.clear()
+        self.assertIsNone(cl.pack(entry)['snap']['skills'][0]['found'], 'не знаємо — не «немає»')
 
     def test_the_instructions_are_the_designers_part_of_agents_md(self):
         with open(os.path.join(self.space, 'AGENTS.md'), 'w') as f:

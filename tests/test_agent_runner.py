@@ -17,10 +17,12 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, 'app'))
 sys.path.insert(0, os.path.join(HERE, 'fixtures', 'claude'))
 import agent_bridge  # noqa: E402
+import agent_host  # noqa: E402
 import agent_policy  # noqa: E402
 import agent_runner as ar  # noqa: E402
 import agent_stream  # noqa: E402
 import scenarios  # noqa: E402
+import spaces  # noqa: E402
 
 SID = scenarios.SID
 
@@ -930,6 +932,31 @@ class SpaceContext(unittest.TestCase):
         h.deps.context = lambda: box[0]
         self.turn(h, 't3')
         self.assertEqual(self.said(h), ['t3'])
+
+    def test_a_registry_broken_for_a_moment_changes_nothing_in_a_running_conversation(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        root = os.path.realpath(t.name)
+        env = mock.patch.dict(os.environ, HOME=root, DEAI_HOME=os.path.join(root, 'deai'))
+        env.start()
+        self.addCleanup(env.stop)
+        space, proj = os.path.join(root, 'space'), os.path.join(root, 'proj')
+        for d in (space, proj, os.environ['DEAI_HOME']):
+            os.makedirs(d)
+        entry = {'id': 'a', 'path': space, 'context': {'rev': 1, 'folders': [proj], 'skills': [], 'pipeline': None}}
+        with open(spaces.registry_path(), 'w') as f:
+            json.dump({'version': spaces.VERSION, 'current': 'a', 'spaces': [entry]}, f)
+        host = agent_host.CanvasHost(port=1, deai=root, beat=lambda *a, **k: None, sync=lambda *a: None)
+        h = Harness(self, 'two_turns')
+        h.deps.context = lambda: host.context('a')
+        h.open()
+        self.turn(h)
+        told = h.spec.ctx
+        with open(spaces.registry_path(), 'w') as f:
+            f.write('{ broken')
+        self.turn(h, 'second')
+        self.assertEqual((len(h.argvs()), self.said(h), h.spec.ctx), (1, ['second'], told))
+        self.assertIn(f'Edit(/{proj}/**)', h.flag('--settings'))
 
     def test_a_respawn_while_the_context_cannot_be_read_keeps_the_last_one(self):
         h = self.make([self.pack('/w/a')])

@@ -39,9 +39,13 @@ class CanvasHost:
         self._ignore = ignore                  # дописати правила `.gitignore` теки задачі (`serve.ensure_task_gitignore`, лише додає)
         self._user_home = user_home            # домівка дизайнера: той самий `expanduser('~')`, що в решті serve.py; ізольований прогін бачить тимчасову
 
+    def _entry_read(self, space):
+        """Запис простору чи `None`; нечитний реєстр — `SpacesError`: для контексту «не прочитали» — не «порожньо»."""
+        return next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space and not spaces._is_implicit(s)), None)
+
     def _entry(self, space):
         try:
-            return next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space and not spaces._is_implicit(s)), None)
+            return self._entry_read(space)
         except spaces.SpacesError:  # реєстр нечитний — «такого простору нема», а не виняток
             return None
 
@@ -118,14 +122,14 @@ class CanvasHost:
     # ---------- «Хуки» і «Скіли» (A3a) ----------
 
     def context(self, space):
-        """Контекст простору для агента «Тут» (D2): пакунок запуску чи `None`."""
-        entry = self._entry(space)
+        """Контекст простору для агента «Тут» (D2): пакунок запуску чи `None`; нечитний реєстр — виняток."""
+        entry = self._entry_read(space)
         return context_launch.pack(entry) if entry else None
 
     def context_panel(self, space, found):
         """Що агент знає про простір — для чипа «Контекст»: назви, стани й числа; шляхів тут нема. `found` — пакунок `context` цього
         ж запиту."""
-        entry = self._entry(space)
+        entry = self._entry_read(space)
         if not entry or not found:
             return {'has': False}
         ctx, snap = space_context.norm(entry.get('context')), found['snap']

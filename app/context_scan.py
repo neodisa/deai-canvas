@@ -38,8 +38,9 @@ def file_bytes(path):
 
 
 class Skills(list):
-    """Скіли теки; `cut` — їх більше, ніж читаємо."""
+    """Скіли теки; `cut` — їх більше, ніж читаємо; `unread` — теку не прочитали: чого тут нема, того ми не знаємо."""
     cut = False
+    unread = False
 
 
 def skills_in(root, prefix, source):
@@ -49,7 +50,10 @@ def skills_in(root, prefix, source):
     try:
         with os.scandir(root) as it:
             entries = sorted((e for e in itertools.islice(it, agent_discover.SCAN_MAX) if agent_discover._is_dir(e)), key=lambda e: e.name)
+    except (FileNotFoundError, NotADirectoryError):
+        return out
     except OSError:
+        out.unread = True
         return out
     for e in entries:
         if not agent_behaviour.valid_name(e.name):
@@ -79,6 +83,7 @@ def plugin_skills(env):
         got = skills_in(os.path.join(p['path'], 'skills'), p['name'] + ':', 'plugin:' + p['name'])
         out += got
         out.cut = out.cut or got.cut
+        out.unread = out.unread or got.unread
     return out
 
 
@@ -185,6 +190,8 @@ def snapshot(ctx, env, timeout=sc.PROBE_S):
         if rows is None:
             return dict(s, found=None, file=None)
         hit = next((r for r in rows if r['name'] == s['name'] and r['from'] == s['from']), None)
+        if hit is None and getattr(rows, 'unread', False):
+            return dict(s, found=None, file=None)
         return dict(s, found=hit is not None, file=hit['file'] if hit else None)
     skills = [resolve(s) for s in ctx['skills']]
     pipe = next((s for s in skills if ctx['pipeline'] == {'name': s['name'], 'from': s['from']}), None)

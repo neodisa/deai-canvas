@@ -142,9 +142,9 @@ class Hub:
             return {'has': False}
         try:
             found = self.context_of(space)
+            data = src(space, found)
         except Exception:  # noqa: BLE001 — не прочитався: це видно в чипі, а не мовчання
             return {'has': True, 'unread': True, 'way': self.way(space), 'pending': False}
-        data = src(space, found)
         if not data.get('has'):
             return {'has': False}
         out = dict(data, way=self.way(space), pending=False)
