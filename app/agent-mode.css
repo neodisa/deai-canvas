@@ -97,6 +97,29 @@
 .agc-res--done .agc-res__s{color:var(--ds-ok)}
 .agc-res--question .agc-res__s{color:var(--ds-fg-1)}
 .agc-res--back .agc-res__s,.agc-res--deleted .agc-res__s{color:var(--ds-fg-3)}
+.agc-hist{display:flex;flex-direction:column;gap:var(--ds-g-2);padding:var(--ds-g-3) var(--ds-g-4)}
+.agc-hist__h{display:flex;align-items:center;gap:var(--ds-g-3)}
+.agc-hist__name{flex:1;min-width:0;margin:0;color:var(--ds-fg-1);font-size:var(--ds-fs-3);font-weight:var(--ds-fw-2)}
+.agc-hist__day{margin:var(--ds-g-3) 0 0;padding:0 var(--ds-g-3);color:var(--ds-fg-3);font-size:var(--ds-fs-2);font-weight:var(--ds-fw-2)}
+.agc-hist__list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--ds-g-1)}
+.agc-hist__none{margin:var(--ds-g-5) var(--ds-g-3);color:var(--ds-fg-3);font-size:var(--ds-fs-3)}
+.agc-hrow{display:flex;align-items:flex-start;gap:var(--ds-g-2)}
+.agc-hrow__q{flex:1;min-width:0}
+.agc-hrow__keep{visibility:hidden}
+.agc-hrow__b{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--ds-g-1) var(--ds-g-3);padding:var(--ds-g-3);border:0;border-radius:var(--ds-r-2);background:none;color:var(--ds-fg-1);font:inherit;font-size:var(--ds-fs-3);text-align:left;cursor:pointer}
+.agc-hrow__b:hover{background:var(--ds-hover)}
+.agc-hrow__b:focus-visible{outline:2px solid var(--ds-focus);outline-offset:-1px}
+.agc-hrow__b[aria-current="true"]{background:var(--ds-bg-sunken)}
+.agc-hrow__t,.agc-hrow__p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agc-hrow__m{display:flex;align-items:center;gap:var(--ds-g-2);color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-hrow__tag{color:var(--ds-fg-2)}
+.agc-hrow__tag[data-kind="state"]{color:var(--ds-fg-1);font-weight:var(--ds-fw-2)}
+.agc-hrow__p{grid-column:1/-1;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-hrow>.ds-btn{opacity:0;margin-top:var(--ds-g-3)}
+.agc-hrow__keep>.ds-btn{margin-top:var(--ds-g-3)}
+.agc-hrow:is(:hover,:focus-within)>.ds-btn{opacity:1}
+.agc-hrow>.ds-btn[aria-disabled="true"]{color:var(--ds-fg-4);cursor:default}
+@media (pointer:coarse){.agc-hrow>.ds-btn,.agc-hrow__keep>.ds-btn{opacity:1;min-width:var(--ds-h-3);min-height:var(--ds-h-3)}}
 .agc-queue-slot:empty{display:none}
 /* картки запитів агента над острівцем (B2b): ті самі `.agc-card`, що в чаті, але без відступів чату; стоять над усім острівцем (також над відкритим композером) */
 .island>.isl-cards{position:absolute;left:50%;bottom:calc(100% + var(--ds-g-3));transform:translateX(-50%);box-sizing:border-box;width:min(var(--ds-w-top),calc(100vw - var(--ds-g-8)));pointer-events:auto}

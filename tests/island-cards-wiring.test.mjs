@@ -39,7 +39,7 @@ test("модель карток: чат на екрані → їх нема; л�
   const p = fn("paintIslandCards");
   assert.match(p, /const inside = !!agm && !homeOpen && agmAllowed\(\) && agm\.way\(\) === 'inside';/);
   assert.match(p, /scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
-  assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat';/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат»), а не щоразу, коли панель відкрита");
+  assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat' && !agm\.historyOpen\(\);/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат», не перелік розмов), а не щоразу, коли панель відкрита");
   assert.match(p, /islandCards\(\{ rows: inside \? openAsks\(agm\.state\.chat\) : \[\], chatVisible, allowed: inside, scope, prev: islCardsIds \}\)/);
   assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsPrints = new Map\(\); islCardsSaid = new Set\(\); islCardsKept = null; \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
 });

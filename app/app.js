@@ -1605,7 +1605,7 @@ function paintIslandCards() {
   const scope = inside ? scopeOf({ task: currentTaskId, chat: agm.state.chatId }) : '';
   const scopeChanged = scope !== islCardsScope;   // F-5: форма й фокус старих карток в нові не переходять (id `r1` є в кожному чаті)
   if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); islCardsKept = null; }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
-  const chatVisible = agentOpen && agm?.tab() === 'chat';
+  const chatVisible = agentOpen && agm?.tab() === 'chat' && !agm.historyOpen();
   islCardsSeenChat = chatVisible;   // картки в чаті, коли чат на екрані (як `composerVisibleOf`): на інших вкладках панелі їх над острівцем видно
   const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], chatVisible, allowed: inside, scope, prev: islCardsIds });
   const now = Date.now();
@@ -3609,7 +3609,7 @@ function paintAgent(force = false) {
   agentEl.setAttribute('aria-label', t('agTitle'));
   const model = agentModel();
   agmHead(model);
-  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}`;
+  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}`;
   if (!force && agentPainted === model && agmHeadSig === sig) return;
   agentPainted = model;
   agmHeadSig = sig;
@@ -3721,15 +3721,17 @@ function agmPaintParts(ps) {
   if (!agm.hostWanted()) composerPick?.cancel();
   if (!agm.hostWanted()) { agentHost.replaceChildren(); composerEl.replaceChildren(); composerEl.remove(); agmComposing = false; if (islandCmpOpen && !outWay()) { islandCmpOpen = false; paintIslandTop(); } return; }   // «Зовні»: картка над острівцем лишається
   if (islandCmpOpen && !agm.canCompose() && !outWay()) { agmFallToPanel(); return; }   // середовище перестало бути готовим, поки композер був над острівцем: перевести в панель, де видно причину (текст у контролері лишається)
-  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); return; }
+  if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); agmTakeFocus(); return; }
   if (ps.has('chat')) agmPaintChat();
   if (ps.has('composer')) agmPaintComposer();
+  agmTakeFocus();
 }
 /** Шапка: вкладки способу — у шапку панелі (`ui.lead`), смуга статусів — під нею (`ui.statusHTML`), вкладка фільтрує картки (`ui.tab`). */
 function agmHead(model) {
   const inside = !!agm && agm.way() === 'inside';
   if (agm) agm.setCounts(tabCounts(model));
   agentUi.lead = agm ? agm.leadHTML() : '';
+  agentUi.tail = agm ? agm.headHTML() : '';
   agentUi.statusHTML = inside ? agm.statusBarHTML() : '';
   agentUi.tab = inside ? agm.tab() : undefined;
   if (inside) agentEl.dataset.agcTab = agm.tab(); else delete agentEl.dataset.agcTab;
@@ -3752,6 +3754,7 @@ function agmMountHost() {
   return true;
 }
 /** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку. */
+let agmKeptAsks = null;      // вибране в картках питань, поки замість чату стоїть перелік розмов
 function agmPaintChat() {
   const el = agentHost.querySelector('[data-agm="chat"]');
   if (!el || !agm) return;
@@ -3759,11 +3762,26 @@ function agmPaintChat() {
   const picked = snapshotAsks(el);
   const near = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   const fk = agmFocusKey();
+  const wasHist = !!el.querySelector('.agc-hist');
   el.innerHTML = agm.bodyHTML();
+  const isHist = !!el.querySelector('.agc-hist');
+  if (isHist && !wasHist) agmKeptAsks = { chat: agm.state.chatId, picked, prints: printsOf(openAsks(agm.state.chat)) };
   el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
-  restoreAsks(el, picked);
-  if (near) el.scrollTop = el.scrollHeight;
+  /* Лише в ту саму розмову й ті самі запити: id `r1` є в кожному чаті. */
+  const kept = !isHist && wasHist && agmKeptAsks && agmKeptAsks.chat === agm.state.chatId ? pickedStillValid({ picked: agmKeptAsks.picked, prints: agmKeptAsks.prints, now: printsOf(openAsks(agm.state.chat)) }) : null;
+  restoreAsks(el, kept ?? picked);
+  if (isHist) { if (!wasHist) el.scrollTop = 0; }      // перелік відкривається згори й не тікає вниз на перемальовці
+  else if (near || wasHist) el.scrollTop = el.scrollHeight;
   agmRefocus(fk);
+}
+/** Куди контролер просить поставити фокус (перелік розмов відкрився, рядок видалено, перелік закрито): знімається, щойно елемент намальовано. */
+function agmTakeFocus() {
+  const sel = agm?.state.focus;
+  if (!sel) return;
+  const el = composerEl.querySelector(sel) || agentEl.querySelector(sel);
+  if (!el) return;
+  agm.state.focus = null;
+  el.focus();
 }
 /** Композер: ПОЛЕ не перемальовується ніколи (B2a). Перша побудова на розмову пише розмітку цілком; далі кожен шматок — кнопки місця, чипи, примітка, смуга, черга — малюється окремо й лише коли змінився, а значення поля пишеться,
  *  тільки коли воно відрізняється від стану й не йде IME. Тож текстове поле — той самий вузол від першого малювання до зміни задачі: виділення, історія скасування, IME, фокус не губляться ні на переїзді між місцями, ні на подіях потоку.
@@ -3824,6 +3842,7 @@ composerPick = createComposerPick({
   onChange: () => agmPaintComposer(),
 });
 /** Клавіатурний фокус переживає перемальовку (C-I4): перед нею запамʼятовуємо, ЩО саме було у фокусі (сегмент, меню, кнопка картки), після неї — повертаємо його на такий самий новий вузол. Поле композера має власне збереження виділення. */
+let agmFocusIn = null;      // контейнер, що мав фокус перед перемальовкою
 function agmFocusKey() {
   const a = document.activeElement;
   if (!a || !(agentEl.contains(a) || composerEl.contains(a)) || a.matches?.('.ds-reply__ta')) return null;
@@ -3836,13 +3855,24 @@ function agmFocusKey() {
   const act = a.closest?.('[data-agm-act]');
   if (!act) return null;
   const req = act.dataset.request ?? act.closest('[data-request]')?.dataset.request;
-  return `[data-agm-act="${q(act.dataset.agmAct)}"]${act.dataset.option ? `[data-option="${q(act.dataset.option)}"]` : ''}${req ? `[data-request="${q(req)}"]` : ''}`;
+  agmFocusIn = composerEl.contains(a) ? composerEl : agentEl;
+  const chat = act.dataset.chat;
+  const one = `[data-agm-act="${q(act.dataset.agmAct)}"]${act.dataset.option ? `[data-option="${q(act.dataset.option)}"]` : ''}${req ? `[data-request="${q(req)}"]` : ''}${chat ? `[data-chat="${q(chat)}"]` : ''}`;
+  if (!chat) return one;
+  /* Рядок переліку розмов: коли він зник, фокус бере наступний, а далі — «Нова розмова». */
+  const rows = [...new Set([...agmFocusIn.querySelectorAll('[data-chat]')].map((b) => b.dataset.chat))];
+  const next = rows[rows.indexOf(chat) + 1];
+  return [one, ...(next ? [`[data-agm-act="chat-open"][data-chat="${q(next)}"]`] : []), '[data-agm-act="chat-new"]'];
 }
 function agmRefocus(key) {
   if (!key) return;
   const a = document.activeElement;
   if (a && a !== document.body && a.isConnected && (agentEl.contains(a) || composerEl.contains(a))) return;
-  (composerEl.querySelector(key) || agentEl.querySelector(key))?.focus({ preventScroll: true });
+  const boxes = composerEl.contains(a) || agmFocusIn !== agentEl ? [composerEl, agentEl] : [agentEl, composerEl];      // спершу там, де фокус був
+  for (const sel of [].concat(key)) {
+    const el = boxes[0].querySelector(sel) || boxes[1].querySelector(sel);
+    if (el) { el.focus({ preventScroll: true }); return; }
+  }
 }
 
 /** Id відкритих пінів агента зі знімка коментарів — для контролера (`null`, коли знімок не живий: рамка ще вантажиться чи знімок чужий). Закриті (`done`) не рахуємо. */
@@ -4286,6 +4316,15 @@ const agmOnClick = (host) => (e) => {
   agmDispatch(el);
 };
 agentHost.addEventListener('click', agmOnClick(agentHost));
+/* Кнопка історії живе в шапці панелі (`ui.tail`), поза хостом чату. Escape з переліку вертає в чат, з питання про видалення — лише знімає питання. */
+agentCards.addEventListener('click', (e) => { if (agm && e.target.closest?.('[data-agm-act="history"]')) agm.act('history'); });
+agentEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !agm?.historyOpen() || composerEl.contains(e.target)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const asked = agm.state.histConfirm;
+  agm.act(asked ? 'hist-del-no' : 'history-back', asked ? { chat: asked } : {});
+});
 composerEl.addEventListener('click', agmOnClick(composerEl));
 /* Поле композера — DS-поле відповіді: `attachReplyField` дає відкриття на фокус, ріст, Enter (без Shift), ⌘/Ctrl+Enter й Esc; чернетка йде в контролер, відправка — його `send`. */
 attachReplyField(composerEl, {

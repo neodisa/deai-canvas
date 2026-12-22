@@ -8,6 +8,10 @@ import { answersComplete } from "./agent-answers.js";
 import { createDrafts, withoutSent } from "./agent-drafts.js";
 import { isCommandText } from "./slash-menu.js";
 import { createContextStore } from "./context-store.js";
+import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
+import { t as tr } from "./i18n.js";
+import { esc } from "./esc.js";
+import { ico } from "./icons.js";
 import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
@@ -15,6 +19,7 @@ export const INIT_RETRY_MS = 2000;
 const SEAM_WARNED = new Set();                                    // шов `DEAI_AGENT_CLAUDE_CMD` попереджає один раз на завантаження сторінки (спільна множина модуля; тести дають свою)
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const POLL_MIN_MS = 4000;                                // `poll()` ходить на сервер не частіше: його кличе таймер острівця
+const HIST_ACTS = new Set(["history", "history-back", "chat-new", "chat-open", "hist-del", "hist-del-no", "hist-del-yes", "hist-more"]);
 const RELOAD_BATCH = new Set(["turn", "reset", "history"]);      // після них пачка на сервері могла змінитись (хід закінчився, повернулись піни)
 const TABS = new Set(["chat", "open", "work", "done"]);
 const CHAT_ACTS = new Set(["send", "config", "restart", "chat-delete"]);   // дії, чий `not-found` означає «чату вже нема» (а не «запиту вже нема»)
@@ -38,7 +43,7 @@ export function createAgentMode({
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
-    tab: "chat", counts: {}, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
+    tab: "chat", counts: {}, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
   let disposed = false;
   /** B3a: порожній перелік команд чату береться з відповіді `chats`. Подія `commands` від справжнього `init` (без позначки `opening`) його замінює, і відтоді цей чат більше не засівається, навіть коли перетин порожній (`realCmds`, за id чату). */
@@ -94,6 +99,102 @@ export function createAgentMode({
       seed();
     } finally { creating = null; }
   })()));
+  /* ---------- історія розмов (C1) ---------- */
+  const q = (id) => String(id).replace(/["\\]/g, "\\$&");                    // id у селекторі фокуса
+  const rowById = (id) => st.chats.find((c) => c && c.id === id) || null;
+  const FIELD = ".ds-reply__ta";           // поле композера: після «Нової розмови» й відкриття розмови набирають одразу
+  function closeHistory(focus = true) {
+    if (!st.history) return;
+    st.history = false; st.histConfirm = null; st.error = null;
+    if (focus) st.focus = '[data-agm-act="history"]';
+    changed(["head", "chat", "composer"]);      // хто б не закрив перелік, чат і його картки мають одразу стати на екран
+  }
+  /** Перелік перечитується, поки відкритий: інше вікно могло створити чи видалити розмову. Перемальовка — лише коли він справді змінився. */
+  async function refreshHistory() {
+    const before = JSON.stringify(st.chats);
+    try { await reloadChats(); } catch (e) { swallow(e); return; }
+    if (JSON.stringify(st.chats) !== before) changed(["chat", "composer"]);
+  }
+  /** Розмова на екрані, в якій ще нічого не сказано: «Нова розмова» її переюзає, а не плодить порожні. */
+  const unused = () => !st.chatId || (!st.chat.rows.length && !listed(rowById(st.chatId)));
+  /** Інша розмова стає тією, що на екрані: старий потік закрито, модель чату порожня, пачка, вибране й чернетка задачі лишаються. */
+  function switchTo(id) {
+    closeStream(); st.chatId = id; st.chat = newChat(); seedOpening();
+    st.history = false; st.histConfirm = null; st.sendError = null; st.error = null;
+  }
+  async function newConversation() {
+    if (unused()) { closeHistory(); st.focus = FIELD; return; }
+    await guard(async () => {
+      const r = await client.taskPost(task, "chat", { action: "new" });
+      st.chats = [r.chat, ...st.chats.filter((c) => c && c.id !== r.chat.id)];
+      switchTo(r.chat.id);
+      seed();
+      ensureStream(false);
+      st.focus = FIELD;
+    });
+  }
+  async function openConversation(id) {
+    if (id === st.chatId) { closeHistory(); st.focus = FIELD; reopenIfClosed(); return; }
+    await guard(async () => {
+      await client.taskPost(task, "chat", { action: "open", chat: id });      // сервер робить її поточною й підіймає; відмова нічого не перемикає
+      switchTo(id);
+      st.focus = FIELD;
+      openedChats.add(id);
+      await openStream();
+    });
+    if (st.error === "not-found") { const why = st.error; await refreshHistory(); st.error = why; }
+  }
+  async function deleteConversation(id) {
+    const order = st.chats.filter(listed).map((c) => c.id), at = order.indexOf(id);
+    let gone = false;
+    await guard(async () => {
+      try { await client.taskPost(task, "chat", { action: "delete", chat: id }); gone = true; }
+      catch (e) { if (e && e.code === "not-found") gone = true; else throw e; }      // інше вікно вже видалило
+    });
+    st.histConfirm = null;
+    if (!gone) { const why = st.error; await refreshHistory(); st.error = why; return; }
+    st.chats = st.chats.filter((c) => c && c.id !== id);
+    if (id === st.chatId) { closeStream(); st.chatId = null; st.chat = newChat(); seedOpening(); }
+    const next = order[at + 1] ?? order[at - 1];
+    st.focus = next ? `[data-agm-act="chat-open"][data-chat="${q(next)}"]` : '[data-agm-act="chat-new"]';
+    await refreshHistory();
+  }
+  async function historyAct(name, data) {
+    const id = typeof data.chat === "string" ? data.chat : "";
+    switch (name) {
+      case "history":
+        if (st.history) { closeHistory(); reopenIfClosed(); break; }
+        if (st.way !== "inside" || !usable()) return;
+        st.tab = "chat"; st.history = true; st.histConfirm = null; st.histShown = HISTORY_PAGE; st.error = null;
+        st.focus = '[data-agm-act="history-back"]';
+        changed(["head", "chat", "composer"]);
+        await refreshHistory();
+        return;
+      case "history-back": closeHistory(); reopenIfClosed(); break;
+      case "chat-new": case "chat-open": case "hist-del-yes": {
+        if (st.switching || st.sending || st.waying) return;              // відправка в дорозі несе id розмови: під нею не перемикаємо
+        if (name === "hist-del-yes" && st.histConfirm !== id) return;
+        st.switching = true;
+        try { if (name === "chat-new") await newConversation(); else if (name === "chat-open") await openConversation(id); else await deleteConversation(id); }
+        finally { st.switching = false; }
+        break;
+      }
+      case "hist-del": {
+        const row = rowById(id);
+        if (!row || row.busy) return;
+        st.histConfirm = id; st.error = null; st.focus = ".cfm-no";
+        break;
+      }
+      case "hist-del-no": st.histConfirm = null; st.focus = `[data-agm-act="hist-del"][data-chat="${q(id)}"]`; break;
+      case "hist-more": {
+        const next = st.chats.filter(listed)[st.histShown];
+        st.histShown += HISTORY_PAGE;
+        if (next) st.focus = `[data-agm-act="chat-open"][data-chat="${q(next.id)}"]`;
+        break;
+      }
+    }
+    changed();
+  }
   /** Чат зник (`no-chat`, `not-found` на маршруті чату): панель не лишається з мертвим `chatId` і відкритим потоком. */
   async function lostChat() {
     closeStream(); st.chatId = null; st.chat = newChat(); seedOpening();
@@ -239,7 +340,7 @@ export function createAgentMode({
       }
       // Повтор журналу (`replay`) не перечитує нічого: сто повторених ходів не дають сотні запитів; живі події зливаються в один запит.
       if (!ev.replay && RELOAD_CHATS(ev)) reloadChats().then(() => changed(["chat", "composer"]), () => {});
-      if (!ev.replay && RELOAD_BATCH.has(ev.type)) reloadBatch();
+      if (!ev.replay && RELOAD_BATCH.has(ev.type)) { reloadBatch(); if (st.history && ev.type === "turn") refreshHistory(); }
       const parts = partsFor(ev.type);
       if (parts.length) changed(parts);
     },
@@ -294,6 +395,7 @@ export function createAgentMode({
     async poll() {
       if (disposed || dead || st.way !== "inside" || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return;
       st.polledAt = now();
+      if (st.history) await refreshHistory();
       const before = sigOf(st.batch), ext = st.batch.external;
       try { await loadBatch(); } catch (e) { swallow(e); return; }
       if (sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
@@ -317,6 +419,9 @@ export function createAgentMode({
     /** Шапка: вкладки способу (йдуть у шапку панелі) і смуга статусів (лише для «Тут»). */
     leadHTML: () => (st.loaded ? waysHTML({ way: st.way }) : ""),   // спосіб відомий лише після читання чатів: до того вкладки показали б «Зовні» для простору в «Тут»
     statusBarHTML: () => (st.way === "inside" ? statusHTML({ tab: st.tab, counts: st.counts }) : ""),
+    /** Кнопка історії в шапці панелі (між пошуком і «Закрити»): лише «Тут» з готовим середовищем. */
+    headHTML: () => (st.way === "inside" && usable() ? `<button class="ag-ib" type="button" data-agm-act="history" aria-pressed="${st.history}" title="${esc(tr("agmHistory"))}" aria-label="${esc(tr("agmHistory"))}">${ico("clock", 16)}</button>` : ""),
+    historyOpen: () => st.history && st.way === "inside",
     /** Тіло: збій першого читання — рядок помилки; середовище не готове — його картка ЗАМІСТЬ чату; інакше чат. Помилка дії — рядком під ним. */
     bodyHTML() {
       if (!st.loaded && dead) return errorLineHTML("ui-token");           // застарілий токен на першому читанні: рядок «оновіть сторінку», не картка повтору
@@ -324,6 +429,7 @@ export function createAgentMode({
       if (st.way !== "inside") return "";
       const line = st.error ? errorLineHTML(st.error) : "";
       if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;
+      if (st.history) return historyHTML({ rows: st.chats, current: st.chatId, confirm: st.histConfirm, shown: st.histShown, now: now() }) + line;
       return chatHTML(st.chat, { edited: st.batch.edited }) + line;
     },
     /** `place` — де композер зараз (`island`|`panel`), `canIsland` — чи є куди з панелі піти (кнопки місця в шапці). Перша побудова; далі — `composerParts`. */
@@ -333,9 +439,12 @@ export function createAgentMode({
 
     /** Дія кнопки (`data-agm-act`) → запит. `data` — `dataset` елемента плюс зібрані відповіді форми питання. */
     async act(name, data = {}) {
-      if (name === "tab") { st.tab = TABS.has(data.value) ? data.value : "chat"; changed(["head"]); if (st.tab === "chat") reopenIfClosed(); return; }
+      if (name === "tab") { closeHistory(false); st.tab = TABS.has(data.value) ? data.value : "chat"; changed(["head"]); if (st.tab === "chat") reopenIfClosed(); return; }
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
       if (dead) { if (name === "way") changed(["head"]); return; }
+      if (HIST_ACTS.has(name)) { await historyAct(name, data); return; }    // інші дії лишаються без зайвого очікування: охоронці подвійного кліку синхронні
+      if (st.switching && (name === "send" || name === "retry")) return;   // розмова перемикається: повідомлення пішло б у ту, яку щойно лишили; чернетка лишається
+      if (name === "way" || name === "send") closeHistory(false);                 // відправлене має бути видно
       if (name === "menu-open") { await guard(ensureChat); return; }          // перше відкриття меню створює чат; перемальовки нема (вона закрила б меню, що відкривається)
       if (name === "way") { if (st.waying || st.sending) { changed(["head"]); return; } st.waying = true; }   // перемикання не перекриває друге перемикання чи відправку (відповіді прийшли б не в тому порядку); проігноване — перемальовуємо шапку: сегмент уже пересунувся сам
       const sends = name === "send" || name === "retry";

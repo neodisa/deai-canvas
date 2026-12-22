@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (f) => readFileSync(path.join(ROOT, f), "utf8");
 const css = read("app/agent-mode.css");
 const used = new Set();
-for (const f of ["app/agent-views.js", "app/agent-render.js"]) {
+for (const f of ["app/agent-views.js", "app/agent-render.js", "app/agent-history.js"]) {
   for (const m of read(f).matchAll(/class="([^"$]*)/g)) for (const c of m[1].split(/\s+/)) if (c.startsWith("agc-")) used.add(c);
 }
 for (const r of ["done", "question", "back", "deleted"]) used.add("agc-res--" + r);          // `agc-res--${r}` збирається в рантаймі
@@ -21,7 +21,7 @@ test("кожен клас agc-* з розмітки має правило в age
 
 test("кожне правило .agc-* має розмітку, що видає його клас (мертві правила не лишаються)", () => {
   const body = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const markup = ["app/agent-views.js", "app/agent-render.js", "app/agent-mode.js", "app/flow-edits-view.js", "app/app.js", "app/index.html"].map(read).join("\n");
+  const markup = ["app/agent-views.js", "app/agent-render.js", "app/agent-history.js", "app/agent-mode.js", "app/flow-edits-view.js", "app/app.js", "app/index.html"].map(read).join("\n");
   const dead = [...new Set([...body.matchAll(/\.(agc-[\w-]+)/g)].map((m) => m[1]))].filter((c) => !used.has(c) && !new RegExp("(?<![\\w-])" + c + "(?![\\w-])").test(markup));
   assert.deepEqual(dead, []);
 });
