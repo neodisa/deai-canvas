@@ -155,7 +155,8 @@ class Hub:
         if ctx is agent_runner.UNKNOWN:
             return out
         now = ctx['sig'] if ctx else ''
-        out['pending'] = bool((st['busy'] and st['used'] != now) or (not st['busy'] and st['started'] and st['told'] != now))
+        stale = st['used'] is not None and st['used'] != now      # `None` — живого процесу нема (чи не відомо, з чим він)
+        out['pending'] = stale if st['busy'] else stale or bool(st['started'] and st['told'] != now)
         if ctx:
             out['cut'] = ctx['cut']
         return out

@@ -160,6 +160,13 @@ class View(unittest.TestCase):
         self.assertTrue(self.view({'busy': True, 'used': 'bbbb', 'told': 'aaaa'})['pending'], 'посеред ходу — з наступного')
         self.assertFalse(self.view({'busy': True, 'used': 'aaaa'})['pending'])
 
+    def test_pending_needs_a_live_process_that_differs_or_a_conversation_told_otherwise(self):
+        self.assertFalse(self.view({'busy': True, 'started': True, 'told': 'bbbb'})['pending'], 'хід саме запускає процес')
+        self.assertFalse(self.view({'busy': True, 'used': 'aaaa', 'started': True, 'told': ''})['pending'], 'цей хід уже несе контекст')
+        self.assertTrue(self.view({'used': 'bbbb', 'started': True, 'told': 'aaaa'})['pending'], 'живий процес з іншим')
+        self.assertTrue(self.view({'used': 'aaaa', 'started': True, 'told': 'bbbb'})['pending'])
+        self.assertFalse(self.view({'used': 'aaaa', 'started': True, 'told': 'aaaa'})['pending'])
+
     def test_one_read_of_the_disk_serves_the_panel_and_the_conversation(self):
         d = self.view()
         self.assertEqual((self.asked, d['given'], self.fake.given, d['cut']), (['p'], 'the pack', ['the pack'], {'folders': 1, 'skills': 2}))
