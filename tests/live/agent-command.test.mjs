@@ -50,7 +50,7 @@ test("1: команда йде сама рядком; пачка лишаєть�
   await persisted(page, "пін у пачку");
   await page.waitForSelector(`${P} [data-agm-act="batch-remove"]`, { timeout: 20000 });
   await field(page).fill("/compact");
-  assert.equal(await send(page).getAttribute("aria-label"), "Надіслати команду. Пачка лишиться");
+  await page.waitForSelector(`${P} [data-agm-act="send"][aria-label="Надіслати команду. Пачка лишиться"]`, { timeout: 5000 });   // смуга композера перемальовується наступним кадром
   assert.equal((await send(page).innerText()).trim(), "");
   await command(page, "/compact");
   await page.waitForSelector(SEP, { timeout: 20000 });
@@ -86,7 +86,7 @@ test("3: поки команда йде — «Стискаю розмову», �
   await page.waitForSelector(`${P} .agc-work__t:text("Стискаю розмову")`, { timeout: 20000 });
   writeFileSync(`${a.log}.release`, "");
   await page.waitForSelector(SEP, { timeout: 20000 });
-  assert.equal(await page.locator(`${P} .agc-work`).count(), 0);
+  await page.waitForSelector(`${P} .agc-work`, { state: "detached", timeout: 5000 });   // межа приходить раніше за кінець ходу: рядок «Стискаю» зникає з ним
 });
 
 test("4: нема що стискати — відповідь `claude` видно в чаті", async (t) => {
