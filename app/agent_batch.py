@@ -15,6 +15,7 @@ import uuid
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
+import agent_events
 import agent_policy
 from atomic_io import atomic_write_json
 
@@ -25,6 +26,7 @@ USER_TEXT_MAX = 20000
 SHOTS_MAX = 6
 SHOT_BYTES_MAX = 2 * 1024 * 1024
 SKILLS_LINE_MAX = 300
+FROM_DESIGNER = 'Message from the designer:\n'
 SHOTS_DIR_NAME = '.dc-local-shots'
 SHOTS_DIR = '.dc-local-shots'
 ID_RE = re.compile(r'[\w.-]{1,64}')
@@ -160,16 +162,26 @@ class BatchStore:
         """Відправити: усе з `pending` + текст → хід `queued`. Уже є `queued` хід — друга відправка зливається в ОСТАННІЙ такий (і хід переходить
         до цього чату), крім ходів із `sealed` (id ходів, які вузол уже віддав на старт: для іншого чату вони закриті) — тоді створюється новий
         `queued` хід. Тож на мить можуть бути два `queued`: той, що стартує (запечатаний), і новий за ним. Хід штампується pid і часом старту процесу. Хеші текстів пінів («змінено після відправки») знімає `mark_running`: агент бачить
-        піни такими, якими вони були на старті ходу, а не на відправці. → хід (копія)."""
-        text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
+        піни такими, якими вони були на старті ходу, а не на відправці. → хід (копія).
+
+        Команда (`agent_events.command_of`) — окремий хід: пінів вона не бере (пачка лишається дизайнерові) й ні з чим не зливається, а звичайна
+        відправка не зливається в хід-команду. Зливаємо лише в ОСТАННІЙ такий хід черги: злиття в давніший поставило б текст перед командою."""
+        text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX).strip()      # команду впізнаємо по тексту ТАКОМУ, ЯКИЙ ПІДЕ
+        command = agent_events.command_of(text)
         with self._lock:
             d = self._load()
-            pins, d['pending'] = list(d['pending']), []
+            pins = []
+            if command is None:
+                pins, d['pending'] = list(d['pending']), []
             q = next((t for t in reversed(d['turns']) if t['state'] == 'queued' and t['id'] not in sealed), None)
+            if command is not None or (q is not None and q.get('command')):
+                q = None
             if q is None:
                 pid, started = self._stamp()
                 q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat, 'pins': [], 'text': '', 'at': int(self._clock()), 'state': 'queued',
                      'results': {}, 'hashes': {}, 'pid': pid, 'pstart': started}
+                if command is not None:
+                    q['command'] = command
                 d['turns'].append(q)
             else:
                 q['chat'] = chat
@@ -190,7 +202,10 @@ class BatchStore:
             d['turns'].remove(q)
             d['pending'] = [p for p in q['pins'] if p not in d['pending']] + d['pending']
             self._save(d)
-            return {'id': q['id'], 'text': q['text'], 'pins': list(q['pins'])}
+            out = {'id': q['id'], 'text': q['text'], 'pins': list(q['pins'])}
+            if q.get('command'):
+                out['command'] = q['command']
+            return out
 
     def _turn(self, d, tid):
         return next((t for t in d['turns'] if t['id'] == tid), None)
@@ -382,6 +397,8 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
     наступний пункт списку; решта полів піна (версія, тег, id) іде через `one`: без переносів узагалі. Ні тексту, ні пінів — `[]`
     (`Hub._start` такий хід не відправляє; один рядок навичок хід не робить)."""
     text = agent_policy.clean_text((text or '').strip(), USER_TEXT_MAX)
+    if text.lstrip().startswith('/'):      # не команда з переліку, а починається з риски: попереду рядок, щоб CLI не виконав її (що він робить зі списком блоків, не відомо)
+        text = FROM_DESIGNER + text
     if not text and not pins:
         return []
     blocks = []

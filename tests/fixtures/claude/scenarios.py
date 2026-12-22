@@ -68,6 +68,10 @@ SCENARIOS = {
     'ignore_both': {'ignore_int': True, 'ignore_term': True, 'turns': [[{'op': 'wait'}]]},
     # хід стоїть, доки тест не створить файл `<журнал>.release`: за цей час тест (агент) закриває пін через MCP, годинник нічого не вирішує.
     # Файл-мітка лишається на диску, тож затримка одноразова на журнал: другий запуск із тим самим журналом уже не тримає хід.
+    'silent_turn': {'turns': [[]]},                 # звичайний хід без жодного тексту: є лише `result`
+    'compact_nothing': {'compact': 'nothing', 'turns': [[text('Hello')]]},
+    'compact_hold': {'command_hold': True, 'turns': [[text('Hello')]]},
+    'compact_auto': {'turns': [[text('Before'), {'op': 'boundary'}, text('After')]]},
     'hold_release': {'turns': [[text('Working'), {'op': 'hold'}, text('Done.')]]},
 }
 

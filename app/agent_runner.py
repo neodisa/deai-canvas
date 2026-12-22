@@ -31,7 +31,7 @@ MODE_INIT = {'manual': ('manual', 'default'), 'acceptEdits': ('acceptEdits',), '
 PASS_TYPES = ('stream_event', 'assistant', 'user', 'rate_limit_event')
 RESULT_KEYS = ('type', 'subtype', 'is_error', 'session_id', 'total_cost_usd', 'usage', 'terminal_reason', 'stop_reason', 'num_turns')
 #: Слеш-команди, які бачить UI (спека A3a); решта списку (скіли, плагіни дизайнера) назовні не йде.
-SLASH_ALLOWED = ('compact', 'autocompact', 'context')
+SLASH_ALLOWED = ('compact', 'context')
 
 
 class Busy(Exception):
@@ -111,6 +111,9 @@ def clean_line(obj):
     хуками й акаунтом, невідоме) відкидається."""
     t = obj.get('type')
     if t == 'system':
+        if obj.get('subtype') == 'compact_boundary':         # межа стиснення розмови: лише причина й розмір до неї
+            m = obj.get('compact_metadata') if isinstance(obj.get('compact_metadata'), dict) else {}
+            return {'type': 'system', 'subtype': 'compact_boundary', 'compact_metadata': {k: m[k] for k in ('trigger', 'pre_tokens') if k in m}}
         if obj.get('subtype') != 'init':
             return None
         tools = _names(obj.get('tools'))
@@ -429,9 +432,26 @@ class Chat:
             self.rate = {k: info.get(k) for k in ('status', 'resetsAt', 'rateLimitType')}
         clean = clean_line(obj)
         if clean is not None:
+            note = self._command_note(obj)
+            if note:
+                self._emit('line', {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': note}]}})
             self._emit('line', clean)
         if t == 'result':
             self._on_result(obj)
+
+    def _command_note(self, obj):
+        """Хід-команда, що не показав ні тексту, ні межі стиснення: дизайнер мусить побачити відповідь — очищений текст `result` («Not enough messages to compact.»).
+        Для звичайних ходів текст `result` і далі відкидається. → рядок або `None`."""
+        turn = self._turn
+        if turn is None or turn['done'] or not turn.get('command'):
+            return None
+        t = obj.get('type')
+        if t == 'assistant' or (t == 'system' and obj.get('subtype') == 'compact_boundary') or (t == 'stream_event' and (obj.get('event') or {}).get('type') == 'content_block_delta'):
+            turn['said'] = True
+        if t != 'result' or turn['said'] or obj.get('terminal_reason') == 'aborted_streaming' or classify_result(obj, self.rate) in ('auth', 'limit', 'billing'):
+            return None
+        text = obj.get('result')
+        return agent_policy.clean_text(text.strip(), 500) if isinstance(text, str) and text.strip() else None
 
     def _on_init(self, obj, stream):
         """`system/init` підтверджує, з чим процес запустився. Режим, якого ми не просили, — чат не працює в ньому: процес зупиняється, помилка."""
@@ -525,7 +545,8 @@ class Chat:
                 self.state = 'running'
                 self._cancelled = False
                 self.rate = None              # ліміт, побачений у попередньому ході, не належить помилці цього
-                self._turn = {'done': False, 'on_end': on_end, 'stop': threading.Event()}
+                self._turn = {'done': False, 'on_end': on_end, 'stop': threading.Event(),
+                              'command': isinstance(content, str) and content.startswith('/'), 'said': False}
                 turn = self._turn
             self._emit('state', {'state': 'running'})
         t = threading.Thread(target=self._send_turn, args=(content, turn), name='agent-turn-' + self.spec.chat_id, daemon=True)

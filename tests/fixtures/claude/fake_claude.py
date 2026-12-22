@@ -8,6 +8,7 @@
 import faulthandler
 import json
 import os
+import re
 import select
 import signal
 import subprocess
@@ -455,6 +456,43 @@ class Fake:
             self.die('input: expected {"type":"user","message":{"role":"user",...}}')
         return True
 
+    def command_of(self, line):
+        """Документовано: команда — вміст-РЯДОК, що ПОЧИНАЄТЬСЯ з `/назва`. Для списку блоків беремо ГІРШИЙ випадок: останній текстовий блок із рискою на
+        початку теж виконується й пишеться в журнал (`list-command`) — щоб тест сервера міг упасти."""
+        content = json.loads(line)['message'].get('content')
+        if isinstance(content, list):
+            texts = [b.get('text', '') for b in content if isinstance(b, dict) and b.get('type') == 'text']
+            head = texts[-1].lstrip(' \t\r\n\xa0\ufeff\u200b') if texts else ''
+            if not head.startswith('/'):
+                return None
+            name = head.split()[0]
+            self.log('list-command', name)
+            return name[1:] if name[1:] in ('compact', 'context') else 'other'
+        m = re.match(r'/(compact|context)(?=\s|$)', content) if isinstance(content, str) else None
+        return m.group(1) if m else None
+
+    def run_command(self, name):
+        """`/compact` — межа стиснення й порожній `result`; нема що стискати — межі нема, причина лежить у тексті `result`; `/context` — звичайне повідомлення асистента."""
+        if self.sc.get('init_at', 'turn') == 'turn':
+            self.init()
+        if self.sc.get('command_hold'):
+            self.op_hold({})
+        if name == 'other':
+            self.result(text='ran a command')
+        elif name == 'context':
+            text = '## Context Usage'
+            self.emit({'type': 'assistant', 'message': {'model': self.model_name(), 'id': 'msg_fake_context', 'type': 'message', 'role': 'assistant',
+                                                        'content': [{'type': 'text', 'text': text}]}, 'parent_tool_use_id': None, 'session_id': self.sid})
+            self.result(text=text)
+        elif self.sc.get('compact') == 'nothing':
+            self.result(text='Not enough messages to compact.')
+        else:
+            self.op_boundary({'trigger': 'manual'})
+            self.result(text='')
+
+    def op_boundary(self, op):
+        self.sysrow('compact_boundary', compact_metadata={'trigger': op.get('trigger', 'auto'), 'pre_tokens': 154000, 'preserved': 'PRIVATE-MARKER'})
+
     def serve(self):
         self.log('argv', self.flags)
         self.log('env', sorted(os.environ))
@@ -475,11 +513,16 @@ class Fake:
             if not self.user_line(line):
                 continue
             self.log('user', line.rstrip('\n'))
-            ops = turns[min(self.turn, len(turns) - 1)]
-            self.turn += 1
+            command = self.command_of(line)
+            if command is None:
+                ops = turns[min(self.turn, len(turns) - 1)]
+                self.turn += 1                     # команда черги сценарію не витрачає
             self.skip_result = False
             try:
-                self.run_turn_ops(ops)
+                if command is None:
+                    self.run_turn_ops(ops)
+                else:
+                    self.run_command(command)
             except Aborted:
                 self.abort_turn()
                 sys.exit(0)

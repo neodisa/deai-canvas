@@ -89,7 +89,7 @@ test("описи: власний опис події, інакше перекл�
   assert.deepEqual(out.map((c) => c && c.description), ["own", DICT.uk.agSlashDUsage, "", "", null]);
   assert.deepEqual(slashDescribed("x", t), []);
   for (const lang of ["uk", "en"]) for (const key of Object.values(HINT_KEYS)) assert.ok(typeof DICT[lang][key] === "string" && DICT[lang][key].length > 3, `${lang} ${key}`);
-  assert.deepEqual(Object.keys(HINT_KEYS).sort(), ["auto", "shrink", "usage"]);
+  assert.deepEqual(Object.keys(HINT_KEYS).sort(), ["shrink", "usage"]);
 });
 test("проводка: меню описує команди через `slashDescribed`; назв команд у веб-коді нема (охоронець стадії A)", () => {
   assert.match(fnSrc("slashSync"), /commands: slashDescribed\(agm\.state\.chat\.commands, t\) \}\)/);

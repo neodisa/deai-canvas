@@ -541,7 +541,7 @@ class Hub:
         task_dir = self._task_dir(space, task)
         store = self.store(task_dir)
         snap = store.snapshot()
-        if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' for t in snap['turns']):
+        if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and not t.get('command') for t in snap['turns']):
             raise HubError('empty')
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
@@ -556,7 +556,7 @@ class Hub:
             # Ціна: `queue` пише файл пачки (fsync) під замком хаба; `ps` штампа процесу під замок не потрапляє — `own_stamp()` прогрівається в `__init__`.
             sealed = self._sealed(space, task, chat_id)
             snap = store.snapshot()
-            if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and t['id'] not in sealed for t in snap['turns']):
+            if not snap['pending'] and not (text or '').strip() and not any(t['state'] == 'queued' and t['id'] not in sealed and not t.get('command') for t in snap['turns']):
                 raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
             turn = store.queue(chat_id, text, sealed)
             waiting = next((q for q in self._queue if q['turn'] == turn['id']), None)
@@ -657,11 +657,14 @@ class Hub:
                 raise HubError('cancelled')
             if self._halted(e):
                 raise HubError('cancelled')
-            e.put({'type': 'user', 'text': turn['text'], 'turn': turn['id'],
-                           'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]})
+            said = {'type': 'user', 'text': turn['text'], 'turn': turn['id'],
+                    'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]}
+            if turn.get('command'):
+                said['command'] = agent_events.COMMAND_HINTS.get(turn['command'], '')    # ключ підказки, а не назва: веб за ним пише «Стискаю розмову»
+            e.put(said)
             e.put({'type': 'turn', 'phase': 'start', 'id': turn['id']})
             e.last_text, e.last_mid = '', None
-            if not (self.index.get(e.id) or {}).get('title'):
+            if not turn.get('command') and not (self.index.get(e.id) or {}).get('title'):
                 self.index.update(e.id, title=turn['text'] or (sent[0].get('text') if sent else '') or '')
             if self._halted(e):                # останній шлагбаум перед відправкою
                 raise HubError('cancelled')
@@ -700,7 +703,10 @@ class Hub:
         self._release(item['space'], item['task'], e, item['turn'])
 
     def _prompt(self, e, turn, sent, shots):
-        """Вміст рядка користувача: рядок навичок простору (`host.skills_line`; порожній, коли нічого не вибрано) першим блоком, текст, пронумеровані піни, знімки."""
+        """Вміст рядка користувача: рядок навичок простору (`host.skills_line`; порожній, коли нічого не вибрано) першим блоком, текст, пронумеровані піни, знімки.
+        Хід-команда — сам рядок, що починається з `/назва`: будь-що перед ним (навички, піни, знімки) зробило б із команди звичайний текст."""
+        if turn.get('command') and agent_events.command_of(turn['text']) == turn['command']:      # файл пачки міг переписати будь-хто з доступом до теки: рядком іде лише те, що й текст називає командою
+            return turn['text']
         try:
             skills = self.host.skills_line(e.space) or ''
         except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде
@@ -791,13 +797,23 @@ class Hub:
             self._queue = [q for q in self._queue if not (q['space'] == space and q['task'] == task and (not got or q['turn'] == got['id']))]
         return got
 
+    def _drain(self, space, task):
+        """Знімає ВСЮ чергу однієї задачі: `cancel_queue` бере один хід. Стеля — щоб черга, яка не меншає, не крутила вічно. → зняті ходи в порядку написання."""
+        taken = []
+        for _ in range(agent_batch.TURNS_KEPT):
+            try:
+                got = self.cancel_queue(space, task)
+            except HubError:                      # теку задачі прибрано: її рядок зняти нічим
+                break
+            if not got:
+                break
+            taken.insert(0, got)
+        return taken
+
     def stop_task(self, space, task, wait_s=10.0):
         """Задачу видаляють (A8a): черга знімається, хід, що йде, скасовується, процеси чатів задачі зупиняються — ДО того, як її тека піде
         в кошик. Хід, що не закінчився за `wait_s`, обривається закриттям чату. → чи хід закінчився сам."""
-        try:
-            self.cancel_queue(space, task)
-        except HubError:
-            pass
+        self._drain(space, task)
         self.cancel(space, task)
         with self._cv:
             ended = self._cv.wait_for(lambda: (space, task) not in self._running, wait_s)
@@ -940,7 +956,7 @@ class Hub:
             store.join_open(pins, once=True)
         snap = store.snapshot()
         live = [dict(t, reason=self._reason.get(t['id']), waitingFor=self._waiting_for(space, task, t['id'])) for t in snap['turns'] if t['state'] in agent_batch.LIVE]
-        last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE), None)
+        last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE and not t.get('command')), None)   # хід-команда пінів не ніс: галочки попередньої пачки лишаються
         return {'pending': snap['pending'], 'turns': live, 'last': last, 'edited': store.edited(pins),
                 'external': bool(self.host.external_working(space, task))}
 
@@ -1007,12 +1023,10 @@ class Hub:
             with self._lock:
                 queued = sorted({(q['space'], q['task']) for q in self._queue})
             for sp, tk in queued:
-                try:
-                    got = self.cancel_queue(sp, tk)
-                except HubError:                      # теку задачі прибрано: її рядок зняти нічим, решту зупинки це не зупиняє
-                    continue
-                if got and got['text']:
-                    back.append({'space': sp, 'task': tk, 'text': got['text']})
+                taken = self._drain(sp, tk)
+                text = '\n'.join(g['text'] for g in taken if g['text'] and not g.get('command'))      # зняту команду в поле не повертаємо: перед набраним вона взяла б його собі як продовження
+                if text:
+                    back.append({'space': sp, 'task': tk, 'text': text})
             with self._lock:
                 keys = list(self._running)
             for sp, tk in keys:

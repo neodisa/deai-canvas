@@ -1,7 +1,7 @@
 // Меню «/» у полі композера агента (B3a, T6): чиста модель (розмітку списку дає `slashMenuHTML` в `agent-views.js`). Команди приходять подією `commands` (`chat.commands`: `{name, description}`) уже відфільтрованими сервером
 // за переліком `COMMANDS_ALLOWED`; тут їх лише показуємо. Вибір ставить у поле `/назва ` і НІЧОГО не відправляє. Дії клавіш і миші веде `app.js`.
 /** Ключ підказки з сервера (`COMMAND_HINTS` у `agent_events.py`) → ключ словника. Назв команд тут нема: охоронець стадії A не дозволяє їх у веб-коді; невідомий ключ — без опису. */
-export const HINT_KEYS = Object.freeze({ shrink: "agSlashDShrink", auto: "agSlashDAuto", usage: "agSlashDUsage" });
+export const HINT_KEYS = Object.freeze({ shrink: "agSlashDShrink", usage: "agSlashDUsage" });
 
 /** Команди з текстом опису: власний опис події, інакше — переклад підказки за її ключем, інакше — порожньо (лише назва). */
 export function slashDescribed(commands, t) {
@@ -34,6 +34,12 @@ export function slashMatches({ text = "", caret = null, commands = [] } = {}) {
     if (out.length >= SLASH_MAX) break;
   }
   return out;
+}
+
+/** Чи поле — команда: ПОЧИНАЄТЬСЯ з `/назва` (назва з переліку сервера), далі кінець або пропуск. Крайні пропуски не рахуються, як і на сервері. */
+export function isCommandText(text, commands) {
+  const m = /^\/(\S+)/.exec(String(text ?? "").trim());
+  return !!m && (Array.isArray(commands) ? commands : []).some((c) => c && c.name === m[1]);
 }
 
 /** Наступний активний пункт: стрілки ходять по колу; `n` — скільки пунктів. */

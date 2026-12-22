@@ -231,7 +231,7 @@ function noteHTML(error, limit) {
  * він живе в рядку-примітці композера (в обох місцях), а не лише в чаті панелі, якого над острівцем не видно; сирий код не показується ніколи.
  * → `{ queue, chipsHTML, chips, top, note, left, right, field, text }` (`chips` — група з назвою, `chipsHTML` — чипи без групи для будівника).
  */
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now() } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
@@ -239,7 +239,10 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
     .replace(` placeholder="${esc(label)}"`, "");
   const menus = config ? modelMenuHTML(config) + modeMenuHTML(config) : "";
   const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", size: "sm", attrs: 'data-agm-act="cancel"' }) : "";
-  const send = n > 0
+  /* Команда йде сама: пачка не їде з нею, тож числа на кнопці нема, а назва й підказка це кажуть. */
+  const send = command
+    ? buttonHTML({ label: tr("agmSendCommand"), icon: "up", iconOnly: true, kind: "primary", size: "sm", disabled: !ready, attrs: 'data-agm-act="send"' })
+    : n > 0
     ? buttonHTML({ label: String(n), icon: m.icon, kind: m.kind, size: "sm", disabled: m.disabled, attrs: `data-agm-act="send" aria-label="${esc(m.label)}" data-tip="${esc(m.tip)}"` })
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
   const chips = chipsHTML(pins);
@@ -267,7 +270,8 @@ export function queueRowHTML(turn, pins = []) {
   const n = arr(turn.pins).length;
   const head = n > 0 ? `<span class="agc-queue__n">${esc(tr("agmQueueNext", n))}</span>` : "";
   const why = queueWhy(turn, tr);                                                                    // хід чекає (слот, задача або інший чат у цій задачі): причина — одна для рядка й для підказки торця
-  const rows = arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("");
+  const rows = turn.command ? `<div class="agc-q-row"><span class="agc-q-row__t">${esc(short(turn.text, 80))}</span></div>`   // черга з командою: що саме чекає, бо пінів у неї нема
+    : arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("");
   return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>`
     + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}</div>`;
 }
@@ -312,6 +316,16 @@ export function workingHTML(act) {
   const where = act ? [rawTitle(act.title) ? "" : act.title, act.where].filter(Boolean).map((x) => short(x, 60)).join(" · ") : "";   // внутрішня назва (`mcp__…`) — лише слово дії, без неї
   return `<div class="agc-work" role="status"><span class="agc-work__t">${esc(tr("agmWorking"))}</span>`
     + (act ? `<span class="agc-work__what">${esc(what)}${where ? `: ${esc(where)}` : ""}</span>` : "") + `</div>`;
+}
+
+/** Хід-команда «стиснути» йде: замість «Працює…» — слова про стиснення (той самий блиск). */
+export function compactingHTML() {
+  return `<div class="agc-work" role="status"><span class="agc-work__t">${esc(tr("agmCompacting"))}</span></div>`;
+}
+
+/** Межа стиснення розмови (ручного чи самого `claude`): лінія з підписом, як у прототипі v5. */
+export function compactedHTML() {
+  return `<div class="agc-sep" role="separator" aria-label="${esc(tr("agmCompacted"))}"><span>${esc(tr("agmCompacted"))}</span></div>`;
 }
 
 /** Блок «Деталі · N»: службові рядки ходу (інструменти — назва дії; внутрішні назви `mcp__…` і `сервер.дія` замінює слово дії; роздуми). Згорнутий; службові інструменти пропущено. */
@@ -368,6 +382,7 @@ export function messageHTML(row, ctx = {}) {
       return `<div class="agc-turn agc-turn--err" role="alert">${esc(tr(own(ERROR_KEYS, row.errKind, "agmErrProtocol")))}`
       + `${row.errKind === "gone" && !row.replay ? buttonHTML({ label: tr("agmDelete"), kind: "line", size: "sm", attrs: 'data-agm-act="chat-delete-ask"' }) : ""}</div>`;
     case "silent": return silentCardHTML(row);
+    case "compacted": return compactedHTML();
     default: return "";
   }
 }
@@ -396,7 +411,7 @@ export function chatHTML(chat, { edited = [] } = {}) {
     if (b.kind === "user") { userRow = b; deniedShown = false; }
     return messageHTML(b, { userRow, edited: b === lastUser ? mark : null });
   });
-  if (chat.turnOpen) out.push(workingHTML(activity(chat)));
+  if (chat.turnOpen) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
   if (crash) out.push(crashCardHTML());
   return out.join("");
 }

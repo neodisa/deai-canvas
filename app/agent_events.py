@@ -23,9 +23,19 @@ TEXT_FLUSH_CHARS = 400
 TOOLS_MAX = 500
 PLAN_MAX = 30
 INIT_TOOLS_MAX = 200
-COMMANDS_ALLOWED = ('compact', 'autocompact', 'context')
+COMMANDS_ALLOWED = ('compact', 'context')
 #: Ключ підказки до кожної дозволеної команди (B3a): веб перекладає ключ у короткий опис uk/en. Назви команд у веб-коді не пишемо (охоронець `agent-stage-a-scope`), тож зв'язок «назва → опис» живе тут, поруч із переліком.
-COMMAND_HINTS = {'compact': 'shrink', 'autocompact': 'auto', 'context': 'usage'}
+COMMAND_HINTS = {'compact': 'shrink', 'context': 'usage'}
+
+
+#: Команда як ПОЧАТОК рядка (`claude` виконує її лише так): назва з дозволеного переліку, далі кінець або пропуск.
+COMMAND_RE = re.compile(r'/(%s)(?=\s|$)' % '|'.join(COMMANDS_ALLOWED))
+
+
+def command_of(text):
+    """Назва дозволеної команди, якою починається `text` (вже без крайніх пропусків), або `None`: решта тексту — звичайне повідомлення."""
+    m = COMMAND_RE.match(text) if isinstance(text, str) else None
+    return m.group(1) if m else None
 
 
 def _commands(names):
@@ -276,6 +286,14 @@ class Normaliser:
             self._tools_seen = [n for n in o.get('tools') or [] if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n)][:INIT_TOOLS_MAX]
             if self._config is not None:
                 self._emit_config()        # `config` чату прийшов ще до цього рядка: повторюємо його вже з переліком інструментів
+        elif t == 'system' and o.get('subtype') == 'compact_boundary':
+            m = o.get('compact_metadata') if isinstance(o.get('compact_metadata'), dict) else {}
+            ev = {'type': 'compacted'}
+            if m.get('trigger') in ('manual', 'auto'):
+                ev['trigger'] = m['trigger']
+            if isinstance(m.get('pre_tokens'), int) and not isinstance(m.get('pre_tokens'), bool):
+                ev['preTokens'] = m['pre_tokens']
+            self._emit(ev)
         elif t == 'assistant':
             m = o.get('message')
             if not (isinstance(m, dict) and isinstance(m.get('content'), list)):

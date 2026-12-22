@@ -6,6 +6,7 @@
 import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
 import { answersComplete } from "./agent-answers.js";
 import { createDrafts, withoutSent } from "./agent-drafts.js";
+import { isCommandText } from "./slash-menu.js";
 import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
@@ -47,12 +48,14 @@ export function createAgentMode({
   const ready = () => !!(st.runtime && st.runtime.ready);
   const usable = () => ready() && st.loaded;
   const queued = () => st.batch.turns.findLast((t) => t.state === "queued") || null;
+  /** Поле — команда (`/назва …` з переліку сервера): вона піде сама, пачка лишиться. */
+  const commandNow = () => isCommandText(st.text, st.openCmds);
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   const composerOptsOf = ({ place = "panel", canIsland = false } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
     return { config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
-      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
+      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };
@@ -249,7 +252,12 @@ export function createAgentMode({
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
     /** Текст поля. Нова правка знімає помилку відправки з рядка-примітки композера (вона жила до наступної правки чи відправки). */
-    setText(v) { st.text = String(v || ""); if (key) drafts.set(key, st.text, flying); if (st.sendError) { st.sendError = null; changed(["composer"]); } },
+    setText(v) {
+      const was = commandNow();
+      st.text = String(v || "");
+      if (key) drafts.set(key, st.text, flying);
+      if (st.sendError || was !== commandNow()) { st.sendError = null; changed(["composer"]); }   // кнопка відправки міняється, коли поле стає командою й коли перестає нею бути
+    },
     /** Текст, що повернувся з зупиненої черги («Зупинити й оновити»): лягає в поле ПЕРЕД тим, що вже набрано. */
     prefill(text) {
       const s = String(text || "");
@@ -391,7 +399,8 @@ export function createAgentMode({
       case "queue-cancel": {
         const r = await client.taskPost(task, "queue", { cancel: true });
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
-        if (back && typeof back.text === "string" && back.text.trim()) { st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text; if (key) drafts.set(key, st.text); }
+        /* Зняту команду вертаємо лише в порожнє поле: перед набраним вона взяла б його собі як продовження. */
+        if (back && typeof back.text === "string" && back.text.trim() && !(back.command && st.text.trim())) { st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text; if (key) drafts.set(key, st.text); }
         await loadBatch().catch(swallow);
         break;
       }

@@ -20,7 +20,8 @@ export function applyEvent(chat, ev) {
       if (ev.phase === "reload") Object.assign(chat, { rows: [], byId: new Map(), turnOpen: false, pendingError: null });
       break;
     }
-    case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null }); break;
+    case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null, ...(typeof ev.command === "string" ? { command: ev.command } : {}) }); break;
+    case "compacted": push({ kind: "compacted" }); break;
     case "text": case "thought": {
       const last = chat.rows[chat.rows.length - 1];
       if (last && last.kind === ev.type && last.id === ev.id && ev.id) last.text += String(ev.text || "");
@@ -85,7 +86,7 @@ export function applyEvent(chat, ev) {
  * Які частини панелі міняє подія SSE: `chat` (історія), `composer` (кнопки, меню, пачка). Подія, що нічого не малює (`title`, `commands`, `plan`),
  * не перемальовує нічого: інакше кожна з них стирала б недообрану картку питання (радіо, свій текст).
  */
-const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset"]);
+const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset", "compacted"]);
 const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user", "usage"]);   // `usage` — через рядок про ліміт плану в примітці композера (B3a)
 export const partsFor = (type) => [...(CHAT_EVENTS.has(type) ? ["chat"] : []), ...(COMPOSER_EVENTS.has(type) ? ["composer"] : [])];
 

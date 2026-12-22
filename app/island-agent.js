@@ -130,8 +130,8 @@ export function islandSendModel({ where = "cap", inside = true, ready = false, r
     return { show: true, kind: "default", pressed: true, n: m, icon: "clock", label: m > 0 ? t("islSendQueuedLabel", m) : t("islSendQueuedLabel0"),
       tip: why ? `${tip}. ${why}` : tip, action: "queue-cancel", disabled: false };
   }
-  if (q) return { show: true, kind: "primary", pressed: null, n, icon: "up", label: t("islSendMergeLabel", n), tip: note(t("islSendMergeTip", n)), action: "send", disabled: false };
-  if (running) return { show: true, kind: "primary", pressed: false, n, icon: "up", label: t("islSendNextLabel", n), tip: note(t("islSendNextTip", n)), action: "send", disabled: false };
+  if (q && !q.command) return { show: true, kind: "primary", pressed: null, n, icon: "up", label: t("islSendMergeLabel", n), tip: note(t("islSendMergeTip", n)), action: "send", disabled: false };
+  if (running || q) return { show: true, kind: "primary", pressed: false, n, icon: "up", label: t("islSendNextLabel", n), tip: note(t("islSendNextTip", n)), action: "send", disabled: false };
   return { show: true, kind: "primary", pressed: null, n, icon: "up", label: `${t("agmSend")}: ${n}`, tip: note(t("islSendTip", n)), action: "send", disabled: false };
 }
 
