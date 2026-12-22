@@ -508,6 +508,19 @@ class Real(Case):
         for path in ('/Volumes', '/Volumes2/disk/a', '/Users/x/Volumes/disk'):
             self.assertIsNone(cf._volume(path), path)
 
+    def test_a_hung_path_is_not_asked_again_from_another_space_or_context(self):
+        self.project('Net/dead', days=1)
+        self.project('Work/live', days=1)
+        patched, asked = self.silent_under(os.path.join(self.home, 'Net'))
+        with patched, mock.patch.object(sc, 'PROBE_S', 0.5):
+            cf.find(sc.norm(None), self.where, '', timeout=6)
+            other = sc.Env(self.home, self.dir('spaces/q'), ())
+            added = self.dir('Work/added')
+            for where, ctx in ((other, None), (self.where, {'folders': [added]})):
+                got = cf.find(sc.norm(ctx), where, '', timeout=6)
+                self.assertEqual((self.names(got), got['slow']), (['live'], 1))
+        self.assertEqual(len(asked), 1)
+
     def test_many_tasks_do_not_slow_the_search_down(self):
         tasks = [self.dir(f'other/t{i:03d}') for i in range(300)]
         for i in range(60):
@@ -600,6 +613,13 @@ class Wrong(Case):
         for text in ('Never touch `payments-live`.', 'Never touch `linked-target`.', 'Не чіпай ~/Work/payments-live'):
             got = self.find(text)
             self.assertEqual((len(got['folders']), self.ticked(got['folders'])), (1, []), text)
+
+    def test_a_one_word_folder_is_banned_by_another_project_only_when_marked(self):
+        self.project('Work/app', days=1)
+        other = self.project('Work/other', days=1, claude='Never touch the app.\n')
+        self.assertIn('app', self.ticked(self.find()['folders']))
+        self.put(os.path.join(other, 'CLAUDE.md'), 'Never touch `app`.\n')
+        self.assertNotIn('app', self.ticked(self.find()['folders']))
 
     def test_a_name_written_in_another_unicode_form_is_still_banned(self):
         name = unicodedata.normalize('NFD', 'Стара-копія')

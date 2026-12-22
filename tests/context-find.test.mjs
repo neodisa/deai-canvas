@@ -530,3 +530,20 @@ test("сервер не дочекався `.claude.json` — це збій із
   assert.equal(h.find().state, "failed");
   assert.match(h.painted.main, /Не вдалося прочитати/);
 });
+
+test("скілу, для якого нема місця, не відмітити", async () => {
+  const full = { ...DATA, skills: Array.from({ length: 19 }, (_, i) => ({ name: `k${i}`, from: "user", found: true })) };
+  const h = await open({ data: full });
+  h.c.act("tick", "s:1");
+  assert.deepEqual(h.sel(), ["f:0", "s:0"]);
+});
+
+test("відмовлений рядок, відмічений знову, свою позначку відмови втрачає", async () => {
+  const h = await open();
+  h.answer = { ok: false, code: "add-refused", rows: [{ path: "/w/web", code: "path-missing" }] };
+  await h.c.act("add-picked");
+  assert.deepEqual(h.find().refused, { "f:0": "path-missing" });
+  h.c.act("tick", "f:0");
+  assert.deepEqual([h.find().refused, h.sel()], [{}, ["f:0", "s:0"]]);
+  assert.doesNotMatch(h.painted.rows, /ctx-err/);
+});
