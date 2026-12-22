@@ -88,7 +88,7 @@ export function createAgentMode({
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
     const queuedElsewhere = st.batch.turns.filter((t) => t.state === "queued" && !ofScreen(t)).length;
-    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q),
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
@@ -110,13 +110,14 @@ export function createAgentMode({
   /** Знімок рантайму з шовом `seam` (тест-режим `DEAI_AGENT_CLAUDE_CMD`): без видимого тексту, лише одне попередження в консолі на завантаження сторінки. */
   const noteSeam = () => { if (st.runtime && st.runtime.seam === true && !warned.has("seam")) { warned.add("seam"); warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)"); } };
   const rowOf = () => st.chats.find((c) => c && c.id === st.chatId) || null;
+  /** Налаштування з рядка чату (так їх записав хаб; своїх типових значень інтерфейс не має). Меню бере їх і тоді, коли модель чату ще порожня (перемикання, читання перед потоком). */
+  const configOf = (r) => r && { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, ...(r.autoCompact ? { autoCompact: r.autoCompact } : {}), held: {}, pending: {} };
   /** Відкриті запити чату (рядок чату): після перезавантаження вкладки, `reset` і `history reload` картки відновлюються з нього. */
   const seed = () => {
     const r = rowOf();
     if (!r) return;
     if (!st.chat.stateSeen && typeof r.live === "string" && r.live) st.chat.state = r.live;   // події `state` після `reset` ще не було (могла випасти з кільця): стан — з рядка чату; новіша подія його не перетре
-    // Меню налаштувань видно ДО першої події `config`: беремо значення з рядка чату (так їх записав хаб; своїх типових значень інтерфейс не має). Подія `config` пізніше замінить це.
-    if (!st.chat.config) st.chat.config = { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, ...(r.autoCompact ? { autoCompact: r.autoCompact } : {}), held: {}, pending: {} };
+    if (!st.chat.config) st.chat.config = configOf(r);           // меню налаштувань видно ДО першої події `config`; подія пізніше замінить це
     seedPending(st.chat, r.pending);
   };
   const EMPTY_CONFIG = Object.freeze({ sessionId: null, model: null, mode: null, effort: null, held: {}, pending: {} });   // чату ще нема: меню видно, значень нема
@@ -289,7 +290,12 @@ export function createAgentMode({
     opening.add(row.id);
     let ok = false;
     // У `openedChats` чат потрапляє ЛИШЕ після успішного `open`: невдалий (мережа, `busy`) повторюється при наступному показі панелі чи вкладки.
-    try { await guard(async () => { await client.taskPost(task, "chat", { action: "open", chat: row.id }); row.live = "starting"; ok = true; }); } finally { opening.delete(row.id); }
+    try {
+      await guard(async () => {
+        try { await client.taskPost(task, "chat", { action: "open", chat: row.id }); row.live = "starting"; ok = true; }
+        catch (e) { if (st.chatId === row.id || e?.code === "ui-token") throw e; }    // запізніла відмова: на екрані вже інша розмова, їй ця помилка не належить
+      });
+    } finally { opening.delete(row.id); }
     if (ok) openedChats.add(row.id);
     ensureStream();
     changed(["composer"]);
@@ -547,14 +553,14 @@ export function createAgentMode({
         markAnswering(st.chat, card, data.request);
         changed(["chat"]);
       }
-      let failed = false, done = false;
+      let failed = false, done = false, lost = null;             // `lost` — причина відправки, що не пройшла, коли на екрані вже не та розмова
       try {
         await guard(async () => {
           try {
             await run(name, data, at);
             done = true;
           } catch (e) {
-            if (left() && e?.code !== "ui-token") return;          // запізніла відмова дії іншої розмови тутешнього не міняє
+            if (left() && e?.code !== "ui-token") { if (sends) lost = e?.code || "error"; return; }     // запізніла відмова дії іншої розмови тутешнього не міняє
             if (card && e && e.code === "not-found") { done = true; return; }     // запит уже закритий (друге вікно, власний подвійний клік): підсумок прийде подією
             failed = true;
             throw e;
@@ -567,9 +573,11 @@ export function createAgentMode({
         st.asks = st.asks.filter((a) => askKey(a) !== key);
         try { onAnswered(); } catch { /* сповіщення не валить контролер */ }
       }
+      /* Збій відправки видно в композері й, коли композера нема на екрані, тостом (рішення викликача). Композер належить задачі: і тоді, коли розмову тим часом прибрано чи замінено —
+         текст вернувся в поле, і це не може статися мовчки (сама дизайнерка під час відправки розмов не перемикає). */
+      const sendFail = sends ? lost || (failed && st.error) || null : null;
+      if (sendFail) { st.sendError = sendFail; try { onSendError(sendFail); } catch { /* сповіщення не валить контролер */ } }
       if (left() && !dead) { await reloadChats().catch(swallow); changed(st.history ? ["head", "chat", "composer"] : ["head", "composer"]); return; }   // лише перелік і шапка
-      const sendFail = sends && failed && st.error ? st.error : null;
-      if (sendFail) { st.sendError = sendFail; try { onSendError(sendFail); } catch { /* сповіщення не валить контролер */ } }   // збій відправки видно в композері й, коли композера нема на екрані, тостом (рішення викликача)
       if (st.error === "no-chat" || (st.error === "not-found" && CHAT_ACTS.has(name))) await lostChat();
       if (sendFail && !dead) st.error = null;   // K-2: помилка відправки стоїть В ОДНОМУ місці — у примітці композера; рядка в чаті (стадія A) вона більше не дає
       if (card && failed) markAnswering(st.chat, card, data.request, false);

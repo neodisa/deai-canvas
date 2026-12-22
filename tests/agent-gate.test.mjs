@@ -95,7 +95,8 @@ for (const [name, spec] of Object.entries(CASES)) {
       assert.equal(JSON.stringify(other.rows), rows, "рядки B не змінились");
       assert.equal(other.config?.held?.mode, undefined, "утримане налаштування A не лягло на B");
       assert.equal(ctl.state.error, null);
-      assert.equal(ctl.state.sendError, null);
+      /* Композер належить задачі: невдала відправка лишає причину й тоді, коли на екрані вже інша розмова (S-2). */
+      assert.equal(ctl.state.sendError, outcome !== "ok" && ["send", "retry", "shrink"].includes(name) ? outcome : null);
       assert.equal(closed, 0, "потік B не закрито");
       for (const [route, body] of posts) if (body.chat !== undefined) assert.notEqual(body.chat, "c2", `${route} не пішов у B`);
       assert.ok(gets.filter((p) => p === "chats").length > before, "перелік перечитано");
