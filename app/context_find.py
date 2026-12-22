@@ -36,18 +36,18 @@ TEMP_DIRS = ('/tmp', '/private/tmp', '/var/folders', '/private/var/folders')
 COMMON = ('documents', 'desktop', 'downloads')
 #: Три роди слів, що забороняють, і кожен сягає по-своєму (частина речення — `SPLIT`).
 #: СТАН («застарілий», «not used»): назване в тій самій частині.
-STATE = (r'deprecated|legacy|archived|not used|no longer|isn[\'’]t used|aren[\'’]t used|not in use|forbidden|forbade|prohibit\w*|out of scope|'
+STATE = (r'deprecated|legacy|retired|archived|not used|no longer|isn[\'’]t used|aren[\'’]t used|not in use|forbidden|forbade|prohibit\w*|out of scope|'
          r'застаріл\w*|архівн\w*|в архіві|більше не|не використовуються|не використовується|заборон\w*|поза скоупом|'
          r'устарел\w*|архивн\w*|в архиве|больше не|не используются|не используется|запрещ\w*|запрет\w*|вне скоупа')
 #: ВІДМОВА («не», «never»): названа в тій самій частині; без назви сягає назад лише зі словом про вжиток.
 REFUSAL = (r'не|ні|ніколи|никогда|нельзя|not|no|never|isn[\'’]t|aren[\'’]t|don[\'’]?t|do not|does not|doesn[\'’]t|cannot|can[\'’]t|'
            r'must not|mustn[\'’]t|should not|shouldn[\'’]t|avoid(?:s|ed|ing)?|stop(?:s|ped|ping)?|ignor(?:e|es|ed|ing)|forbid(?:s|ding)?|'
-           r'ігнор\w*|игнор\w*|уника\w*|избега\w*')
+           r'ігнор\w*|игнор\w*|уника\w*|избега\w*|leave(?:\s+(?!alone)\S+){1,3}\s+alone')
 #: КОНТРАСТ («замість», «without»): лише назване ПІСЛЯ нього.
 CONTRAST = r'instead of|rather than|except|without|замість|крім|окрім|без|вместо|кроме'
 #: Слова про вжиток.
 USE = (r'us(?:e|es|ed|ing)|touch(?:es|ed|ing)?|chang(?:e|es|ed|ing)|edit(?:s|ed|ing)?|open(?:s|ed|ing)?|avoid(?:s|ed|ing)?|ignor(?:e|es|ed|ing)|'
-       r'run(?:s|ning)?|запуск\w*|запуска\w*|використ\w+|(?:за)?чіпа\w*|торка\w*|змінюв\w*|бери|беріть|брати|редагу\w*|відкрива\w*|ігнор\w*|уника\w*|'
+       r'run(?:s|ning)?|запуск\w*|запуска\w*|import(?:s|ed|ing)?|імпорт\w*|импорт\w*|прав(?:имо|ити|ить|те|ь|ьте|иш|лю|лять)|leave(?:\s+(?!alone)\S+){1,3}\s+alone|використ\w+|(?:за)?чіпа\w*|торка\w*|змінюв\w*|бери|беріть|брати|редагу\w*|відкрива\w*|ігнор\w*|уника\w*|'
        r'использ\w*|трога\w*|меняй|меняйте|менять|изменя\w*|игнор\w*|избега\w*')
 #: Те, що саме нічого не називає: з ним частина лишається «самою забороною» («Не чіпай її, будь ласка»).
 FILLER = (r'it|them|this|that|these|those|there|here|anything|ever|at all|please|either|anymore|ours|the|a|an|is|are|be|was|must|should|can|we|you|'
@@ -55,6 +55,8 @@ FILLER = (r'it|them|this|that|these|those|there|here|anything|ever|at all|please
 _word = lambda words: re.compile(rf'(?<![\w-])(?:{words})(?![\w-])', re.IGNORECASE)
 _STATE, _REFUSAL, _CONTRAST, _USE = map(_word, (STATE, REFUSAL, CONTRAST, USE))
 _EMPTY = _word(f'{STATE}|{REFUSAL}|{CONTRAST}|{USE}|{FILLER}')
+#: Слова, які не роблять із переліку назв речення: «Не деплой: теку old-site».
+_ASIDE = _word(rf'{FILLER}|folder|skill|теку|тека|папку|папка|скіл|скилл')
 _AND = _word(r'а також|а|і|й|та|и|или|або|and|or|nor|also')
 #: Межі частин речення.
 SPLIT = re.compile(r'(?<=[.;!?])\s+|,\s+|\s+[—–]\s+|:(?:\s+|$)|(?<=\s)(?=(?:але|но|but)\s)')
@@ -176,7 +178,7 @@ def _clauses(line, names, foreign):
             if carry == 'sentence' and kind == 'stop':
                 carry = None
         #: «крім old-site, old-kit»: далі лише назви — та сама заборона.
-        listing = listing and not re.search(r'\w', _AND.sub(' ', names.sub(' ', re.sub(r'\S*/', '', part))))
+        listing = listing and not re.search(r'\w', _AND.sub(' ', _ASIDE.sub(' ', names.sub(' ', re.sub(r'\S*/', '', part)))))
         if listing:
             bad[i] = 0
         state, refusal, use = _STATE.search(part), _REFUSAL.search(part), _USE.search(part)
@@ -185,14 +187,23 @@ def _clauses(line, names, foreign):
         if state or (refusal and (use or not foreign)):
             banned, bad[i] = True, 0
             alone = not named and not re.search(r'[^\W\d_]', _EMPTY.sub(' ', ITEM.sub('', part)))
+            listing = named is not None and kind in (',', '-')
+            #: Через двокрапку далі йдуть стан, «Не чіпати: …» і гола заборона. «Не вигадуй свого: бери …» — лише перелік самих назв.
             if kind == ':':
-                carry = 'line'                    # «Не чіпати: …», «Legacy: …»
-            listing = kind in (',', '-')
+                if state or use or alone:
+                    carry = 'line'
+                else:
+                    listing = True
+            elif kind == '-' and state and not named:     # «Legacy — the old-kit folder.»
+                carry = carry or 'sentence'
             if not named:
                 if alone or (refusal and use):
                     reaching = True
                 #: «Never, under any circumstances, run …» — сама заборона перед комою: про те, що далі.
-                if alone and kind in (',', ':') and i + 1 < len(cuts):
+                #: «old-kit – deprecated, web-kit – current»: сказане після тире — про назву перед ним.
+                if alone and i and last == i - 1 and cuts[i - 1][1].strip() in ('—', '–'):
+                    bad[last] = 0
+                elif alone and kind in (',', ':') and i + 1 < len(cuts):
                     carry = carry or 'sentence'
                 elif (alone or (refusal and use)) and last is not None:
                     bad[last] = 0                 # «`old-site`. Не чіпай її»
@@ -206,6 +217,26 @@ def _clauses(line, names, foreign):
     kept = ''.join((part if bad[i] is None else part[:bad[i]]) + sep for i, (part, sep) in enumerate(cuts))
     dropped = [part[bad[i]:] for i, (part, _sep) in enumerate(cuts) if bad[i] is not None]
     return kept, dropped, banned, bad[-1] == 0 or tail, reaching
+
+
+def _read(line, names, foreign):
+    """`_clauses` з дужками: «(не old-kit)» — своя частина, і решту рядка вона не глушить. Дужки без заборони лишаються на місці, як і
+    ті, що кажуть про сусіднє слово («old-site (legacy)»)."""
+    asides = []
+
+    def lift(m):
+        text, state, refusal = m[1], _STATE.search(m[1]), _REFUSAL.search(m[1])
+        own = names.search(text) and (state or refusal or _CONTRAST.search(text))
+        other = refusal and not state and not _USE.search(text) and re.search(r'[^\W\d_]', _EMPTY.sub(' ', text))
+        if not (own or other):
+            return m[0]
+        asides.append(text)
+        return ''
+    kept, dropped, *flags = _clauses(line if line.startswith('|') else re.sub(r'\s\(([^()]*)\)', lift, line), names, foreign)
+    for text in asides:
+        said, against, *_ = _clauses(text, names, foreign)
+        kept, dropped = f'{kept} ({said})', dropped + against
+    return (kept, dropped, *flags)
 
 
 def allowed(text, names=(), dropped=None, foreign=False):
@@ -227,7 +258,7 @@ def allowed(text, names=(), dropped=None, foreign=False):
             level = depth
             bad.append(line)
             continue
-        kept, out_parts, banned, open_end, reaching = _clauses(line, names, foreign)
+        kept, out_parts, banned, open_end, reaching = _read(line, names, foreign)
         bad += out_parts
         if line.startswith('|') and banned and i < n and TABLE_RULE.match(lines[i][0]):    # шапка: забороняє всю таблицю
             while i < n and lines[i][0].startswith('|'):

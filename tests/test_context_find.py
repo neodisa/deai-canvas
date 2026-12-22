@@ -947,6 +947,30 @@ BANNED = (
     #: Читається двояко — тоді без позначки: назва стоїть після «без», хоч заборона тут не про неї.
     ('Макет без помилок перевіряє `ds-check`.', 'ds-check'),
     ('Бери `old-kit`.\n\nНіколи не запускай old-kit.', 'old-kit'), ('Дизайн-система в old-site.\n\nНе чіпай old-site.', 'old-site'),
+    ('Legacy — the old-kit folder.', 'old-kit'),
+    ('Застаріле — тека old-kit.', 'old-kit'),
+    ('Legacy — the old one, old-kit.', 'old-kit'),
+    ('old-kit – deprecated, web-kit – current.', 'old-kit'),
+    ('Ми не правимо old-kit.', 'old-kit'),
+    ('old-site: не правити.', 'old-site'),
+    ('`old-site`. Не править.', 'old-site'),
+    ('Never import from old-kit.', 'old-kit'),
+    ('`old-site`. Не імпортуй звідти.', 'old-site'),
+    ('`old-site`. Не импортировать.', 'old-site'),
+    ('old-kit is retired.', 'old-kit'),
+    ('Leave old-site alone.', 'old-site'),
+    ('`old-site`. Leave it alone.', 'old-site'),
+    ('Не чіпати: old-site.', 'old-site'),
+    ('Не чіпати ці теки: old-site.', 'old-site'),
+    ('Не деплой: old-site.', 'old-site'),
+    ('Не деплой: теку old-site.', 'old-site'),
+    ('Never deploy: the old-site folder.', 'old-site'),
+    ('Беремо new-kit (не old-kit).', 'old-kit'),
+    ('Беремо new-kit (крім old-kit).', 'old-kit'),
+    ('old-site (legacy).', 'old-site'),
+    ('old-site (не чіпати).', 'old-site'),
+    ('Не чіпай стару теку (old-site).', 'old-site'),
+    ('Never touch (under any circumstances) old-site.', 'old-site'),
 )
 #: Звичайні правила дизайнерів: позначка мусить ЛИШИТИСЬ.
 KEPT = (
@@ -965,6 +989,12 @@ KEPT = (
     ('Компоненты в web-kit. Не копируй их.', 'web-kit'), ('Run `ds-check` without extra flags.', 'ds-check'),
     ('Use good-kit.\nNot prototypes.', 'good-kit'), ('Never hardcode colours. Use web-kit tokens.', 'web-kit'),
     ('## Дизайн без Figma\nМакети робимо в web-kit.', 'web-kit'),
+    ('Не вигадуй своїх кольорів: бери `design-system`.', 'design-system'),
+    ("Don't invent colours: take them from `design-system`.", 'design-system'),
+    ('Беремо `new-kit` (не old-kit).', 'new-kit'),
+    ('Бери `design-system` (не копіюй компоненти).', 'design-system'),
+    ('Тека `web-kit` тільки для читання (read-only).', 'web-kit'),
+    ('Use `design-system` components, do not copy them.', 'design-system'),
 )
 #: Чужий `CLAUDE.md`: лише стан, контраст і відмова зі словом про вжиток.
 FOREIGN_BANNED = (
@@ -1013,6 +1043,11 @@ class Table(Case):
                     continue                      # скіл, названий лише в чужому файлі-забороні, в переліку може не бути
                 self.assertTrue(rows, name)
                 self.assertEqual([r['tick'] for r in rows], [ticked] * len(rows), name)
+
+    def test_a_dash_is_an_edge_of_a_clause(self):
+        self.assertEqual(cf.allowed('Бери web-kit — не old-kit.', ['web-kit', 'old-kit']), 'Бери web-kit — ')
+        kept = cf.allowed('old-kit – deprecated, web-kit – current.', ['web-kit', 'old-kit'])
+        self.assertEqual(('old-kit' in kept, 'web-kit' in kept), (False, True))
 
     def test_five_whole_files(self):
         for rel in ('web-kit', 'landing-site', 'admin-app'):
@@ -1101,7 +1136,7 @@ release-pipeline --dry
 
 Что не трогаем: legacy-crm и sandbox-x.
 Экспорт через old-export запрещён.
-""", ['crm-front', 'brand-assets', 'docs-portal'], ['screenshot-diff', 'token-sync', 'release-pipeline'], ['copy-review', 'old-export']),
+""", ['crm-front', 'brand-assets', 'docs-portal'], ['screenshot-diff', 'token-sync', 'copy-review', 'release-pipeline'], ['old-export']),
     'en': ("""# Mobile redesign
 
 Primary code lives in ~/Work/mobile. The API contract is in ~/Work/billing-api.
@@ -1118,7 +1153,7 @@ Use token-sync to pull the latest tokens.
 
 ## Things to avoid
 legacy-crm, old-export.
-""", ['mobile', 'billing-api', 'brand-assets'], ['wireframe', 'a11y-check', 'token-sync'], ['screenshot-diff', 'old-export']),
+""", ['mobile', 'billing-api', 'brand-assets'], ['wireframe', 'a11y-check', 'screenshot-diff', 'token-sync'], ['old-export']),
 }
 
 
@@ -1135,7 +1170,7 @@ class Longer(Case):
                 self.assertEqual({s['name']: s['tick'] for s in got['skills']}, {**{n: True for n in skills}, **{n: False for n in quiet}})
                 self.assertEqual(len(got['folders']), 7)
                 ticks += len(self.ticked(got['folders'])) + len(self.ticked(got['skills']))
-        self.assertEqual(ticks, 19, "з 23 очікуваних; handoff (одне слово без лапок) у переліку нема")
+        self.assertEqual(ticks, 21, "з 23 очікуваних; handoff (одне слово без лапок) у переліку нема")
 
 
 class Forbidding(Case):
