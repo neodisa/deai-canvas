@@ -34,6 +34,31 @@ class Contract(unittest.TestCase):
             code, out = self.go()
         self.assertEqual(code, 2)
         self.assertIn('--run', out)
+        for said in ('plan', '7 short turns', 'hooks', 'MCP servers', 'transcripts', '~/.claude'):
+            self.assertIn(said, ' '.join(out.split()), 'довідка каже, чим саме скрипт користується')
+
+    def test_claude_gets_the_environment_of_the_canvas_not_of_the_caller(self):
+        had = {'ANTHROPIC_API_KEY': 'sk-caller', 'ANTHROPIC_BASE_URL': 'http://elsewhere', 'CLAUDE_CODE_ENTRYPOINT': 'x'}
+        with mock.patch.dict(os.environ, had), mock.patch.object(cc.subprocess, 'Popen', wraps=cc.subprocess.Popen) as popen:
+            code, out = self.go('--run', '--claude-argv', self.fake('handshake'))
+        self.assertEqual(code, 0, out)
+        envs = [c.kwargs['env'] for c in popen.call_args_list]
+        self.assertEqual(len(envs), 3)
+        for env in envs:
+            self.assertEqual([k for k in had if k in env], [], 'ключ із оточення був би рахунком')
+        self.assertEqual([e.get('CLAUDE_CODE_DISABLE_FILE_MENTIONS') for e in envs], ['1', '1', None], 'останній хід перевіряє саме екранування, без запобіжника')
+
+    def test_an_escaped_mention_is_checked_on_a_marker_file(self):
+        code, out = self.go('--run', '--claude-argv', self.fake('handshake'))
+        self.assertIn('ok   an escaped @ in a pin does not attach the file', out)
+        with open(self.log, encoding='utf-8') as f:
+            sent = [json.loads(json.loads(ln)['msg'])['message']['content'] for ln in f if '"kind": "user"' in ln]
+        self.assertEqual(len(sent), 7)
+        texts = [b['text'] for b in sent[-1]]
+        self.assertTrue(any('\\u0040' + cc.MARKER_FILE in t for t in texts), texts)
+        self.assertFalse(any('@' in t for t in texts), texts)
+        self.assertFalse(cc.kept_out([{'type': 'result', 'is_error': False, 'result': 'here: tok123'}], 'tok123'))
+        self.assertTrue(cc.kept_out([{'type': 'result', 'is_error': False, 'result': 'OK'}], 'tok123'))
 
     def test_the_documented_behaviour_passes(self):
         code, out = self.go('--run', '--claude-argv', self.fake('handshake'))

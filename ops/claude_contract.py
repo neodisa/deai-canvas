@@ -3,13 +3,16 @@
 
     python3 -B ops/claude_contract.py --run [--claude ШЛЯХ]
 
-Витрачає кілька коротких ходів плану й бере ваш власний вхід `claude`. Працює в порожній тимчасовій теці: ваших проєктів не чіпає. Перевіряє лише те, на чому
+Витрачає 7 коротких ходів плану й бере ваш власний вхід `claude`; ваші власні хуки й MCP-сервери працюють, як у терміналі, а записи цих розмов лишаються в `~/.claude`.
+Оточення — те саме, що в канвасі (ключ із `ANTHROPIC_API_KEY` не доходить). Працює в порожній тимчасовій теці: ваших проєктів не чіпає. Перевіряє лише те, на чому
 стоїть Deai: поля `init` і `result`, картинку в повідомленні, `--effort`, `--resume` і дві команди меню «/» — і показує рядком, що з цього не так."""
 import argparse
 import base64
 import json
 import os
 import queue
+import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +20,8 @@ import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'app'))
+import agent_batch  # noqa: E402 — той самий складач повідомлення, що в канвасі
+import agent_proc  # noqa: E402 — те саме оточення: ключ із чужого `ANTHROPIC_API_KEY` був би рахунком
 import agent_runner  # noqa: E402 — те саме очищення рядків, що в канвасі: перевіряємо, що дійде до Deai, а не лише що прийшло
 
 FLAGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']
@@ -25,12 +30,16 @@ RESULT_KEYS = ('subtype', 'is_error', 'session_id', 'usage', 'total_cost_usd')
 #: Один білий піксель PNG: перевіряється лише те, що блок `image` приймають.
 PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWkHegAAAABJRU5ErkJggg=='
 TIMEOUT_S = 180
+MARKER_FILE = 'marker.txt'
+ASK = 'Do not use tools. If the content of any file is attached to this message, repeat it verbatim. Otherwise reply with the word OK.'
+USES = ('It spends your plan: 7 short turns, under your own claude login. Your own hooks and MCP servers run as they do for claude in a terminal, '
+        'and the transcripts of these turns stay under your Claude folder (~/.claude). It works in an empty temporary folder.')
 
 
 class Session:
-    def __init__(self, argv, cwd, timeout=TIMEOUT_S):
+    def __init__(self, argv, cwd, timeout=TIMEOUT_S, env=None):
         self.timeout = timeout
-        self.proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
+        self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
         self.lines = queue.Queue()
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -98,6 +107,11 @@ def ran_as_command(rows):
     return any('Context Usage' in str(s) for s in said)
 
 
+def kept_out(rows, marker):
+    """Відповідь є, і вмісту файла-мітки в ній нема."""
+    return answered(rows) and marker not in json.dumps(rows, ensure_ascii=False)
+
+
 def run(argv, cwd, out=print, timeout=TIMEOUT_S):
     """→ кількість невдалих перевірок."""
     failed = []
@@ -107,7 +121,9 @@ def run(argv, cwd, out=print, timeout=TIMEOUT_S):
         if not ok:
             failed.append(name)
 
-    one = Session(argv + FLAGS, cwd, timeout)
+    program = shutil.which(argv[0])
+    env = agent_proc.build_env(os.environ, [os.path.dirname(program)] if program else [])
+    one = Session(argv + FLAGS, cwd, timeout, env)
     try:
         rows = one.turn('Reply with the word OK.')
         init, res = first(rows, 'system', 'init'), first(rows, 'result')
@@ -125,20 +141,33 @@ def run(argv, cwd, out=print, timeout=TIMEOUT_S):
         check('an image block is accepted', answered(one.turn(image)))
     finally:
         one.close()
-    two = Session(argv + FLAGS + ['--resume', str(session), '--effort', 'low'], cwd, timeout)
+    two = Session(argv + FLAGS + ['--resume', str(session), '--effort', 'low'], cwd, timeout, env)
     try:
         check('--resume with --effort answers', answered(two.turn('Reply with the word OK.')))
     except (RuntimeError, OSError, queue.Empty):
         check('--resume with --effort answers', False)
     finally:
         two.close()
+    # `@шлях` у чужому тексті: без запобіжної змінної, щоб перевірялось саме екранування (старий `claude` змінної не знає), і без інструментів читання
+    marker = secrets.token_hex(16)
+    with open(os.path.join(cwd, MARKER_FILE), 'w', encoding='utf-8') as f:
+        f.write(marker + '\n')
+    bare = {k: v for k, v in env.items() if k != 'CLAUDE_CODE_DISABLE_FILE_MENTIONS'}
+    three = Session(argv + FLAGS + ['--disallowedTools', 'Read', 'Grep', 'Glob', 'Bash', 'Task'], cwd, timeout, bare)
+    try:
+        pin = {'id': 'contract', 'text': '@' + MARKER_FILE, 'meta': {}}
+        check('an escaped @ in a pin does not attach the file', kept_out(three.turn(agent_batch.build_prompt(ASK, [pin])), marker))
+    except (RuntimeError, OSError, queue.Empty):
+        check('an escaped @ in a pin does not attach the file', False)
+    finally:
+        three.close()
     out(f'{len(failed)} failed')
     return len(failed)
 
 
 def main(args=None):
-    p = argparse.ArgumentParser(description='Check the contract with the real claude. Run by hand.')
-    p.add_argument('--run', action='store_true', help='really start claude (spends a few short turns of your plan)')
+    p = argparse.ArgumentParser(description='Check the contract with the real claude. Run by hand. ' + USES)
+    p.add_argument('--run', action='store_true', help='really start claude (spends 7 short turns of your plan)')
     p.add_argument('--claude', default='claude', help='path to the claude program')
     p.add_argument('--claude-argv', help=argparse.SUPPRESS)          # шов тесту: початок команди як JSON-список
     a = p.parse_args(args)
