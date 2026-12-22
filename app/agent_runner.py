@@ -129,6 +129,9 @@ def clean_line(obj):
         cw = context_window(obj)
         if cw:
             out['modelUsage'] = {'contextWindow': cw}
+            mu = obj['modelUsage']
+            if len(mu) > 1:                                  # кілька моделей (субагенти): вікно чату вибирає нормалізатор
+                out['modelUsage']['windows'] = {str(k): v['contextWindow'] for k, v in mu.items() if isinstance(v, dict) and type(v.get('contextWindow')) is int}
         return out
     return obj if t in PASS_TYPES else None
 

@@ -173,6 +173,7 @@ class Normaliser:
         self._streamed = {'text': False, 'thought': False}      # дельти цього виду вже показано: повний блок `assistant` не дублюємо
         self._used = None                   # токенів у контексті за останнім повідомленням агента
         self._size = None
+        self._model = None                  # модель останнього `init`: з іншою розмір вікна інший
         self._rate = None
         self.unknown = 0                    # рядків невідомого типу (їх ігноровано)
         self.drift = 0                      # рядків відомого типу без потрібного поля (пропущено; одна картка `protocol` на чат)
@@ -281,6 +282,10 @@ class Normaliser:
         if t == 'system' and o.get('subtype') == 'init':
             if not (isinstance(o.get('slash_commands'), list) and isinstance(o.get('tools'), list)):
                 return self._drifted()
+            model = o.get('model')
+            if isinstance(model, str) and model != self._model:
+                self._size = None
+                self._model = model
             cmds = _commands(o.get('slash_commands') or [])
             self._cmds_told = True
             self._emit({'type': 'commands', 'commands': cmds})
@@ -289,6 +294,7 @@ class Normaliser:
                 self._emit_config()        # `config` чату прийшов ще до цього рядка: повторюємо його вже з переліком інструментів
         elif t == 'system' and o.get('subtype') == 'compact_boundary':
             m = o.get('compact_metadata') if isinstance(o.get('compact_metadata'), dict) else {}
+            self._used = None               # старе число тепер брехня: нове принесе наступна відповідь
             ev = {'type': 'compacted'}
             if m.get('trigger') in ('manual', 'auto'):
                 ev['trigger'] = m['trigger']
@@ -323,7 +329,7 @@ class Normaliser:
         if isinstance(usage, dict):
             n = [usage.get(k) for k in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens')]
             if all(isinstance(x, int) and not isinstance(x, bool) for x in n if x is not None) and any(x is not None for x in n):
-                self._used = sum(x or 0 for x in n)
+                self._used = sum(x or 0 for x in n) or self._used      # самі нулі — службова відповідь, а не порожній контекст
 
     def _emit_usage(self, cost):
         ev = {'type': 'usage', 'used': self._used if _finite(self._used) else None, 'size': self._size if _finite(self._size) else None}
@@ -409,7 +415,7 @@ class Normaliser:
 
     def _result(self, o):
         mu = o.get('modelUsage') if isinstance(o.get('modelUsage'), dict) else {}
-        cw = mu.get('contextWindow')
+        cw = (mu.get('windows') or {}).get(self._model) or mu.get('contextWindow')      # вікно моделі самого чату: субагент на більшому його не розсуває
         if isinstance(cw, int) and not isinstance(cw, bool):
             self._size = cw
         self._emit_usage(o.get('total_cost_usd'))
