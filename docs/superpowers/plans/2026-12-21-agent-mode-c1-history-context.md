@@ -5170,7 +5170,7 @@ python3 -B "$MUT/c1-mutate.py" unit           # 144 rows, all killed, orphans: 0
 ```
 
 The older tables were anchor-checked before and after this plan on `708d5e44`: A1 to B3a as printed in their plans, B3a's copy after its fix round (58
-rows) and B3b's table as printed in its plan at that commit. Twenty-three rows lose their anchor BECAUSE OF THIS PLAN. One is retired; the other twenty-two
+rows) and B3b's table as printed in its plan at that commit. Twenty-five rows lose their anchor BECAUSE OF THIS PLAN. One is retired; the other twenty-four
 were repointed, and each repointed row was run with the unit test named and is `killed`. No row of B3b loses an anchor through this plan; its 79 unit rows on
 files that this plan changes were run on the tree with C1, all `killed`. Three release rows of B3b have no anchor until its Task 8 is in. Other older rows
 that keep their anchors were not run again.
@@ -5197,3 +5197,5 @@ that keep their anchors were not run again.
 | B2b | `pill-stopped-overwritten` | `app.js`: `const state = waits && state0 !== 'stopped' ? 'waiting' : state0;` → `waits ? 'waiting' : state0` | `island-cards-wiring` |
 | B2b | `pill-wait-dot-off` | `app.js`: `alert: sum.redDot, wait: waits, chips });` → without `wait` | `island-cards-wiring` |
 | A3 | `mode-paints-after-dispose` | `agent-mode.js`: `if (!disposed) { for (const p of parts)` → `if (true) { for (const p of parts)` | `agent-mode` |
+| A2 | `hub-cancel-ignores-sealed` | `agent_hub.py`: `got = store.cancel_queued({rid} if rid else (), …` → `got = store.cancel_queued((), …` | `test_agent_hub` |
+| A2 | `hub-sealed-ignores-missing-owner` | `agent_hub.py`: `if owner is None or owner.id != chat_id:` → `if owner is not None and owner.id != chat_id:` | `test_agent_hub` |
