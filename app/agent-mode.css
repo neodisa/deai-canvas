@@ -97,3 +97,21 @@ html:has(body:not(.home-open) .ds-island__chips) .island>.isl-cards{max-height:m
 /* ширина секції над острівцем при правій панелі (C15): острівець стоїть по центру ВІКНА, тож не заходить під панель, коли ширина ≤ вікно − 2 × панель − відступ; не вужче за `--ds-w-top-min` */
 body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist) .island>.ds-island[data-top]{--_top-w:min(var(--ds-w-top),max(var(--ds-w-top-min),calc(100vw - var(--insp-w) * 2 - var(--ds-g-8))))}
 body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist) .island>.isl-cards{width:min(var(--ds-w-top),max(var(--ds-w-top-min),calc(100vw - var(--insp-w) * 2 - var(--ds-g-8))))}
+/* картка «агент у вашому вікні» («Зовні»): замість композера, над острівцем чи внизу панелі; DS-блок фрази й рядки агентів — свої, тут лише розкладка */
+.agc-own{display:flex;flex-direction:column;gap:var(--ds-g-3);min-width:0;box-sizing:border-box;padding:var(--ds-g-4) var(--ds-g-4) var(--ds-g-3)}
+.agc-own-slot:empty{display:none}
+.insp.ag>.agc-own-slot{flex:none;border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
+.agc-own__head{display:flex;align-items:center;gap:var(--ds-g-3)}
+.agc-own__status{flex:1;min-width:0;display:flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3)}
+.agc-own__dot{flex:none;width:var(--ds-g-3);height:var(--ds-g-3);border-radius:var(--ds-r-full);background:var(--ds-fg-4)}
+.agc-own[data-own="connected"] .agc-own__dot{background:var(--ds-ok)}
+.agc-own__top{display:flex;flex:none;gap:var(--ds-g-1)}
+.agc-own__line{margin:0;color:var(--ds-fg-2);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3)}
+.agc-own__rows{min-width:0}
+.agc-own__chips{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-2);min-width:0;max-height:calc(var(--ds-h-2) * 4);overflow:auto}
+.agc-own__list{list-style:none;margin:0;padding:0;display:grid;gap:var(--ds-g-2);max-height:calc(var(--ds-h-2) * 6);overflow:auto}
+.agc-own__item{display:flex;align-items:center;gap:var(--ds-g-3);min-height:var(--ds-h-2);padding:var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);font-size:var(--ds-fs-2);color:var(--ds-fg-2)}
+.agc-own__item .ds-bubble{flex:none}
+.agc-own__t{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ds-fg-1)}
+.agc-own__item .ds-badge{flex:none}
+

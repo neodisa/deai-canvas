@@ -1,7 +1,7 @@
 /**
  * Композер над острівцем (B2a, задачі 4–6) проти ПІДРОБНОГО `claude` (стенд `_agent-kit.mjs`). Місце агента не сіється (`place: null`): перше відкриття — над острівцем.
  *   1 перший раз — композер над острівцем, пілюля натиснута; друге натискання закриває, фокус — на пілюлі; перезавантаження пам'ятає місце, не відкритість
- *   2 не «Тут» (спосіб «Зовні») — панель, а не композер; місце в сховищі не затерте
+ *   2 не «Тут» (спосіб «Зовні») — замість композера картка «агент у вашому вікні» там, де агента відкривали востаннє; місце в сховищі не затерте
  *   3 переїзд «У панель» ⇄ «В острівець»: ТОЙ САМИЙ вузол поля (чернетка, виділення), фокус у полі, місце запам'ятане
  *   4 Esc: спершу приціл, потім композер; з поля теж; фокус — на пілюлі
  *   5 інша задача: композер закривається, чернетка повертається разом із задачею
@@ -81,7 +81,7 @@ test("1: перший раз — над острівцем; пілюля нат�
   assert.deepEqual(page.__errors, []);
 });
 
-test("2: спосіб «Зовні» — панель, а не композер; збережене місце «над острівцем» не затерте", async (t) => {
+test("2: спосіб «Зовні» — картка там, де агента відкривали востаннє (над острівцем чи в панелі), а не композер; збережене місце не затерте", async (t) => {
   const { page } = await boot(t, OUTSIDE_PORT_BASE, "turn_text");
   await chooseInside(page);
   await page.evaluate(() => localStorage.setItem("dc-agent-place", "island"));
@@ -99,9 +99,21 @@ test("2: спосіб «Зовні» — панель, а не композер;
   await page.waitForSelector(P, { state: "hidden" });
   await page.evaluate(() => localStorage.setItem("dc-agent-place", "island"));
   await page.locator(COUNTER).click();
-  await page.waitForSelector(`${P}:not([hidden])`);
-  assert.equal(await page.locator(TOP).count(), 0, "«Зовні» композера над острівцем не має");
-  assert.equal(await placeOf(page), "island", "примусова панель вибір не затирає");
+  await page.waitForSelector(`${TOP} .agc-own`, { timeout: 10000 });
+  assert.equal(await page.locator('[data-agm="composer"]').count(), 0, "«Зовні» композера не має ніде");
+  assert.equal(await page.locator(".agc-own").count(), 1, "картка одна");
+  assert.equal(await panelShown(page), false, "збережене «над острівцем»: панель не відкривається");
+  assert.equal(await pillPressed(page), "true");
+  assert.equal(await placeOf(page), "island", "вибір не затерто");
+  await page.locator(COUNTER).click();                             // закрити картку
+  await page.waitForSelector(TOP, { state: "detached", timeout: 5000 });
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(`${P}:not([hidden]) .agc-own[data-place="panel"]`, { timeout: 10000 });
+  assert.equal(await page.locator(TOP).count(), 0, "збережене «панель»: над острівцем нічого");
+  assert.equal(await page.locator('[data-agm="composer"]').count(), 0, "«Зовні» композера не має ніде");
+  assert.equal(await placeOf(page), "panel", "вибір не затерто");
+  assert.deepEqual(page.__errors, []);
 });
 
 test("3: «У панель» ⇄ «В острівець» — ТОЙ САМИЙ вузол поля: чернетка, виділення й фокус живуть; місце запам'ятане", async (t) => {

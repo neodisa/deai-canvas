@@ -284,6 +284,7 @@ test("G: інструменти поруч із капсулою на місці
     assert.equal(await pill.getAttribute("aria-pressed"), "false");
     await armAim(page); await page.waitForFunction(() => window.__dcCmtAim() === true);
     assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель агента не відкриває");
+    assert.equal(await page.locator("#hud .ds-island__top").count(), 0, "і секції над острівцем не відкриває");
     assert.equal(await pill.getAttribute("aria-pressed"), "false", "приціл пілюлю не натискає");
     await armAim(page); await page.waitForFunction(() => window.__dcCmtAim() === false);
     assert.deepEqual(page.__errors, []);

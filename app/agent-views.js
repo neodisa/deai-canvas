@@ -7,7 +7,9 @@ import { esc } from "./esc.js";
 import { buttonHTML } from "./ds-button.js";
 import { menuHTML } from "./ds-menu.js";
 import { segmentHTML } from "./ds-segment.js";
-import { itemChipHTML } from "./ds-tag.js";
+import { badgeHTML, itemChipHTML } from "./ds-tag.js";
+import { promptHTML } from "./ds-prompt.js";
+import { agentRowHTML } from "./first-run.js";
 import { composerChipsHTML, composerNoteHTML, composerShellHTML } from "./ds-composer.js";
 import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
@@ -174,6 +176,34 @@ export function placeButtonsHTML({ place = "panel", canIsland = false } = {}) {
   const b = (label, icon, attrs) => buttonHTML({ label, icon, kind: "ghost", size: "sm", attrs });
   if (place === "island") return b(tr("agmToPanel"), "dockpanel", 'data-agm-act="place" data-place="panel"') + b(tr("agmCollapse"), "chevdown", 'data-agm-act="collapse"');
   return canIsland ? b(tr("agmToIsland"), "dockisland", 'data-agm-act="place" data-place="island"') : "";
+}
+
+/**
+ * Картка «агент у вашому вікні» («Зовні», O5): стоїть ЗАМІСТЬ композера — над острівцем чи внизу панелі; поля й відправки нема. Зверху стан (крапка + слова) і кнопки місця
+ * (ті самі, що в композера); підключено — рядок «перейдіть у вікно агента й скажіть» і готова фраза з «Скопіювати»; не підключено — рядки агентів із «Підключити» (ті самі
+ * `agentRowHTML`, що в діалозі «Підключити агента до простору») і НІЯКОЇ фрази; унизу — що чекає й що в роботі: над острівцем чипи без «×», у панелі рядки «в роботі / чекає».
+ * `m` — `ownCardModel`; сирих даних тут нема: назви елементів екрануються, дії кнопок — `data-agm-act` (місце) і `data-th="ag"` (підключення), їх веде `app.js`.
+ */
+const OWN_ICON = Object.freeze({ team: "comment", flow: "flowedit", tuner: "sliders" });
+export function ownCardHTML(m) {
+  const connected = m.state === "connected";
+  const dot = `<div class="agc-own__status"><span class="agc-own__dot" aria-hidden="true"></span><span>${esc(connected ? tr("agOwnConnected", m.name) : tr("agOwnMissing"))}</span></div>`;
+  const head = `<div class="agc-own__head">${dot}<div class="agc-own__top">${placeButtonsHTML({ place: m.place, canIsland: m.canIsland })}</div></div>`;
+  let body = "";
+  if (connected) body = `<p class="agc-own__line">${esc(tr("agOwnLine"))}</p>${promptHTML({ text: tr("agOwnPrompt"), copyLabel: tr("agOwnCopy"), copiedLabel: tr("agOwnCopied"), attrs: 'data-own="prompt"' })}`;
+  else if (m.rows.length) body = `<p class="agc-own__line">${esc(tr("agOwnConnect"))}</p><div class="set-rows fr-run agc-own__rows">${m.rows.map((r) => agentRowHTML(r, m.busy)).join("")}</div>`;
+  let list = "";
+  if (m.items.length) {
+    const work = m.items.filter((i) => i.working).length;
+    const name = esc(tr("agOwnWaitLabel", m.items.length - work, work));
+    if (m.place === "island") {
+      list = `<div class="agc-own__chips" role="group" aria-label="${name}">${m.items.map((i) => itemChipHTML({ label: i.label, pin: i.n, icon: i.n ? null : OWN_ICON[i.source] ?? "comment", agent: true, live: i.working && i.n != null })).join("")}</div>`;
+    } else {
+      list = `<ul class="agc-own__list" aria-label="${name}">${m.items.map((i) => `<li class="agc-own__item">${bubbleHTML({ n: i.n, agent: true, live: i.working })}<span class="agc-own__t">${esc(i.label)}</span>`
+        + `${badgeHTML({ text: tr(i.working ? "agOwnWork" : "agOwnWait"), size: "sm" })}</li>`).join("")}</ul>`;
+    }
+  }
+  return `<section class="agc-own" role="group" aria-label="${esc(tr("agOwnLabel"))}" data-own="${m.state}" data-place="${m.place}">${head}${body}${list}</section>`;
 }
 
 /**

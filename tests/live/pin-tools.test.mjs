@@ -41,7 +41,10 @@ const COMPOSE = "[data-comment-layer] .compose";
 
 const aim = (page) => page.evaluate(() => window.__dcCmtAim());
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
-const agentShown = (page) => page.locator("#agent-panel").isVisible();
+/** «Агент» відкритий у будь-якому з двох місць: панель чи секція над острівцем (B3a: «Зовні» теж ставить картку над острівцем). */
+const agentShown = async (page) => (await page.locator("#agent-panel").isVisible()) || (await page.locator("#hud .ds-island__top").count()) > 0;
+/** Далі перевіряється ПАНЕЛЬ: «Зовні» відкриває картку там, де агента відкривали востаннє (без вибору — над острівцем), тож місце задаємо явно. */
+const seedPanelPlaceNow = (page) => page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
 const cmtShown = (page) => page.locator("#cmt-panel").isVisible();
 const waitAim = (page, want) => page.waitForFunction((w) => window.__dcCmtAim() === w, want, { timeout: 8000 });
 const lockOn = (page) => page.locator(LOCK).count();
@@ -117,6 +120,7 @@ test("пін під G: форма без чипів, плейсхолдер «Щ
   assert.notEqual(c._aud, "project", "пін агента, не командний");
   assert.deepEqual(await page.evaluate(() => window.__dcAgentItems().filter((k) => k.startsWith("pin:"))), [`pin:${c.id}`]);
   assert.equal(await agentShown(page), false, "пін панелей не відкриває");
+  await seedPanelPlaceNow(page);
   await page.locator(COUNTER).click();                               // картку видно в «Агенті», коли його відкрито (лічильник)
   await page.waitForSelector("#agent-panel:not([hidden])");
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1);
@@ -473,6 +477,7 @@ test("відповідь агента на пін НЕ рахується на �
   assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Коментарів» позначило відповідь агента «баченою»");
   await toggleTeamComments(page);              // закрити панель
   await page.waitForFunction(() => document.getElementById("cmt-panel")?.hidden || getComputedStyle(document.getElementById("cmt-panel")).display === "none");
+  await seedPanelPlaceNow(page);
   await page.click('#hud [data-act="agent"]');
   await page.waitForSelector("#agent-panel:not([hidden])");
   assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Агента» без розгортання картки позначило відповідь «баченою»");
@@ -600,6 +605,7 @@ test("0.42: лічильник острівця — окрема кнопка п
   const { page } = await openMockupMode();
   assert.equal(await page.locator('#hud [data-island="add"]').count(), 0, "«+» прибрано");
   assert.equal(await page.locator(COUNTER).getAttribute("data-act"), "agent");
+  await seedPanelPlaceNow(page);
   await page.locator(COUNTER).click();
   await page.waitForSelector("#agent-panel:not([hidden])");
   assert.equal(await page.locator(COUNTER).getAttribute("aria-pressed"), "true", "лічильник натиснутий, поки панель відкрита");

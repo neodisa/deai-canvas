@@ -8,6 +8,8 @@
  * Інакше: число — коментарі агента, що ЧЕКАЮТЬ (`fresh`: відкриті, нікому не віддані); ті, що в роботі, ті, на які агент відповів, і ті, що в пачці, не лічаться;
  * нуль — торця нема; поки картка «агент у вашому вікні» чи панель відкриті (`open`) — торця теж нема: число видно в чипах картки чи в рядках панелі.
  */
+import { agentRows } from "./setup-model.js";
+
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0; };   // ціле ≥ 0; ∞, NaN, сміття — 0
 
 /**
@@ -17,4 +19,28 @@ const num = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(0
 export function outsideModel({ sum = {}, inside = false, outside = false, open = false } = {}) {
   if (inside) return { count: num(sum.awaiting) > 0 ? num(sum.awaiting) : num(sum.open), key: "islCountWaiting" };
   return { count: open ? 0 : num(sum.fresh), key: outside ? "islCountOutside" : "islCountWaiting" };
+}
+
+/* ───────── картка «агент у вашому вікні» (O5): що в ній показати. Розмітку будує `ownCardHTML` (`agent-views.js`). ───────── */
+/** Скільки елементів черги картка малює (захист розмітки; більше відкритих елементів агента не буває на практиці). */
+export const OWN_ITEMS_MAX = 100;
+/** Назва агента, чий хук Deai ставить у `.claude/settings.local.json` (`claude_hook.py`): коли хук `ok`, саме цей агент підключений. */
+const HOOK_AGENT = "Claude Code";
+const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * `hook` — `hook.state` з `GET /api/agents-md` (`ok`, `missing`, `stale`, `elsewhere`, `unreadable`, `null` — ще не читали); `agents` — `agents` тієї ж відповіді (рядки «Підключити»);
+ * `queue` — `sections.queue` панелі (елементи `new` і `working`); `place` — `island` | `panel`; `canIsland` — «В острівець» є в панелі; `busy` — запис підключення в польоті.
+ * Підключення — ЛИШЕ за станом хука: `ok` — підключено, усе інше (і «ще не читали») — ні, і картка тоді не каже нічого про підключення, якого нема.
+ * → `{ state: "connected" | "missing", name, rows, items, place, canIsland, busy }`; `rows` — рядки агентів лише коли не підключено; `items` — що чекає й що в роботі.
+ */
+export function ownCardModel({ hook = null, agents = null, queue = [], place = "island", canIsland = false, busy = false } = {}) {
+  const connected = hook === "ok";
+  const claude = Array.isArray(agents) ? agents.find((a) => a && a.id === "claude" && typeof a.name === "string" && a.name) : null;
+  const items = (Array.isArray(queue) ? queue : []).filter((it) => it && (it.state === "new" || it.state === "working")).slice(0, OWN_ITEMS_MAX).map((it, i) => {
+    const n = it.source === "pin" && Number.isInteger(it.n) && it.n >= 1 ? it.n : null;
+    return { key: oneLine(it.key) || `item-${i}`, label: oneLine(it.title) || (n ? `#${n}` : oneLine(it.where)) || "—", n, source: String(it.source ?? ""), working: it.state === "working" };
+  });
+  return { state: connected ? "connected" : "missing", name: claude ? claude.name : HOOK_AGENT, rows: connected ? [] : agentRows(agents), items,
+    place: place === "panel" ? "panel" : "island", canIsland: canIsland === true, busy: busy === true };
 }

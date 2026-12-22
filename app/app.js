@@ -46,7 +46,8 @@ import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { createClient as createAgentClient } from './agent-client.js';
 import { createAgentMode, isStale } from './agent-mode.js';
 import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
-import { LOGIN_CMD, composerLabels, errorLineHTML, errorText } from './agent-views.js';
+import { LOGIN_CMD, composerLabels, errorLineHTML, errorText, ownCardHTML } from './agent-views.js';
+import { attachPrompt } from './ds-prompt.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
 import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
@@ -109,7 +110,7 @@ import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentMo
 import { mountIsland, updateIsland, watchIsland } from './island-host.js';
 import { setIslandTop } from './ds-island.js';
 import { PLACES, isPlaceEvent, placeOf, readPlace, writePlace } from './agent-place.js';
-import { outsideModel } from './outside-model.js';
+import { outsideModel, ownCardModel } from './outside-model.js';
 import { composerVisibleOf, isShellAct, moveInto } from './composer-host.js';
 import { paintComposerParts, relabelComposer, syncComposerValue } from './ds-composer.js';
 import { createDrafts } from './agent-drafts.js';
@@ -1561,6 +1562,10 @@ function paintIsland() {
    Читання лишається до окремого прибирання. Читаємо раз на простір з `GET /api/agents-md` (той самий, що в розділі «AGENTS.md»),
    але не через `agentsSt`: той перемальовує сторінку «Підключення». */
 const hookSt = { sid: null, state: null, agents: null, retrySid: null, retryAt: 0 };
+/* Стан картки «Зовні» оголошено тут, поруч із `hookSt`: `paintIslandAgent` може спрацювати раніше за блок картки нижче, а `let` до свого рядка недоступний (TDZ). Сам блок — нижче, «Зовні»: картка. */
+const outEl = document.createElement('div');
+outEl.className = 'agc-own-slot';
+let outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, outMove = false, hookReread = 0;
 const HOOK_RETRY_MS = 30000;   // збій читання хука — повтор не частіше, ніж раз на 30 с для того самого простору
 const agentSetupMissing = () => hookSt.state === 'missing' && !claudeView?.state;
 function ensureHookState() {
@@ -1581,6 +1586,7 @@ function adoptHookState(sid, data) {
   hookSt.sid = sid;
   hookSt.state = data?.hook?.state ?? null;
   hookSt.agents = Array.isArray(data?.agents) ? data.agents : hookSt.agents;
+  hookReread += 1;                    // відповідь дії (Підключити/Відключити) свіжіша за будь-яке читання, що ще летить: пізня відповідь його не перепише
   paintIslandAgent();
 }
 /** Стан острівця за таблицею 8.1 і перемальовка НА МІСЦІ (`setIslandAgent`); без змін моделі — нічого не чіпаємо. */
@@ -1693,7 +1699,9 @@ function paintIslandAgent() {
     islandAgentKey = key;
     updateIsland(islandEl, agent, islandEnv);
   }
+  paintOutCard();                                         // вміст картки «Зовні» — до секції, що її несе
   paintIslandTop();                                       // ПІСЛЯ `setIslandAgent` (договір B1); без змін моделі секція лише звіряється
+  outFocusNow();                                          // картка над острівцем уже в секції: фокус, якого просили
 }
 setTimeout(paintIslandAgent, INTRO_MS + 50);   // intro скінчився: марка переходить у позу стану
 /* Тест-гачок: кнопок ↶ ↷ в острівці більше нема (Г1/P1; вони — у контекстному меню полотна й на ⌘Z), тож їхній стан читають звідси.
@@ -3696,8 +3704,8 @@ function agmPaintParts(ps) {
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
-  if (!agm.hostWanted()) { agentHost.replaceChildren(); composerEl.replaceChildren(); composerEl.remove(); agmComposing = false; if (islandCmpOpen) { islandCmpOpen = false; paintIslandTop(); } return; }
-  if (islandCmpOpen && !agm.canCompose()) { agmFallToPanel(); return; }   // середовище перестало бути готовим, поки композер був над острівцем: перевести в панель, де видно причину (текст у контролері лишається)
+  if (!agm.hostWanted()) { agentHost.replaceChildren(); composerEl.replaceChildren(); composerEl.remove(); agmComposing = false; if (islandCmpOpen && !outWay()) { islandCmpOpen = false; paintIslandTop(); } return; }   // «Зовні»: картка над острівцем лишається
+  if (islandCmpOpen && !agm.canCompose() && !outWay()) { agmFallToPanel(); return; }   // середовище перестало бути готовим, поки композер був над острівцем: перевести в панель, де видно причину (текст у контролері лишається)
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); return; }
   if (ps.has('chat')) agmPaintChat();
   if (ps.has('composer')) agmPaintComposer();
@@ -3850,6 +3858,7 @@ function agentRefresh() {
 
 function openAgent({ scope, focus } = {}) {
   if (homeOpen || cleanView) return;
+  const wasOpen = agentOpen;                              // фокус просить лише той виклик, що картку справді відкрив (повторний виклик на відкритій панелі фокус не краде)
   closeModTool();
   closeHistory();
   closeAgentRivals();
@@ -3862,6 +3871,7 @@ function openAgent({ scope, focus } = {}) {
   }
   agmFocusTab(focus, scope);   // «Тут»: картка фокусу чи скоупу лежить під вкладкою смуги статусів — перемикаємо на неї, щоб її було видно
   agentOpen = true;
+  if (!wasOpen && outWay()) outFocusSel = outMove ? '[data-agm-act="place"]' : 'button';   // картку «Зовні» відкрив дизайнер: фокус — на її першу кнопку (з першого малювання чи зміни способу фокус не беремо)
   agentEl.hidden = false;
   document.body.classList.add('with-agent');
   paintAgent(true);
@@ -3900,16 +3910,83 @@ function toggleAgent() {
 function openAgentAtPlace() { if (agentPlaceNow() === 'island') openIslandComposer(); else openAgent(); }
 const focusPill = () => islandEl.querySelector('[data-island="agent"]')?.focus({ preventScroll: true });
 
+/* ═══ «Зовні»: картка «агент у вашому вікні» (B3a, O5) ═══ */
+/** «Зовні» на сторінці задачі, читання чатів уже було: замість композера — картка. «Флоу», «Огляд», «Дім», простір без теки й спосіб «Тут» її не мають (C9). */
+const outWay = () => !!agm && agmAllowed() && agm.state.loaded && agm.way() === 'outside';
+/** ОДИН вузол картки: над острівцем його несе `setIslandTop`, у панелі він останній у `#agent-panel`; вміст — з чистих `ownCardModel` / `ownCardHTML`, і переписується лише коли розмітка змінилась. */
+/** Стан хука читається ще раз щоразу, коли картка відкривається (він міг змінитись поза канвасом); поки відповіді нема, лишається останній відомий — картка не блимає «не підключено». Збій читання нічого не міняє. */
+function refreshHookState() {
+  const sid = spaceNow()?.id ?? null;
+  if (!sid) return;
+  const seq = ++hookReread;
+  api(`/api/agents-md?space=${encodeURIComponent(sid)}`).then((r) => { if (seq === hookReread && spaceNow()?.id === sid && r) adoptHookState(sid, r); }, () => {});
+}
+/** Клавіатура: фокус картки живе через перемальовку (за ключем `data-`, як у обробнику підключення) і переходить на кнопку, яку просили (`outFocusSel`): першу при відкритті, кнопку місця після переїзду. */
+const outFocusKey = () => {
+  const a = document.activeElement;
+  if (!a || !outEl.contains(a)) return null;
+  if (a.matches('[data-prompt-copy]')) return '[data-prompt-copy]';
+  if (a.dataset.agmAct) return `[data-agm-act="${a.dataset.agmAct}"]${a.dataset.place ? `[data-place="${a.dataset.place}"]` : ''}`;
+  if (a.dataset.agent) return `[data-v="agent"][data-agent="${CSS.escape(a.dataset.agent)}"]`;
+  return null;
+};
+function outFocusNow() {
+  if (!outFocusSel || !outEl.isConnected || outEl.offsetParent === null && !outEl.getClientRects().length) return;
+  const b = outEl.querySelector(outFocusSel) || outEl.querySelector('button');
+  if (b) { b.focus({ preventScroll: true }); outFocusSel = null; }
+}
+function paintOutCard() {
+  if (!outWay()) {                                       // інший спосіб чи сторінка: картки нема, вузол порожній і не в панелі
+    if (outHtml) { outHtml = ''; outPrompt?.destroy(); outPrompt = null; outEl.replaceChildren(); }
+    if (outEl.parentNode === agentEl) outEl.remove();
+    outShown = false; outFocusSel = null;
+    return;
+  }
+  const at = agentAt();
+  if (!at) { outShown = false; outFocusSel = null; return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
+  if (!outShown) { outShown = true; refreshHookState(); }      // відкрито: хук перечитати. Фокус тут НЕ беремо: його просить лише той, хто відкрив картку (`openIslandComposer`, `openAgent`)
+  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, place: at, canIsland: true, busy: outBusy }));
+  if (html !== outHtml) {
+    outHtml = html;
+    outPrompt?.destroy(); outPrompt = null;
+    const keep = outFocusKey();
+    outEl.innerHTML = html;
+    const block = outEl.querySelector('.ds-prompt');
+    if (block) outPrompt = attachPrompt(block);            // «Скопіювати»: `writeText` із самого кліку, а коли буфера нема — текст виділяється, без діалогів
+    if (keep && !outFocusSel) outEl.querySelector(keep)?.focus({ preventScroll: true });   // фокус лишається на тій самій кнопці
+  }
+  if (at === 'panel' && outEl.parentNode !== agentEl) agentEl.append(outEl);
+  outFocusNow();                                         // у панелі вузол уже на місці; над острівцем його ставить `setIslandTop` (виклик ще раз — після нього)
+}
+/* Клік по картці: кнопки місця (ті самі дії, що в композера) і «Підключити» / «Оновити» / «Відключити» (той самий запис, що в діалозі «Підключити агента до простору»). Нічого не відправляється. */
+outEl.addEventListener('click', async (ev) => {
+  const pl = ev.target.closest?.('[data-agm-act="place"], [data-agm-act="collapse"]');
+  if (pl && outEl.contains(pl)) { outMove = true; try { agmShellAct(pl.dataset.agmAct, { place: pl.dataset.place }); } finally { outMove = false; } return; }   // після переїзду фокус — на кнопку місця в новому місці
+  const b = ev.target.closest?.('[data-th="ag"][data-v="agent"]');
+  const sid = spaceNow()?.id;
+  if (!b || !outEl.contains(b) || outBusy || !sid) return;
+  const id = b.dataset.agent, button = b.dataset.button;
+  const name = (hookSt.agents ?? []).find((x) => x?.id === id)?.name ?? id;
+  outBusy = true; paintOutCard();
+  let data = null;
+  try { data = await post('/api/agents-md', { space: sid, agent: id, connect: b.dataset.connect === '1' }); } catch (e) { data = null; }
+  outBusy = false;
+  if (data && Array.isArray(data.agents)) { if (spaceNow()?.id === sid) adoptHookState(sid, data); toast(t(agentToastKey(data, button), name)); }   // простір міг змінитись, поки летів запит
+  else toast(t('frAgentFailed', name));
+  paintOutCard();
+  outEl.querySelector(`[data-v="agent"][data-agent="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });   // рядок перемальовано: фокус лишається на кнопці того самого агента
+});
+
 /* ═══ Композер над острівцем (B2a, задачі 4–6) ═══ */
 /** Де агент відкриється зараз: збережене місце (на машині), але панель — де «Тут» не пропонується (Флоу, Огляд, Дім, простір без теки, спосіб не «Тут») чи середовище не готове. Сховище не чіпає. */
 function agentPlaceNow() {
   const inside = !!agm && agmAllowed() && agm.way() === 'inside';
   let stored = null;
   try { stored = readPlace(localStorage); } catch (e) { /* без сховища — типове місце */ }
-  return placeOf({ stored, offered: inside, usable: inside && agm.canCompose() });
+  return placeOf({ stored, offered: inside || outWay(), usable: (inside && agm.canCompose()) || outWay() });   // B3a: «Зовні» теж пам'ятає місце — картка над острівцем чи внизу панелі
 }
-/** «В острівець» у шапці панелі: лише там, де острівцевий композер можливий. */
-const agmOffersIsland = () => !!agm && agmAllowed() && agm.canCompose();
+/** «В острівець» у шапці панелі: лише там, де острівцева секція можлива — композер «Тут» чи картка «Зовні». */
+const agmOffersIsland = () => (!!agm && agmAllowed() && agm.canCompose()) || outWay();
 /** Куди ставити вузол композера: під чат у панелі (панель-місце) — або нікуди, поки його несе секція острівця (`setIslandTop` тримає вузол сам). */
 /** Видимість композера змінилась (середовище повернулось, місце чи вкладка панелі змінились) — торець капсули перемальовується в ТОМУ Ж кадрі, інакше на екрані дві відправки чи жодної. */
 let capSeenVisible = null;
@@ -3924,7 +4001,8 @@ function paintIslandTop() {
   const isl = islandEl.querySelector('.ds-island');
   if (!isl) return;
   const want = islandCmpOpen && agmAllowed() && !homeOpen && !cleanView && !!agm && agm.canCompose();   // нема «Тут» на цій сторінці (Флоу, Огляд, Дім): секції нема, хоч би прапорець ще стояв
-  setIslandTop(isl, want ? composerEl : null, islandEnv);
+  const wantOut = islandCmpOpen && !homeOpen && !cleanView && outWay();                                // «Зовні»: у секції картка, а не композер
+  setIslandTop(isl, want ? composerEl : wantOut ? outEl : null, islandEnv);
 }
 /** Модель торця капсули (задача 6): «Тут», композер закритий чи в панелі — інакше торця нема (відкритий острівцевий композер має власну кругу відправку). */
 function agmCapModel() {
@@ -3936,14 +4014,15 @@ function agmCapModel() {
 function openIslandComposer() {
   if (homeOpen || cleanView || islandCmpOpen) return;
   agmEnsure();
-  if (!agm || !agm.canCompose()) { openAgent(); return; }   // острівцевого композера нема (не «Тут» чи не готово): панель
+  if (!agm || !(agm.canCompose() || outWay())) { openAgent(); return; }   // острівцевої секції нема (ні композера «Тут», ні картки «Зовні»): панель
   closeModTool(); closeHistory(); closeAgentRivals();         // ті самі сусіди, що й в `openAgent` (N1)
   islandCmpOpen = true;
+  if (outWay()) outFocusSel = outMove ? '[data-agm-act="place"]' : 'button';   // див. `openAgent`: фокус просить лише той, хто відкрив картку
   if (agentOpen) closeAgent();                                // агент видно в одному місці: панель закривається, вузол їде в секцію
   agm.setShown(true);
   agmPaintComposer();
   paintIslandAgent();                                          // `setIslandAgent` — перший (пілюля натиснута, торець зник), `setIslandTop` — другий
-  composerEl.querySelector('.ds-reply__ta')?.focus({ preventScroll: true });
+  if (!outWay()) composerEl.querySelector('.ds-reply__ta')?.focus({ preventScroll: true });   // картка «Зовні» фокус не забирає: поля в ній нема, Esc працює з пілюлі
 }
 /** Закрити композер над острівцем. `focus` — повернути фокус на пілюлю (закрив сам дизайнер); текст лишається в контролері. */
 function closeIslandComposer({ focus = false } = {}) {

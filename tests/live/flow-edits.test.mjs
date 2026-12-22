@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import { runShoot } from "../../bin/shoot.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
 import { openTeamComments, startServerWithTeamChannel, teamCommentsEntryEnabled } from "./_comments-entry.mjs";
+import { seedPanelPlace } from "./_island-pill.mjs";
 
 const PORT_BASE = 19300;                                   // власна смуга файла: node --test крутить файли паралельно
 /** Сторінка фікстури: досить вмісту, щоб справжній знімок (`runShoot`, крок Т-Б18) не вважався порожнім (поріг байтів зйомки). */
@@ -52,6 +53,7 @@ const page0 = async ({ edits = null, viewport = { width: 1440, height: 900 }, te
   for (const n of EDITS) rmSync(file("it1", n), { force: true });
   if (edits) putEdits("it1", edits);
   const page = await browser.newPage({ viewport });
+  await seedPanelPlace(page);                      // тести цього помічника перевіряють ПАНЕЛЬ: «Зовні» інакше ставить картку над острівцем (B3a)
   await page.goto(`${team ? await teamBase() : base}/app/`);
   await page.waitForFunction(() => { const f = document.getElementById("frame"); return !!(f && f.contentWindow && f.contentWindow.CanvasInspector); }, null, { timeout: 15000 });
   return page;

@@ -57,7 +57,8 @@ const PILL = ".ds-island__pill";
 const COUNTER = '#hud [data-island="agent"][data-act="agent"]';
 
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
-const agentShown = (page) => page.locator("#agent-panel").isVisible();
+/** «Агент» відкритий у будь-якому з двох місць: панель чи секція над острівцем (B3a: «Зовні» теж ставить картку над острівцем). */
+const agentShown = async (page) => (await page.locator("#agent-panel").isVisible()) || (await page.locator("#hud .ds-island__top").count()) > 0;
 const cmtShown = (page) => page.locator("#cmt-panel").isVisible();
 const frameLayer = (page) => page.evaluate(() => !!document.getElementById("frame").contentWindow?.CommentLayer?.commentMode);
 const waitAim = (page, want) => page.waitForFunction((w) => window.__dcCmtAim() === w, want, { timeout: 8000 });
@@ -98,6 +99,8 @@ async function openTeam() {
   await page.waitForSelector(TEAM_COMMENTS_ENTRY);             // є командний канал: кнопка «Коментарі» в острівці
   return { page, frame };
 }
+/** Місце агента — панель, явно: сторінка вже відкрита, а без вибору «Зовні» ставить картку над острівцем (B3a). */
+const seedPanelPlaceNow = (page) => page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
 async function openSolo() {
   const page = await openFlowSolo(FLOW, { mode: "none" });
   resetComments(page);
@@ -316,6 +319,7 @@ test("0.42: коментар «Коментарям» лише в панелі �
   assert.equal(await page.locator(`#cmt-panel .cmt-row[data-cid="${idAgent}"]`).count(), 0, "пін агента потрапив у «Коментарі»");
   assert.equal(await agentShown(page), false, "«Коментарі» відкрили й «Агент»");
   /* «Агент»: картка pin:<id> агентського, командного нема. */
+  await seedPanelPlaceNow(page);                   // «Зовні» відкриває картку там, де агента відкривали востаннє; тут перевіряється панель
   await page.locator(COUNTER).click();
   await page.waitForSelector("#agent-panel:not([hidden])");
   await page.waitForFunction((id) => window.__dcAgentItems().includes(`pin:${id}`), idAgent, { timeout: 8000 });
@@ -451,7 +455,8 @@ test("B2a: острівець: «+» й окремого лічильника н
   assert.equal(await page.locator('#hud [data-act="askagent"]').count(), 0, "приціл на пілюлі лишився");
   assert.equal(await pill.getAttribute("aria-pressed"), "false");
   assert.equal(await agentShown(page), false);
-  /* Пілюля відкриває й закриває агента (місце — панель, засіяне набором), приціл не чіпає. */
+  /* Пілюля відкриває й закриває агента (місце — панель, задане явно), приціл не чіпає. */
+  await seedPanelPlaceNow(page);
   await pill.click();
   await page.waitForSelector("#agent-panel:not([hidden])");
   await pressed(page, COUNTER, true);

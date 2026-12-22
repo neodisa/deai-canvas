@@ -37,7 +37,8 @@ const TUNER_PKG = (n = 1, pages = ["it1/holovna"]) => ({
 });
 
 const agentUp = (page) => page.waitForSelector("#agent-panel:not([hidden])");
-const pillClick = async (page) => { await page.click(PILL); await agentUp(page); };
+/** Тут перевіряється ПАНЕЛЬ: у «Зовні» пілюля відкриває картку там, де агента відкривали востаннє (без вибору — над острівцем), тож місце задаємо явно. */
+const pillClick = async (page) => { await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel")); await page.click(PILL); await agentUp(page); };
 const srcs = (page) => page.evaluate(() => window.__dcAgentSources());
 const waitSrcs = (page, want, ms = 10000) => page.waitForFunction((w) => { const s = window.__dcAgentSources(); return Object.entries(w).every(([k, v]) => s[k] === v); }, want, { timeout: ms });
 const items = (page) => page.evaluate(() => window.__dcAgentItems());
@@ -57,6 +58,7 @@ test("1: пін, поставлений у «Макеті» (G — приціл)
   await page.keyboard.press("g");                                         // «Запитати агента»: приціл на один коментар (0.42: панелей не відкриває; адресат за замовчуванням — «Агент»)
   await page.waitForFunction(() => window.__dcCmtAim() === true);
   assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель «Агент» не відкриває");
+  assert.equal(await page.locator("#hud .ds-island__top").count(), 0, "і секції над острівцем не відкриває");
   await clickOnFrame(page, 120, 120);
   await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose textarea").fill("Кнопка мала");
   await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose .save").click();

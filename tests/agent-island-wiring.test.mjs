@@ -65,7 +65,7 @@ test("одна відповідь на «агента видно і де» (N1):
   assert.match(src, /const composerVisible = \(\) => composerVisibleOf\(\{ hidden: composerEl\.hidden, islandOpen: islandCmpOpen, panelOpen: agentOpen, inPanel: composerEl\.parentNode === agentHost, tab: agm\?\.tab\(\) \}\);/, "одне місце істини, чиста функція");
   const o = fn("openIslandComposer");
   assert.match(o, /closeModTool\(\); closeHistory\(\); closeAgentRivals\(\);/);
-  assert.match(o, /islandCmpOpen = true;\n  if \(agentOpen\) closeAgent\(\);/);
+  assert.match(o, /islandCmpOpen = true;\n  if \(outWay\(\)\) outFocusSel = [^\n]*\n  if \(agentOpen\) closeAgent\(\);/);
   assert.match(fn("openAgent"), /if \(islandCmpOpen\) \{ islandCmpOpen = false; paintIslandAgent\(\); \}/);
 });
 
@@ -119,7 +119,7 @@ test("пілюля: відкрито де завгодно — закрити й
 
 test("місце: збережене на машині, але панель — де «Тут» не пропонується чи середовище не готове; читання не пише у сховище", () => {
   const p = fn("agentPlaceNow");
-  assert.match(p, /placeOf\(\{ stored, offered: inside, usable: inside && agm\.canCompose\(\) \}\)/);
+  assert.match(p, /placeOf\(\{ stored, offered: inside \|\| outWay\(\), usable: \(inside && agm\.canCompose\(\)\) \|\| outWay\(\) \}\)/);
   assert.match(p, /readPlace\(localStorage\)/);
   assert.doesNotMatch(p, /writePlace/);
   assert.match(fn("agmShellAct"), /writePlace\(localStorage, place\)/);
@@ -129,7 +129,7 @@ test("місце: збережене на машині, але панель — 
 test("порядок кадру: `setIslandAgent` (через `updateIsland`) ПЕРШИЙ, `setIslandTop` ДРУГИЙ; секцію передають ВУЗЛОМ, а не рядком", () => {
   const p = fn("paintIslandAgent");
   assert.ok(p.indexOf("updateIsland(islandEl, agent, islandEnv)") >= 0 && p.indexOf("updateIsland(") < p.indexOf("paintIslandTop()"));
-  assert.match(fn("paintIslandTop"), /setIslandTop\(isl, want \? composerEl : null, islandEnv\)/);
+  assert.match(fn("paintIslandTop"), /setIslandTop\(isl, want \? composerEl : wantOut \? outEl : null, islandEnv\)/);
   assert.match(fn("paintIslandTop"), /!!agm && agm\.canCompose\(\);/, "секція без готового середовища не показується");
   assert.doesNotMatch(fn("paintIslandTop"), /composerHTML|innerHTML/, "стан у секцію не передається рядком");
 });
@@ -152,7 +152,7 @@ test("запит на приціл (M-1): пілюля, торець і комп
 test("відкрити: той самий кадр — композер малюється ДО секції, фокус у поле; не «Тут» чи не готово — панель; закрити: текст лишається в контролері, фокус на пілюлю лише за вимогою", () => {
   const o = fn("openIslandComposer");
   assert.ok(o.indexOf("agmPaintComposer()") < o.indexOf("paintIslandAgent()"));
-  assert.match(o, /if \(!agm \|\| !agm\.canCompose\(\)\) \{ openAgent\(\); return; \}/);
+  assert.match(o, /if \(!agm \|\| !\(agm\.canCompose\(\) \|\| outWay\(\)\)\) \{ openAgent\(\); return; \}/);
   assert.match(o, /\.ds-reply__ta'\)\?\.focus\(\{ preventScroll: true \}\)/);
   const c = fn("closeIslandComposer");
   assert.match(c, /if \(focus\) focusPill\(\);/); assert.doesNotMatch(c, /setText|prefill|replaceChildren/, "чернетку закриття не чіпає");
@@ -168,7 +168,7 @@ test("«У панель»: секція закривається, панель �
 });
 
 test("середовище перестало бути готовим, поки композер був над острівцем: перехід у панель (текст лишається), а не мовчазна зупинка", () => {
-  assert.match(fn("agmPaintParts"), /if \(islandCmpOpen && !agm\.canCompose\(\)\) \{ agmFallToPanel\(\); return; \}/);
+  assert.match(fn("agmPaintParts"), /if \(islandCmpOpen && !agm\.canCompose\(\) && !outWay\(\)\) \{ agmFallToPanel\(\); return; \}/);
   assert.match(fn("agmFallToPanel"), /islandCmpOpen = false;\n  paintIslandTop\(\);\n  openAgent\(\);/);
 });
 
