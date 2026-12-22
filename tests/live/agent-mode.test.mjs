@@ -339,6 +339,33 @@ test("13b: довга розмова, перезавантаження з від
   assert.deepEqual(page.__errors, []);
 });
 
+test("13c: чат тримає місце читача: угорі він лишається після вкладки «Відкриті» й перемальовки за нею, унизу — лишається внизу, хоч поле під ним росте (ревʼю H, K-3)", async (t) => {
+  const para = (n) => ({ op: "text", chunks: [`Абзац ${n}: ` + "довгий рядок відповіді агента ".repeat(14)] });
+  const { page } = await boot(t, PERM_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: FAKE_DOC({ turns: [Array.from({ length: 30 }, (_, i) => para(i + 1))] }) });
+  await openInside(page);
+  await field(page).fill("long"); await send(page).click();
+  await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
+  const at = () => page.evaluate(() => { const c = document.querySelector('#agent-panel [data-agm="chat"]'); return { top: Math.round(c.scrollTop), left: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight), h: c.clientHeight }; });
+  const tab = (v) => page.locator(`${P} [data-agm="tabs"] [data-value="${v}"]`).click();
+  const away = async () => {
+    await tab("open"); await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="chat"]').clientHeight);
+    await page.evaluate(() => window.__dcAgmChat());                              // агент пише далі, поки вкладка чужа
+    await tab("chat"); await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="chat"]').clientHeight > 0); await page.waitForTimeout(300);
+  };
+  assert.ok((await at()).left <= 1, "після ходу — унизу");
+  await away(); assert.ok((await at()).left <= 1, "був унизу — і лишився");
+  const low = (await at()).h;
+  await field(page).fill("рядок\n".repeat(6)); await page.waitForTimeout(300);
+  const grown = await at();
+  assert.ok(grown.h < low - 20, `поле виросло, чат нижчий: ${low} → ${grown.h}`); assert.ok(grown.left <= 1, `останній рядок видно: ${grown.left}`);
+  await field(page).fill(""); await page.waitForTimeout(300);
+  await page.evaluate(() => { document.querySelector('#agent-panel [data-agm="chat"]').scrollTop = 500; }); await page.waitForTimeout(200);
+  await away(); assert.equal((await at()).top, 500, "читав вище — місце не загублено");
+  await field(page).fill("рядок\n".repeat(6)); await page.waitForTimeout(300);
+  assert.equal((await at()).top, 500, "і ріст поля його не зсуває");
+  assert.deepEqual(page.__errors, []);
+});
+
 test("14: фікстура герметична: завантаження сторінки не запускає `claude` (заглушка на початку `PATH` не викликана, домівка без `.claude`), рантайм каже `no-claude`, діалог «Підключити агента» не зʼявляється (carry-over 15, F-6)", async (t) => {
   const { page, server } = await boot(t, WAY_PORT_BASE, null, ["t1"], {}, { quiet: false });   // БЕЗ `quietAgentsOffer` і без шва: так відкривають сторінку всі старі тести
   await page.reload();                                                    // друге завантаження: саме на ньому спрацьовувала пропозиція

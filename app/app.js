@@ -3753,23 +3753,31 @@ function agmMountHost() {
   if (agentHost.firstElementChild) { agmPlaceComposer(); return false; }
   agentHost.innerHTML = '<div class="agc-chat" data-agm="chat"></div>';
   const chat = agentHost.firstElementChild;
-  new ResizeObserver(() => agmChatShown(chat)).observe(chat);
+  chat.addEventListener('scroll', () => agmChatRead(chat), { passive: true });
+  let was = 0;
+  new ResizeObserver(() => { agmChatShown(chat, was); was = chat.clientHeight; }).observe(chat);
   agmPlaceComposer();
   return true;
 }
-/** Чат, намальований схованим (перезавантаження: потік малює історію раніше, ніж панель зʼявляється), отримавши висоту, стає в кінець — там і відкрита картка. */
-function agmChatShown(el) {
-  if (!el.dataset.unseen || !el.clientHeight) return;
+/** Чи стоїть читач у кінці чату. Схований чат (інша вкладка, закрита панель) міри не має — усе нулі, — тож за нього відповідає остання видима прокрутка (`data-up`: читає вище). */
+function agmAtEnd(el) { return el.clientHeight ? el.scrollHeight - el.scrollTop - el.clientHeight < 48 : !el.dataset.up; }
+function agmChatRead(el) { if (agmAtEnd(el)) delete el.dataset.up; else el.dataset.up = '1'; }
+/** Чат, намальований схованим (перезавантаження: потік малює історію раніше, ніж панель зʼявляється), отримавши висоту, стає в кінець — там і відкрита картка.
+ *  Чат, що стояв у кінці за попередньої висоти `was`, там і лишається: поле під ним росте (рядок, чипи, черга) чи переїжджає з острівця. */
+function agmChatShown(el, was) {
+  if (!el.clientHeight) return;
+  if (el.dataset.unseen || el.scrollHeight - el.scrollTop - was < 48) el.scrollTop = el.scrollHeight;
   delete el.dataset.unseen;
-  el.scrollTop = el.scrollHeight;
 }
 /** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку. */
+let agmPainted = null;       // розмова, намальована останньою: інша відкривається з кінця, хоч би де читали попередню
 function agmPaintChat() {
   const el = agentHost.querySelector('[data-agm="chat"]');
   if (!el || !agm) return;
   const opened = [...el.querySelectorAll('details')].map((d) => d.open);
   const picked = snapshotAsks(el);
-  const near = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  const near = agm.state.chat !== agmPainted || agmAtEnd(el);
+  agmPainted = agm.state.chat;
   const fk = agmFocusKey();
   el.innerHTML = agm.bodyHTML();
   el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });

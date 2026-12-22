@@ -6,7 +6,7 @@ import { esc } from "./esc.js";
 
 const DEEP = 6;                       // глибші списки лишаються на цьому рівні: панель вузька
 const FENCE = /^\s*(`{3,})[^`]*$/, HR = /^ {0,3}-{3,}\s*$/, HEAD = /^ {0,3}#{1,6}\s+(\S.*)$/, ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(\S.*)$/;
-const DELIM = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const DELIM = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/;      // рядок уже обрізано: два `\s*` поспіль роблять перевірку квадратичною
 
 /** Рядковий код ховаємо за службові знаки (у вхідному тексті їх стираємо): решта розмітки його не бачить і може стояти довкола. */
 function hideCode(raw) {
@@ -25,12 +25,12 @@ function hideCode(raw) {
   return { text: out + src.slice(at), show: (html) => html.replace(/\uE000(\d+)\uE001/g, (_m, n) => codes[n]) };
 }
 
-/** Посилання `[підпис](адреса)` — «підпис (адреса)» простим текстом; `**жирне**` і `*курсив*` — лише впритул до слова. Вхід екрануємо ТУТ, до розмітки. */
+/** Посилання `[підпис](адреса)` — «підпис (адреса)» простим текстом; `**жирне**` і `*курсив*` — лише впритул до слова й не шаблон шляху (`src/*.js`, `lib/**`). Вхід екрануємо ТУТ, до розмітки. */
 function marks(raw) {
   return esc(raw)
     .replace(/\[([^\]\n]{1,200})\]\(([^)\s]{1,500})\)/g, (_m, label, url) => `${label} (${url})`)
-    .replace(/\*\*(?=\S)([^\n]{0,400}?\S)\*\*(?!\*)/g, (m, t) => (/^\*+$/.test(t) ? m : `<strong>${t}</strong>`))
-    .replace(/(^|[^\p{L}\p{N}*])\*(?=[^\s*])([^\n*<]{0,300}?[^\s*<])\*(?![\p{L}\p{N}*])/gu, "$1<em>$2</em>");
+    .replace(/(?<!\/)\*\*(?=\S)(?!\/\*)([^\n]{0,400}?\S)\*\*(?!\*)/g, (m, t) => (/^\*+$/.test(t) ? m : `<strong>${t}</strong>`))
+    .replace(/(^|[^\p{L}\p{N}*/])\*(?=[^\s*./])([^\n*<]{0,300}?[^\s*</])\*(?![\p{L}\p{N}*])/gu, "$1<em>$2</em>");
 }
 
 function inline(raw) {
@@ -70,14 +70,14 @@ export function renderText(text) {
     let m;
     if ((m = FENCE.exec(line))) {
       flush();
-      const code = [];
-      for (i++; i < lines.length && lines[i].trim() !== m[1]; i++) code.push(lines[i]);
+      const code = [], pad = line.search(/\S/), end = (x) => /^`+$/.test(x) && x.length >= m[1].length;
+      for (i++; i < lines.length && !end(lines[i].trim()); i++) code.push(lines[i].slice(Math.min(pad, lines[i].search(/\S|$/))));     // відступ самої огорожі (код у пункті) — не частина коду
       out += `<pre class="agc-pre"><code>${esc(code.join("\n"))}</code></pre>`;
       continue;
     }
     if (HR.test(line)) { flush(); out += '<hr class="agc-hr">'; continue; }
     if ((m = HEAD.exec(line))) { flush(); out += `<p class="agc-p agc-h">${inline(m[1].trimEnd().replace(/\s#+$/, ""))}</p>`; continue; }
-    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("|") && DELIM.test(lines[i + 1]) && cols(line) === cells(lines[i + 1]).length) {
+    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("|") && DELIM.test(lines[i + 1].trim()) && cols(line) === cells(lines[i + 1]).length) {
       flush();
       const n = cols(line), body = [];
       for (i += 2; i < lines.length && lines[i].includes("|"); i++) body.push(row(lines[i], n, "td"));

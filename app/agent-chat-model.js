@@ -47,7 +47,11 @@ export function applyEvent(chat, ev) {
     }
     case "permission.done": case "ask.done": {
       const row = chat.byId.get(ev.type.split(".")[0] + ":" + ev.request);
-      if (row) row.answered = ev.outcome || "done";
+      if (row) {
+        // відповіджена стає ПЕРЕД рештою відкритих: інакше перша з двох, коли відповіли на другу, лишилась би посеред чату
+        if (isOpenCard(row)) { const at = tail(); chat.rows.splice(chat.rows.indexOf(row), 1); chat.rows.splice(at, 0, row); }
+        row.answered = ev.outcome || "done";
+      }
       chat.closedReq.add(String(ev.request));                    // `.done` без картки (запит без живого ходу A2 відхиляє мовчки) рядка не створює, але запит закритий: застарілий `pending` його не відкриє
       break;
     }
