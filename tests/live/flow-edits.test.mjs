@@ -1738,7 +1738,8 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       assert.equal(q.code, 0, q.out + q.err);
       await poll();
       await card(L).and(page.locator(".s-awaiting")).waitFor();
-      assert.equal(await page.locator(tally).textContent(), "1", "пілюля: очікує відповіді");
+      assert.equal(await page.locator('#hud .ds-island[data-state="waiting"]').count(), 1, "пілюля: «Чекає» — очікує відповіді");
+      assert.equal(await page.locator(tally).count(), 0, "правка з питанням чекає власника, а не агента: у «Зовні» числа нема (B3a)");
       assert.equal(await page.locator("#agent-panel .ag-sec").first().textContent(), await page.evaluate(() => window.__dcT("agAwaiting")));
       assert.equal(await card(L).locator(".ag-ic .ag-dot").count(), 1, "v6: крапка лише в очікуючої картки");
       assert.equal(await card(L).locator("time, .pill, .ag-n, .ag-time").count(), 0, "v6: без пілюль, часу й номера");

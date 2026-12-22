@@ -79,7 +79,7 @@ export function freshRecent(recent, at, now, windowMs = RECENT_FRESH_MS) {
  * (`count`, мітка «чекають: N» іде в назву пігулки; нуль — нічого). Червона крапка несе текст («Полотно помітило»), що йде в назву пігулки.
  * Чипи лише в `done`. Жива область: у спокої — назва, інакше «назва: слово».
  */
-export function islandAgentModel({ state, t, intro = false, open = false, place = "panel", send = null, count = 0, alert = false, wait = false, chips = [] }) {
+export function islandAgentModel({ state, t, intro = false, open = false, place = "panel", send = null, count = 0, countKey = "islCountWaiting", alert = false, wait = false, chips = [] }) {
   const words = islandWords(t);
   const name = t("agTitle");
   const tip = open ? t("islAgentClose") : place === "island" ? t("islAgentOpenAbove") : t("islAgentOpenPanel");
@@ -93,7 +93,7 @@ export function islandAgentModel({ state, t, intro = false, open = false, place 
     chips: state === "done" ? chips : [], chipsLabel: t("islChanged"),
   };
   if (send) out.send = send;
-  else if (n > 0) out.count = { text: n, cap: true, label: t("islCountWaiting", n) };
+  else if (n > 0) out.count = { text: n, cap: true, label: t(countKey === "islCountOutside" ? "islCountOutside" : "islCountWaiting", n) };
   return out;
 }
 

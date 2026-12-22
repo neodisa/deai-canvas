@@ -119,8 +119,8 @@ test("3: відповідь агента на пін → картка awaiting, 
   await writeLocal(rows);
   await page.reload();
   await page.waitForSelector("#flow-root .fv-node");
-  await page.waitForSelector(`${PILL} .ds-island__tally`);
-  assert.equal((await page.locator(`${PILL} .ds-island__tally`).textContent()).trim(), "1");
+  await page.waitForSelector('#hud .ds-island[data-state="waiting"]');                    // «Чекає»: відповідь агента помітна на пігулці ще до відкриття панелі
+  assert.equal(await page.locator(`${PILL} .ds-island__tally`).count(), 0, "пін з відповіддю чекає дизайнера, а не агента: у «Зовні» числа нема (B3a)");
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
   assert.equal(await card.count(), 1);

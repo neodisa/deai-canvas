@@ -297,7 +297,7 @@ test("H: правки Флоу — рядки таблиці 8.1: чекають
       flowFiles([edit("fe_aaaaaa", 1, { status: "working", replies: QUESTION })]);
       let page = await open({ lang }); await openFlow(page);
       await stateIs(page, "waiting");
-      assert.equal((await page.locator('#hud [data-island="agent"] .ds-island__tally').textContent()).trim(), "1");
+      assert.equal(await page.locator('#hud [data-island="agent"] .ds-island__tally').count(), 0, "правка з питанням чекає власника, а не агента: у «Зовні» числа нема (B3a)");
       await introOver(page);
       assert.equal((await read(page)).pose, "ask");
       await shoot(page, lang, "waiting-flow-edits");

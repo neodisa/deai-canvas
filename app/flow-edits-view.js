@@ -188,6 +188,7 @@ function collect(sources, checks, flowId, lookup, me, t) {
   const waiting = open.filter((i) => !(i.state === "new" && i.inBatch === true));   // пін у пачці «Тут» — не «чекає агента», але в списку лишається
   const counts = {
     open: waiting.length, shown: open.length, awaiting: open.filter((i) => i.state === "awaiting").length, working: open.filter((i) => i.state === "working").length,
+    fresh: waiting.filter((i) => i.state === "new").length,   // «Зовні»: відкриті й нікому не віддані (ні в пачці, ні в роботі, ні з відповіддю агента)
     checks: rows.filter((r) => !r.delegated).length,
   };
   return { all, open, rows, counts, orphans };
@@ -196,7 +197,7 @@ function collect(sources, checks, flowId, lookup, me, t) {
 /** Зведення для пігулки острівця й бейджів по всіх джерелах: ті самі правила, що в панелі. */
 export function summaryOfSources(sources, checks, flowId, lookup = null, t = tr) {
   const { counts } = collect(sources, checks, flowId, lookup, "", t);
-  return { open: counts.open, awaiting: counts.awaiting, markState: counts.working > 0 ? "work" : counts.awaiting > 0 ? "ask" : "idle", redDot: counts.checks > 0 };
+  return { open: counts.open, awaiting: counts.awaiting, fresh: counts.fresh, working: counts.working, markState: counts.working > 0 ? "work" : counts.awaiting > 0 ? "ask" : "idle", redDot: counts.checks > 0 };
 }
 
 /** Зведення правок одного флоу (Б): обгортка над `summaryOfSources` з одним джерелом `flow`. */

@@ -197,7 +197,7 @@ test("модель торця: лише «Тут» і лише коли комп
 test("торець у капсулі: `send` з моделі, число пілюлі лише без нього; кадр капсули не міняється без змін моделі", () => {
   const p = fn("paintIslandAgent");
   assert.match(p, /const cap = capOf\(agmCapModel\(\)\);/);
-  assert.match(p, /send: cap, count: sum\.awaiting > 0 \? sum\.awaiting : sum\.open/);
+  assert.match(p, /send: cap, count: out\.count/, "B3a: число пілюлі дає `outsideModel`, а не вираз у проводці");
   assert.match(p, /if \(key !== islandAgentKey\) \{\n    islandAgentKey = key;\n    updateIsland\(islandEl, agent, islandEnv\);\n  \}/);
 });
 

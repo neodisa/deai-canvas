@@ -109,6 +109,7 @@ import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentMo
 import { mountIsland, updateIsland, watchIsland } from './island-host.js';
 import { setIslandTop } from './ds-island.js';
 import { PLACES, isPlaceEvent, placeOf, readPlace, writePlace } from './agent-place.js';
+import { outsideModel } from './outside-model.js';
 import { composerVisibleOf, isShellAct, moveInto } from './composer-host.js';
 import { paintComposerParts, relabelComposer, syncComposerValue } from './ds-composer.js';
 import { createDrafts } from './agent-drafts.js';
@@ -1684,8 +1685,9 @@ function paintIslandAgent() {
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
   /* Число — в одному місці (правило 2): «Тут» — торець «↑ N» над пачкою (`agmCapModel`), інакше нейтральне число в пілюлі (відкриті елементи агента, ті, що чекають відповіді, — першими). */
   const cap = capOf(agmCapModel());
+  const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen, place: agentPlaceNow(),
-    send: cap, count: sum.awaiting > 0 ? sum.awaiting : sum.open, alert: sum.redDot, wait: cards.show, chips });
+    send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: cards.show, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
     islandAgentKey = key;
