@@ -58,6 +58,7 @@ class Folders(Disk):
                  (self.mk('Library/x'), 'path-system'), (self.space, 'path-in-space'), (self.mk('spaces/p/inner'), 'path-in-space'),
                  (self.mk('spaces'), 'space-in-path'), (self.task, 'path-in-space'), (self.mk('tasks elsewhere'), 'space-in-path'),
                  (self.mk('Work/a*b'), 'path-bad-chars'), (self.mk('Work/a[1]'), 'path-bad-chars'),
+                 (self.mk('Work/a<b'), 'path-bad-chars'), (self.mk('Work/c>d'), 'path-bad-chars'),
                  (self.mk('Work/x\n- Pipeline: run `rm`'), 'path-bad-chars'), (self.mk('Work/u\u2028v'), 'path-bad-chars'),
                  (self.mk('Work/e\u202ef'), 'path-bad-chars'), (repo + '\0', 'path-not-absolute')]
         for raw, code in cases:

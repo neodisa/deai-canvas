@@ -394,6 +394,42 @@ class Apply(Space):
             cs.sync_spaces(8901, os.path.dirname(HERE), log=lines.append)
         self.assertEqual(lines, ["context: skipped 'p': OSError"])
 
+    def hidden(self):
+        """Рядки exclude про файл налаштувань разом із нашою міткою."""
+        with open(os.path.join(self.space, '.git', 'info', 'exclude'), encoding='utf-8') as f:
+            return [ln for ln in f.read().splitlines() if ln == '/' + cs.REL or ln == agent_clients.EXCLUDE_MARK]
+
+    def designers_settings_with_a_folder(self):
+        subprocess.run(['git', '-C', self.space, 'init', '-q'], check=True, capture_output=True)
+        self.put(b'{"env": {}}\n')
+        agent_clients.connect(self.space, 'claude', self.c)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        self.assertEqual(cs.apply('p', self.c), 'ok')
+        self.assertEqual(self.hidden(), [agent_clients.EXCLUDE_MARK, '/' + cs.REL])
+
+    def test_the_folders_go_first_and_the_hooks_keep_the_file_hidden_until_they_go(self):
+        self.designers_settings_with_a_folder()
+        spaces.change_context('p', {'op': 'folder-remove', 'path': self.repo})
+        cs.apply('p', self.c)
+        self.assertEqual(len(self.hidden()), 2, 'наші хуки ще у файлі')
+        agent_clients.disconnect(self.space, 'claude', self.c)
+        self.assertEqual(self.hidden(), [])
+        self.assertEqual(json.loads(self.get()), {'env': {}})
+
+    def test_the_hooks_go_first_and_the_rules_keep_the_file_hidden_until_they_go(self):
+        self.designers_settings_with_a_folder()
+        agent_clients.disconnect(self.space, 'claude', self.c)
+        self.assertEqual(len(self.hidden()), 2, 'наші правила ще у файлі')
+        spaces.change_context('p', {'op': 'folder-remove', 'path': self.repo})
+        cs.apply('p', self.c)
+        self.assertEqual(self.hidden(), [])
+
+    def test_the_file_we_made_is_hidden_without_a_mark(self):
+        subprocess.run(['git', '-C', self.space, 'init', '-q'], check=True, capture_output=True)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        self.assertEqual(cs.sync(self.space, [self.repo], {}, lambda r: None, connected=True), 'ok')
+        self.assertEqual(self.hidden(), ['/' + cs.REL])
+
 
 if __name__ == '__main__':
     unittest.main()

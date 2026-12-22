@@ -225,8 +225,11 @@ def sync(space_dir, folders, record, save, *, connected, dry=False):
             except (OSError, ValueError, spaces.SpacesError):
                 pass                                           # файл уже такий, як має: запис лишається обʼєднанням і нічого не забуває
             _FAILED.pop(space_dir, None)                       # файл такий, як має бути
+            if not any(norm_record(new)[k] for k in KEYS):
+                agent_clients.release(space_dir, REL)          # наших правил нема: прибрати свою позначку, коли нема й хуків
             if _has(new) and agent_clients.exposed(space_dir, REL):
-                agent_clients._exclude(space_dir, REL)        # абсолютні шляхи, і в наявному файлі дизайнера: `git add -A` не сміє їх забрати
+                # абсолютні шляхи, і в наявному файлі дизайнера: `git add -A` не сміє їх забрати. Файл, який був і без нас, — з міткою
+                agent_clients._exclude(space_dir, REL, mark='file' not in norm_record(new)['made'])
                 if agent_clients.exposed(space_dir, REL):
                     return 'exposed'
         except ValueError:
