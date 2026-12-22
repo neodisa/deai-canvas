@@ -19,7 +19,8 @@ test("app.js: контролер створено з охоронцем пока
   assert.match(SRC, /place: \(menu, anchor\) => placeEl\(menu, anchor, \{ side: 'above' \}\),/);
   assert.match(SRC, /openSec: \(sec\) => \{ setConnSec\(sec\); paintHome\(\); if \(sec === 'agents'\) loadAgents\(\); \},/);
   assert.match(SRC, /\n {2}agbAttach\(\);\n {2}ctxSt\.attach\(\);\n\}/);
-  assert.match(SRC, /const putCtx = ctxSt\.hold\(\);[\s\S]{0,900}el\.innerHTML = [\s\S]{0,300}\n {4}putCtx\(\);/, 'поле інструкцій переживає перемальовку сторінки');
+  assert.match(SRC, /\n {4}if \(!putCtx\.into\(el, markup\)\) el\.innerHTML = markup;\n/, 'нова розмітка стає довкола поля, не виймаючи його');
+  assert.match(SRC, /const putCtx = ctxSt\.hold\(\);[\s\S]{0,900}el\.innerHTML =[\s\S]{0,300}\n {4}putCtx\(\);/, 'поле інструкцій переживає перемальовку сторінки');
 });
 
 /* `keepFocus` — справжній текст з `app.js`, з підставними `document` і станом набору. */
