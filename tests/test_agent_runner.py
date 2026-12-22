@@ -958,6 +958,32 @@ class SpaceContext(unittest.TestCase):
         self.assertEqual((len(h.argvs()), self.said(h), h.spec.ctx), (1, ['second'], told))
         self.assertIn(f'Edit(/{proj}/**)', h.flag('--settings'))
 
+    def test_a_folder_removed_after_a_start_that_failed_is_not_readable_for_one_more_turn(self):
+        box = [self.pack('/w/old')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.pack('/w/mid')
+        argv = h.deps.launch_argv
+        h.deps.launch_argv = lambda: None                         # перезапуск уже прочитав контекст, а старт не вдався
+        h.go('two')
+        self.assertTrue(wait_for(lambda: h.chat.state == 'error', 10))
+        box[0] = None
+        h.deps.launch_argv = argv
+        h.chat.open().join(10)
+        self.assertTrue(wait_for(lambda: len(h.argvs()) == 2, 10))
+        self.assertNotIn('permissions', h.flag('--settings', 1))
+        self.assertIsNone(h.chat._ctx)
+
+    def test_what_a_turn_read_for_its_restart_does_not_outlive_the_turn(self):
+        box = [self.pack('/w/old')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.pack('/w/mid')
+        with mock.patch.object(h.chat, '_ensure_stream', side_effect=ar.Superseded):
+            h.go('two')
+            self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertTrue(wait_for(lambda: h.chat._next_ctx is None, 5))
+
     def test_a_respawn_while_the_context_cannot_be_read_keeps_the_last_one(self):
         h = self.make([self.pack('/w/a')])
         self.turn(h)

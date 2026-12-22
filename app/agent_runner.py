@@ -293,6 +293,8 @@ class Chat:
 
     def _spawn_locked(self, epoch):
         with self._lock:
+            # Прочитане для цього ж ходу береться ОДРАЗУ: старт, що не вдасться, не лишає його наступному — прибрана тека не читається ще хід.
+            ready, self._next_ctx = self._next_ctx, None
             pending = list(self._stoppers)
         for t in pending:                     # попередній процес (`--resume` читає сесію, яку він ще дописує) мусить піти до запуску нового
             t.join(self.deps.grace_s + 15.0)
@@ -307,7 +309,6 @@ class Chat:
         if not argv:
             raise SpawnFail('process')
         claude = self.deps.claude_path()
-        ready, self._next_ctx = self._next_ctx, None             # прочитане щойно для цього ж ходу — вдруге диск не обходимо
         ctx = ready[0] if ready else self.launch_context()
         known = ctx is not UNKNOWN
         if not known:
@@ -681,7 +682,6 @@ class Chat:
         try:
             self._restart_if_context_changed(epoch)
             stream = self._ensure_stream(epoch)
-            self._next_ctx = None
         except Superseded:                    # `close`/`open` відбулися, поки ми чекали запуск: хід скасовано, нічого не пишемо
             self._finish_turn('aborted_streaming', cancelled=True, crashed=True)
             return
@@ -689,6 +689,8 @@ class Chat:
             kind = e.kind
         except Exception:  # noqa: BLE001 — будь-який збій запуску: так само, як у `open` (рядок помилки з «Повторити»), без тексту причини
             kind = 'process'
+        finally:
+            self._next_ctx = None             # прочитане для ходу далі цього ходу не живе
         if kind is not None:
             if self._closing or self._epoch != epoch:
                 self._finish_turn('aborted_streaming', cancelled=True, crashed=True)
