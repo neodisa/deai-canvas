@@ -57,6 +57,8 @@ test("1: перелік замість чату; «Нова розмова»; с
   await page.getByText("перша розмова").first().waitFor({ timeout: 20000 });
   assert.equal(await page.getByText("друга розмова").count(), 0);
   await page.locator(HIST).click();
+  await page.locator(LIST).waitFor();                                    // без цього «перелік зник» правдиве ще до того, як його намалювали
+  assert.equal(await focused(page), "history-back");
   await page.keyboard.press("Escape");
   await page.locator(LIST).waitFor({ state: "detached" });
   assert.equal(await focused(page), "history");
