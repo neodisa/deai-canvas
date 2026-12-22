@@ -39,7 +39,11 @@ class Env(unittest.TestCase):
                                     'no_proxy': 'q', 'LC_ALL': 'C', 'RANDOM': 'z', 'TMPDIR': '/t', 'ALL_PROXY': 'a', 'all_proxy': 'b', 'SSL_CERT_FILE': 'f',
                                     'SSL_CERT_DIR': 'd', 'NODE_EXTRA_CA_CERTS': 'n'})
         self.assertEqual(env, {'HOME': '/h', 'PATH': '/bin', 'HTTPS_PROXY': 'p', 'no_proxy': 'q', 'LC_ALL': 'C', 'TMPDIR': '/t', 'ALL_PROXY': 'a',
-                               'all_proxy': 'b', 'SSL_CERT_FILE': 'f', 'SSL_CERT_DIR': 'd', 'NODE_EXTRA_CA_CERTS': 'n'})
+                               'all_proxy': 'b', 'SSL_CERT_FILE': 'f', 'SSL_CERT_DIR': 'd', 'NODE_EXTRA_CA_CERTS': 'n', 'CLAUDE_CODE_DISABLE_FILE_MENTIONS': '1'})
+
+    def test_file_mentions_are_always_off_whatever_the_canvas_has(self):
+        for had in ({}, {'CLAUDE_CODE_DISABLE_FILE_MENTIONS': '0'}, {'CLAUDE_CODE_DISABLE_FILE_MENTIONS': ''}):
+            self.assertEqual(agent_proc.build_env(had)['CLAUDE_CODE_DISABLE_FILE_MENTIONS'], '1', had)
 
     def test_extra_path_goes_first_without_repeats(self):
         env = agent_proc.build_env({'PATH': '/bin:/usr/bin'}, extra_path=['/n', '/usr/bin', '/n', ''])
@@ -47,7 +51,7 @@ class Env(unittest.TestCase):
         self.assertEqual(agent_proc.build_env({}, extra_path=['/n'])['PATH'], '/n')
 
     def test_empty_values_are_dropped(self):
-        self.assertEqual(agent_proc.build_env({'HOME': '', 'PATH': '/bin'}), {'PATH': '/bin'})
+        self.assertEqual(agent_proc.build_env({'HOME': '', 'PATH': '/bin'}), {'PATH': '/bin', 'CLAUDE_CODE_DISABLE_FILE_MENTIONS': '1'})
 
 
 class Descendants(unittest.TestCase):

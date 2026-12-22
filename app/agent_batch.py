@@ -400,12 +400,22 @@ def _element(pin):
     sel = ''.join('.' + c for c in classes if re.fullmatch(r'[\w:/-]{1,40}', c))
     if not tag and not text:
         return ''
-    return 'element: ' + (tag or '?') + (f' "{text}"' if text else '') + (f' (selector {sel})' if sel else '')
+    return 'element: ' + (tag or '?') + (f' {json.dumps(text, ensure_ascii=False)}' if text else '') + (f' (selector {sel})' if sel else '')
 
 
 HEADER = ('Batch of {n} comment{s} from the designer. Do each one, then answer on its pin:\n'
           'call comment_resolve with a one-line summary when it is done, or comment_reply with a question when you need the designer.\n'
           'Never leave a pin without an answer.')
+
+
+def quiet_mentions(s):
+    """`claude` замінює `@шлях` у повідомленні вмістом локального файла — без інструмента, отже без картки дозволу й без хука. У всьому, що Deai складає не з
+    набраного дизайнером, `@` стає `\\u0040`: у значенні JSON агент прочитає той самий знак, а згадки файла там нема. Кличуть на ГОТОВИЙ блок: нове поле не забудеш."""
+    return s.replace('@', '\\u0040')
+
+
+def _foreign(s):
+    return {'type': 'text', 'text': quiet_mentions(s)}
 
 
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
@@ -425,7 +435,7 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
     blocks = []
     skills = one(skills or '', SKILLS_LINE_MAX)
     if skills:
-        blocks.append({'type': 'text', 'text': skills})
+        blocks.append(_foreign(skills))
     if text:
         blocks.append({'type': 'text', 'text': text})
     shot_of = _shots(pins, shots_dir, read_file or _read_bytes)
@@ -447,9 +457,9 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
         if shots == 'paths' and pin.get('id') in shot_of:
             lines.append(f'   Screenshot: {SHOTS_DIR_NAME}/{pin["id"]}.jpg')
     if pins:                  # лише текст дизайнера (чи всі піни видалено після відправки): блоку «Batch of 0 comments» не буде
-        blocks.append({'type': 'text', 'text': '\n'.join(lines)})
+        blocks.append(_foreign('\n'.join(lines)))
     if elements:
-        blocks.append({'type': 'text', 'text': elements})
+        blocks.append(_foreign(elements))
     if shots == 'blocks':
         for pin in pins:
             raw = shot_of.get(pin.get('id'))

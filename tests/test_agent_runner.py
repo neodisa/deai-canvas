@@ -233,6 +233,7 @@ class Spawn(unittest.TestCase):
         for k in ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_FOO', 'AI_AGENT', 'CLAUDE_CODE_EXECUTABLE'):
             self.assertNotIn(k, keys, k)
         self.assertIn('HTTPS_PROXY', keys)
+        self.assertIn('CLAUDE_CODE_DISABLE_FILE_MENTIONS', keys)
 
     def test_the_directory_of_claude_is_first_on_the_path_of_the_process(self):
         h = Harness(self, 'handshake')

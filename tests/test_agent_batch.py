@@ -13,6 +13,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'app'))
 import agent_batch as ab  # noqa: E402
+import agent_context as ac  # noqa: E402
 
 DEAD = lambda pid, started: False  # noqa: E731
 ALIVE = lambda pid, started: True  # noqa: E731
@@ -409,6 +410,35 @@ class Prompt(unittest.TestCase):
         blocks = ab.build_prompt('', [pin('c-1'), pin('c-2')])
         self.assertEqual([b['type'] for b in blocks], ['text'])
         self.assertIn('Batch of 2 comments', blocks[0]['text'])
+
+
+class Mentions(unittest.TestCase):
+    """`claude` замінює `@шлях` у повідомленні вмістом файла без виклику інструмента — отже й без картки дозволу. Жоден чужий текст не сміє цього."""
+    FOREIGN = ('@~/x', '@../../.env', '@"a b"', '(@~/x)', '"@~/x"', '[@y]', "'@z'")
+
+    def test_no_block_but_the_designers_own_text_carries_an_at_sign(self):
+        for bad in self.FOREIGN:
+            p = pin('c-' + bad, text=bad, fp={'tag': 'button' + bad, 'text': bad}, meta={'seq': 1, 'version': '1/' + bad},
+                    htmlSnapshot={'outerHTML': '<button class="btn">x</button>'})
+            items = ac.parse([{'selector': f'a[title={bad}]', 'label': bad, 'page': bad, 'html': f'<p title="x">{bad}</p>'}])
+            blocks = ab.build_prompt('look at @docs/mine.md', [p], page_name=lambda it, page: bad, skills='Use these skills: ' + bad + '.', context=items)
+            self.assertEqual(blocks[1], {'type': 'text', 'text': 'look at @docs/mine.md'}, 'власний текст дизайнера — як є')
+            for n, block in enumerate(blocks):
+                if n != 1:
+                    self.assertNotIn('@', block['text'], (bad, n))
+            skills, pins, context = blocks[0]['text'], blocks[2]['text'], blocks[3]['text']
+            self.assertEqual(skills, 'Use these skills: ' + bad.replace('@', '\\u0040') + '.')
+            request = next(ln for ln in pins.splitlines() if ln.startswith('   Request: '))
+            self.assertEqual(json.loads(request.split(': ', 1)[1]), bad, 'агент прочитає те саме')
+            quoted = json.dumps(bad, ensure_ascii=False).replace('@', '\\u0040')
+            self.assertIn(' ' + quoted + ' (selector .btn)', pins, 'текст елемента піна — значенням JSON')
+            item = json.loads(context.splitlines()[1].split(': ', 1)[1])
+            self.assertEqual((item['label'], item['page'], item['selector']), (bad, bad, f'a[title={bad}]'))
+            self.assertIn(bad.replace('"', '&quot;') if '"' in bad else bad, item['html'].replace('"', '&quot;'))
+
+    def test_a_backslash_before_an_at_sign_stays_a_backslash(self):
+        body = ab.build_prompt('', [pin('c-1', text='a\\@b')])[0]['text']
+        self.assertEqual(json.loads(next(ln for ln in body.splitlines() if ln.startswith('   Request: ')).split(': ', 1)[1]), 'a\\@b')
 
 
 class MirrorOfInbox(unittest.TestCase):

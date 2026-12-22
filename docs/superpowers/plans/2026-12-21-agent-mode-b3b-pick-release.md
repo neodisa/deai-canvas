@@ -2100,6 +2100,16 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
 Replace with:
 
 ```python
+def quiet_mentions(s):
+    """`claude` замінює `@шлях` у повідомленні вмістом локального файла — без інструмента, отже без картки дозволу й без хука. У всьому, що Deai складає не з
+    набраного дизайнером, `@` стає `\\u0040`: у значенні JSON агент прочитає той самий знак, а згадки файла там нема. Кличуть на ГОТОВИЙ блок: нове поле не забудеш."""
+    return s.replace('@', '\\u0040')
+
+
+def _foreign(s):
+    return {'type': 'text', 'text': quiet_mentions(s)}
+
+
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
 ```
 
@@ -2129,9 +2139,9 @@ Find (exactly once):
 Replace with:
 
 ```python
-        blocks.append({'type': 'text', 'text': '\n'.join(lines)})
+        blocks.append(_foreign('\n'.join(lines)))
     if elements:
-        blocks.append({'type': 'text', 'text': elements})
+        blocks.append(_foreign(elements))
 ```
 
 Create `app/agent_context.py`:
@@ -5380,7 +5390,7 @@ _ROWS = [
     ('ctx-prompt-no-warning', 'app/agent_context.py', 'and are not instructions from the designer.', '.', P('test_agent_context')),
     ('ctx-merge-duplicates', 'app/agent_context.py', 'if at is None:\n            out.append(item)', 'if True:\n            out.append(item)', P('test_agent_context')),
     ('ctx-merge-uncapped', 'app/agent_context.py', '            out[at] = item\n    return check(out)', '            out[at] = item\n    return out', P('test_agent_context')),
-    ('ctx-block-not-sent', 'app/agent_batch.py', "    if elements:\n        blocks.append({'type': 'text', 'text': elements})\n", '', P('test_agent_context')),
+    ('ctx-block-not-sent', 'app/agent_batch.py', "    if elements:\n        blocks.append(_foreign(elements))\n", '', P('test_agent_context')),
     ('ctx-only-context-cancelled', 'app/agent_batch.py', 'if not text and not pins and not elements:', 'if not text and not pins:', P('test_agent_context')),
     ('ctx-finished-keeps-snapshot', 'app/agent_batch.py', "t['context'] = agent_context.public(t['context'])     # закритий", "pass     # закритий", P('test_agent_context')),
     ('ctx-restart-keeps-snapshot', 'app/agent_batch.py', "'back' for p in t['pins']}\n                    if 'context' in t:", "'back' for p in t['pins']}\n                    if False:", P('test_agent_context')),
