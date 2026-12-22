@@ -172,3 +172,12 @@ test("другий спалах гасить перший; без `animate` чи
     assert.deepEqual(t.classes, [], how);
   }
 });
+
+test("вузли тіньових дерев рахуються в межу знімка: вони тепер теж клонуються", async () => {
+  const { target, seen } = scene();
+  const inner = el({}, { shadowRoot: { querySelectorAll: () => Array.from({ length: 800 }, () => el({})) } });
+  target.getElementsByTagName = () => [inner];
+  target.shadowRoot = { querySelectorAll: () => Array.from({ length: 800 }, () => el({})) };
+  assert.deepEqual(await layer()._captureShot(target), { miss: "too-big" });
+  assert.equal(seen.options, undefined);
+});

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { maskIcon, placeAt, repairClone } from "../src/shot-page.js";
+import { shotScope } from "../src/shot-scope.js";
 
 test("одна координата позиції: відсоток від вільного місця, пікселі, calc із сумою; чого не знаємо — null", () => {
   assert.deepEqual(["50%", "0%", "12px", "-3.5px", "0", "calc(100% - 10px)", "calc(50% + 4px)", "calc(10px + 25% - -5px)"].map((v) => placeAt(v, 200)),
@@ -167,4 +168,24 @@ test("значок: незнаний розмір, картинка не зав�
   w.doc.defaultView.Image = class { decode() { return Promise.reject(new Error("404")); } };
   await repair(w, el);
   assert.deepEqual(el.set, {});
+});
+
+test("тіньове дерево: вузол відповідає за свого господаря — без `instanceof` чужого вікна", () => {
+  const node = (tag, ...children) => {
+    const n = { tagName: tag, children, parentElement: null, root: null, getAttribute: () => null, namespaceURI: "",
+      contains: (o) => o === n || n.children.some((c) => c.contains(o)), getElementsByTagName: () => n.children.flatMap((c) => [c, ...c.getElementsByTagName()]),
+      closest: () => null, getRootNode: () => n.root || { nodeType: 9 } };
+    for (const c of children) c.parentElement = n;
+    return n;
+  };
+  const shadow = (host, ...kids) => { for (const k of kids) { k.root = { nodeType: 11, host }; k.children.forEach((c) => { c.root = k.root; }); } return kids; };
+  const card = node("X-CARD"), other = node("X-CARD"), target = node("DIV", card);
+  target.ownerDocument = { getElementById: () => null };
+  node("BODY", target, other);
+  const [inner, style] = shadow(card, node("DIV", node("BUTTON")), node("STYLE"));
+  const [deep] = shadow(inner.children[0], node("SPAN"));
+  const [far] = shadow(other, node("DIV"));
+  const ignore = shotScope(target);
+  assert.deepEqual([inner, inner.children[0], style, deep].map(ignore), [false, false, false, false], "усе тіньове дерево картки в цілі");
+  assert.equal(ignore(far), true, "тіньове дерево поза ціллю — як і її господар");
 });

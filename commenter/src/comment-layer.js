@@ -1617,7 +1617,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         target = liftSvgTarget(target);   // іконка-SVG → її HTML-предок (html2canvas не знаходить клон SVG-цілі); лише для знімка
         if (!target || target.nodeType !== 1 || !target.isConnected) return { miss: 'detached' };
         const trim = svgTrim(target);
-        if (target.getElementsByTagName('*').length - trim.dropped > SHOT_MAX_NODES) return { miss: 'too-big' };
+        const inside = [...target.getElementsByTagName('*')];
+        if (inside.length + shadowNodes([target, ...inside]) - trim.dropped > SHOT_MAX_NODES) return { miss: 'too-big' };
         const h2c = await this._shotLib();
         if (!h2c) return { miss: 'no-lib' };
         if (!target.isConnected) return { miss: 'detached' };   // поки вантажилась бібліотека, ціль могли прибрати
@@ -2886,6 +2887,16 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     e.p.catch(() => { dropShotLib(src, e.p); });
     _shotLibs.set(url, e);
     return e.p;
+  }
+  // Скільки вузлів у відкритих тіньових деревах цих елементів (і глибше): бібліотека клонує й їх.
+  function shadowNodes(elements) {
+    let n = 0;
+    for (const el of elements) {
+      if (!el.shadowRoot) continue;
+      const inside = [...el.shadowRoot.querySelectorAll('*')];
+      n += inside.length + shadowNodes(inside);
+    }
+    return n;
   }
   // Обрізка SVG: найзовнішні `svg` у цілі в порядку документа лишаються, поки сума SVG-елементів ≤ SHOT_MAX_SVG;
   // решта — «порожні» корені (нащадки не йдуть у знімок, сам корінь тримає бокс).

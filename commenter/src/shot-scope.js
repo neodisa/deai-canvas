@@ -52,6 +52,9 @@ export function shotScope(target, blankRoots) {
   while (queue.length) scan(queue.pop());
   return function ignoreElements(node) {
     if (blankDesc.size && blankDesc.has(node)) return true;
+    // Вузол тіньового дерева відповідає за свого господаря, інакше воно порожнє на знімку. `nodeType` 11 із `host`, а не `instanceof`: сторінка
+    // може жити в рамці зі своїм `ShadowRoot`.
+    for (let r = node.getRootNode && node.getRootNode(); r && r.nodeType === 11 && r.host; r = node.getRootNode()) node = r.host;
     if (node.closest && node.closest('head')) return false;
     const tag = node.tagName;
     if (tag === 'STYLE' || tag === 'LINK') return false;
