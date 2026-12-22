@@ -179,14 +179,14 @@ def rewrite(raw, want, record):
 # ── файл простору ────────────────────────────────────────────────────────────
 
 
-def sync(space_dir, folders, record, save, *, connected, dry=False):
-    """Привести наші елементи до `folders`. `connected` — Claude Code підключено: лише тоді щось ДОПИСУЄТЬСЯ; без цього наше може
+def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()):
+    """Привести наші елементи до `folders` (читати й не редагувати) і `deny_only` (лише не редагувати). `connected` — Claude Code підключено: лише тоді щось ДОПИСУЄТЬСЯ; без цього наше може
     тільки зменшуватись (теку прибрали з контексту — доступ забирається). `save(запис)` кладе «наше» в реєстр: ДО заміни файла —
     разом старе й нове, щоб збій не лишив у файлі елементів, про які ми не памʼятаємо. → `ok`, `none`, `not-connected`, `shared`,
     `elsewhere`, `unreadable`, `changed`, `unwritten` (запис не вдався: попередній доступ лишається; `dry` повторює це, доки
     файл не став таким, як має), `left` (Claude Code не підключено, а наші правила у файлі лишились), `exposed` (записано, але git файл бачить)."""
     record = norm_record(record)
-    if not folders and not _has(record):
+    if not folders and not deny_only and not _has(record):
         return 'none'
     if not connected and not _has(record) and not os.path.lexists(os.path.join(space_dir, *REL.split('/'))):
         return 'not-connected'                                   # нема ні нашого, ні файла: казати нема про що
@@ -198,6 +198,7 @@ def sync(space_dir, folders, record, save, *, connected, dry=False):
         if claude_hook._elsewhere(space_dir):
             return 'elsewhere'
         want = wanted(folders)
+        want['deny'] += [deny_rule(f) for f in deny_only]
         if not connected:
             want = {k: [x for x in want[k] if x in record[k]] for k in KEYS}
         try:
@@ -303,7 +304,11 @@ def apply(sid, c, *, disconnect=False, dry=False, states=None):
         folder, ctx, record = sp['path'], sc.norm(sp.get('context')), sp.get('contextWritten')
         connected = not disconnect and agent_clients.status(folder, 'claude', c)['state'] in ('ok', 'old')
         dirs = [] if disconnect else grantable(ctx, None, record, states)
-        return sync(folder, dirs, record, lambda r: spaces.set_context_written(sid, r), connected=connected, dry=dry)
+        # Коли не певні (тека мовчить, не читається, зникла, веде деінде) — читання йде, а записана заборона редагувати лишається:
+        # її прибирають лише вилучення теки з контексту та «Відключити».
+        denied = norm_record(record)['deny']
+        deny_only = [] if disconnect else [p for p in ctx['folders'] if p not in dirs and deny_rule(p) in denied]
+        return sync(folder, dirs, record, lambda r: spaces.set_context_written(sid, r), connected=connected, dry=dry, deny_only=deny_only)
 
 
 def sync_spaces(port, deai, *, log=None):

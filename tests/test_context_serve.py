@@ -434,9 +434,9 @@ class Settings(Case):
         self.addCleanup(shutil.rmtree, self.repo + '-x', True)
         self.start(sid='gone')
         deadline = time.monotonic() + 5
-        while 'permissions' in self.settings() and time.monotonic() < deadline:
+        while 'allow' in self.settings().get('permissions', {}) and time.monotonic() < deadline:
             time.sleep(0.05)
-        self.assertNotIn('permissions', self.settings())
+        self.assertEqual(self.settings()['permissions'], {'deny': [f'Edit(/{self.repo}/**)']}, 'читати зниклу теку не дозволено, редагувати — й далі заборонено')
 
 
 

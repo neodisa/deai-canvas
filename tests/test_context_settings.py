@@ -367,13 +367,43 @@ class Apply(Space):
         agent_clients.disconnect(self.space, 'claude', self.c)
         self.assertFalse(os.path.exists(self.path))
 
+    def test_when_we_are_not_sure_reading_goes_and_the_deny_stays(self):
+        agent_clients.connect(self.space, 'claude', self.c)
+        other = self.second_repo()
+        for path in (self.repo, other):
+            spaces.change_context('p', {'op': 'folder-add', 'path': path})
+        read, deny = cs.read_rule(self.repo), cs.deny_rule(self.repo)
+        perms = lambda: json.loads(self.get()).get('permissions', {})
+        for state in ('timeout', 'unreadable', 'missing', 'moved', 'path-in-space'):
+            with self.subTest(state=state):
+                cs.apply('p', self.c, states={self.repo: 'ok', other: 'ok'})
+                self.assertEqual(cs.apply('p', self.c, states={self.repo: state, other: 'ok'}), 'ok')
+                self.assertIn(deny, perms()['deny'])
+                self.assertEqual(read in perms().get('allow', []), state == 'timeout')
+                self.assertIn(cs.deny_rule(other), perms()['deny'])
+        spaces.change_context('p', {'op': 'folder-remove', 'path': self.repo})
+        cs.apply('p', self.c, states={other: 'missing'})
+        self.assertEqual(perms(), {**perms(), 'deny': [cs.deny_rule(other)]}, 'тека, якої нема в контексті, не лишає нічого')
+        cs.apply('p', self.c, disconnect=True)
+        self.assertNotIn('permissions', json.loads(self.get()), '«Відключити» прибирає й заборону')
+
+    def test_the_designers_own_allow_does_not_cost_the_deny_on_a_slow_folder(self):
+        agent_clients.connect(self.space, 'claude', self.c)
+        doc = json.loads(self.get())
+        doc.setdefault('permissions', {})['allow'] = [cs.read_rule(self.repo)]
+        self.put(json.dumps(doc).encode())
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        cs.apply('p', self.c)
+        cs.apply('p', self.c, states={self.repo: 'timeout'})
+        self.assertEqual(json.loads(self.get())['permissions'], {'allow': [cs.read_rule(self.repo)], 'deny': [cs.deny_rule(self.repo)]})
+
     def test_a_folder_that_is_gone_is_not_passed_and_comes_back_by_itself(self):
         agent_clients.connect(self.space, 'claude', self.c)
         spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
         cs.apply('p', self.c)
         os.rename(self.repo, self.repo + '-x')
         cs.apply('p', self.c)
-        self.assertNotIn('allow', json.loads(self.get()).get('permissions', {}))
+        self.assertEqual(json.loads(self.get())['permissions'], {'deny': [cs.deny_rule(self.repo)]})
         os.rename(self.repo + '-x', self.repo)
         cs.apply('p', self.c)
         self.assertEqual(self.folders(), [self.repo])
