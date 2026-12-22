@@ -50,6 +50,8 @@ SCENARIOS = {
     'auth_error': {'turns': [[{'op': 'result', 'error': 'auth'}]]},
     'limit_error': {'turns': [[{'op': 'rate', 'status': 'rejected'}, {'op': 'result', 'error': 'limit'}]]},
     'billing_error': {'turns': [[{'op': 'result', 'error': 'billing'}]]},
+    'rate_warn': {'turns': [[{'op': 'rate', 'status': 'allowed_warning', 'resets': 7200}, text('x')]]},
+    'rate_out': {'turns': [[{'op': 'rate', 'status': 'rejected', 'resets': 7200}, text('x')]]},
     'rate_then_odd': {'turns': [[{'op': 'rate', 'status': 'rejected'}, text('x')], [{'op': 'result', 'error': 'other'}]]},
     'odd_error': {'turns': [[{'op': 'result', 'error': 'other'}]]},
     'rate_other': {'turns': [[{'op': 'rate', 'status': 'rejected'}, {'op': 'result', 'error': 'other'}]]},

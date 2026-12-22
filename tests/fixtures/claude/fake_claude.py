@@ -198,8 +198,10 @@ class Fake:
             block['is_error'] = True
         self.emit({'type': 'user', 'message': {'role': 'user', 'content': [block]}, 'parent_tool_use_id': None, 'session_id': self.sid})
 
-    def rate_event(self, status='allowed'):
-        info = {'status': status, 'resetsAt': 1796985000, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'org_level_disabled',
+    def rate_event(self, status='allowed', resets=None):
+        """`resets` — через скільки секунд скидання (B3a: рядок про ліміт ховається, коли час скидання минув, тож живий тест потребує майбутнього часу); без нього — час із запису спайку."""
+        at = 1796985000 if resets is None else int(time.time()) + int(resets)
+        info = {'status': status, 'resetsAt': at, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'org_level_disabled',
                 'isUsingOverage': False,
                 'unifiedWindows': {'five_hour': {'utilization': 0.05, 'resetsAt': 1796985000, 'status': status},
                                    'seven_day': {'utilization': 0.01, 'resetsAt': 1797573600, 'status': 'allowed'}}}
@@ -343,7 +345,7 @@ class Fake:
         self.emit({'type': 'system', 'subtype': 'hook_started', 'hook_name': 'x'})
 
     def op_rate(self, op):
-        self.rate_event(op.get('status', 'allowed'))
+        self.rate_event(op.get('status', 'allowed'), op.get('resets'))
 
     def op_bgshell(self, op):
         if op.get('hold'):                     # нащадок у своїй сесії, що ігнорує SIGTERM і тримає наш stdout
