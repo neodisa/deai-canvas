@@ -95,6 +95,7 @@ import { KIT_VARS } from './module-kit/kit-vars.js';
 import { connMenuHTML, connPageHTML, drawerHTML, modName, roleTitle, toolMenuHTML } from './connections-view.js';
 import { createContext } from './context-settings.js';
 import { placeEl } from './ds-place.js';
+import { createContextChip, chipHTML, chipPopHTML } from './context-chip.js';
 import { toolCards } from './modules-grid.js';
 import { cardModel } from './modules-grid.js';
 import { catalogGroups, ownPrompt } from './catalog-model.js';
@@ -232,6 +233,7 @@ const agentHost = agentEl.querySelector('.agc-host');
 const composerEl = document.createElement('div');
 composerEl.className = 'agc-cmp';
 composerEl.dataset.agm = 'composer-slot';
+const ctxPop = document.getElementById('ag-ctxpop');   // поповер чипа «Контекст»; тут, а не біля чипа: скидання контролера його закриває
 let islandCmpOpen = false;   // композер над острівцем відкрито (стан цієї вкладки; запамʼятовується лише МІСЦЕ, не відкритість)
 const agmPress = createPressWait({ known: () => agmPlaceKnown(), open: () => agmOpenNow(), repaint: () => agmPressPaint() });   // натискання «Агента», поки місце ще невідоме
 const agmMenuBound = new WeakSet();
@@ -3704,6 +3706,7 @@ function agmDrop() {
   agmComposing = false;
   if (agm) agm.dispose();
   agm = null; agmHeadSig = '';
+  if (ctxPop.matches(':popover-open')) ctxPop.hidePopover();   // поповер — про простір і задачу, яких уже нема на екрані
   agmParts.clear();
   if (agmFrame) { cancelAnimationFrame(agmFrame); agmFrame = 0; }
   agmDestroySegs();
@@ -3743,6 +3746,7 @@ function agmSchedule(parts) {
 function agmPaintParts(ps) {
   if (!agm) return;
   agmPress.settle();   // читання (чати, середовище чи його збій) могло щойно сказати, де відкривати агента
+  agmChipSync();
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
@@ -3760,7 +3764,7 @@ function agmHead(model) {
   if (agm) agm.setCounts(tabCounts(model));
   agentUi.lead = agm ? agm.leadHTML() : '';
   agentUi.tail = agm ? agm.headHTML() : '';
-  agentUi.statusHTML = inside ? agm.statusBarHTML() : '';
+  agentUi.statusHTML = inside ? agm.statusBarHTML() : agm?.loaded() ? chipHTML(agmChipData(), 'ag-ctxpop') : '';   // «Зовні» поля повідомлення нема: чип «Контекст» — під шапкою (у «Тут» — над полем)
   agentUi.tab = inside ? agm.tab() : undefined;
   if (inside) agentEl.dataset.agcTab = agm.tab(); else delete agentEl.dataset.agcTab;
   if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail = '1'; else delete agentEl.dataset.agcFail;   // перше читання не вдалось: хост з рядком помилки видно навіть у «Зовні»
@@ -3868,7 +3872,7 @@ function agmPaintComposer() {
   const slot = composerEl;
   if (!agm || !composerPlaced()) return;   // композер ніде не стоїть (панель закрита, острівцевого нема): малювати нікуди
   if (!agm.hostWanted()) return;
-  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: { on: !!composerPick?.active, can: !composerPickBlocked() } };
+  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: { on: !!composerPick?.active, can: !composerPickBlocked() }, lead: chipHTML(agmChipData(), 'ag-ctxpop') };
   composerPickCan = opts.pick.can;
   const parts = agm.composerParts(opts);
   if (!parts) composerPick?.cancel();          // композер ховається: вибирати нема куди
@@ -3967,8 +3971,43 @@ function agmReconcile() {
 }
 /** Чужий агент (вікно дизайнера) працює в цій задачі — композер попереджає: прапорець дає сервер (`external` у пачці), опит іде на тому ж таймері, що й острівець. */
 function agmExternalSync() {
-  if (agm && agentOpen) agm.poll();
+  if (agm && agentOpen) { agm.poll(); agmChipSync(); }
 }
+/* Чип «Контекст» (D2): у «Тут» — у композері над полем, у «Зовні» — під шапкою панелі; поповер — поза обома, щоб перемальовка його не стирала. */
+const ctxChip = createContextChip({
+  read: (task, chat) => agmClient.taskGet(task, `context?chat=${encodeURIComponent(chat)}`),
+  onChange: () => { paintAgent(); agmSchedule(['composer']); agmChipPaint(); },
+});
+const agmChipData = () => (agm && ctxChip.key === agm.key ? ctxChip.data : null);
+function agmChipSync() {
+  ctxChip.sync(agm ? { key: agm.key, task: currentTaskId, chat: agm.state.chatId || '', way: agm.way(), turn: [agm.state.chat.turnOpen, ...agm.state.batch.turns.map((x) => x.state)].join() } : null);
+}
+const agmChipTime = (at) => new Date(at * 1000).toLocaleTimeString(getLang() === 'en' ? 'en-GB' : 'uk-UA', { hour: '2-digit', minute: '2-digit' });
+const agmChipButton = () => composerEl.querySelector('[data-agm-act="context"]') || agentCards.querySelector('[data-agm-act="context"]');
+/** Вміст відкритого поповера й його місце; показувати нема чого — закривається. */
+function agmChipPaint() {
+  ctxPop.setAttribute('aria-label', t('chipLabel'));
+  if (!ctxPop.matches(':popover-open')) return;
+  const data = agmChipData();
+  if (!data) { ctxPop.hidePopover(); return; }
+  const held = ctxPop.contains(document.activeElement);
+  ctxPop.innerHTML = chipPopHTML(data, { time: agmChipTime });
+  if (held) ctxPop.querySelector('[data-ctx-set]')?.focus({ preventScroll: true });
+  const btn = agmChipButton();
+  if (btn) placeEl(ctxPop, btn, { side: composerEl.contains(btn) ? 'above' : 'below' });
+}
+ctxPop.addEventListener('toggle', (e) => {
+  if (e.newState === 'open') { ctxChip.stale(); agmChipSync(); agmChipPaint(); ctxPop.querySelector('[data-ctx-set]')?.focus({ preventScroll: true }); return; }
+  if (!document.activeElement || document.activeElement === document.body) agmChipButton()?.focus({ preventScroll: true });
+});
+ctxPop.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-ctx-set]')) return;
+  ctxPop.hidePopover();
+  setConnSec('ctx');
+  navigating(() => enterConnections());
+});
+/* Escape при відкритому поповері лише закриває його (типова дія браузера): композер над острівцем і панель тим самим натиском не закриваються. */
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ctxPop.matches(':popover-open')) e.stopPropagation(); }, true);
 window.__dcAgm = () => (agm ? { key: agm.key, task: currentTaskId, way: agm.way() } : null);   // живі тести: контролер якої задачі тримає панель
 window.__dcAgmPaint = () => paintAgent();
 window.__dcAgmChat = () => agmPaintChat();   // живі тести: перемальовка чату без події (недообрана відповідь мусить пережити її)
@@ -4376,6 +4415,7 @@ agentEl.setAttribute('aria-label', t('agTitle'));
 function agmDispatch(el) {
   if (!el || !agm || el.disabled) return;
   if (el.dataset.agmAct === 'pick') { composerPick?.toggle(); return; }
+  if (el.dataset.agmAct === 'context') return;   // чип «Контекст» відкриває поповер сам (`popovertarget`): контролерові тут нема чого робити
   if (isShellAct(el.dataset.agmAct)) { agmShellAct(el.dataset.agmAct, el.dataset); return; }   // місце композера — справа оболонки, не контролера
   const data = { ...el.dataset };
   if (el.dataset.agmAct === 'ask-accept') data.answers = readAnswers(el.closest('.agc-card'));

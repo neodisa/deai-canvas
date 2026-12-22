@@ -11,13 +11,13 @@ assert.ok(i >= 0, "у app.js нема `function agmDrop() {`");
 const j = SRC.indexOf("\n}\n", i);
 assert.ok(j > i, "у app.js нема кінця `agmDrop`");
 const BODY = SRC.slice(i, j + 3);
-const make = new Function("deps", `const { agmParts, agmDestroySegs, agentUi, agentEl, agentHost, composerEl, paintIslandTop, cancelAnimationFrame, agmPress, init } = deps;
+const make = new Function("deps", `const { agmParts, agmDestroySegs, agentUi, agentEl, agentHost, composerEl, paintIslandTop, cancelAnimationFrame, agmPress, ctxPop, init } = deps;
 let agm = init.agm, agmHeadSig = 'sig', agmFrame = init.frame, agmComposing = init.composing, islandCmpOpen = init.cmp;
 ${BODY}
 return { drop: agmDrop, get: () => ({ agm, agmHeadSig, agmFrame, agmComposing, islandCmpOpen }) };`);
 
 function setup({ composing = true, text = "half-typed", sending = false, withAgm = true, frame = 7, cmp = false } = {}) {
-  const st = { disposed: 0, cleared: 0, cancelled: [], segs: 0, composerCleared: 0, composerRemoved: 0, top: 0, pressCancelled: 0 };
+  const st = { disposed: 0, cleared: 0, cancelled: [], segs: 0, composerCleared: 0, composerRemoved: 0, top: 0, pressCancelled: 0, popOpen: true, popHidden: 0 };
   const agm = withAgm ? { key: "k1", state: { text, sending }, dispose: () => { st.disposed += 1; } } : null;
   const deps = {
     agmParts: new Set(["composer", "head"]), agmDestroySegs: () => { st.segs += 1; },
@@ -25,6 +25,7 @@ function setup({ composing = true, text = "half-typed", sending = false, withAgm
     agentHost: { replaceChildren: () => { st.cleared += 1; } }, cancelAnimationFrame: (f) => st.cancelled.push(f),
     composerEl: { replaceChildren: () => { st.composerCleared += 1; }, remove: () => { st.composerRemoved += 1; } }, paintIslandTop: () => { st.top += 1; },
     agmPress: { cancel: () => { st.pressCancelled += 1; } },
+    ctxPop: { matches: () => st.popOpen, hidePopover: () => { st.popOpen = false; st.popHidden += 1; } },
     init: { agm, frame, composing, cmp },
   };
   return { ...make(deps), deps, st };
@@ -72,4 +73,14 @@ test("натискання, що чекало читання, скасовує �
   const b = setup({ withAgm: false, frame: 0 });
   b.drop();
   assert.equal(b.st.pressCancelled, 0);
+});
+
+test("D2: відкритий поповер «Контекст» не переживає задачу; закритий не чіпають", () => {
+  const a = setup();
+  a.drop();
+  assert.equal(a.st.popHidden, 1);
+  const b = setup();
+  b.st.popOpen = false;
+  b.drop();
+  assert.equal(b.st.popHidden, 0);
 });

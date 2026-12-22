@@ -242,7 +242,7 @@ export function contextChipsHTML(items) {
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
 const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
 
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined, lead = "" } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
@@ -259,7 +259,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const chips = chipsHTML(pins) + contextChipsHTML(context);
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
-  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
+  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, lead, chips: lead + composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
     note: noteHTML(error, limitNote({ rate, now, t: tr })), left: pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "",
     right: menus + stop + send, field, text };
 }
@@ -270,7 +270,7 @@ export const composerLabels = () => ({ label: tr("agmComposerLabel"), fieldLabel
 export function composerHTML(opts = {}) {
   const p = composerParts(opts);
   return `<div class="agc-cwrap"><div class="agc-queue-slot" data-cp="queue">${p.queue}</div>`
-    + composerShellHTML({ chipsHTML: p.chipsHTML, chipsLabel: tr("agmChipsLabel"), headHTML: p.top, noteHTML: p.note, fieldHTML: p.field, leftHTML: p.left, rightHTML: p.right,
+    + composerShellHTML({ beforeChipsHTML: p.lead, chipsHTML: p.chipsHTML, chipsLabel: tr("agmChipsLabel"), headHTML: p.top, noteHTML: p.note, fieldHTML: p.field, leftHTML: p.left, rightHTML: p.right,
       label: tr("agmComposerLabel"), attrs: 'data-agm="composer"' }) + "</div>";
 }
 

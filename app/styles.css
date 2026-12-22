@@ -2779,6 +2779,25 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-q::placeholder{color:var(--dim)}
 .ag-ib{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer}
 .ag-ib:hover,.ag-ib:focus-visible{background:var(--s3);color:var(--hi)}
+/* чип «Контекст» (D2) і його поповер: чип ДС на висоті чипів пачки; у шапці композера стоїть перед пачкою, не тиснучи її */
+.ag-ctx{--_h:var(--ds-h-1);flex:none;gap:var(--ds-g-2);padding:0 var(--ds-g-4);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
+.ag-ctx__dot{flex:none;width:6px;height:6px;border-radius:var(--ds-r-full);background:var(--ds-ok)}
+.ag-ctx__dot[data-tone="warn"]{background:var(--ds-warn)}
+.ds-composer__lead:has(>.ag-ctx){display:flex;align-items:flex-start;gap:var(--ds-g-2)}
+.ds-composer__lead:has(>.ag-ctx)>.ds-composer__chips{flex:1}
+.ag-ctxpop{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:292px;max-width:calc(100vw - var(--ds-g-6));max-height:70vh;overflow:auto;padding:var(--ds-g-3);border:0;border-radius:var(--ds-r-3);background:var(--ds-bg-overlay);box-shadow:var(--ds-e-2),inset 0 0 0 1px var(--ds-line-1);color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
+.ag-ctxpop__h{display:flex;justify-content:space-between;gap:var(--ds-g-3);padding:var(--ds-g-2) var(--ds-g-3)}
+.ag-ctxpop__h b{font-weight:var(--ds-fw-3)}
+.ag-ctxpop__h span{color:var(--ds-fg-2)}
+.ag-ctxpop__l{list-style:none;margin:0;padding:var(--ds-g-1) var(--ds-g-3)}
+.ag-ctxpop__l--top{border-bottom:1px solid var(--ds-line-1)}
+.ag-ctxrow{display:grid;grid-template-columns:14px minmax(0,1fr) auto;column-gap:var(--ds-g-3);align-items:center;min-height:var(--ds-h-1)}
+.ag-ctxrow>.ico{color:var(--ds-ok)}
+.ag-ctxrow[data-state="warn"]>.ico{color:var(--ds-warn)}
+.ag-ctxrow[data-state="unknown"]>.ico{color:var(--ds-fg-3)}
+.ag-ctxrow__n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--ds-fw-2)}
+.ag-ctxrow__v{color:var(--ds-fg-2)}
+.ag-ctxpop__f{display:flex;justify-content:flex-end;margin-top:var(--ds-g-2);padding:var(--ds-g-3) var(--ds-g-3) var(--ds-g-1);border-top:1px solid var(--ds-line-1)}
 .ag-ib .am-slot{color:var(--hi)}
 /* Натиснута кнопка-іконка («око» коментарів, «Додати коментар» превʼю) — так само, як `.insp-ib` інспектора; після `:hover`, тож
    під курсором натиснуте не блідне. */
