@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { placeAt, repairClone } from "../src/shot-page.js";
+import { maskIcon, placeAt, repairClone } from "../src/shot-page.js";
 
 test("одна координата позиції: відсоток від вільного місця, пікселі, calc із сумою; чого не знаємо — null", () => {
   assert.deepEqual(["50%", "0%", "12px", "-3.5px", "0", "calc(100% - 10px)", "calc(50% + 4px)", "calc(10px + 25% - -5px)"].map((v) => placeAt(v, 200)),
@@ -113,4 +113,58 @@ test("картинки всередині цілі — теж; одна злам
 
 test("без вікна клона нічого не робиться", async () => {
   await repairClone({}, { getElementsByTagName: () => [] }, {});
+});
+
+const dot = (more = {}) => ({ maskImage: 'url("http://c/i.svg")', maskSize: "contain", maskPosition: "50% 50%", maskRepeat: "no-repeat", maskOrigin: "border-box", maskClip: "border-box",
+  maskMode: "match-source", backgroundColor: "rgb(220, 0, 0)", backgroundImage: "none", boxShadow: "none", ...more });
+const icon = (w, cs, more) => w.node("SPAN", box(dot(cs)), { offsetWidth: 40, offsetHeight: 20, ...more });
+
+test("маска-значок: яку вміємо перемалювати", () => {
+  const w = world();
+  const ask = (cs, more) => { const el = icon(w, cs, more); return maskIcon(el, el.cs, "http://c/p/", "http://c"); };
+  assert.equal(ask({}), "http://c/i.svg");
+  assert.equal(ask({ maskImage: 'url("data:image/svg+xml,%3Csvg%3E")' }), "data:image/svg+xml,%3Csvg%3E");
+  assert.equal(ask({ maskImage: undefined, webkitMaskImage: 'url("../i.svg")' }), "http://c/i.svg");
+  assert.equal(ask({ maskRepeat: "repeat", maskSize: "100% 100%" }), "http://c/i.svg", "на весь бокс — повтор нічого не міняє");
+  for (const cs of [{ maskImage: "none" }, { maskImage: "linear-gradient(black, transparent)" }, { maskImage: 'url("http://c/a.svg"), url("http://c/b.svg")' },
+    { maskImage: 'url("http://cdn/i.svg")' }, { maskImage: 'url("#m")' }, { maskRepeat: "repeat" }, { maskMode: "luminance" }, { backgroundImage: "linear-gradient(red, blue)" },
+    { borderTopWidth: "1px" }, { boxShadow: "rgb(0, 0, 0) 0px 0px 2px 0px" }, { maskOrigin: "content-box", paddingLeft: "4px" }, { maskClip: "text" }]) {
+    assert.equal(ask(cs), null, JSON.stringify(cs));
+  }
+  assert.equal(ask({}, { children: [w.node("B", box())] }), null, "з вмістом");
+  assert.equal(ask({}, { textContent: " Docs " }), null, "з текстом");
+  assert.equal(maskIcon(w.node("IMG", box(dot())), box(dot()), "http://c/p/", "http://c"), null);
+});
+
+test("значок: колір тла крізь маску, з її розміром і позицією; у клоні лишається картинка тла без маски", async () => {
+  for (const [cs, want] of [
+    [{}, [10, 0, 20, 20]],
+    [{ maskSize: "cover" }, [0, -10, 40, 40]],
+    [{ maskSize: "auto" }, [-4, -14, 48, 48]],
+    [{ maskSize: "10px" }, [15, 5, 10, 10]],
+    [{ maskSize: "50% 100%", maskPosition: "0% 0%" }, [0, 0, 20, 20]],
+    [{ maskSize: "auto 10px", maskPosition: "calc(100% - 2px) 100%" }, [28, 10, 10, 10]],
+  ]) {
+    const w = world(), el = icon(w, cs);
+    await repair(w, el);
+    const c = w.canvases[0];
+    assert.deepEqual(drawn(c), want, JSON.stringify(cs));
+    assert.deepEqual(c.calls.slice(c.calls.findIndex((x) => x[0] === "drawImage") + 1), [["globalCompositeOperation=", "source-in"], ["fillStyle=", "rgb(220, 0, 0)"], ["fillRect", 0, 0, 40, 20]]);
+    assert.deepEqual([c.width, c.height], [80, 40]);
+    assert.match(el.set["background-image"], /^url\("data:image\/png/);
+    assert.deepEqual([el.set["background-color"], el.set["background-size"], el.set["background-repeat"], el.set["background-position"], el.set["background-origin"], el.set["mask-image"], el.set["-webkit-mask-image"]],
+      ["transparent", "100% 100%", "no-repeat", "0 0", "border-box", "none", "none"]);
+  }
+});
+
+test("значок: незнаний розмір, картинка не завантажилась, отруєне полотно — клон як був", async () => {
+  for (const [n, [cs, opts]] of [[{ maskSize: "3em" }, {}], [{}, { taint: true }], [{}, { probeFails: true }], [{ maskPosition: "3em 0%" }, {}]].entries()) {
+    const w = world(opts), el = icon(w, cs);
+    await repair(w, el);
+    assert.deepEqual(el.set, {}, `випадок ${n}`);
+  }
+  const w = world(), el = icon(w, {});
+  w.doc.defaultView.Image = class { decode() { return Promise.reject(new Error("404")); } };
+  await repair(w, el);
+  assert.deepEqual(el.set, {});
 });

@@ -285,11 +285,73 @@ async function repairFit(img, doc, scale, until) {
   try { await img.decode(); } catch (e) { /* html2canvas вантажить адресу сам */ }
 }
 
+/** Маска-значок, яку вміємо перемалювати: одна картинка своєї адреси чи `data:`, на порожньому елементі, без повтору. → її адреса, інакше `null`.
+ *  Те саме правило повторює `blockers` картки (`app/turn-picture.js`): чого тут не полагодити, там не пара. */
+export function maskIcon(el, cs, base, origin) {
+  const image = cs.maskImage || cs.webkitMaskImage || '';
+  const m = /^url\("((?:[^"\\]|\\.)*)"\)$/.exec(image);
+  if (!m || /^(IMG|INPUT|TEXTAREA|SELECT|CANVAS|VIDEO|IFRAME|SVG)$/i.test(el.tagName || '')) return null;
+  if (el.children?.length || String(el.textContent || '').trim()) return null;
+  const all = (v, want) => !v || v === want;
+  const repeat = cs.maskRepeat || cs.webkitMaskRepeat, size = cs.maskSize || cs.webkitMaskSize;
+  if (repeat !== 'no-repeat' && size !== '100% 100%') return null;
+  if (cs.maskMode === 'luminance' || !all(cs.maskClip, 'border-box') || !all(cs.backgroundImage, 'none') || !all(cs.boxShadow, 'none')) return null;
+  const edge = (p) => ['Top', 'Right', 'Bottom', 'Left'].some((s) => num(cs[p.replace('*', s)]));
+  if (edge('border*Width') || (!all(cs.maskOrigin, 'border-box') && edge('padding*'))) return null;
+  try {
+    const url = new URL(m[1], base);
+    return !m[1].startsWith('#') && (url.protocol === 'data:' || url.origin === origin) ? url.href : null;
+  } catch (e) { return null; }
+}
+
+/** Розмір картинки маски в боксі `W`×`H`, за `mask-size`; `null` — не знаємо. */
+function maskSize(value, W, H, nw, nh) {
+  if (value === 'contain' || value === 'cover') {
+    const k = Math[value === 'cover' ? 'max' : 'min'](W / nw, H / nh);
+    return [nw * k, nh * k];
+  }
+  const [a = 'auto', b = 'auto'] = words(value);
+  const one = (v, of) => (v === 'auto' ? undefined : /%$/.test(v) ? (num(v) * of) / 100 : /px$/.test(v) || v === '0' ? num(v) : null);
+  const w = one(a, W), h = one(b, H);
+  if (w === null || h === null) return null;
+  if (w === undefined && h === undefined) return [nw, nh];
+  return [w === undefined ? (h * nw) / nh : w, h === undefined ? (w * nh) / nw : h];
+}
+
+/** Значок, пофарбований маскою: html2canvas маски не знає й малює суцільний квадрат. У клоні він стає картинкою тла того самого кольору й форми. */
+async function repairMask(el, doc, scale, until) {
+  const view = doc.defaultView, cs = view.getComputedStyle(el);
+  const url = maskIcon(el, cs, doc.baseURI, view.location.origin);
+  if (!url) return;
+  const image = new view.Image();
+  if (!url.startsWith('data:')) image.crossOrigin = 'anonymous';          // маску браузер і сам бере в режимі CORS: той самий запис кешу
+  image.src = url;
+  if (!(await ready(image, until))) return;
+  const W = el.offsetWidth, H = el.offsetHeight, colour = cs.backgroundColor;
+  if (!(W > 0 && H > 0)) return;
+  const size = maskSize(cs.maskSize || cs.webkitMaskSize, W, H, image.naturalWidth, image.naturalHeight);
+  const at = size && placed(cs.maskPosition || cs.webkitMaskPosition, W, H, size[0], size[1]);
+  if (!at) return;
+  const { canvas, g } = sheet(doc, W, H, scale);
+  try {
+    g.drawImage(image, at[0], at[1], size[0], size[1]);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = colour;
+    g.fillRect(0, 0, W, H);
+  } catch (e) { return; }
+  const drawn = await printed(view, canvas);
+  if (!drawn) return;
+  const set = (name, value) => el.style.setProperty(name, value, 'important');
+  set('background-color', 'transparent'); set('background-image', `url("${drawn}")`); set('background-size', '100% 100%');
+  set('background-repeat', 'no-repeat'); set('background-position', '0 0'); set('background-origin', 'border-box');
+  set('mask-image', 'none'); set('-webkit-mask-image', 'none');
+}
+
 /** Один ремонт клона перед тим, як html2canvas його читає: `onclone` чекає саме цю функцію. `root` — клон цілі. */
 export async function repairClone(doc, root, { scale = 1, wait = REPAIR_MS } = {}) {
   if (!doc.defaultView || !root) return;
   const until = Date.now() + wait;
   const nodes = [root, ...root.getElementsByTagName('*')];
-  await Promise.all(nodes.map((el) => (el.tagName === 'IMG' ? repairFit(el, doc, scale, until) : null))
+  await Promise.all(nodes.map((el) => (el.tagName === 'IMG' ? repairFit : repairMask)(el, doc, scale, until))
     .map((job) => Promise.resolve(job).catch(() => { /* не вдалося — картинка лишається, як її малює бібліотека */ })));
 }

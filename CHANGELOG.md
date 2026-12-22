@@ -91,6 +91,7 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   takes the picture now ships with Deai, so it works without the CDN.
 - **Showing a pin no longer hides what it points at.** An element with an entrance animation vanished while its pin flashed and then played its entrance again; the flash now runs on top of the page's own animations.
 - **A picture cropped with `object-fit` is no longer stretched in the shot.** `cover`, `contain`, `none`, `scale-down` and `object-position` look as on the screen, rounded corners included. A picture from another site stays as before.
+- **An icon coloured through a CSS mask is no longer a filled square in the shot** (one picture of the page's own origin or a `data:` address, drawn once).
 
 ## [0.43.1] — 07.12.2026
 
