@@ -46,8 +46,9 @@ import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { createClient as createAgentClient } from './agent-client.js';
 import { createAgentMode, isStale } from './agent-mode.js';
 import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
-import { LOGIN_CMD, composerLabels, errorLineHTML, errorText, ownCardHTML } from './agent-views.js';
+import { LOGIN_CMD, composerLabels, errorLineHTML, errorText, ownCardHTML, slashMenuHTML } from './agent-views.js';
 import { attachPrompt } from './ds-prompt.js';
+import { slashMatches, slashStep, slashInsert, slashDescribed } from './slash-menu.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
 import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
@@ -4201,7 +4202,62 @@ attachReplyField(composerEl, {
   onSend: () => { agm?.act('send'); },
 });
 /* Enter у ПОРОЖНЬОМУ полі з пачкою пінів: `attachReplyField` без тексту не відправляє, а пачка без тексту відправляється — тож це робить перехоплювач (фаза занурення). */
+/* ═══ Меню «/» у полі композера (B3a): команди з події `commands`; вибір кладе `/назва ` у поле й нічого не відправляє ═══ */
+const slashEl = document.createElement('div');
+slashEl.className = 'agc-slash-slot';
+let slashItems = [], slashAt = 0, slashHtml = '';
+const slashField = () => composerEl.querySelector('.ds-reply__ta');
+const slashOpen = () => slashItems.length > 0;
+function slashClose() {
+  slashItems = []; slashAt = 0; slashHtml = '';
+  slashEl.replaceChildren(); slashEl.remove();
+  const ta = slashField();
+  if (ta) for (const a of ['aria-controls', 'aria-activedescendant', 'aria-autocomplete']) ta.removeAttribute(a);
+}
+/** Звіряє меню з полем: рахує збіги, малює список ПЕРЕД полем (у потоці, не поверх: секція над острівцем обрізала б накладене) й веде ARIA комбобокса на самому полі. */
+function slashSync() {
+  const ta = slashField();
+  const items = ta && agm && agm.state?.chat && document.activeElement === ta ? slashMatches({ text: ta.value, caret: ta.selectionStart, commands: slashDescribed(agm.state.chat.commands, t) }) : [];
+  if (!items.length) { if (slashOpen() || slashEl.isConnected) slashClose(); return; }
+  if (!slashItems.length || items.map((i) => i.name).join() !== slashItems.map((i) => i.name).join()) slashAt = 0;
+  slashItems = items;
+  const html = slashMenuHTML({ items, active: slashAt, id: 'agc-slash', label: t('agmSlashLabel') });
+  if (html !== slashHtml) { slashHtml = html; slashEl.innerHTML = html; }
+  const reply = ta.closest('.ds-reply');
+  if (reply && slashEl.nextSibling !== reply) reply.before(slashEl);
+  ta.setAttribute('aria-controls', 'agc-slash'); ta.setAttribute('aria-autocomplete', 'list');   // ролі на `<textarea>` не ставимо: для багаторядкового поля вона читачам екрана не підходить
+  ta.setAttribute('aria-activedescendant', `agc-slash-${slashAt}`);
+  slashEl.querySelector(`#agc-slash-${slashAt}`)?.scrollIntoView?.({ block: 'nearest' });
+}
+/** Вибір: у поле лягає `/назва `, поле отримує `input` (чернетка йде в контролер тим самим шляхом, що від руки), меню закривається. НІЧОГО не відправляється. */
+function slashPick(name) {
+  const ta = slashField();
+  if (!ta) return;
+  ta.value = slashInsert(name);
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  slashClose();
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  ta.focus({ preventScroll: true });
+}
+composerEl.addEventListener('input', (e) => { if (e.target.matches?.('.ds-reply__ta')) slashSync(); });
+composerEl.addEventListener('focusin', (e) => { if (e.target.matches?.('.ds-reply__ta')) slashSync(); });
+composerEl.addEventListener('focusout', () => { setTimeout(() => { if (!composerEl.contains(document.activeElement)) slashSync(); }, 0); });
+slashEl.addEventListener('mousedown', (e) => {                // `mousedown`, не `click`: поле не втрачає фокус, і меню не закривається до вибору
+  const o = e.target.closest?.('[data-slash]');
+  if (!o) return;
+  e.preventDefault();
+  slashPick(o.dataset.slash);
+});
+/* Клавіші меню — ПЕРШИМИ (фаза занурення на композері, до Esc нижче й до власних клавіш поля): Esc закриває СПЕРШУ меню і далі не йде (композер над острівцем лишається); ↑ ↓ ходять; Enter й Tab вибирають. */
 composerEl.addEventListener('keydown', (e) => {
+  if (!slashOpen() || e.isComposing || !e.target.matches?.('.ds-reply__ta')) return;
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };   // не просто stopPropagation: другий слухач на тому самому вузлі (Esc секції, B2a) теж у фазі занурення й інакше спрацював би
+  if (e.key === 'Escape') { stop(); slashClose(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { stop(); slashAt = slashStep(slashAt, e.key === 'ArrowDown' ? 1 : -1, slashItems.length); slashHtml = ''; slashSync(); }
+  else if ((e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) || (e.key === 'Tab' && !e.shiftKey)) { stop(); slashPick(slashItems[slashAt].name); }
+}, true);
+composerEl.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented) return;   // B3a: меню «/» уже обробило цю клавішу (воно гасить подію `preventDefault`): секція над острівцем тим Esc не закривається Увага: це стосується ВСІХ раніших слухачів у фазі занурення, що гасять Esc: вони разом із меню зупиняють і зняття прицілу, і закриття секції (таких зараз нема)
   if (e.key === 'Escape' && !e.isComposing && !composerEl.querySelector('.ds-menu:popover-open')) {   // Esc: спершу приціл, потім композер над острівцем; відкрите меню закривається своїм Esc
     if (cmtAim || aimReqShown()) { e.preventDefault(); e.stopPropagation(); aimOff(); return; }
     if (islandCmpOpen) { e.preventDefault(); e.stopPropagation(); closeIslandComposer({ focus: true }); return; }

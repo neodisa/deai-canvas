@@ -32,10 +32,12 @@ export function createAgentMode({
   sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
-    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
+    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
     tab: "chat", counts: {}, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
   let disposed = false;
+  /** B3a: порожній перелік команд чату береться з відповіді `chats`. Подія `commands` від справжнього `init` (без позначки `opening`) його замінює, і відтоді цей чат більше не засівається, навіть коли перетин порожній (`realCmds`, за id чату). */
+  const seedOpening = () => { if (!st.chat.commands.length && st.openCmds.length && !st.realCmds.has(st.chatId)) applyEvent(st.chat, { type: "commands", commands: st.openCmds }); };
   let flying = "";   // текст ЦІЄЇ відправки в дорозі (контролер шле одну за раз; відправки знятого контролера тієї ж задачі — не його)
   let dead = false;   // токен застарів: новий дає лише перезавантаження сторінки, тож контролер більше нічого не просить і рядок «оновіть сторінку» не зникає
   /* Знімок коментарів ОБОЛОНКИ на мить створення контролера міг бути ще від попередньої задачі (він скидається лише коли рамка перезавантажилась): перелік відкритих
@@ -82,7 +84,7 @@ export function createAgentMode({
   })()));
   /** Чат зник (`no-chat`, `not-found` на маршруті чату): панель не лишається з мертвим `chatId` і відкритим потоком. */
   async function lostChat() {
-    closeStream(); st.chatId = null; st.chat = newChat();
+    closeStream(); st.chatId = null; st.chat = newChat(); seedOpening();
     try { await reloadChats(); } catch { /* список перечитається згодом */ }
     st.error = null;
   }
@@ -98,6 +100,8 @@ export function createAgentMode({
     const c = await client.taskGet(task, "chats");
     if (disposed) return;
     st.chats = arr(c.chats);
+    st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема
+    seedOpening();
     seed();
   }
 
@@ -114,7 +118,7 @@ export function createAgentMode({
     st.opening = true;
     try {
       closeStream();
-      st.chat = newChat();
+      st.chat = newChat(); seedOpening();
       if (fresh) { try { await reloadChats(); } catch { /* лишаємо те, що є */ } }
       if (disposed || st.way !== "inside" || !ready()) return;   // поки читали чати, дизайнер перемкнув на «Зовні» (чи середовище впало): потоку не відкриваємо
       seed();
@@ -169,6 +173,8 @@ export function createAgentMode({
     st.chats = arr(c.chats);
     st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
     st.batch.last = lastOf(b);
+    st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема
+    seedOpening();
     st.loaded = true;
     st.loadFailed = false;
     if (st.way === "inside") baseline();                      // що вже лежить відкритим, сервер взяв у пачку сам (перший перегляд у «Тут»)
@@ -207,7 +213,9 @@ export function createAgentMode({
         if (!ev.replay) warn("agent: protocol error (non-fatal)");
         return;
       }
+      if (ev.type === "commands" && ev.opening !== true) st.realCmds.add(st.chatId);   // перелік від `init`, не відкривальний хабу
       applyEvent(st.chat, ev);
+      if (ev.type === "reset") seedOpening();                       // `reset` скидає чат: перелік команд лишається
       if (ev.type === "state" && ev.local === true) closeStream();     // потік здався після всіх спроб: `st.stop` більше не «живий», відправка відкриє його наново
       if (ev.type === "closed" && ev.reason === "task-moved") {         // задачу перенесли: чат тихо відкривається наново (без тексту), один раз на перенесення
         const row = rowOf();
@@ -416,7 +424,7 @@ export function createAgentMode({
       }
       case "chat-delete":
         await client.taskPost(task, "chat", { action: "delete", chat: st.chatId });
-        closeStream(); st.chatId = null; st.chat = newChat();
+        closeStream(); st.chatId = null; st.chat = newChat(); seedOpening();
         break;
       case "rt-recheck": {
         try { st.runtime = await client.machineGet("runtime?fresh=1"); } catch (e) { if (st.loaded) throw e; }

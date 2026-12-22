@@ -282,6 +282,59 @@ class Send(Base):
         hub.cancel('s', 't')
 
 
+class OpeningCommands(Base):
+    """B3a: меню «/» не порожнє до першого ходу. Перелік дозволених команд віддає ХАБ на відкритті чату, ПІСЛЯ `_replay` (кільце з подією не відтворюється),
+    а не нормалізатор на першому `config`: новий чат `config` до першого відправлення не шле."""
+
+    def types(self, hub, cid):
+        return [e['type'] for e in hub.ring('s', 't', cid).since(0)]
+
+    def test_a_new_chat_opened_without_any_config_has_exactly_one_commands_event(self):
+        hub = self.make('turn_text')
+        cid = hub.new_chat('s', 't')['id']
+        hub.open_chat('s', 't', cid)
+        evs = [e for e in hub.ring('s', 't', cid).since(0) if e['type'] == 'commands']
+        self.assertEqual(len(evs), 1)
+        self.assertEqual([c['name'] for c in evs[0]['commands']], list(agent_events.COMMANDS_ALLOWED))
+        self.assertEqual(self.types(hub, cid).count('config'), 0, 'чат не стартував: config нема, перелік усе одно є')
+
+    def test_a_second_attach_adds_nothing(self):
+        hub = self.make('turn_text')
+        cid = hub.new_chat('s', 't')['id']
+        hub.open_chat('s', 't', cid)
+        hub.open_chat('s', 't', cid)
+        self.assertEqual(self.types(hub, cid).count('commands'), 1)
+
+    def test_a_resumed_chat_keeps_its_history_first_and_gets_the_list_once_after_it(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        cid = hub.current_chat('s', 't')
+        hub.shutdown()
+        index = agent_store.ChatIndex(self.home)
+        index.update(cid, sessionId=None)                          # процес не піднімається: лишається саме відкриття й відтворення
+        hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=index, defaults=hub.defaults, tick_s=3600,
+                             canvas_port=lambda: self.bridge.port)
+        self.addCleanup(hub2.shutdown)
+        hub2.open_chat('s', 't', cid)
+        types = self.types(hub2, cid)
+        self.assertEqual(types[0], 'history', 'відкривальний перелік не стоїть перед відтворенням: тоді кільце вважалося б непорожнім і історія пропала б')
+        self.assertIn('user', types)
+        self.assertEqual(types.count('commands'), 1)
+        self.assertGreater(types.index('commands'), types.index('user'))
+        hub2.open_chat('s', 't', cid)
+        self.assertEqual(self.types(hub2, cid).count('commands'), 1)
+
+    def test_the_send_path_opens_the_chat_with_the_list_before_the_first_config(self):
+        hub = self.make('turn_text')
+        t1 = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t1['id']))
+        types = self.types(hub, hub.current_chat('s', 't'))
+        self.assertIn('commands', types)
+        if 'config' in types:
+            self.assertLess(types.index('commands'), types.index('config'))
+
+
 class Persistence(Base):
     def test_the_session_id_and_preview_are_stored_and_a_second_hub_reopens_the_chat_with_resume_and_the_journal(self):
         hub = self.make('turn_text')
@@ -352,7 +405,7 @@ class Persistence(Base):
         cid = self.seed(hub, [self.USER, self.START, dict(tool, id='x1', status='in_progress', tail='', kind='execute', title='sleep 99', locations=[]),
                               dict(tool, id='x2', status='in_progress', tail=''), dict(tool, id='x2', status='completed', tail='ok')])
         hub.open_chat('s', 't', cid)
-        evs = hub.ring('s', 't', cid).since(0)
+        evs = [x for x in hub.ring('s', 't', cid).since(0) if x['type'] != 'commands']        # B3a: відкривальний перелік команд іде після відтворення, поза історією
         self.assertEqual([(x['type'], x.get('id'), x.get('status') or x.get('state')) for x in evs[-2:]], [('tool', 'x1', 'stopped'), ('turn', 't-1', 'failed')])
         self.assertEqual(evs[-2]['title'], 'sleep 99', 'закритий виклик лишається тією ж карткою')
         end = evs[-1]
@@ -367,23 +420,23 @@ class Persistence(Base):
         self.assertEqual(len(hub.journal.replay(cid)), len(saved), 'друге відтворення нічого не додає')
         self.assertEqual([x['phase'] for x in hub2.ring('s', 't', cid).since(0) if x['type'] == 'turn'], ['start', 'end'])
 
-    def test_a_journal_whose_last_turn_ended_or_that_has_no_turn_gets_nothing_added(self):
+    def test_a_journal_whose_last_turn_ended_or_that_has_no_turn_is_replayed_as_it_is(self):
         hub = self.make()
         done = self.seed(hub, [self.USER, self.START, {'type': 'turn', 'phase': 'end', 'id': 't-1', 'state': 'done'}])
         hub.open_chat('s', 't', done)
-        self.assertEqual([x['type'] for x in hub.ring('s', 't', done).since(0)], ['history', 'user', 'turn', 'turn'])
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', done).since(0)], ['history', 'user', 'turn', 'turn', 'commands'])
         hub.journal.delete(done)
         hub.index.delete(done)
         bare = self.seed(hub, [self.USER])
         hub.open_chat('s', 't', bare)
-        self.assertEqual([x['type'] for x in hub.ring('s', 't', bare).since(0)], ['history', 'user'])
+        self.assertEqual([x['type'] for x in hub.ring('s', 't', bare).since(0)], ['history', 'user', 'commands'])
         self.assertEqual(len(hub.journal.replay(bare)), 1)
 
     def test_a_chat_without_a_session_gets_no_history_marker_after_a_restart(self):
         hub = self.make()
         cid = hub.new_chat('s', 't')['id']
         hub.open_chat('s', 't', cid)
-        self.assertEqual(hub.ring('s', 't', cid).since(0), [])
+        self.assertEqual([e['type'] for e in hub.ring('s', 't', cid).since(0)], ['commands'], 'історії нема; лишається тільки відкривальний перелік команд (B3a)')
 
     def test_a_new_chat_without_a_session_gets_no_history_marker(self):
         hub = self.make()

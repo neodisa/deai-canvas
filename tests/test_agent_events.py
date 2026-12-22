@@ -199,7 +199,28 @@ class Session(unittest.TestCase):
     def test_init_gives_only_allowlisted_commands(self):
         n, out = norm()
         n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': ['ab-testing', 'compact', 'context'], 'tools': []})
-        self.assertEqual(out, [{'type': 'commands', 'commands': [{'name': 'compact', 'description': ''}, {'name': 'context', 'description': ''}]}])
+        self.assertEqual(out, [{'type': 'commands', 'commands': [{'name': 'compact', 'description': '', 'hint': 'shrink'}, {'name': 'context', 'description': '', 'hint': 'usage'}]}])
+
+    def test_the_opening_list_is_told_once_from_the_allowed_source_and_config_does_not_tell_it(self):
+        """B3a: `tell_commands` (його кличе хаб на відкритті чату) дає перелік з `COMMANDS_ALLOWED` з ключами підказок; вдруге нічого; `config` його НЕ дає (новий чат `config` до першого ходу не шле)."""
+        n, out = norm()
+        n.feed('config', {'sessionId': 's', 'mode': 'plan', 'model': 'm', 'effort': None, 'held': {}, 'pending': {}})
+        self.assertEqual([e['type'] for e in out], ['config'])
+        self.assertTrue(n.tell_commands())
+        self.assertFalse(n.tell_commands())
+        cmds = [e for e in out if e['type'] == 'commands']
+        self.assertEqual(cmds, [{'type': 'commands', 'commands': [{'name': c, 'description': '', 'hint': ev.COMMAND_HINTS[c]} for c in ev.COMMANDS_ALLOWED], 'opening': True}])
+
+    def test_every_allowed_command_has_a_hint_key_and_nothing_else_does(self):
+        self.assertEqual(set(ev.COMMAND_HINTS), set(ev.COMMANDS_ALLOWED), 'підказка — рівно до кожної дозволеної команди')
+        self.assertEqual(len(set(ev.COMMAND_HINTS.values())), len(ev.COMMAND_HINTS), 'ключі підказок різні')
+
+    def test_the_init_replaces_the_opening_list_and_is_not_followed_by_a_second_opening(self):
+        n, out = norm()
+        n.feed('line', {'type': 'system', 'subtype': 'init', 'slash_commands': ['compact', 'x'], 'tools': []})
+        n.tell_commands()
+        self.assertEqual([e['type'] for e in out].count('commands'), 1, 'після init відкривальний перелік не повторюється')
+        self.assertEqual(out[0]['commands'], [{'name': 'compact', 'description': '', 'hint': 'shrink'}])
 
     def test_usage_comes_from_the_last_message_the_window_and_the_cost(self):
         n, out = norm()

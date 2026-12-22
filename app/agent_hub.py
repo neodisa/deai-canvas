@@ -235,6 +235,7 @@ class Hub:
             self._current[(space, task)] = chat_id
         chat = self._chat_of(e)
         self._replay(e)
+        e.norm.tell_commands()                        # B3a: перелік команд для меню «/» — після `_replay` (кільце з подією не відтворюється)
         if chat.state in ('closed', 'error') and chat.spec.session_id and not self._stop.is_set():
             self._spawn(self._reopen, (e,), 'agent-open')
         return e.row
@@ -328,6 +329,7 @@ class Hub:
             self._make_room(e)
             try:
                 self._replay(e)
+                e.norm.tell_commands()                       # B3a: після `_replay`, див. `open_chat`
                 if self._halted(e):                          # вимкнення чи видалення, поки чекали місце: процес уже не стартує
                     raise HubError('cancelled')
                 self._joined(chat.open(), OPEN_WAIT_S)       # слот зарезервовано, доки процес не запущено (чи не провалився)

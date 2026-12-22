@@ -138,7 +138,7 @@ test("Esc: спершу приціл, потім композер над ост�
   const g = src.indexOf("if (cmtFree && (cmtAim || aimReqShown()) && ev.key === 'Escape')");
   const c = src.indexOf("if (cmtFree && islandCmpOpen && ev.key === 'Escape' && !composerEl.querySelector('.ds-menu:popover-open'))");
   assert.ok(g > 0 && c > g, "приціл раніше композера");
-  assert.match(src, /composerEl\.addEventListener\('keydown', \(e\) => \{\n  if \(e\.key === 'Escape' && !e\.isComposing && !composerEl\.querySelector\('\.ds-menu:popover-open'\)\)/);
+  assert.match(src, /composerEl\.addEventListener\('keydown', \(e\) => \{\n  if \(e\.defaultPrevented\) return;[^\n]*\n  if \(e\.key === 'Escape' && !e\.isComposing && !composerEl\.querySelector\('\.ds-menu:popover-open'\)\)/);
   const k = src.slice(src.indexOf("composerEl.addEventListener('keydown'"));
   assert.ok(k.indexOf("if (cmtAim || aimReqShown())") >= 0 && k.indexOf("if (cmtAim || aimReqShown())") < k.indexOf("if (islandCmpOpen)"), "в полі теж: приціл раніше (і він є)");
 });

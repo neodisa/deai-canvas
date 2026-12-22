@@ -9,7 +9,7 @@ import { createAgentMode, isStale, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from
 setLang("en");
 
 // Підробний клієнт у формі справжніх відповідей A2: `chat {action:new}` → `{chat:<рядок індексу>}`, `runtime` → знімок A1.
-function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", current = "c1", chats = [], batch = { pending: ["p1"], turns: [] }, failOn = null, failCode = "busy", failTimes = Infinity, replies = {}, runtimeFails = false, chatsFail = 0 } = {}) {
+function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", current = "c1", chats = [], batch = { pending: ["p1"], turns: [] }, commands = null, failOn = null, failCode = "busy", failTimes = Infinity, replies = {}, runtimeFails = false, chatsFail = 0 } = {}) {
   const calls = [];
   const rt = [...runtime];
   let streamCb = null, stopped = 0, chatsLeft = chatsFail;
@@ -20,7 +20,7 @@ function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", cur
     taskGet: async (t, p) => {
       calls.push(["get", p]);
       if (p === "chats" && chatsLeft > 0) { chatsLeft -= 1; throw new Error("down"); }
-      return p === "chats" ? { chats, current, way } : { ...batch };
+      return p === "chats" ? { chats, current, way, ...(commands ? { commands } : {}) } : { ...batch };
     },
     taskPost: async (t, p, b) => {
       calls.push(["post", p, b]);
@@ -1603,4 +1603,45 @@ test("чернетки: `dispose` дописує відкладене в схо�
   const d = mk(fake(), { key: "S|b", drafts });
   d.prefill("back");
   assert.equal(drafts.get("S|b"), "back");
+});
+
+/* B3a (R3-1): свіжа задача не має чату, потоку й кільця, тож перелік для меню «/» іде у відповіді `chats`; власна подія `commands` (справжній `init`) його заміняє. */
+const OPEN_CMDS = [{ name: "compact", description: "", hint: "shrink" }, { name: "context", description: "", hint: "usage" }];
+test("перелік команд для меню «/» береться з відповіді `chats`, поки чату й потоку нема; `init` його заміняє; новий чат його не губить", async () => {
+  const f = fake({ way: "inside", current: null, commands: OPEN_CMDS });
+  const c = mk(f);
+  await c.init();
+  assert.ok(!f.calls.some((x) => x[0] === "stream"), "потоку нема: чату нема");
+  assert.deepEqual(c.state.chat.commands, OPEN_CMDS.map((x) => ({ ...x })), "перелік уже в чаті контролера");
+  const g = fake({ way: "inside", current: "c1", commands: OPEN_CMDS });
+  const d = mk(g);
+  await d.init();
+  assert.deepEqual(d.state.chat.commands.map((x) => x.name), ["compact", "context"], "відкриття потоку створює чат наново, перелік із `chats` лишається");
+  g.emit({ type: "commands", commands: [{ name: "context", description: "", hint: "usage" }] });
+  assert.deepEqual(d.state.chat.commands.map((x) => x.name), ["context"], "справжній `init` заміняє відкривальний перелік");
+  g.emit({ type: "history", phase: "reload" });                  // чати перечитано (`reloadChats`): власний перелік чату відкривальним не перекривається
+  await tick(); await tick();
+  assert.deepEqual(d.state.chat.commands.map((x) => x.name), ["context"], "перечитання чатів не стирає перелік, який прислав чат");
+  g.emit({ type: "reset", head: 1, last: 1 });
+  assert.deepEqual(d.state.chat.commands, [], "після `reset` засів не повертається: справжній `init` цього чату вже був (перелік прийде з кільця)");
+  const h = fake({ way: "inside", current: null });
+  const e = mk(h);
+  await e.init();
+  assert.deepEqual(e.state.chat.commands, [], "без переліку в відповіді — порожньо, нічого не вигадуємо");
+});
+
+test("R4-2: після справжнього `init` перелік чату не засівається знову, навіть порожній перетин; відкривальна подія хабу (`opening`) остаточною не вважається", async () => {
+  const f = fake({ way: "inside", current: "c1", commands: OPEN_CMDS });
+  const c = mk(f);
+  await c.init();
+  f.emit({ type: "commands", commands: OPEN_CMDS, opening: true });
+  f.emit({ type: "reset", head: 1, last: 1 });
+  assert.deepEqual(c.state.chat.commands.map((x) => x.name), ["compact", "context"], "відкривальна подія хабу не робить перелік остаточним: `reset` його повертає");
+  f.emit({ type: "commands", commands: [] });                      // справжній `init`: у CLI немає жодної з трьох
+  assert.deepEqual(c.state.chat.commands, []);
+  f.emit({ type: "history", phase: "reload" });                    // `reloadChats`
+  await tick(); await tick();
+  assert.deepEqual(c.state.chat.commands, [], "перечитання чатів не засіває порожній перелік");
+  f.emit({ type: "reset", head: 2, last: 2 });
+  assert.deepEqual(c.state.chat.commands, [], "`reset` теж");
 });

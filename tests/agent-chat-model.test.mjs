@@ -107,8 +107,8 @@ test("`usage` несе {used, size, cost, rate}; кінець ходу — usage
 });
 
 test("`commands` зберігаються (для A4), `closed` пам'ятає причину; `task-moved` — тиха причина без рядка в чаті", () => {
-  const c = run([{ type: "commands", commands: [{ name: "compact", description: "d" }, { nope: 1 }] }, { type: "closed", reason: "task-moved" }]);
-  assert.deepEqual(c.commands, [{ name: "compact", description: "d" }]);
+  const c = run([{ type: "commands", commands: [{ name: "compact", description: "d" }, { name: "x", hint: "usage" }, { name: "y", hint: 5 }, { nope: 1 }] }, { type: "closed", reason: "task-moved" }]);
+  assert.deepEqual(c.commands, [{ name: "compact", description: "d", hint: "" }, { name: "x", description: "", hint: "usage" }, { name: "y", description: "", hint: "" }], "B3a: `hint` — ключ підказки з сервера; не рядок — порожній");
   assert.deepEqual([c.state, c.closedReason, c.rows.length], ["closed", "task-moved", 0]);
   applyEvent(c, { type: "state", state: "idle" });
   assert.equal(c.closedReason, null, "перший живий стан знімає причину");

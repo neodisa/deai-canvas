@@ -179,6 +179,15 @@ export function placeButtonsHTML({ place = "panel", canIsland = false } = {}) {
   return canIsland ? b(tr("agmToIsland"), "dockisland", 'data-agm-act="place" data-place="island"') : "";
 }
 
+/** Розмітка списку (`role=listbox`); `id` — основа для `aria-controls` / `aria-activedescendant`; `active` — індекс. Опис — лише коли подія його принесла. Назви екрануються. */
+export function slashMenuHTML({ items = [], active = 0, id = "agc-slash", label = "" } = {}) {
+  if (!items.length) return "";
+  return `<div class="agc-slash" id="${esc(id)}" role="listbox" aria-label="${esc(label)}">`
+    + items.map((it, i) => `<div class="agc-slash__o" id="${esc(id)}-${i}" role="option" aria-selected="${i === active ? "true" : "false"}" data-slash="${esc(it.name)}">`
+      + `<span class="agc-slash__n">/${esc(it.name)}</span>${it.description ? `<span class="agc-slash__d">${esc(it.description)}</span>` : ""}</div>`).join("")
+    + "</div>";
+}
+
 /**
  * Картка «агент у вашому вікні» («Зовні», O5): стоїть ЗАМІСТЬ композера — над острівцем чи внизу панелі; поля й відправки нема. Зверху стан (крапка + слова) і кнопки місця
  * (ті самі, що в композера); підключено — рядок «перейдіть у вікно агента й скажіть» і готова фраза з «Скопіювати»; не підключено — рядки агентів із «Підключити» (ті самі

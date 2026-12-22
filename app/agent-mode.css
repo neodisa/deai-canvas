@@ -114,4 +114,12 @@ body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist) .island>.isl-card
 .agc-own__item .ds-bubble{flex:none}
 .agc-own__t{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ds-fg-1)}
 .agc-own__item .ds-badge{flex:none}
+/* меню «/» у полі композера: у потоці перед полем (не поверх: секція над острівцем обрізала б накладене), довгий перелік прокручується */
+.agc-slash-slot:empty{display:none}
+.agc-slash{display:flex;flex-direction:column;gap:var(--ds-g-1);max-height:calc(var(--ds-h-2) * 5);overflow:auto;padding:var(--ds-g-1);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken)}
+.agc-slash__o{display:flex;align-items:baseline;gap:var(--ds-g-3);min-height:var(--ds-h-1);padding:var(--ds-g-1) var(--ds-g-3);border-radius:var(--ds-r-1);cursor:pointer;color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+.agc-slash__o:hover{background:var(--ds-selected)}
+.agc-slash__o[aria-selected="true"]{background:var(--ds-selected)}
+.agc-slash__n{flex:none;font-family:var(--ds-mono)}
+.agc-slash__d{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-fg-3)}
 

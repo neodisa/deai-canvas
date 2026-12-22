@@ -24,6 +24,17 @@ TOOLS_MAX = 500
 PLAN_MAX = 30
 INIT_TOOLS_MAX = 200
 COMMANDS_ALLOWED = ('compact', 'autocompact', 'context')
+#: Ключ підказки до кожної дозволеної команди (B3a): веб перекладає ключ у короткий опис uk/en. Назви команд у веб-коді не пишемо (охоронець `agent-stage-a-scope`), тож зв'язок «назва → опис» живе тут, поруч із переліком.
+COMMAND_HINTS = {'compact': 'shrink', 'autocompact': 'auto', 'context': 'usage'}
+
+
+def _commands(names):
+    return [{'name': n, 'description': '', 'hint': COMMAND_HINTS[n]} for n in names if n in COMMANDS_ALLOWED]
+
+
+def opening_commands():
+    """B3a: перелік команд, який меню «/» має ще до першого ходу: уся дозволена трійка з ключами підказок (одне джерело — `COMMANDS_ALLOWED`). Його віддає і маршрут `chats` (новий чат процесу, потоку й кільця не має, тож подія хабу його не донесе), і `tell_commands`."""
+    return _commands(COMMANDS_ALLOWED)
 #: Виклики, що не мають займати чат: ховаємо під «Деталі» (`fold`).
 FOLD_TOOLS = ('ToolSearch',)
 #: Теку з пінових скриншотів (запасний шлях промпту) агент читає `Read`-ом: це не робота дизайнера, а подробиця.
@@ -158,6 +169,7 @@ class Normaliser:
         self.subagent = 0                   # рядків підагентів (`parent_tool_use_id`): у чат не йдуть
         self._drift_told = False
         self._tools_seen = []               # імена інструментів із `system/init`
+        self._cmds_told = False             # перелік команд уже віддано (з відкриття чату чи з `system/init`)
         self._config = None                 # останній `config` чату: рядок init доповнює його переліком інструментів
         self._timer_factory = timer or (lambda fn: _after(0.1, fn))
         self._timer = None
@@ -205,6 +217,15 @@ class Normaliser:
         elif kind == 'turn_end':
             self._turn_end(p)
 
+    def tell_commands(self):
+        """B3a: меню «/» не порожнє до першого ходу. Хаб викликає це на відкритті чату (ПІСЛЯ відтворення журналу: кільце з подією не відтворюється, тож раніша подія втратила б історію): дозволений перелік з одного джерела, `COMMANDS_ALLOWED`. Раз на чат; справжній `init` потім замінює перелік перетином і теж ставить позначку."""
+        with self._lock:
+            if self._cmds_told:
+                return False
+            self._cmds_told = True
+            self._emit({'type': 'commands', 'commands': opening_commands(), 'opening': True})     # `opening`: це не перелік від `init` — клієнт не вважає його остаточним
+            return True
+
     def _emit_config(self):
         self._emit(dict(self._config, held=dict(self._config['held']), pending=dict(self._config['pending']), tools=list(self._tools_seen)))
 
@@ -249,7 +270,8 @@ class Normaliser:
         if t == 'system' and o.get('subtype') == 'init':
             if not (isinstance(o.get('slash_commands'), list) and isinstance(o.get('tools'), list)):
                 return self._drifted()
-            cmds = [{'name': n, 'description': ''} for n in o.get('slash_commands') or [] if n in COMMANDS_ALLOWED]
+            cmds = _commands(o.get('slash_commands') or [])
+            self._cmds_told = True
             self._emit({'type': 'commands', 'commands': cmds})
             self._tools_seen = [n for n in o.get('tools') or [] if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n)][:INIT_TOOLS_MAX]
             if self._config is not None:

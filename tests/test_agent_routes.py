@@ -142,6 +142,17 @@ class Routes(Base):
         self.assertEqual(ar.post_way(hub, {'space': 's', 'way': 'outside'}), (200, {'way': 'outside'}))
         self.assertEqual(ar.get(hub, hub.runtime, 's', 't', 'chats')[1]['way'], 'outside')
 
+    def test_the_chats_answer_carries_the_opening_commands_of_a_task_that_has_no_chat(self):
+        """B3a: свіжа задача чату, потоку й кільця не має, тож меню «/» бере перелік із відповіді `chats`: дозволена трійка з ключами підказок, з одного джерела."""
+        import agent_events
+        hub = self.make()
+        code, body = ar.get(hub, hub.runtime, 's', 't', 'chats')
+        self.assertEqual(code, 200)
+        self.assertEqual(body['chats'], [])
+        self.assertEqual(body['commands'], agent_events.opening_commands())
+        self.assertEqual([c['name'] for c in body['commands']], list(agent_events.COMMANDS_ALLOWED))
+        self.assertEqual({c['hint'] for c in body['commands']}, set(agent_events.COMMAND_HINTS.values()))
+
     def test_chat_action_unknown_is_404(self):
         hub = self.make()
         self.assertEqual(ar.post(hub, hub.runtime, 's', 't', 'chat', {'action': 'explode'})[0], 404)
