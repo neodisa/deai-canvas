@@ -264,7 +264,7 @@ test("9: контекст змінили в іншому вікні, поки в
   const second = await page.context().newPage();
   await second.goto(page.url());
   await waitBarReady(second, 15000);
-  if (!(await second.locator(".set-nav").count())) await second.click('[data-act="settings"]');
+  /* Адреса вже з `h=settings`: вікно відкриває налаштування саме, за мить після шапки. Кнопка тут лише закрила б їх. */
   await second.click('.set-nav [data-v="ctx"]');
   await second.click('[data-v="folder-open"]');
   await second.fill("#ctx-path", dirs[1]);
