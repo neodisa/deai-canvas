@@ -130,11 +130,15 @@ test("дані читаються на зміну розмови, способу
   assert.deepEqual([asked.length, painted, chip.data.pending], [3, 2, true]);
   await chip.sync({ ...scope, chat: "c2", turn: "running" });
   assert.deepEqual(asked.at(-1), ["t", "context?chat=c2"]);
+  const before = asked.length;
+  await chip.sync({ ...scope, chat: "c2", way: "outside", turn: "running" });
+  assert.equal(asked.length, before + 1, "інший спосіб — читати заново");
+  await chip.sync({ ...scope, chat: "c2", turn: "running" });
   await chip.sync(null);
-  assert.equal(asked.length, 4);
+  assert.equal(asked.length, 6);
   chip.stale();
   await chip.sync({ ...scope, chat: "c2", turn: "running" });
-  assert.equal(asked.length, 5, "відкритий поповер читає заново");
+  assert.equal(asked.length, 7, "відкритий поповер читає заново");
   answer = { ok: true, has: false };
   chip.stale();
   await chip.sync({ ...scope, chat: "c2", turn: "running" });
@@ -216,6 +220,11 @@ test("нікому дивитись — не читається; коли зно
   seen = true;
   chip.sync({ ...scope, chat: "c2" });
   assert.equal(reads.length, 3, "сховали й показали без змін — все одно читає заново");
+  seen = false;
+  chip.sync({ ...scope, chat: "c3" });
+  reads[2].ok(data({ pending: true }));
+  await later();
+  assert.equal(chip.data.pending, false, "відповідь про покинуту розмову не приймається й наосліп");
 });
 
 test("межі читання: задача, розмова, спосіб і стан ходів — із контролера; без нього нема", () => {
