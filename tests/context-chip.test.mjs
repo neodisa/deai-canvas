@@ -66,9 +66,9 @@ test("крапка: жовта — є що лагодити; нейтральн�
   assert.match(chipHTML(data({ way: "outside" }), "p"), /data-tone="ok"/, "«Не передано» — відомий стан, не «не перевірено»");
 });
 
-test("слово стану не ріжеться: стискається лише назва, підказка тримає весь текст", () => {
+test("слово стану не ріжеться: стискається лише назва", () => {
   setLang("uk");
-  const value = (over, title) => chipPopHTML(data(over)).match(new RegExp(`<span class="ag-ctxrow__v" title="${title}">(.*?)</span></li>`))?.[1];
+  const value = (over, note) => [...chipPopHTML(data(over)).matchAll(/<span class="ag-ctxrow__v">(.*?)<\/span><\/li>/g)].map((m) => m[1]).find((h) => h.replace(/<[^>]+>/g, "") === note);
   const cut = (x) => `<span class="ag-ctxrow__cut">${x}</span>`, keep = (x) => `<span class="ag-ctxrow__keep">${x}</span>`;
   assert.equal(value({ pipeline: { name: "dev-pipeline", found: null } }, "dev-pipeline · не перевірено"), cut("dev-pipeline") + keep(" · не перевірено"));
   assert.equal(value({ pipeline: { name: "go", found: false } }, "не знайдено"), keep("не знайдено"));
@@ -131,19 +131,20 @@ test("прокручуються лише переліки: заголовок �
   assert.match(chipPopHTML(DATA), /^<div class="ag-ctxpop__h">.*?<\/div><div class="ag-ctxpop__b"><ul .*<\/ul><\/div><div class="ag-ctxpop__f">/);
 });
 
-test("обрізане значення читається повністю з підказки", () => {
+test("розмітка без підказок", () => {
   setLang("uk");
   const h = chipPopHTML({ ...DATA, pipeline: { name: "very-long-pipeline-skill", found: true } });
-  assert.match(h, /<span class="ag-ctxrow__v" title="very-long-pipeline-skill"><span class="ag-ctxrow__cut">very-long-pipeline-skill<\/span><\/span>/);
+  assert.match(h, /<span class="ag-ctxrow__v"><span class="ag-ctxrow__cut">very-long-pipeline-skill<\/span><\/span>/);
+  assert.doesNotMatch(h, /title=/, "підказку ставить вигляд — лише обрізаному");
 });
 
-test("чужі назви лишаються текстом і мають повний вигляд у підказці; обидві мови мають усі слова", () => {
+test("чужі назви лишаються текстом; обидві мови мають усі слова", () => {
   const evil = data({ folders: [{ name: '<img src=x>"', state: "ok", claudeMd: false, skills: 0 }], pipeline: { name: "<i>", found: true } });
   for (const lang of ["uk", "en"]) {
     setLang(lang);
     const html = chipPopHTML(evil) + chipHTML(evil, '"><x');
     assert.doesNotMatch(html, /<img|<i>|"><x/);
-    assert.match(html, /title="&lt;img src=x&gt;&quot;"/);
+    assert.match(html, /<span class="ag-ctxrow__n">&lt;img src=x&gt;&quot;<\/span>/);
     const every = data({ way: "outside", sent: { at: 1, changed: false }, instructions: "unknown", cut: { folders: 1, skills: 1 }, pipeline: { name: "go", found: null } });
     const words = chipPopHTML(every) + chipPopHTML(data({ pending: true })) + chipPopHTML(data({ way: "outside" }))
       + chipPopHTML(data({ way: "outside", sent: { at: 1, changed: true } })) + chipPopHTML({ has: true, unread: true }) + chipHTML(every, "p");
@@ -283,11 +284,19 @@ test("межі читання: задача, розмова, спосіб і с�
 
 /** Оболонка з підставними вузлами: що саме робить вигляд чипа, видно без браузера. */
 function shell({ loaded = true, history = false } = {}) {
-  const st = { open: false, hidden: 0, repaints: 0, setups: 0, focused: [], placed: [], attrs: {}, history, loaded, panelOpen: true };
+  const st = { open: false, hidden: 0, repaints: 0, setups: 0, focused: [], placed: [], attrs: {}, history, loaded, panelOpen: true,
+    way: "inside", listH: 100, listC: 100, names: [], values: [] };
   const handlers = {}, docHandlers = {};
   const body = {};
   const doc = { hidden: false, body, activeElement: body, addEventListener: (type, f) => { docHandlers[type] = f; } };
-  const setup = { focus: () => { doc.activeElement = setup; st.focused.push("setup"); } };
+  const node = (name, extra = {}) => ({ ...extra, focus() { doc.activeElement = this; st.focused.push(name); } });
+  const make = () => ({
+    setup: node("setup"),
+    list: node("list", { scrollTop: 0, scrollHeight: st.listH, clientHeight: st.listC, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }),
+    cells: { ".ag-ctxrow__n": st.names.map((c) => ({ ...c })), ".ag-ctxrow__v": st.values.map((c) => ({ ...c })) },
+  });
+  let inner = make(), markup = "";
+  const head = node("head");
   const btn = { focus: () => { doc.activeElement = btn; st.focused.push("chip"); }, getBoundingClientRect: () => ({ x: 1133, left: 1133, bottom: 162 }) };
   const fire = (type, e) => handlers[type]?.(e);
   const hide = () => {
@@ -299,19 +308,22 @@ function shell({ loaded = true, history = false } = {}) {
     fire("toggle", { newState: "closed" });
   };
   const pop = {
-    id: "ag-ctxpop", innerHTML: "", style: {},
-    matches: () => st.open, hidePopover: hide, contains: (x) => x === setup,
-    querySelector: () => setup, setAttribute: (k, v) => { st.attrs[k] = v; },
+    id: "ag-ctxpop", style: {},
+    get innerHTML() { return markup; },
+    set innerHTML(v) { if (pop.contains(doc.activeElement)) doc.activeElement = body; markup = v; inner = make(); },
+    matches: () => st.open, hidePopover: hide, contains: (x) => x === inner.setup || x === inner.list,
+    querySelector: (sel) => (sel === ".ag-ctxpop__b" ? inner.list : inner.setup), querySelectorAll: (sel) => inner.cells[sel] || [],
+    setAttribute: (k, v) => { st.attrs[k] = v; },
     addEventListener: (type, f) => { handlers[type] = f; },
   };
-  const agm = { key: "p|t", way: () => "inside", loaded: () => st.loaded, historyOpen: () => st.history, state: { chatId: "c1", chat: { turnOpen: false }, batch: { turns: [] } } };
+  const agm = { key: "p|t", way: () => st.way, loaded: () => st.loaded, historyOpen: () => st.history, state: { chatId: "c1", chat: { turnOpen: false }, batch: { turns: [] } } };
   const { reads, get } = wire();
   const cards = { button: btn, querySelector: () => cards.button };
   const view = createChipView({ get, agm: () => (st.gone ? null : agm), task: () => "t", open: () => st.panelOpen, doc, pop, cards,
-    panel: { getBoundingClientRect: () => ({ left: 1120, right: 1440, bottom: 480 }) }, place: (el, anchor, o) => st.placed.push([anchor === btn, o.side]),
+    panel: { getBoundingClientRect: () => ({ left: 1120, right: 1440, bottom: 480 }), querySelector: (sel) => (sel === ".ag-top button" ? head : null) }, place: (el, anchor, o) => st.placed.push([anchor === btn, o.side]),
     repaint: () => st.repaints++, onSetup: () => st.setups++ });
   const openPop = () => { fire("beforetoggle", { newState: "open" }); st.open = true; fire("toggle", { newState: "open" }); };
-  return { st, view, reads, pop, doc, btn, setup, cards, body, fire, hide, openPop, docHandlers, agm };
+  return { st, view, reads, pop, doc, btn, head, get setup() { return inner.setup; }, get list() { return inner.list; }, cards, body, fire, hide, openPop, docHandlers, agm };
 }
 const answer = async (s, d = DATA) => { s.reads.at(-1).ok(d); await later(); };
 
@@ -336,6 +348,96 @@ test("вигляд: дані перемальовують чип і відкри
   assert.match(s.pop.innerHTML, /Не передано/);
   assert.equal(s.st.attrs["aria-describedby"], "ag-ctxpop-top ag-ctxpop-list");
   assert.equal(s.doc.activeElement, s.setup, "перемальовка вмісту фокус не губить");
+});
+
+test("вигляд: фокус на «Налаштувати» переживає перемальовку вмісту", async () => {
+  const s = shell();
+  s.view.sync();
+  await answer(s);
+  s.openPop();
+  const old = s.setup;
+  await answer(s, data({ tokens: 100 }));
+  s.st.way = "outside";
+  s.view.sync();
+  await answer(s, data({ way: "outside" }));
+  assert.notEqual(s.setup, old);
+  assert.equal(s.doc.activeElement, s.setup);
+  s.doc.activeElement = s.body;
+  s.st.way = "inside";
+  s.view.sync();
+  assert.equal(s.doc.activeElement, s.body, "фокуса в поповері не було — перемальовка його не забирає");
+});
+
+test("вигляд: перелік, що прокручується, доступний з клавіатури й тримає прокрутку та фокус; інакше — без tabindex", async () => {
+  setLang("uk");
+  const s = shell();
+  s.view.sync();
+  await answer(s);
+  s.openPop();
+  assert.deepEqual(s.list.attrs, {}, "усе видно — зайвої зупинки табуляції нема");
+  s.st.listH = 400;
+  await answer(s, data({ tokens: 100 }));
+  assert.deepEqual(s.list.attrs, { tabindex: "0", role: "group", "aria-label": "Перелік контексту" });
+  s.list.scrollTop = 120;
+  s.list.focus();
+  s.st.way = "outside";
+  s.view.sync();
+  await answer(s, data({ way: "outside", tokens: 5 }));
+  assert.equal(s.list.scrollTop, 120);
+  assert.equal(s.doc.activeElement, s.list);
+  s.st.listH = 100;
+  s.st.way = "inside";
+  s.view.sync();
+  assert.equal(s.doc.activeElement, s.setup, "прокручувати нема чого — фокус на кнопці");
+});
+
+test("вигляд: підказка — лише там, де текст обрізано, і порожньої нема", async () => {
+  const s = shell();
+  const cell = (textContent, scrollWidth, cut) => ({ textContent, scrollWidth, clientWidth: 80, querySelector: () => cut || null });
+  s.st.names = [cell("short", 80), cell("very-long-folder", 200)];
+  s.st.values = [cell("", 80), cell("dev-pipeline · не перевірено", 80, { scrollWidth: 90, clientWidth: 40 }),
+    cell("CLAUDE.md", 80, { scrollWidth: 40, clientWidth: 40 }), cell("веде в інше місце", 120)];
+  s.view.sync();
+  await answer(s);
+  s.openPop();
+  const titles = (sel) => s.pop.querySelectorAll(sel).map((c) => c.title);
+  assert.deepEqual(titles(".ag-ctxrow__n"), [undefined, "very-long-folder"]);
+  assert.deepEqual(titles(".ag-ctxrow__v"), [undefined, "dev-pipeline · не перевірено", undefined, "веде в інше місце"]);
+});
+
+test("вигляд: дані зникли, поки фокус у поповері, — фокус на першу кнопку шапки", async () => {
+  const s = shell();
+  s.view.sync();
+  await answer(s);
+  s.openPop();
+  s.cards.button = null;
+  await answer(s, { ok: true, has: false });
+  assert.equal(s.st.open, false);
+  assert.equal(s.doc.activeElement, s.head);
+});
+
+test("інший спосіб гасить те, що належало способу, а рядки простору лишаються, навіть коли читання не вдалося", async () => {
+  setLang("uk");
+  const { reads, get } = wire();
+  let painted = 0;
+  const chip = createContextChip({ get, onChange: () => painted++ });
+  const scope = { key: "p|t", task: "t", chat: "c1", way: "inside", turn: "" };
+  chip.sync(scope);
+  reads[0].ok(data({ pending: true }));
+  await later();
+  chip.sync({ ...scope, way: "outside" });
+  assert.deepEqual([chip.data.pending, chip.data.sent, chip.data.way, painted], [false, null, null, 2]);
+  reads[1].no(new Error("x"));
+  await later();
+  assert.deepEqual(names(chip.data).map((r) => r[1]), ["Інструкції", "united-web", "Пайплайн", "Скіли"], "ні «наступного ходу», ні «Не передано»: ще не знаємо");
+  chip.sync({ ...scope, way: "inside" });
+  chip.sync({ ...scope, way: "outside" });
+  reads[2].ok(data({ pending: true }));
+  await later();
+  assert.equal(chip.data.way, null, "відповідь старого способу не приймається");
+  reads[3].ok(data({ way: "outside", sent: { at: 5, changed: true } }));
+  await later();
+  assert.equal(names(chip.data)[0][1], "Змінено після старту");
 });
 
 test("вигляд: нема що показувати чи нема чипа — поповер закривається", async () => {

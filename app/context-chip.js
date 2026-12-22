@@ -30,6 +30,7 @@ function sentAt(at, now) {
 function handed(d, now) {
   const top = (state, name, note) => ({ ...row(state, name, note), top: true });
   if (d.way === "inside") return d.pending ? [top("idle", t("chipNext"))] : [];
+  if (!d.way) return [];   // спосіб щойно змінили, а нового читання ще нема: стверджувати нема чого
   if (!d.sent) return [top("idle", t("chipNotSent"))];
   if (d.sent.changed) return [top("warn", t("chipStale"))];
   return [top("ok", t("chipSent"), sentAt(d.sent.at, now))];
@@ -85,7 +86,22 @@ function valueHTML({ note, keep = "" }) {
 }
 
 const rowHTML = (r) => `<li class="ag-ctxrow" data-state="${r.state}">${ico(ICONS[r.state], 14)}`
-  + `<span class="ag-ctxrow__n" title="${esc(r.name)}">${esc(r.name)}</span><span class="ag-ctxrow__v" title="${esc(r.note)}">${valueHTML(r)}</span></li>`;
+  + `<span class="ag-ctxrow__n">${esc(r.name)}</span><span class="ag-ctxrow__v">${valueHTML(r)}</span></li>`;
+
+const clipped = (el) => !!el && el.scrollWidth > el.clientWidth;
+
+/** Підказка з повним текстом — лише обрізаному; міряється після того, як поповер став на місце. */
+function titleCut(pop) {
+  for (const el of pop.querySelectorAll(".ag-ctxrow__n")) if (clipped(el)) el.title = el.textContent;
+  for (const el of pop.querySelectorAll(".ag-ctxrow__v")) if (clipped(el) || clipped(el.querySelector(".ag-ctxrow__cut"))) el.title = el.textContent;
+}
+
+/** Перелік, що справді прокручується, стає зупинкою клавіатури з назвою. Повертає, чи прокручується. */
+function scrollable(list) {
+  if (!list || list.scrollHeight <= list.clientHeight) return false;
+  for (const [k, v] of [["tabindex", "0"], ["role", "group"], ["aria-label", t("chipList")]]) list.setAttribute(k, v);
+  return true;
+}
 
 /** Вміст поповера. */
 export function chipPopHTML(d, opts) {
@@ -109,10 +125,11 @@ export function chipScope(agm, task) {
  * Дані чипа. `get(task, path)` — запит до агента; `sync(scope)` — на кожну перемальовку й тік. Читає заново, коли змінився ключ,
  * розмова, спосіб чи стан ходу, і не частіше ніж раз на `CHIP_MIN_MS` інакше. Поки `visible()` каже, що дивитись нікому, не
  * читає, а перше читання після цього йде одразу. Інша розмова одразу гасить «зміниться з наступного ходу»: то слова попередньої.
+ * Інший спосіб гасить усе, що належало способу (`way`, `pending`, `sent`); рядки простору лишаються.
  * Відповідь чужого ключа чи розмови не приймається; збій лишає показане.
  */
 export function createContextChip({ get, onChange = () => {}, visible = () => true, now = () => Date.now(), minMs = CHIP_MIN_MS }) {
-  let data = null, key = "", chat = "", sig = "", at = -Infinity, seq = 0;
+  let data = null, key = "", chat = "", way = "", sig = "", at = -Infinity, seq = 0;
   async function load(scope) {
     const mine = ++seq;
     let got;
@@ -133,11 +150,17 @@ export function createContextChip({ get, onChange = () => {}, visible = () => tr
     sync(scope) {
       if (!scope) return Promise.resolve();
       if (scope.key !== key) {
-        key = scope.key; chat = scope.chat; sig = ""; at = -Infinity; seq++;
+        key = scope.key; chat = scope.chat; way = scope.way; sig = ""; at = -Infinity; seq++;
         if (data) { data = null; onChange(); }
-      } else if (scope.chat !== chat) {
-        chat = scope.chat; seq++;
-        if (data?.pending) { data = { ...data, pending: false }; onChange(); }
+      } else {
+        if (scope.chat !== chat) {
+          chat = scope.chat; seq++;
+          if (data?.pending) { data = { ...data, pending: false }; onChange(); }
+        }
+        if (scope.way !== way) {
+          way = scope.way; seq++;
+          if (data?.way) { data = { ...data, way: null, pending: false, sent: null }; onChange(); }
+        }
       }
       if (!visible()) { at = -Infinity; return Promise.resolve(); }
       const next = JSON.stringify([scope.chat, scope.way, scope.turn]);
@@ -168,21 +191,25 @@ export function createChipView({ get, agm, task, open, doc, pop, panel, cards, p
     if (!pop.matches(":popover-open")) return;
     const d = data(), btn = d && button();
     if (!btn) { pop.hidePopover(); return; }
-    const focused = pop.contains(doc.activeElement);
+    const at = doc.activeElement, focused = pop.contains(at), old = pop.querySelector(".ag-ctxpop__b");
+    const onList = focused && at === old, scrolled = old?.scrollTop || 0;
     const html = chipPopHTML(d);
     pop.innerHTML = html;
     pop.setAttribute("aria-describedby", [...html.matchAll(/<ul id="([^"]+)"/g)].map((m) => m[1]).join(" "));
-    if (focused) setup()?.focus({ preventScroll: true });
     const box = panel.getBoundingClientRect(), from = btn.getBoundingClientRect();
     pop.style.width = `${Math.round(box.right - from.left - (from.left - box.left))}px`;   // праве поле — як ліве
     pop.style.maxHeight = `${Math.round(box.bottom - from.bottom - PLACE_GAP - PLACE_PAD)}px`;   // лише вниз: чип не накриває
     place(pop, btn, { side: "below" });
+    titleCut(pop);
+    const list = pop.querySelector(".ag-ctxpop__b"), scrolls = scrollable(list);
+    if (scrolls) list.scrollTop = scrolled;
+    if (focused) (onList && scrolls ? list : setup())?.focus({ preventScroll: true });
   }
   pop.addEventListener("beforetoggle", (e) => { if (e.newState === "closed") held = !leaving && pop.contains(doc.activeElement); });
   pop.addEventListener("toggle", (e) => {
     if (e.newState === "open") { chip.stale(); sync(); paint(); setup()?.focus({ preventScroll: true }); return; }
     const a = doc.activeElement;
-    if (held && (!a || a === doc.body || pop.contains(a))) button()?.focus({ preventScroll: true });
+    if (held && (!a || a === doc.body || pop.contains(a))) (button() || panel.querySelector(".ag-top button"))?.focus({ preventScroll: true });   // чипа вже нема — шапка
     held = false;
   });
   pop.addEventListener("click", (e) => {

@@ -64,6 +64,7 @@ test("стилі: рядок чипа не стискається; попове�
   assert.match(rules, /\.ag-ctx__dot\[data-tone="idle"\]\{background:var\(--ds-fg-3\)\}/);
   assert.match(rules, /\.ag-ctxpop:popover-open\{display:flex;flex-direction:column\}/, "закритий поповер `display` не отримує");
   assert.match(rules, /\.ag-ctxpop__b\{min-height:0;overflow:auto\}/);
+  assert.match(rules, /\.ag-ctxpop__b:focus-visible\{outline:2px solid var\(--ds-focus\);outline-offset:-2px\}/);
   assert.match(rules, /\.ag-ctxrow\{display:grid;grid-template-columns:18px minmax\(0,1fr\) fit-content\(60%\);column-gap:var\(--ds-g-4\);[^}]*min-height:var\(--ds-h-2\);padding:0 var\(--ds-g-5\)\}/, "сітка рядка — як у прототипі");
   assert.doesNotMatch(rules, /ds-composer|#[0-9a-f]{3}|var\(--(s\d|hi|dim|line|ok|warn)\)/);
 });
