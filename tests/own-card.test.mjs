@@ -1,7 +1,11 @@
 /* Картка «агент у вашому вікні» («Зовні», B3a Task 4, O5): чиста модель, розмітка в обох місцях і станах, проводка в app.js. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { setLang } from "../app/i18n.js";
 import { ownCardModel, OWN_ITEMS_MAX } from "../app/outside-model.js";
 import { ownCardHTML } from "../app/agent-views.js";
@@ -9,12 +13,48 @@ import { ownCardHTML } from "../app/agent-views.js";
 const SRC = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const fn = (name) => { const i = SRC.indexOf(`function ${name}(`); assert.ok(i >= 0, name); return SRC.slice(i, SRC.indexOf("\n}\n", i) + 3); };
 const AGENTS = [{ id: "claude", name: "Claude Code", state: "missing" }, { id: "codex", name: "Codex", state: "ok" }];
+/* Відповіді справжнього `agent_clients.agents` + `claude_hook.status` на теках кожного стану (домівка тимчасова). */
+const REAL = `
+import json, os, subprocess, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+import agent_clients, claude_hook
+home, out = os.environ['HOME'], {}
+c = agent_clients.ctx(1, os.path.dirname(sys.argv[1]), 'studio')
+def answer(name, found, connect=(), after=None, inside=None):
+    for d in ('.claude', '.codex'):
+        p = os.path.join(home, d)
+        if d in found: os.makedirs(p, exist_ok=True)
+        elif os.path.isdir(p): os.rmdir(p)
+    folder = tempfile.mkdtemp(dir=inside or home)
+    for a in connect: agent_clients.connect(folder, a, c)
+    if after: after(folder)
+    out[name] = {'hook': claude_hook.status(folder, 1)['state'], 'agents': [{k: r[k] for k in ('id', 'name', 'state')} for r in agent_clients.agents(folder, c)]}
+def track(folder):
+    subprocess.run(['git', 'init', '-q', folder], check=True)
+    subprocess.run(['git', '-C', folder, 'add', '-f', '.codex/hooks.json'], check=True)
+def write(rel, text):
+    def go(folder):
+        with open(os.path.join(folder, rel), 'w') as f: f.write(text)
+    return go
+other = agent_clients.ctx(2, tempfile.mkdtemp(dir=home), 'studio')   # інша установка й порт
+def moved(folder): agent_clients.connect(folder, 'codex', other)
+answer('codex', ['.codex'], ['codex'])
+answer('shared', ['.codex'], ['codex'], track)
+answer('both', ['.claude', '.codex'], ['claude', 'codex'])
+answer('stale', ['.codex'], [], moved)
+answer('unreadable', ['.codex'], ['codex'], write('.codex/hooks.json', '{'))
+repo = tempfile.mkdtemp(dir=home)
+subprocess.run(['git', 'init', '-q', repo], check=True)
+answer('elsewhere', ['.claude'], inside=repo)
+print(json.dumps(out))
+`;
 const Q = [{ key: "pin:a", source: "pin", n: 1, title: "Додати витрату", state: "working" }, { key: "pin:b", source: "pin", n: 2, title: "<b>x</b>", state: "new" }, { key: "pin:c", source: "pin", n: 3, title: "Готове", state: "done" }];
 
-test("модель: підключено лише коли хук `ok`; будь-що інше, зокрема «ще не читали», — не підключено і з рядками агентів", () => {
-  assert.equal(ownCardModel({ hook: "ok", agents: AGENTS }).state, "connected");
+const OFF = AGENTS.map((a) => ({ ...a, state: "missing" }));
+test("модель: без підключених рядків підключено лише коли хук `ok`; будь-що інше, зокрема «ще не читали», — не підключено і з рядками агентів", () => {
+  assert.equal(ownCardModel({ hook: "ok", agents: OFF }).state, "connected");
   for (const h of ["missing", "stale", "elsewhere", "unreadable", null, undefined, "OK", true]) {
-    const m = ownCardModel({ hook: h, agents: AGENTS });
+    const m = ownCardModel({ hook: h, agents: OFF });
     assert.equal(m.state, "missing", String(h));
     assert.equal(m.rows.length, 2, "рядки агентів для «Підключити»");
   }
@@ -22,6 +62,22 @@ test("модель: підключено лише коли хук `ok`; будь
   assert.deepEqual(ownCardModel({ hook: null, agents: null }).rows, [], "агентів ще не прочитано: рядків нема, нічого не вигадуємо");
 });
 
+test("модель: назви — усіх підключених, у порядку рядків; хук `ok` без рядка `claude` — «Claude Code»; пачка «Тут» на картку не йде", () => {
+  assert.equal(ownCardModel({ hook: "ok", agents: AGENTS }).name, "Claude Code, Codex", "хук каже за Claude, хоч його рядок не `ok`");
+  assert.equal(ownCardModel({ hook: "ok", agents: [{ id: "codex", name: "Codex", state: "shared" }] }).name, "Claude Code, Codex");
+  assert.equal(ownCardModel({ hook: "missing", agents: AGENTS }).name, "Codex");
+  const q = [{ key: "a", source: "pin", n: 1, title: "в пачці", state: "new", inBatch: true }, { key: "b", source: "pin", n: 2, title: "чекає", state: "new", inBatch: false }];
+  assert.deepEqual(ownCardModel({ queue: q }).items.map((i) => i.key), ["b"]);
+});
+test("справжні відповіді `agent_clients.agents`: лише Codex, Codex `shared`, Claude і Codex — підключено; `stale`, `elsewhere`, `unreadable` — ні", () => {
+  const run = spawnSync("python3", ["-B", "-c", REAL, fileURLToPath(new URL("../app", import.meta.url))], { encoding: "utf8", env: { ...process.env, HOME: mkdtempSync(path.join(tmpdir(), "own-card-")), CODEX_HOME: "", CLAUDE_CONFIG_DIR: "" } });
+  assert.equal(run.status, 0, run.stderr);
+  const real = JSON.parse(run.stdout);
+  const got = Object.fromEntries(Object.entries(real).map(([k, v]) => { const m = ownCardModel({ hook: v.hook, agents: v.agents }); return [k, [m.state, m.state === "connected" ? m.name : ""]]; }));
+  assert.deepEqual(Object.fromEntries(Object.entries(real).map(([k, v]) => [k, v.agents.map((a) => `${a.id}:${a.state}`).join(" ")])),
+    { codex: "codex:ok", shared: "codex:shared", both: "claude:ok codex:ok", stale: "codex:stale", unreadable: "codex:unreadable", elsewhere: "claude:elsewhere" });
+  assert.deepEqual(got, { codex: ["connected", "Codex"], shared: ["connected", "Codex"], both: ["connected", "Claude Code, Codex"], stale: ["missing", ""], unreadable: ["missing", ""], elsewhere: ["missing", ""] });
+});
 test("модель: назва — з рядка `claude`, інакше «Claude Code»; черга — лише нові й у роботі, мітки в один рядок, номер лише в піна", () => {
   assert.equal(ownCardModel({ hook: "ok", agents: [{ id: "claude", name: "Claude" }] }).name, "Claude");
   assert.equal(ownCardModel({ hook: "ok", agents: null }).name, "Claude Code");
@@ -59,7 +115,7 @@ for (const lang of ["uk", "en"]) {
   });
   test(`розмітка ${lang}: не підключено — рядки агентів із «Підключити», БЕЗ фрази і без слів про підключення, якого нема`, () => {
     setLang(lang);
-    const h = ownCardHTML(ownCardModel({ hook: "missing", agents: AGENTS, place: "island" }));
+    const h = ownCardHTML(ownCardModel({ hook: "missing", agents: OFF, place: "island" }));
     assert.match(h, /data-own="missing"/);
     assert.match(h, /data-th="ag"/);
     assert.doesNotMatch(h, /ds-prompt|data-prompt-copy/, "фрази нема");
@@ -167,4 +223,60 @@ test("R2-6: відповідь дії «Підключити» скасовує 
   resolve({ hook: { state: "missing" } });                      // пізній GET
   await Promise.resolve(); await Promise.resolve();
   assert.equal(hookSt.state, "ok", "«Підключено» не переписано");
+});
+
+/* ── Обробник «Підключити» й малювання картки: поведінка на справжньому коді `app.js` ── */
+const HANDLER = SRC.slice(SRC.indexOf("outEl.addEventListener('click'"), SRC.indexOf("/* ═══ Композер над острівцем"));
+function connectHarness() {
+  const nodes = {}, docOn = {}, log = [];
+  const node = (sel) => (nodes[sel] ??= { sel, focus() { doc.activeElement = this; log.push(`focus:${sel}`); } });
+  const row = { dataset: { agent: "codex", button: "connect", connect: "1" } };
+  const rowSel = '[data-v="agent"][data-agent="codex"]';
+  let onClick, resolve, reject, space = { id: "s1" }, rows = [rowSel, "[data-agm-act]"];
+  const inCard = new Set([row]);
+  const outEl = { addEventListener: (t, f) => { onClick = f; }, contains: (x) => inCard.has(x) || Object.values(nodes).includes(x), querySelector: (s) => (rows.includes(s) ? node(s) : null) };
+  const doc = { activeElement: row, addEventListener: (t, f) => (docOn[t] ??= new Set()).add(f), removeEventListener: (t, f) => docOn[t]?.delete(f) };
+  const busy = new Function("outEl", "document", "post", "spaceNow", "hookSt", "adoptHookState", "toast", "t", "agentToastKey", "paintOutCard", "agmShellAct", "CSS",
+    `let outBusy = false, outMove = false;\n${HANDLER}\nreturn () => outBusy;`)(
+    outEl, doc, (url, body) => { log.push(`post:${body.space}`); return new Promise((a, b) => { resolve = a; reject = b; }); }, () => space, { agents: [] },
+    (sid) => log.push(`adopt:${sid}`), (x) => log.push(`toast:${x}`), (k) => k, () => "ok", () => {}, () => {}, { escape: (s) => s });
+  const click = () => onClick({ target: { closest: (s) => (s.startsWith('[data-th="ag"]') ? row : null) } });
+  return { click, busy, log, doc, docOn, set space(v) { space = v; }, set rows(v) { rows = v; }, reply: (v) => resolve(v), fail: () => reject(new Error("net")), elsewhere: () => { const o = {}; doc.activeElement = o; for (const f of docOn.focusin ?? []) f({ target: o }); } };
+}
+test("«Підключити»: другий клік під час запиту нічого не робить; відповідь для іншого простору не береться; «зайнято» знімається й після збою", async () => {
+  let h = connectHarness();
+  const p = h.click(); await h.click();
+  assert.equal(h.log.filter((x) => x.startsWith("post:")).length, 1);
+  h.space = { id: "s2" }; h.reply({ agents: [] }); await p;
+  assert.ok(!h.log.some((x) => x.startsWith("adopt:")), "чужий простір");
+  h = connectHarness();
+  const q = h.click(); h.fail(); await q;
+  assert.equal(h.busy(), false);
+  assert.ok(h.log.includes("toast:frAgentFailed"));
+  assert.deepEqual([h.docOn.focusin.size, h.docOn.pointerdown.size], [0, 0], "слухачі зняті");
+});
+test("«Підключити»: фокус — на ту саму кнопку, без неї на «Скопіювати», далі на кнопку місця; пішов із картки — не повертаємо", async () => {
+  for (const [rows, want] of [[['[data-v="agent"][data-agent="codex"]', "[data-prompt-copy]"], '[data-v="agent"][data-agent="codex"]'], [["[data-agm-act]", "[data-prompt-copy]"], "[data-prompt-copy]"], [["[data-agm-act]"], "[data-agm-act]"]]) {
+    const h = connectHarness(); h.rows = rows;
+    const p = h.click(); h.doc.activeElement = null; h.reply({ agents: [] }); await p;
+    assert.deepEqual(h.log.filter((x) => x.startsWith("focus:")), [`focus:${want}`]);
+  }
+  const h = connectHarness();
+  const p = h.click(); h.elsewhere(); h.reply({ agents: [] }); await p;
+  assert.ok(!h.log.some((x) => x.startsWith("focus:")));
+});
+test("малювання картки: попередній слухач «Скопіювати» знімається, а зі зміною способу вузол порожніє", () => {
+  const log = [];
+  const outEl = { innerHTML: "", isConnected: false, parentNode: null, contains: () => false, querySelector: (s) => (s === ".ds-prompt" ? {} : null), replaceChildren() { this.innerHTML = ""; log.push("empty"); }, remove() {} };
+  let way = true, hook = "ok", n = 0;
+  const paint = new Function("deps", `const { outEl, agentEl, outWay, agentAt, ownCardHTML, ownCardModel, hookSt, agentModel, attachPrompt, outFocusKey, outFocusNow, refreshHookState, document } = deps;
+    let outHtml = "", outPrompt = null, outShown = false, outFocusSel = null, outBusy = false;\n${fn("paintOutCard")}\nreturn paintOutCard;`)({
+    outEl, agentEl: { append() {} }, outWay: () => way, agentAt: () => "island", ownCardHTML: () => `<i>${hook}</i>`, ownCardModel: () => ({}), hookSt: {}, agentModel: () => ({ sections: { queue: [] } }),
+    attachPrompt: () => { const id = ++n; return { destroy: () => log.push(`destroy:${id}`) }; }, outFocusKey: () => null, outFocusNow() {}, refreshHookState() {}, document: {} });
+  paint(); hook = "x"; paint();
+  assert.deepEqual(log, ["destroy:1"]);
+  way = false; paint();
+  assert.deepEqual(log, ["destroy:1", "destroy:2", "empty"]);
+  way = true; paint();
+  assert.equal(outEl.innerHTML, "<i>x</i>", "після повернення способу картка малюється знову");
 });

@@ -3991,6 +3991,11 @@ outEl.addEventListener('click', async (ev) => {
   if (!b || !outEl.contains(b) || outBusy || !sid) return;
   const id = b.dataset.agent, button = b.dataset.button;
   const name = (hookSt.agents ?? []).find((x) => x?.id === id)?.name ?? id;
+  /* Фокус: поки летить запит, кнопка вимкнена й фокус падає в `body` — це не «пішов із картки». Пішов, коли взяв щось поза нею. */
+  const wasIn = outEl.contains(document.activeElement);
+  let left = false;
+  const away = (e) => { if (!outEl.contains(e.target)) left = true; };
+  document.addEventListener('focusin', away, true); document.addEventListener('pointerdown', away, true);
   outBusy = true; paintOutCard();
   let data = null;
   try { data = await post('/api/agents-md', { space: sid, agent: id, connect: b.dataset.connect === '1' }); } catch (e) { data = null; }
@@ -3998,7 +4003,10 @@ outEl.addEventListener('click', async (ev) => {
   if (data && Array.isArray(data.agents)) { if (spaceNow()?.id === sid) adoptHookState(sid, data); toast(t(agentToastKey(data, button), name)); }   // простір міг змінитись, поки летів запит
   else toast(t('frAgentFailed', name));
   paintOutCard();
-  outEl.querySelector(`[data-v="agent"][data-agent="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });   // рядок перемальовано: фокус лишається на кнопці того самого агента
+  document.removeEventListener('focusin', away, true); document.removeEventListener('pointerdown', away, true);
+  if (!wasIn || left) return;
+  /* Та сама кнопка агента, а коли її вже нема (підключено — рядків нема): «Скопіювати», далі кнопка місця. */
+  (outEl.querySelector(`[data-v="agent"][data-agent="${CSS.escape(id)}"]`) || outEl.querySelector('[data-prompt-copy]') || outEl.querySelector('[data-agm-act]'))?.focus({ preventScroll: true });
 });
 
 /* ═══ Композер над острівцем (B2a, задачі 4–6) ═══ */

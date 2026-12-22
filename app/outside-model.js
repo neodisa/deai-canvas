@@ -27,20 +27,27 @@ export const OWN_ITEMS_MAX = 100;
 /** Назва агента, чий хук Deai ставить у `.claude/settings.local.json` (`claude_hook.py`): коли хук `ok`, саме цей агент підключений. */
 const HOOK_AGENT = "Claude Code";
 const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+/** Назви всіх підключених агентів у порядку рядків: рядок `ok` чи `shared` (`agent_clients.py`), а Claude Code — ще й за станом хука (навіть коли його рядка нема). */
+function connectedNames(hook, agents) {
+  const rows = (Array.isArray(agents) ? agents : []).filter((a) => a && typeof a.name === "string" && a.name);
+  const names = rows.filter((a) => a.state === "ok" || a.state === "shared" || (a.id === "claude" && hook === "ok")).map((a) => a.name);
+  if (hook === "ok" && !rows.some((a) => a.id === "claude")) names.unshift(HOOK_AGENT);
+  return names;
+}
 
 /**
  * `hook` — `hook.state` з `GET /api/agents-md` (`ok`, `missing`, `stale`, `elsewhere`, `unreadable`, `null` — ще не читали); `agents` — `agents` тієї ж відповіді (рядки «Підключити»);
  * `queue` — `sections.queue` панелі (елементи `new` і `working`); `place` — `island` | `panel`; `canIsland` — «В острівець» є в панелі; `busy` — запис підключення в польоті.
- * Підключення — ЛИШЕ за станом хука: `ok` — підключено, усе інше (і «ще не читали») — ні, і картка тоді не каже нічого про підключення, якого нема.
+ * Підключення — хук `ok` або будь-який рядок агента `ok` / `shared`; інакше (і коли ще не читали) — ні, і картка тоді не каже нічого про підключення, якого нема. `name` — усі підключені.
  * → `{ state: "connected" | "missing", name, rows, items, place, canIsland, busy }`; `rows` — рядки агентів лише коли не підключено; `items` — що чекає й що в роботі.
  */
 export function ownCardModel({ hook = null, agents = null, queue = [], place = "island", canIsland = false, busy = false } = {}) {
-  const connected = hook === "ok";
-  const claude = Array.isArray(agents) ? agents.find((a) => a && a.id === "claude" && typeof a.name === "string" && a.name) : null;
-  const items = (Array.isArray(queue) ? queue : []).filter((it) => it && (it.state === "new" || it.state === "working")).slice(0, OWN_ITEMS_MAX).map((it, i) => {
+  const names = connectedNames(hook, agents);
+  const connected = names.length > 0;
+  const items = (Array.isArray(queue) ? queue : []).filter((it) => it && (it.state === "working" || (it.state === "new" && it.inBatch !== true))).slice(0, OWN_ITEMS_MAX).map((it, i) => {
     const n = it.source === "pin" && Number.isInteger(it.n) && it.n >= 1 ? it.n : null;
     return { key: oneLine(it.key) || `item-${i}`, label: oneLine(it.title) || (n ? `#${n}` : oneLine(it.where)) || "—", n, source: String(it.source ?? ""), working: it.state === "working" };
   });
-  return { state: connected ? "connected" : "missing", name: claude ? claude.name : HOOK_AGENT, rows: connected ? [] : agentRows(agents), items,
+  return { state: connected ? "connected" : "missing", name: names.join(", "), rows: connected ? [] : agentRows(agents), items,
     place: place === "panel" ? "panel" : "island", canIsland: canIsland === true, busy: busy === true };
 }
