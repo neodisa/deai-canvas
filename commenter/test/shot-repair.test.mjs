@@ -174,7 +174,7 @@ test("тіньове дерево: вузол відповідає за свог
   const node = (tag, ...children) => {
     const n = { tagName: tag, children, parentElement: null, root: null, getAttribute: () => null, namespaceURI: "",
       contains: (o) => o === n || n.children.some((c) => c.contains(o)), getElementsByTagName: () => n.children.flatMap((c) => [c, ...c.getElementsByTagName()]),
-      closest: () => null, getRootNode: () => n.root || { nodeType: 9 } };
+      closest: () => null, hasAttribute: () => false, getRootNode: () => n.root || { nodeType: 9 } };
     for (const c of children) c.parentElement = n;
     return n;
   };
@@ -188,4 +188,13 @@ test("тіньове дерево: вузол відповідає за свог
   const ignore = shotScope(target);
   assert.deepEqual([inner, inner.children[0], style, deep].map(ignore), [false, false, false, false], "усе тіньове дерево картки в цілі");
   assert.equal(ignore(far), true, "тіньове дерево поза ціллю — як і її господар");
+  for (const mark of ["data-comment-layer", "data-canvas-inspector", "data-deai-marks"]) {
+    const ui = node("DIV");
+    ui.getAttribute = (n) => (n === mark ? "" : null);
+    ui.hasAttribute = (n) => n === mark;
+    const page = node("BODY", ui), [panel] = shadow(ui, node("DIV"));
+    page.ownerDocument = { getElementById: () => null };
+    card.hasAttribute = () => false;
+    assert.equal(shotScope(page)(panel), true, mark + ": наші тіньові дерева в знімок сторінки не йдуть");
+  }
 });
