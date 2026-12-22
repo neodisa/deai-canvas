@@ -143,6 +143,7 @@ test("Claude Code не підключено, скіл пайплайна зни�
   const h = contextBodyHTML(view({ data: d }));
   assert.match(text(h), /settings\.local\.json не записано: Claude Code тут не підключено/);
   assert.match(text(h), /gone .*пайплайн .*не знайдено/);
+  assert.match(h, /set-row-s">Мої · не знайдено<\/span>/, "лише джерело й стан, без пояснень");
   assert.match(text(h), /перші 200 скілів/);
   const groups = [{ id: "user", title: "", cut: true, skills: [{ name: "a", from: "user", desc: "" }] }];
   assert.match(text(listHTML(view({ picker: { open: true, q: "", groups, slow: 0 } }))), /· 1\+/);
