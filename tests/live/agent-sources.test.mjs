@@ -245,15 +245,15 @@ test("8: пін агента дає бейдж на вузлі флоу (pinNode
   await page.close();
 });
 
-test("9: пігулка рахує ВСІ джерела: пін + пакет тюнера (число = панель)", async () => {
+test("9: пігулка рахує джерела, які може взяти агент: піни — так, пакет тюнера — ні; у панелі він лишається", async () => {
   resetComments();
   assert.equal((await post("/api/tuner", TUNER_PKG(1))).ok, true);
   const page = await openFlow(FLOW, { seed: [SEED(), { ...SEED("Друга"), target: "h1" }] });
   await waitSrcs(page, { tuner: 1 });
   const s = await srcs(page);
   const total = s.flow + s.pin + s.team + s.tuner;
-  assert.ok(total >= 2, JSON.stringify(s));
-  assert.equal(Number((await page.locator(`${PILL} .ds-island__tally`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
+  assert.ok(total >= 3 && s.tuner === 1, JSON.stringify(s));
+  assert.equal(Number((await page.locator(`${PILL} .ds-island__tally`).first().textContent()).trim()), total - s.tuner, "пакет тюнера агенту у вашому вікні не віддає жоден інструмент: пігулка його не лічить");
   await pillClick(page);
   assert.equal(await page.locator("#agent-panel .ag-it").count(), total);
   await post("/api/tuner", { action: "clear" });
