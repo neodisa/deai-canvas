@@ -93,7 +93,7 @@ export function statusWordHTML(v) {
   if (state === "saving") return `<span class="ctx-spin" aria-hidden="true"></span>${esc(t("ctxSaving"))}`;
   if (state === "saved") return `${ico("check", 14)}${esc(t("ctxSaved"))}`;
   if (state === "failed") return `${ico("warn", 14)}${esc(SAVE_BIG.includes(v.saveErr) ? t("ctxSaveBig") : ownText(v.saveErr))}`;
-  if (state === "readonly") return `${ico("warn", 14)}${esc(ownText(v.ins.readonly))}`;
+  if (state === "readonly") return `${ico("warn", 14)}${esc(OWN_WORDS[v.ins.readonly] ? ownText(v.ins.readonly) : t("ctxReadonly"))}`;
   if (state === "conflict") return `${ico("warn", 14)}${esc(t("ctxConflict"))}`;
   return "";
 }

@@ -657,3 +657,29 @@ test("запізніла невдача старого стану не зати�
   await h.tick();
   assert.equal(JSON.parse(seen).text, "моє і далі");
 });
+
+test("другий клік по тому самому скілу чи пайплайну, поки перший у дорозі, не надсилається; після відповіді — знову", async () => {
+  const sv = server(make({ skills: [{ name: "b", from: "user", found: true }] }));
+  const h = harness(sv);
+  await h.c.load();
+  await h.c.act("pick-open");
+  const twice = async (v, id) => {
+    let release;
+    sv.held = new Promise((done) => { release = done; });
+    const before = sv.posts.length;
+    const first = h.c.act(v, id);
+    const second = h.c.act(v, id);
+    sv.held = null;
+    release();
+    await first;
+    await second;
+    await h.settle();
+    return sv.posts.length - before;
+  };
+  assert.equal(await twice("pick", "0:0"), 1, "меню");
+  assert.equal(await twice("pipe", "0"), 1, "пайплайн");
+  assert.equal(h.c.view().data.pipeline.name, "b");
+  assert.equal(await twice("pipe", "0"), 1, "після відповіді кнопка знову працює");
+  assert.equal(h.c.view().data.pipeline, null);
+  assert.equal(await twice("skill-remove", "0"), 1, "«×»");
+});

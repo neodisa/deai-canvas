@@ -202,3 +202,9 @@ test("усі рядки розділу є в обох мовах", () => {
   assert.match(text(contextBodyHTML(view())), /folder is gone/);
   assert.match(headHTML(view()), /≈ 7\.8k tokens/);
 });
+
+test("невідома причина «лише читання» не каже «не збереглося»: нічого не зберігали", () => {
+  const h = PARTS.status(view({ ins: { readonly: "щось-нове", path: "/p" } }));
+  assert.match(text(h), /Лише читання/);
+  assert.doesNotMatch(text(h), /Не збереглося/);
+});

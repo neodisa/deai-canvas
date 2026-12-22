@@ -17,7 +17,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   const fresh = (space) => ({
     space, data: null, ins: null, failed: null, draft: "", synced: "", base: "", theirs: null, notesState: "", saveErr: null,
-    adding: { open: false }, picker: { open: false, q: "" }, err: null, seq: 0, writes: 0,
+    adding: { open: false }, picker: { open: false, q: "" }, err: null, seq: 0, writes: 0, pending: new Set(),
   });
   let cur = fresh(null);
   let timer = null;
@@ -195,6 +195,14 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     }
   });
 
+  /* Перемикач скіла чи пайплайна: поки зміна в дорозі, другий клік по тій самій кнопці нічого не шле — вона ще показує старий стан. */
+  const once = (s, kind, k, body) => {
+    const key = `${kind}\0${k.from}\0${k.name}`;
+    if (s.pending.has(key)) return chain;
+    s.pending.add(key);
+    return change(s, body).finally(() => s.pending.delete(key));
+  };
+
   const sel = (v, id) => `[data-th="ctx"][data-v="${v}"]${id === undefined ? "" : `[data-id="${id}"]`}`;
   /* Фокус після «×»: наступний рядок на тому самому місці, інакше попередній, інакше «Додати». */
   const afterRemove = (s, v, i, n, add) => { if (s === cur) focus(n > 0 ? sel(v, Math.min(i, n - 1)) : sel(add)); };
@@ -338,12 +346,14 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       if (f) return change(s, { op: "folder-remove", path: f.path }).then(() => { if (!s.err) afterRemove(s, "folder-remove", i, s.data.folders.length, "folder-open"); });
     } else if (v === "skill-remove") {
       const k = s.data.skills[i];
-      if (k) return change(s, { op: "skill-remove", name: k.name, from: k.from }).then(() => { if (!s.err) afterRemove(s, "skill-remove", i, s.data.skills.length, "pick-open"); });
+      if (k && !s.pending.has(`skill\0${k.from}\0${k.name}`)) {
+        return once(s, "skill", k, { op: "skill-remove", name: k.name, from: k.from }).then(() => { if (!s.err) afterRemove(s, "skill-remove", i, s.data.skills.length, "pick-open"); });
+      }
     } else if (v === "pipe") {
       const k = s.data.skills[i];
       if (k) {
         const on = s.data.pipeline?.name === k.name && s.data.pipeline?.from === k.from;
-        return change(s, on ? { op: "pipeline" } : { op: "pipeline", name: k.name, from: k.from });
+        return once(s, "pipe", k, on ? { op: "pipeline" } : { op: "pipeline", name: k.name, from: k.from });
       }
     } else if (v === "pick-open") return pickOpen(s);
     else if (v === "pick-close") pickClose(s);
@@ -352,7 +362,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       const row = pickRows(s.picker).find((r) => r.g === g && r.i === n);
       if (row) {
         const has = s.data.skills.some((k) => k.name === row.s.name && k.from === row.s.from);
-        return change(s, { op: has ? "skill-remove" : "skill-add", name: row.s.name, from: row.s.from }).then(() => { if (s.picker.open) paintList(s); });
+        return once(s, "skill", row.s, { op: has ? "skill-remove" : "skill-add", name: row.s.name, from: row.s.from }).then(() => { if (s.picker.open) paintList(s); });
       }
     } else if (v === "open-agents") { flush(); openSec("agents"); }
     else if (v === "notes-retry") { s.notesState = ""; return save(s); }
