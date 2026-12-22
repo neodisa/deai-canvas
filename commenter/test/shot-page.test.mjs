@@ -53,6 +53,15 @@ test("оздоба з градієнта тлом не є: смужка-акце
   assert.equal(card(`linear-gradient(${BLUE}, ${BLUE})`, "auto, 4px 100%"), "rgb(0, 80, 200)", "контроль: перший шар покриває блок");
 });
 
+test("оздоба без твердого краю теж не тло: розмита смужка в пікселях і пляма заданого радіуса", () => {
+  assert.equal(card(`linear-gradient(90deg, ${BLUE} 0px, ${CLEAR} 8px)`, "auto"), WHITE);
+  assert.equal(card(`radial-gradient(60px at 50% 0%, ${BLUE}, ${CLEAR})`, "auto"), WHITE);
+});
+
+test("кожен шар бере СВІЙ розмір із переліку: смужка над повним градієнтом не викидає й нижній", () => {
+  assert.equal(card(`linear-gradient(${BLUE}, ${BLUE}), linear-gradient(${DARK}, ${DARK})`, "100% 2px, auto"), DARK);
+});
+
 test("градієнт на всю площу лишається тлом: темний на body й напівпрозорий поверх кольору", () => {
   assert.equal(ground(bg(CLEAR), grad(`linear-gradient(180deg, ${DARK} 0px, ${DARK} 100%)`)), DARK, "`0px` — не довжина");
   assert.equal(ground(grad("linear-gradient(rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.5) 100%)", WHITE, { backgroundSize: "cover" })), "rgb(128, 128, 128)");
@@ -168,6 +177,13 @@ test("псевдоелемент: копія в клоні вже несе зн�
   assert.deepEqual([host.attrs, host.set], [{}, {}], "сам елемент псевдоанімація не чіпає");
   assert.deepEqual([ping.set, grow.set, held.set, seen.set], [{ "animation-name": "none" }, {}, { "animation-name": "none" }, { "animation-name": "none, b, none" }],
     "лічильники йдуть по колу за переліком назв");
+});
+
+test("псевдоелемент: кожна причина сама — лічильник по колу за коротшим переліком і прокрутна шкала без інших", () => {
+  const pseudo = (more) => { const n = node(); Object.assign(n.style, { animationName: "a, b, c", animationIterationCount: "1", animationPlayState: "running", animationTimeline: "auto", ...more }); return n; };
+  const cycled = pseudo({ animationIterationCount: "infinite, 2" }), scrolled = pseudo({ animationName: "in", animationTimeline: "view()" });
+  freezeEndless(page(), () => computed({})).apply(cloneOf([], [cycled, scrolled]));
+  assert.deepEqual([cycled.set, scrolled.set], [{ "animation-name": "none, b, none" }, { "animation-name": "none" }]);
 });
 
 test("власні змінні, `webkit*` і `cssFloat` пишуться в клон своїми CSS-іменами; службові ключі кадрів — ні", () => {
