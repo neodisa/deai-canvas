@@ -1,14 +1,18 @@
 /**
  * Чип «Контекст» (D2) — те, що видно лише в браузері: свій рядок одразу під шапкою панелі в обох способах, поповер у верхньому
  * шарі вниз від чипа, фокус і клавіатура, перелік розмов, повернення з «Налаштувань», найвужче вікно разом із кільцем, вибраним
- * елементом, меню режиму й довгою назвою теки, дві мови. `claude` — підробний.
+ * елементом, меню режиму й довгою назвою теки, дві мови; і справжня відповідь сервера на теки з диска та те, що дістав
+ * запуск. `claude` — підробний.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { COUNTER, P, boot, field, openInside, send } from "./_agent-kit.mjs";
+import { ROOT } from "./fixture.mjs";
 
 const PORT_BASE = 20200;
 const BAR = `${P} .ag-ctxbar`;
@@ -20,19 +24,24 @@ let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 
-/** Теки проєктів і контекст простору в реєстрі машини: сервер читає його з диска щоразу. */
+/** Теки проєктів і контекст простору в реєстрі машини: сервер читає його з диска щоразу. Не `Work`: у домівці фікстури вже є
+ *  `work`, і на диску без розрізнення регістру тека лягла б туди — збережене написання не збіглося б із дисковим. */
 function addContext(server) {
-  const plain = path.join(server.home, "Work", LONG);
-  const rich = path.join(server.home, "Work", "rich repo");
+  const plain = path.join(server.home, "projects", LONG);
+  const rich = path.join(server.home, "projects", "rich repo");
   mkdirSync(path.join(rich, ".claude", "skills", "r"), { recursive: true });
   mkdirSync(plain, { recursive: true });
   writeFileSync(path.join(plain, "CLAUDE.md"), "x".repeat(4000));
   writeFileSync(path.join(rich, ".claude", "skills", "r", "SKILL.md"), "---\nname: r\n---\n");
+  setFolders(server, [plain, rich]);
+  return { plain, rich };
+}
+
+function setFolders(server, folders) {
   const file = path.join(server.deaiHome, "spaces.json");
   const registry = JSON.parse(readFileSync(file, "utf8"));
-  registry.spaces[0].context = { folders: [plain, rich], skills: [], pipeline: null, rev: 1 };
+  registry.spaces[0].context = { folders, skills: [], pipeline: null, rev: 1 };
   writeFileSync(file, JSON.stringify(registry));
-  return { plain, rich };
 }
 
 const open = async (page) => {
@@ -149,5 +158,73 @@ test("3: найвужче вікно з кільцем, вибраним еле�
     assert.equal(await page.locator(POP).evaluate((e) => e.scrollWidth <= e.clientWidth), true, `${lang}: поповер прокручується вбік`);
     await page.keyboard.press("Escape");
   }
+  assert.deepEqual(page.__errors, []);
+});
+
+/** Підробний `claude` з власним журналом: прапори кожного запуску (`argv`) і кожне повідомлення (`user`). */
+function logged(scenario) {
+  const dir = mkdtempSync(path.join(tmpdir(), "dc-ctx-"));
+  const log = path.join(dir, "fake.log");
+  const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], sys.argv[3]), sys.argv[4])))";
+  const cmd = execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, scenario, log], { encoding: "utf8" }).trim();
+  const rows = (kind) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])
+    .filter((r) => r.kind === kind).map((r) => r.msg);
+  return { env: { DEAI_AGENT_CLAUDE_CMD: cmd }, argv: () => rows("argv"), said: () => rows("user").map((m) => JSON.stringify(JSON.parse(m).message.content)) };
+}
+const until = async (page, check, what) => {
+  for (let i = 0; i < 400 && !check(); i++) await page.waitForTimeout(50);
+  assert.ok(check(), what);
+};
+/** Рядки поповера як `[стан, назва, значення]`. */
+const rows = (page) => page.locator(`${POP} .ag-ctxrow`).evaluateAll((list) => list.map((li) => [li.dataset.state,
+  li.querySelector(".ag-ctxrow__n").textContent, li.querySelector(".ag-ctxrow__v").textContent]));
+const dot = (page) => page.locator(`${CHIP} .ag-ctx__dot`).getAttribute("data-tone");
+
+test("4: справжня відповідь сервера: теки з диска, одну прибрано посеред розмови — чип, поповер і те, що дістав `claude`", async (t) => {
+  const a = logged("two_turns");
+  const { server, page } = await boot(browser, t, PORT_BASE + 30, null, ["t1"], a.env);
+  const rich = path.join(server.home, "projects", "rich repo");
+  const gone = path.join(server.home, "projects", "gone-soon");
+  mkdirSync(path.join(rich, ".claude", "skills", "r"), { recursive: true });
+  mkdirSync(gone, { recursive: true });
+  writeFileSync(path.join(rich, "CLAUDE.md"), "x".repeat(4000));
+  writeFileSync(path.join(rich, ".claude", "skills", "r", "SKILL.md"), "---\nname: r\n---\n");
+  setFolders(server, [rich, gone]);
+  await page.reload();
+  await openInside(page);
+  await page.waitForSelector(CHIP, { timeout: 20000 });
+  await open(page);
+  assert.deepEqual(await rows(page), [["ok", "rich repo", "CLAUDE.md · 1 скіл"], ["ok", "gone-soon", ""]]);
+  assert.equal(await dot(page), "ok");
+  await page.keyboard.press("Escape");
+
+  await field(page).fill("go");
+  await send(page).click();
+  await until(page, () => a.said().length === 1, "перше повідомлення не дійшло");
+  const first = a.argv().at(-1).join("\n");
+  assert.ok(first.includes(rich) && first.includes(gone), "обидві теки в запуску");
+  await page.waitForSelector(`${P} [data-agm-act="history"]`);
+  await page.locator(`${P} .agc-msg--agent, ${P} .agc-host`).first().waitFor();
+
+  renameSync(gone, `${gone} moved`);
+  await page.waitForSelector(CHIP);
+  await open(page);                                          // відкриття читає заново
+  await page.waitForSelector(`${POP} .ag-ctxrow[data-state="warn"]`, { timeout: 8000 });
+  assert.deepEqual(await rows(page), [["idle", "Зміниться з наступного ходу", ""], ["ok", "rich repo", "CLAUDE.md · 1 скіл"], ["warn", "gone-soon", "теки нема"]]);
+  assert.equal(await dot(page), "warn");
+  await page.keyboard.press("Escape");
+
+  await field(page).fill("again");
+  await send(page).click();
+  await until(page, () => a.said().length === 2, "друге повідомлення не дійшло");
+  const note = a.said()[1], second = a.argv().at(-1);
+  assert.match(note, /The space context changed since this conversation started/);
+  assert.ok(note.includes(rich) && !note.includes(gone), "примітка називає лише теку, що є");
+  assert.ok(a.argv().length >= 2 && second.includes("--resume"), "процес перезапущено з тією самою розмовою");
+  assert.ok(second.join("\n").includes(rich) && !second.join("\n").includes(gone), "прибраної теки в новому запуску нема");
+
+  await page.waitForFunction((s) => !document.querySelector(s)?.matches(":popover-open"), POP);
+  await open(page);
+  await page.waitForFunction((s) => !document.querySelector(s).textContent.includes("наступного ходу"), POP, { timeout: 20000 });
   assert.deepEqual(page.__errors, []);
 });
