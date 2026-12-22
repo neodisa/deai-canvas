@@ -75,13 +75,23 @@ test("«не прочитався» — окремо від «нема»: чип
   assert.match(chipPopHTML(d), /data-ctx-set/);
 });
 
-test("«Зовні»: передано, ще не передано, змінено після старту — окремою групою зверху", () => {
+const AT = new Date(2026, 11, 22, 14, 2).getTime() / 1000;
+
+test("«Зовні»: передано, не передано, змінено після старту — окремою групою зверху; жовте лише те, де дизайнерові є що робити", () => {
   setLang("uk");
   const own = (sent) => data({ way: "outside", sent });
-  assert.deepEqual(names(own(null))[0], ["warn", "Ще не передано", ""]);
+  assert.deepEqual(names(own(null))[0], ["idle", "Не передано", ""]);
+  assert.equal(chipWarns(own(null)), false, "сесії від зміни контексту просто не було");
   assert.deepEqual(names(own({ at: 5, changed: true }))[0], ["warn", "Змінено після старту", ""]);
-  assert.deepEqual(chipRows(own({ at: 5, changed: false }), { time: () => "14:02" })[0], { state: "ok", name: "Передано", note: "сесії о 14:02", top: true });
-  assert.match(chipPopHTML(own(null)), /<ul class="ag-ctxpop__l ag-ctxpop__l--top"><li[^]*?Ще не передано[^]*?<\/ul><ul class="ag-ctxpop__l">/);
+  assert.deepEqual(chipRows(own({ at: AT, changed: false }), { now: AT * 1000 + 3600000 })[0], { state: "ok", name: "Передано", note: "сесії о 14:02", top: true });
+  assert.equal(chipRows(own({ at: AT, changed: false }), { now: new Date(2026, 11, 23, 9).getTime() })[0].note, "сесії 22.12", "не сьогодні — дата замість часу");
+  assert.equal(chipRows(own({ at: AT, changed: false }), { now: new Date(2027, 11, 22, 14, 3).getTime() })[0].note, "сесії 22.12", "той самий день іншого року — не сьогодні");
+  setLang("en");
+  assert.equal(chipRows(own({ at: AT, changed: false }), { now: AT * 1000 })[0].note, "to the session at 14:02");
+  assert.equal(chipRows(own({ at: AT, changed: false }), { now: AT * 1000 + 90000000 })[0].note, "to the session on 22/12");
+  setLang("uk");
+  assert.match(chipPopHTML(own(null)), /<ul class="ag-ctxpop__l ag-ctxpop__l--top"><li[^]*?Не передано[^]*?<\/ul><ul class="ag-ctxpop__l">/);
+  assert.match(chipPopHTML(own(null)), /data-state="idle"><svg/);
   assert.equal(names(own(null)).at(-1)[2], "1 з 1");
 });
 

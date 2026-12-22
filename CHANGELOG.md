@@ -13,7 +13,7 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
 - **The space context reaches the agent in «Тут», and a «Контекст» chip says what it knows.** The agent reads the project folders of the space without
   a card and its file tools may not edit them. A project folder never becomes a working directory, so its skills are files the agent reads, not slash
   commands. A shell command is not limited by this: it asks as usual. A changed context applies from the next turn and keeps the conversation. The chip
-  stands above the message field in «Тут» and under the panel head in «Зовні», where it also says when the context was last handed to a session.
+  stands in its own row under the panel head in both ways; in «Зовні» it also says when the context was last handed to a session.
 - **The «Тут» way in the «Агент» panel.** Two tabs in the panel head switch between «Тут» (the agent runs inside the canvas) and «Зовні» (today's panel,
   unchanged). A status line «Чат · Відкриті · В роботі · Готові» sits under the head; «Відкриті», «В роботі» and «Готові» are today's cards, filtered by state.
   «Тут» can be chosen in every state of the environment: when it is not ready, a card with the one fitting action stands where the chat would be.

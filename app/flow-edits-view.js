@@ -342,7 +342,7 @@ function tabSections(s, tab) {
   return s;
 }
 
-/** Усе тіло панелі рядком (для тестів і для `renderAgentPanel`). Слоти режиму «Тут»: `ui.lead` (вкладки способу в шапці, перед пошуком), `ui.statusHTML`
+/** Усе тіло панелі рядком (для тестів і для `renderAgentPanel`). Слоти режиму «Тут»: `ui.lead` (вкладки способу в шапці, перед пошуком), `ui.ctxHTML` (чип контексту під шапкою), `ui.statusHTML`
  *  (смуга статусів під шапкою), `ui.tab` (фільтр секцій). Без слотів розмітка така сама, як була. */
 export function panelHTML(model, t, ui) {
   const mark = agentMarkSlot(model.markState, 22, "agent-head");
@@ -353,6 +353,7 @@ export function panelHTML(model, t, ui) {
   const top = `<div class="ag-top">${mark}${head}${lead}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
     + (typeof ui.tail === "string" ? ui.tail : "")                      // кнопка режиму агента між пошуком і «Закрити» (історія розмов)
     + `<button class="ag-ib" type="button" data-ag="close" title="${esc(t("agClose"))}" aria-label="${esc(t("agClose"))}">${ico("x", 16)}</button></div>`;
+  const ctx = typeof ui.ctxHTML === "string" && ui.ctxHTML ? `<div class="ag-ctxbar">${ui.ctxHTML}</div>` : "";   // чип «Контекст» (D2): свій рядок одразу під шапкою, поза прокруткою
   const scope = model.scope ? `<div class="ag-scopebar"><button class="ag-scope" type="button" data-ag="unscope" title="${esc(t("agScopeAll"))}" aria-label="${esc(t("agScopeAll"))}">${esc(model.scope.label)}<span aria-hidden="true">×</span></button></div>` : "";
   const s = tabSections(model.sections, ui.tab);
   const tabbed = ui.tab === "open" || ui.tab === "work" || ui.tab === "done";
@@ -375,7 +376,7 @@ export function panelHTML(model, t, ui) {
     parts.push(foldHTML("fold-done", t("agDone"), s.done.length, open));
     if (open) parts.push(...s.done.map((i) => cardHTML(i, t, ui)));
   }
-  return `${top}${scope}${status}<div class="ag-body">${parts.join("")}</div>`;
+  return `${top}${ctx}${scope}${status}<div class="ag-body">${parts.join("")}</div>`;
 }
 
 /** Поле правки росте з текстом: від 64 до 180 px, далі — прокрутка. */

@@ -1,33 +1,41 @@
-/* Чип «Контекст» (план D2): у «Тут» — над полем повідомлення, у «Зовні» — під шапкою панелі; крапка, поповер «що агент знає про
-   простір» і їхні дані. Розмітка чиста; мережу й час дає викликач. Шляхів тут нема: сервер віддає лише назви. */
+/* Чип «Контекст» (план D2): окремий рядок одразу під шапкою панелі агента (в обох способах), крапка, поповер «що агент знає про
+   простір» і їхні дані. Розмітка чиста; мережу й «зараз» дає викликач. Шляхів тут нема: сервер віддає лише назви. */
 import { buttonHTML } from "./ds-button.js";
 import { stateWord, tokensText } from "./context-view.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { t } from "./i18n.js";
+import { getLang, t } from "./i18n.js";
 
 export const CHIP_MIN_MS = 15000;   // читання обходить теки на диску: не частіше, ніж треба
 
-/** Значок стану рядка; `unknown` — «зараз не відомо», не «нема». */
-const ICONS = { ok: "check", warn: "warn", unknown: "clock" };
+/** Значок стану рядка; `unknown` — «зараз не відомо», не «нема»; `idle` — ще не було й дизайнерові нема чого робити. */
+const ICONS = { ok: "check", warn: "warn", unknown: "clock", idle: "clock" };
 const list = (x) => (Array.isArray(x) ? x : []);
 const num = (x) => (Number.isFinite(x) ? x : 0);
 const row = (state, name, note = "") => ({ state, name, note });
 
+/** Коли сесія дістала контекст (`at` — секунди): сьогодні — година, інакше дата. */
+function sentAt(at, now) {
+  const when = new Date(at * 1000), locale = getLang() === "en" ? "en-GB" : "uk-UA";
+  return when.toDateString() === new Date(now).toDateString()
+    ? t("chipSentAt", when.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }))
+    : t("chipSentOn", when.toLocaleDateString(locale, { day: "2-digit", month: "2-digit" }));
+}
+
 /** Чи дійшов контекст до агента: перші рядки поповера, окремою групою (`top`). */
-function handed(d, time) {
+function handed(d, now) {
   const top = (state, name, note) => ({ ...row(state, name, note), top: true });
   if (d.way === "inside") return d.pending ? [top("warn", t("chipNext"))] : [];
-  if (!d.sent) return [top("warn", t("chipNotSent"))];
+  if (!d.sent) return [top("idle", t("chipNotSent"))];
   if (d.sent.changed) return [top("warn", t("chipStale"))];
-  return [top("ok", t("chipSent"), t("chipSentAt", time(d.sent.at)))];
+  return [top("ok", t("chipSent"), sentAt(d.sent.at, now))];
 }
 
 /** Рядки поповера: `{state, name, note, top?}`. Крапка на чипі жовта, коли хоч один — `warn`. */
-export function chipRows(d, { time = (at) => String(at) } = {}) {
+export function chipRows(d, { now = Date.now() } = {}) {
   if (!d || d.has !== true) return [];
   if (d.unread) return [row("warn", t("chipUnread"))];
-  const rows = handed(d, time);
+  const rows = handed(d, now);
   if (d.instructions === true) rows.push(row("ok", t("ctxNotes"), "AGENTS.md"));
   else if (d.instructions === "unknown") rows.push(row("warn", t("ctxNotes"), t("ctxUnreadable")));
   for (const f of list(d.folders)) {

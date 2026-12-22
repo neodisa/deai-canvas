@@ -38,7 +38,7 @@ test("скидання посеред складання тексту: прап�
   assert.deepEqual([s.agmComposing, s.agm, s.agmHeadSig, s.agmFrame], [false, null, "", 0]);
   assert.deepEqual([e.st.disposed, e.st.cleared, e.st.segs, e.st.cancelled], [1, 1, 1, [7]]);
   assert.equal(e.deps.agmParts.size, 0);
-  assert.deepEqual([e.deps.agentUi.lead, e.deps.agentUi.statusHTML, e.deps.agentUi.tab], ["", "", undefined]);
+  assert.deepEqual([e.deps.agentUi.lead, e.deps.agentUi.statusHTML, e.deps.agentUi.ctxHTML, e.deps.agentUi.tab], ["", "", "", undefined]);
   assert.deepEqual(e.deps.agentEl.dataset, {});
 });
 

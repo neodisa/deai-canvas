@@ -33,14 +33,13 @@ export function composerChipsHTML(chipsHTML = "", chipsLabel = "") {
 
 /**
  * `chipsHTML` — чипи пачки (готова розмітка; `chipsLabel` — назва групи для читача, обов'язкова з чипами), `headHTML` — кнопки місця, `noteHTML` — `composerNoteHTML`, `fieldHTML` — поле (обов'язкове),
- * `beforeChipsHTML` — кнопка викликача перед групою чипів (поза її назвою: вона не частина пачки),
  * `leftHTML` / `rightHTML` — смуга, `label` — назва всього композера для читача (група), `attrs` — довірені атрибути кореня (сталі викликача).
  */
-export function composerShellHTML({ chipsHTML = "", chipsLabel = "", beforeChipsHTML = "", headHTML = "", noteHTML = "", fieldHTML = "", leftHTML = "", rightHTML = "", label = "", attrs = "" } = {}) {
+export function composerShellHTML({ chipsHTML = "", chipsLabel = "", headHTML = "", noteHTML = "", fieldHTML = "", leftHTML = "", rightHTML = "", label = "", attrs = "" } = {}) {
   if (!fieldHTML) throw new Error("composer needs a field");
   const group = composerChipsHTML(chipsHTML, chipsLabel);
   const name = label ? ` role="group" aria-label="${esc(label)}"` : "";
-  return `<div class="ds-composer"${name}${extra(attrs)}><div class="ds-composer__head"><div class="ds-composer__lead" data-cp="chips">${beforeChipsHTML}${group}</div><div class="ds-composer__top" data-cp="top">${headHTML}</div></div>`
+  return `<div class="ds-composer"${name}${extra(attrs)}><div class="ds-composer__head"><div class="ds-composer__lead" data-cp="chips">${group}</div><div class="ds-composer__top" data-cp="top">${headHTML}</div></div>`
     + `<div class="ds-composer__notes" data-cp="note">${noteHTML}</div><div class="ds-composer__field">${fieldHTML}</div>`
     + `<div class="ds-composer__bar"><div class="ds-composer__l" data-cp="left">${leftHTML}</div><div class="ds-composer__r" data-cp="right">${rightHTML}</div></div></div>`;
 }
