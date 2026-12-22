@@ -206,3 +206,18 @@ test("у прихованому кадрі кожна анімація без к
   holdEndless({ getAnimations: () => [endless, once] });
   assert.deepEqual([endless.paused, endless.currentTime, once.paused, once.currentTime], [1, HELD_MS, 0, 5]);
 });
+
+test("спалах піна, що ще триває, знімок гасить ДО читання стилів: ні його контур, ні тінь не лягають у картинку", () => {
+  let flashing = true;
+  const el = node();
+  const flash = { id: "cl-el-flash", playState: "running", timeline: {}, cancel: () => { flashing = false; },
+    effect: { target: el, getComputedTiming: () => ({ iterations: 1 }), getKeyframes: () => [{ offset: 0, outline: "3px solid", boxShadow: "0 0 0 4px" }] } };
+  const glow = anim(el, { name: "glow", iterations: Infinity, keys: ["boxShadow"] });
+  const doc = { timeline: TIMELINE, getAnimations: () => (flashing ? [flash, glow] : [glow]) };     // скасована зникає з переліку, як у браузері
+  const frozen = freezeEndless(doc, () => ({ animationName: "glow",
+    getPropertyValue: (p) => (p === "outline" ? (flashing ? "3px solid gold" : "0px none") : (flashing ? "page, flash" : "page")) }));
+  frozen.apply(cloneOf([el]));
+  assert.equal(flashing, false);
+  assert.deepEqual(el.set, { "animation-name": "none", "box-shadow": "page" }, "лише значення анімації сторінки, без спалаху");
+  frozen.undo();
+});

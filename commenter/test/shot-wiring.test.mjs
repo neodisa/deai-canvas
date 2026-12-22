@@ -31,6 +31,7 @@ globalThis.document = {
   timeline: {},
 };
 globalThis.getComputedStyle = (el) => el.cs;
+globalThis.location = { pathname: "/", hash: "", href: "http://host.test/" };
 await import("../src/comment-layer.js");
 const layer = (opts = {}) => Object.assign(Object.create(window.CommentLayer), { opts });
 const settle = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
@@ -124,4 +125,50 @@ test("темний Mac і сторінка, що дозволяє темну с�
   assert.deepEqual(asked, ["(prefers-color-scheme: dark)"]);
   seen.finish(); await shot;
   window.matchMedia = () => ({ matches: false });
+});
+
+/** Елемент, на який «показує» картка піна: пише класи й виклики `animate` (`how`: "ok" | "none" — методу нема | "throws"). */
+function flashed(how = "ok") {
+  const classes = [], made = [];
+  const target = el({}, { getClientRects: () => [1], scrollIntoView() {}, offsetWidth: 100, classList: { add: (c) => classes.push(c), remove() {} } });
+  if (how !== "none") {
+    target.animate = (frames, options) => {
+      if (how === "throws") throw new TypeError("нема composite");
+      const a = { frames, options, cancelled: false, cancel() { this.cancelled = true; } };
+      made.push(a);
+      return a;
+    };
+  }
+  return { target, classes, made };
+}
+const showing = (...targets) => {
+  const it = layer();
+  it.comments = targets.map((t, i) => ({ id: `c${i}`, _el: t.target }));
+  return it;
+};
+
+test("спалах піна не чіпає `animation` сторінки: жодного класу, дві `element.animate` з виглядом колишніх кадрів; тінь ДОДАЄТЬСЯ до сторінкової", () => {
+  const one = flashed();
+  assert.equal(showing(one)._focusElement("c0"), true);
+  assert.deepEqual(one.classes, []);
+  const [line, ring] = one.made;
+  assert.equal(one.made.length, 2);
+  assert.deepEqual(line.frames, [{ outline: "3px solid #FBBC55", outlineOffset: "2px" }, { outline: "3px solid transparent" }]);
+  assert.deepEqual(line.options, { duration: 1500, easing: "ease", id: "cl-el-flash" });
+  assert.deepEqual(ring.frames, [{ boxShadow: "0 0 0 4px rgba(251,188,85,.4)" }, { boxShadow: "none" }]);
+  assert.deepEqual(ring.options, { duration: 1500, easing: "ease", id: "cl-el-flash", composite: "add" });
+});
+
+test("другий спалах гасить перший; без `animate` чи з його відмовою — просто без спалаху", () => {
+  const a = flashed(), b = flashed();
+  const it = showing(a, b);
+  it._focusElement("c0");
+  it._focusElement("c1");
+  assert.deepEqual(a.made.map((x) => x.cancelled), [true, true]);
+  assert.deepEqual(b.made.map((x) => x.cancelled), [false, false]);
+  for (const how of ["none", "throws"]) {
+    const t = flashed(how);
+    assert.equal(showing(t)._focusElement("c0"), true, how);
+    assert.deepEqual(t.classes, [], how);
+  }
 });

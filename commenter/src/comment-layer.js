@@ -20,7 +20,7 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 import { aimCursorCss } from './aim-cursor.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
-import { realBackground, shippedLib, libSources, freezeEndless } from './shot-page.js';
+import { realBackground, shippedLib, libSources, freezeEndless, FLASH_ID } from './shot-page.js';
 import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
 
 (function (global) {
@@ -1073,8 +1073,6 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       hl.textContent = '.cl-hl{outline:2px solid #FBBC55 !important;outline-offset:2px;cursor:crosshair !important}'
         + '.cl-msel{outline:2px solid #FBBC55 !important;outline-offset:2px;box-shadow:0 0 0 4px rgba(251,188,85,.22) !important}'
         + 'body.cl-shift{margin-right:372px !important;transition:margin-right .2s ease}'
-        + '@keyframes cl-el-flash{0%{outline:3px solid #FBBC55;outline-offset:2px;box-shadow:0 0 0 4px rgba(251,188,85,.4)}100%{outline:3px solid transparent;box-shadow:none}}'
-        + '.cl-el-flash{animation:cl-el-flash 1.5s ease}'
         // Frozen: hold the host page still so carousels / auto-dismissing toasts don't
         // run away mid-comment. Light-DOM selector only — our own UI lives in a shadow
         // root and keeps animating.
@@ -1871,9 +1869,20 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         return false;
       }
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      el.classList.remove('cl-el-flash'); void el.offsetWidth; el.classList.add('cl-el-flash');
-      setTimeout(() => el.classList.remove('cl-el-flash'), 1500);
+      this._flash(el);
       return true;
+    },
+
+    /** Спалах елемента сторінки. Не клас з `animation`: той замінив би власну анімацію елемента (вхід з `opacity:0` — і блок зникав на
+     *  1,5 с, а потім входив знову). Тінь ДОДАЄТЬСЯ до сторінкової (`composite: 'add'`), контур на час спалаху замінюється. */
+    _flash(el) {
+      for (const a of this._flashes || []) a.cancel();
+      this._flashes = [];
+      const timing = { duration: 1500, easing: 'ease', id: FLASH_ID };
+      try {
+        this._flashes.push(el.animate([{ outline: '3px solid #FBBC55', outlineOffset: '2px' }, { outline: '3px solid transparent' }], timing));
+        this._flashes.push(el.animate([{ boxShadow: '0 0 0 4px rgba(251,188,85,.4)' }, { boxShadow: 'none' }], { ...timing, composite: 'add' }));
+      } catch (e) { /* старий рушій без неявних кадрів чи `composite` — без спалаху */ }
     },
 
     // Full-screen preview of a comment's screenshot; click anywhere (or Esc) to close.

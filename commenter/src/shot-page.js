@@ -95,6 +95,8 @@ export function shippedLib(scriptSrc) {
 export const libSources = (option, beside, cdn) => [...new Set([option, beside, cdn].filter(Boolean))];
 
 const STILL = 'data-shot-still';
+/** `id` анімацій спалаху піна (`_flash` шару): вони наші, а не сторінки. */
+export const FLASH_ID = 'cl-el-flash';
 const kebab = (p) => p.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 /** Ключ кадру анімації → CSS-імʼя: власні змінні як є, `webkit*` з дефісом спереду, `cssFloat`/`cssOffset` без `css`. */
 const cssName = (key) => (key.startsWith('--') ? key : key === 'cssFloat' ? 'float' : key === 'cssOffset' ? 'offset' : kebab(key).replace(/^-?webkit-/, '-webkit-'));
@@ -118,7 +120,10 @@ const intoPast = (a, doc) => (a.animationName !== undefined || a.transitionPrope
  *  скопійованими обчисленими стилями, тобто вже зі значеннями цієї миті: їм досить прибрати з переліку те саме. */
 export function freezeEndless(doc, styleOf) {
   const frozen = new Map();
-  for (const a of doc.getAnimations ? doc.getAnimations() : []) {
+  const running = () => (doc.getAnimations ? doc.getAnimations() : []);
+  /* Спалах піна ще триває — гасимо: інакше його контур і тінь потрапили б у картинку (свої значення чи в значеннях анімацій елемента). */
+  for (const a of running()) if (a.id === FLASH_ID) a.cancel();
+  for (const a of running()) {
     const fx = a.effect;
     if (!fx || !fx.target || fx.pseudoElement || intoPast(a, doc)) continue;
     const keys = new Set(fx.getKeyframes().flatMap((k) => Object.keys(k)));

@@ -197,13 +197,34 @@ test("хост: where за тегом версії; піни інших стор
   await page.close();
 });
 
+test("спалах піна не ховає елемент із доведеною вхідною анімацією і не запускає її знову", async () => {
+  const page = await boot({ withHost: true, version: "1/holovna", seed: HOST_SEED });
+  await page.addStyleTag({ content: "#q{opacity:0;box-shadow:0 0 0 2px rgb(0,0,255);animation:enter .2s forwards}@keyframes enter{to{opacity:1}}" });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#q")).opacity === "1");
+  const look = () => page.evaluate(() => {
+    const el = document.querySelector("#q"), cs = getComputedStyle(el), own = el.getAnimations().filter((a) => a.animationName === "enter");
+    return { opacity: cs.opacity, shadow: cs.boxShadow, outline: cs.outlineStyle, own: own.map((a) => [a.playState, a.startTime]) };
+  });
+  const before = await look();
+  await page.evaluate(() => window.CommentLayer.focus("b-same"));
+  await page.waitForTimeout(150);
+  const during = await look();
+  assert.equal(during.opacity, "1", "під час спалаху блок видно");
+  assert.equal(during.outline, "solid", "спалах є");
+  assert.ok(during.shadow.includes("rgb(0, 0, 255)") && during.shadow.includes("251, 188, 85"), `власна тінь і спалах разом: ${during.shadow}`);
+  assert.deepEqual(during.own, before.own, "вхідна не перезапущена");
+  await page.waitForTimeout(1600);
+  assert.deepEqual(await look(), before, "після спалаху все як було");
+  await page.close();
+});
+
 test("хост: focus піна тієї ж сторінки не веде за meta.url, а блимає елементом; інша сторінка — `false` (веде оболонка), без лайтбокса і переходу", async () => {
   const page = await boot({ withHost: true, version: "1/holovna", seed: HOST_SEED });
   const href = await page.evaluate(() => location.href);
   assert.equal(await page.evaluate(() => window.CommentLayer.focus("b-same")), true, "елемент показано — true");
   await page.waitForTimeout(100);
   assert.equal(await page.evaluate(() => location.href), href, "навігації за meta.url бути не може");
-  assert.equal(await page.evaluate(() => document.querySelector("#q").classList.contains("cl-el-flash")), true);
+  assert.deepEqual(await page.evaluate(() => document.querySelector("#q").getAnimations().map((a) => a.id)), ["cl-el-flash", "cl-el-flash"]);
   assert.equal(await page.evaluate(`!!${SH}.querySelector('.cllb')`), false);
   assert.equal(await page.evaluate(() => window.CommentLayer.focus("d-shot")), false, "інша сторінка — пін не тут: false");
   assert.equal(await page.evaluate(() => window.CommentLayer.focus("нема-такого")), false, "невідомий id — false");
