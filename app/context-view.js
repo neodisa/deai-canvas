@@ -200,7 +200,7 @@ export function menuPartHTML(v) {
 function skillRow(v, s, i) {
   const pipe = v.data.pipeline?.name === s.name && v.data.pipeline?.from === s.from;
   const ok = s.found === true;
-  const sub = [sourceText(s.from, v.data), ok ? "" : t(s.found === null ? "ctxTimeout" : "ctxNotFound"), pipe && !ok ? t("ctxPipeOff") : ""].filter(Boolean).join(" · ");
+  const sub = [sourceText(s.from, v.data), ok ? "" : t(s.found === null ? "ctxTimeout" : "ctxNotFound")].filter(Boolean).join(" · ");
   const word = t(pipe ? "ctxUnPipe" : "ctxMakePipe");
   const act = ok || pipe     // імʼя кнопки — з назвою скіла: однакові «Зробити пайплайном» на слух не розрізнити
     ? `<div class="set-row-a ctx-mk">${buttonHTML({ label: word, kind: "ghost", size: "sm", pressed: pipe,
@@ -220,7 +220,7 @@ export function skillsHTML(v) {
 /** Нема ще нічого, що додати в список: один рядок із двома дорогами. Тут план D3 поставить «Знайти контекст». */
 function emptyHTML(v) {
   return `${h2(t("ctxBoth"))}<div class="set-rows"><div class="set-row ctx-empty"><span class="fr-ic">${ico("folder", 16)}</span>`
-    + `<div class="set-row-l"><span class="set-row-t">${esc(t("ctxEmpty"))}</span><span class="set-row-s">${esc(t("ctxEmptySub"))}</span></div>`
+    + `<div class="set-row-l"><span class="set-row-t">${esc(t("ctxEmpty"))}</span></div>`
     + `<div class="set-row-a">${btn("folder-open", t("ctxAddFolder"), { icon: "plus" })}${addSkill(v)}</div></div></div>`;
 }
 

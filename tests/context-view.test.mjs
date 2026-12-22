@@ -119,7 +119,6 @@ test("поле «Інструкції»: слово, дії й дорога до
 test("нічого не мовчить: файл налаштувань, скорочення блоку, відмова дії", () => {
   for (const [settings, re] of [["shared", /спільний через git/], ["unreadable", /не читається/], ["elsewhere", /іншому git/], ["changed", /змінили/], ["unwritten", /не оновлено/], ["left", /лишаються у файлі/]]) {
     assert.match(PARTS.alerts(view({ data: { ...DATA, settings } })), re, settings);
-    if (settings !== "left") assert.match(PARTS.alerts(view({ data: { ...DATA, settings } })), /попередній доступ/, settings);
   }
   for (const settings of ["ok", "none"]) assert.doesNotMatch(PARTS.alerts(view({ data: { ...DATA, settings } })), /role="alert"/, settings);
   assert.match(text(PARTS.alerts(view({ data: { ...DATA, cut: { folders: 1, skills: 2 } } }))), /Не вмістилось: тек 1, скілів 2/);
@@ -143,7 +142,7 @@ test("Claude Code не підключено, скіл пайплайна зни�
     skills: [{ name: "gone", from: "user", found: false }], pipeline: { name: "gone", from: "user" } };
   const h = contextBodyHTML(view({ data: d }));
   assert.match(text(h), /settings\.local\.json не записано: Claude Code тут не підключено/);
-  assert.match(text(h), /не знайдено · пайплайном не буде/);
+  assert.match(text(h), /gone .*пайплайн .*не знайдено/);
   assert.match(text(h), /перші 200 скілів/);
   const groups = [{ id: "user", title: "", cut: true, skills: [{ name: "a", from: "user", desc: "" }] }];
   assert.match(text(listHTML(view({ picker: { open: true, q: "", groups, slow: 0 } }))), /· 1\+/);
@@ -230,4 +229,20 @@ test("меню: теки, що не відповіли, і групи скілі
   assert.match(m, /aria-selected="false"[^>]* aria-disabled="true"[^>]*data-id="0:1"/);
   assert.doesNotMatch(/<button[^>]*data-id="0:0"/.exec(m)[0], /aria-disabled/, "вибране можна зняти");
   assert.doesNotMatch(listHTML(view({ picker })), /aria-disabled|Не більше/);
+});
+
+test("жодних підписів, яких не просили; «попередній доступ» — лише там, де запис не відбувся поверх наявного", () => {
+  for (const lang of ["uk", "en"]) {
+    setLang(lang);
+    assert.equal(DICT[lang].ctxPipeOff, undefined);
+    assert.equal(DICT[lang].ctxEmptySub, undefined);
+    for (const settings of ["shared", "unreadable", "elsewhere", "changed", "unwritten", "not-connected", "left", "exposed"]) {
+      const h = text(PARTS.alerts(view({ data: { ...DATA, settings } })));
+      assert.equal(/попередній доступ|earlier access/.test(h), ["changed", "unwritten"].includes(settings), `${lang} ${settings}`);
+    }
+  }
+  setLang("uk");
+  assert.match(PARTS.alerts(view({ data: { ...DATA, settings: "not-connected" } })), /<p>\.claude\/settings\.local\.json не записано: Claude Code тут не підключено<\/p>/);
+  const empty = contextBodyHTML(view({ data: { ...DATA, folders: [], skills: [], pipeline: null } }));
+  assert.doesNotMatch(empty, /set-row-s/);
 });
