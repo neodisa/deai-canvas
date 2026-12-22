@@ -547,3 +547,29 @@ test("відмовлений рядок, відмічений знову, сво
   assert.deepEqual([h.find().refused, h.sel()], [{}, ["f:0", "s:0"]]);
   assert.doesNotMatch(h.painted.rows, /ctx-err/);
 });
+
+test("скіл теки, що вже в контексті, відмічається й на ліміті тек", async () => {
+  const folders = [{ ...HELD_WEB, path: "/w/old", name: "old" }, ...Array.from({ length: 9 }, (_, i) => ({ ...HELD_WEB, path: `/w/x${i}`, name: `x${i}` }))];
+  const h = harness();
+  h.data = { ...DATA, folders };
+  h.found = { ...FOUND, folders: FOUND.folders.map((f) => ({ ...f, tick: false })) };
+  await h.c.load();
+  await h.c.act("find");
+  h.sel = () => [...h.find().sel].sort();
+  assert.deepEqual(h.sel(), ["s:0"]);
+  h.c.act("tick", "s:1");
+  assert.deepEqual(h.sel(), ["s:0", "s:1"]);
+});
+
+test("фокус після пошуку — на першому рядку, який можна відмітити; нема такого — на «Скасувати»", async () => {
+  const full = (folders, skills) => ({ ...DATA, folders: Array.from({ length: folders }, (_, i) => ({ ...HELD_WEB, path: `/w/x${i}`, name: `x${i}` })),
+    skills: Array.from({ length: skills }, (_, i) => ({ name: `k${i}`, from: "user", found: true })) });
+  for (const [data, want] of [[full(10, 0), "#ctx-s0"], [full(10, 20), S("find-cancel")]]) {
+    const h = harness();
+    h.data = data;
+    h.found = { ...FOUND, folders: FOUND.folders.map((f) => ({ ...f, tick: false })), skills: FOUND.skills.filter((k) => k.from !== "/w/old").map((k) => ({ ...k, tick: false })) };
+    await h.c.load();
+    await h.c.act("find");
+    assert.equal(h.focused.at(-1), want);
+  }
+});

@@ -324,8 +324,10 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     const waiting = root()?.querySelector(sel("find-cancel"))?.matches?.(":focus");   // людина тим часом пише — фокус не забираємо
     paintParts(s, "findbtn", "main");
     say(s);
-    const first = s.find.state === "done" && [...s.find.r.folders.map((_, i) => `f:${i}`), ...s.find.r.skills.map((_, i) => `s:${i}`)].find((key) => !held(s, key));
-    if (waiting) focus(first ? `#ctx-${first.replace(":", "")}` : sel("find"));
+    const first = s.find.state === "done" && [...s.find.r.folders.map((_, i) => `f:${i}`), ...s.find.r.skills.map((_, i) => `s:${i}`)].find((key) => !held(s, key) && canTick(s, key));
+    if (!waiting) return;
+    if (first) focus(`#ctx-${first.replace(":", "")}`);
+    else focus(root()?.querySelector(sel("find-cancel")) ? sel("find-cancel") : sel("find"));   // «нічого» в порожньому контексті — без «Скасувати»
   }
   const findClose = (s) => {
     if (s.find?.busy) return;                           // додавання вже в дорозі

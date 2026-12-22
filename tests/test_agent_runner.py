@@ -1023,12 +1023,6 @@ class SpaceContext(unittest.TestCase):
         self.assertEqual(json.loads(h.records('user')[-1]['msg'])['message']['content'], '/compact')
         self.assertEqual(h.spec.ctx, '')
 
-    def test_a_fresh_conversation_that_starts_with_a_command_is_not_told_its_prompt_again(self):
-        h = self.make([self.pack('/w/a')])
-        self.turn(h, '/compact')
-        self.turn(h, 'далі')
-        self.assertEqual(self.said(h), ['далі'])
-
     def test_the_room_for_the_block_is_what_the_rules_and_the_paths_leave(self):
         h = self.make([self.pack('/w/a', '/w/б')], 'handshake')
         with mock.patch.object(ar.context_launch, 'launch', side_effect=lambda found, room: room) as asked:

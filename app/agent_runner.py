@@ -667,7 +667,7 @@ class Chat:
         note, items = '', self._used.get('items')
         if stream.resumed or stream.named:
             items, news = context_launch.merge(c['items'], self.spec.items)
-            note = context_launch.note(c['block'], sig, self.spec.ctx, rules=bool(c['allow'] or c['deny'])) if stream.resumed else ''
+            note = context_launch.note(c['block'], sig, self.spec.ctx, rules=bool(c['allow'] or c['deny']))   # у свіжої `sig` — вже сказане
             if not note and news and sig == self.spec.ctx:
                 note = context_launch.detail_note(c['block'])
         tell = (sig, items)

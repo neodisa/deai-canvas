@@ -169,7 +169,7 @@ test("4: інструкції, які набирають, поки йде пош
   const held = new Promise((done) => { release = done; });
   await page.route("**/api/space-find*", async (route) => { await held; await route.continue(); });
   await page.click('[data-v="find"]');
-  await page.waitForSelector("text=Шукаю контекст");
+  await page.locator('[data-ctx="main"]').getByText("Шукаю контекст").waitFor();   // не прихований вузол оголошень
   await page.click("#ctx-notes");
   await page.evaluate(() => { document.querySelector("#ctx-notes").dataset.same = "1"; });
   await page.keyboard.type("Пишу, поки шукає");
@@ -190,9 +190,18 @@ test("5: 760 px із довгими назвами й шляхами: без г�
   const { page, errors } = await boot(t, { repos: [{ rel: `${"deep-".repeat(20)}/${long}`, skills: [longSkill] }], viewport: { width: 760, height: 800 } });
   await find(page);
   assert.equal(await noSideScroll(page), true);
+  /* Прокручується не сторінка, а її контейнер: міряємо той, у якому лежать рядки. */
+  const scroller = () => page.locator(".ctx-found").first().evaluate((node) => {
+    let el = node.parentElement;
+    while (el && !(/auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight)) el = el.parentElement;
+    el ??= document.scrollingElement;
+    return { wide: el.scrollWidth - el.clientWidth };
+  });
+  assert.deepEqual(await scroller(), { wide: 0 });
   const inside = async (locator, what) => {
+    await locator.scrollIntoViewIfNeeded();
     const b = await locator.boundingBox();
-    assert.ok(b && b.width > 0 && b.x >= 0 && b.x + b.width <= 760, `${what}: ${JSON.stringify(b)}`);
+    assert.ok(b && b.width > 0 && b.x >= 0 && b.x + b.width <= 760 && b.y >= 0 && b.y + b.height <= 800, `${what}: ${JSON.stringify(b)}`);
   };
   await inside(page.locator(".ctx-found .ctx-rest").first(), "«CLAUDE.md · 1 скіл»");
   await inside(page.locator("#ctx-f0"), "позначка теки");
@@ -214,5 +223,60 @@ test("6: нічого не записано — сказано, і можна ш
   await page.keyboard.press("Escape");
   await page.click('[data-v="folder-open"]');
   await page.waitForSelector("#ctx-path");
+  assert.deepEqual(errors, []);
+});
+
+test("7: клік мишею по самій позначці перемикає один раз", async (t) => {
+  const { page, errors } = await boot(t);
+  await find(page);
+  const it = page.locator("#ctx-f0");
+  for (const want of [false, true, false]) {
+    await it.click();
+    assert.equal(await it.isChecked(), want);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("8: клік по вимкненому рядку нічого не міняє; по відмовленому — відмічає знову й знімає відмову", async (t) => {
+  /* Одинадцять тек «за сьогодні» на десять місць: одна лишається вимкненою. */
+  const { page, dirs, errors } = await boot(t, { repos: Array.from({ length: 11 }, (_, i) => ({ rel: `repo-${String(i).padStart(2, "0")}`, today: true })) });
+  await find(page);
+  const off = page.locator(".ctx-found--off");
+  assert.equal(await off.count(), 1);
+  const sum = await page.locator('[data-v="add-picked"]').textContent();
+  await off.locator(".set-row-t").click();
+  assert.equal(await off.locator(".ctx-box").isChecked(), false);
+  assert.equal(await page.locator('[data-v="add-picked"]').textContent(), sum);
+  rmSync(dirs[0], { recursive: true, force: true });
+  await page.click('[data-v="add-picked"]');
+  await page.waitForSelector(".ctx-found .ctx-err");
+  const refused = row(page, "repo-00");
+  assert.equal(await refused.locator(".ctx-box").isChecked(), false);
+  await refused.locator(".set-row-t").click();
+  assert.equal(await refused.locator(".ctx-box").isChecked(), true);
+  assert.equal(await refused.locator(".ctx-err").count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("9: контекст змінили в іншому вікні, поки відкрито знайдене: додане зникає з переліку", async (t) => {
+  const { page, dirs, added, errors } = await boot(t, { repos: [{ rel: "demo-repo", today: true }, { rel: "other-repo", today: true }] });
+  await find(page);
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await waitBarReady(second, 15000);
+  if (!(await second.locator(".set-nav").count())) await second.click('[data-act="settings"]');
+  await second.click('.set-nav [data-v="ctx"]');
+  await second.click('[data-v="folder-open"]');
+  await second.fill("#ctx-path", dirs[1]);
+  await second.press("#ctx-path", "Enter");
+  await second.waitForSelector('[data-v="folder-remove"]');
+  assert.deepEqual(added(), ["other-repo"]);
+  await page.bringToFront();
+  await until(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));       // повернення у вікно перечитує контекст
+    return (await row(page, "other-repo").count()) === 0;
+  }, "рядок доданої теки зник");
+  assert.equal(await row(page, "demo-repo").count(), 1);
+  assert.match(await page.locator('[data-v="add-picked"]').textContent(), /· 1$/);
   assert.deepEqual(errors, []);
 });
