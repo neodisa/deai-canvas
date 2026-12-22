@@ -141,7 +141,8 @@ def bounded(key, fn, timeout=PROBE_S, *, owner='', path=None):
 
 
 def expand(raw, home):
-    """Введене людиною → абсолютний шлях чи `None`: лапки довкола (так копіює термінал) знімаються, `~` — домівка."""
+    """Введене людиною → абсолютний шлях чи `None`: лапки довкола (так копіює термінал) знімаються, `~` — домівка. Шлях із `..`
+    лишається як є: `..` після посилання — це тека над його ЦІЛЛЮ, тож розкриває його лише `_check` через `realpath`."""
     s = raw.strip() if isinstance(raw, str) else ''
     if len(s) >= 2 and s[0] == s[-1] and s[0] in '"\'':
         s = s[1:-1]
@@ -149,6 +150,8 @@ def expand(raw, home):
         s = home + s[1:]
     if not s or not spaces._usable_path_text(s) or not os.path.isabs(s):
         return None
+    if '..' in s.split(os.sep):
+        return os.sep + s.lstrip(os.sep)
     return spaces._text(s)
 
 
@@ -242,7 +245,7 @@ def folder_state(path, env):
     code = _open_dir(path)
     if code:
         return {'path-missing': 'missing', 'path-not-dir': 'missing'}.get(code, 'unreadable')
-    if spaces._real(path) != path:
+    if true_case(spaces._real(path)) != path:      # і перейменування лише регістром чи формою Unicode: правило зі старим написанням не пишемо
         return 'moved'
     return refusal(path, env) or 'ok'
 

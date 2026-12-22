@@ -88,6 +88,34 @@ class Folders(Disk):
         self.assertEqual(sc.folder_state(repo, self.env), 'ok', 'повернулась сама')
         self.assertEqual(sc.folder_state(repo, sc.Env(self.home, self.space, (os.path.join(repo, 'task'),))), 'space-in-path')
 
+    def test_dots_after_a_link_are_resolved_as_the_kernel_does(self):
+        inner = self.mk('Elsewhere/deep/inner')
+        repo = self.mk('Elsewhere/deep/Repo')
+        self.mk('Work/Repo')
+        os.symlink(inner, os.path.join(self.mk('Work'), 'lnk'))
+        self.assertEqual(self.check('~/Work/lnk/..'), (os.path.dirname(inner), None))
+        self.assertEqual(self.check('~/Work/lnk/../Repo'), (repo, None))
+        self.mk('Work/a')
+        b = self.mk('Work/b')
+        self.assertEqual(self.check('~/Work/a/../b'), (b, None))
+
+    def test_a_folder_renamed_only_by_case_or_unicode_form_is_moved(self):
+        work = self.mk('Work')
+        for old, new in (('Repo', 'repo'), ('Caf\u00e9', 'Cafe\u0301')):
+            stored = self.mk('Work/' + old)
+            other = os.path.join(work, new)
+            if not os.path.isdir(other):
+                self.skipTest('тут два написання — різні імена')
+            os.rename(stored, other)
+            if new not in os.listdir(work):
+                continue                                  # диск не міняє написання: порівнювати нічого
+            self.assertEqual(sc.folder_state(stored, self.env), 'moved', ascii(new))
+            self.assertEqual(sc.folder_state(other, self.env), 'ok', ascii(new))
+        if os.geteuid() != 0:                             # тека, яку не переглянути, не каже «переїхала»
+            os.chmod(work, 0o111)
+            self.addCleanup(os.chmod, work, 0o755)
+            self.assertEqual(sc.folder_state(os.path.join(work, 'Repo'), self.env), 'ok')
+
     def test_the_short_form_is_for_the_eye(self):
         os.symlink(self.home, self.home + '-link')
         self.addCleanup(os.unlink, self.home + '-link')
