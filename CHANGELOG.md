@@ -10,6 +10,9 @@ answer its questions and see, pin by pin, what came back. Deai runs your own `cl
 Not on Windows yet: there the panel says so and runs nothing. The Dock badge for waiting agents needs the installed app (the PWA); a plain browser tab does not show it.
 
 ### Додано
+- **Find context.** «Знайти контекст» offers the folders you worked in with Claude Code that have a `CLAUDE.md` or skills, with the skills they name, as a
+  checklist; nothing is added until «Додати вибране». Local and read only, and only on the press: of Claude Code's data only the project paths and the dates of
+  their session files are read, never a conversation. A folder on a disk that does not answer is counted and does not hold up the rest.
 - **The space context reaches the agent in «Тут», and a «Контекст» chip says what it knows.** The agent reads the project folders of the space without
   a card and its file tools may not edit them. A project folder never becomes a working directory, so its skills are files the agent reads, not slash
   commands. A shell command is not limited by this: it asks as usual. A changed context applies from the next turn and keeps the conversation. The chip

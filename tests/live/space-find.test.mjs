@@ -1,0 +1,218 @@
+/**
+ * «Знайти контекст» — живе проведення: справжній сервер із вигаданою домівкою, справжній Chromium. Юніти доводять розмітку й
+ * поводження; тут — те, що живе лише в браузері: відповідь сервера з диска, клік по рядку й виділення тексту, клавіатура, фокус,
+ * поле інструкцій під час пошуку, найвужче вікно.
+ *
+ * ⛔ Теки проєктів лежать у `find-projects/`: у домівці прогону вже є `work/` із просторами, а диск не розрізняє регістр.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { chromium } from "playwright";
+import { VIEW, quietAgentsOffer, stop, waitBarReady } from "./_spaces-kit.mjs";
+import { startServer, taskFixture } from "./fixture.mjs";
+
+const PORT_BASE = 20300;
+const PROJECTS = "find-projects";
+const MOCKUP = () => "<!doctype html><html><body><h1>Макет</h1></body></html>";
+/* ⛔ Змінні середовища прогону, якими агенти переносять свої теки, перекрили б тимчасовий HOME: сервер читав би справжні дані. */
+const CLEAN = { CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", COPILOT_HOME: "" };
+
+let browser;
+test.before(async () => { browser = await chromium.launch(); });
+test.after(async () => { await browser?.close(); });
+
+const skill = (root, name) => {
+  mkdirSync(path.join(root, ".claude", "skills", name), { recursive: true });
+  writeFileSync(path.join(root, ".claude", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: Checks the work\n---\n`);
+};
+
+/** `repos` — `[{ rel, claude, skills, today }]`: теки під `find-projects/`, записані в `~/.claude.json`. */
+async function boot(t, { repos = [{ rel: "demo-repo", today: true }], mine = [], viewport = VIEW } = {}) {
+  const X = taskFixture({ html: MOCKUP });
+  const server = await startServer(null, { portBase: PORT_BASE, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: X.dir, title: "Задача" } } }],
+    env: CLEAN });
+  t.after(() => stop(server.child));
+  for (const name of mine) skill(server.home, name);
+  const dirs = repos.map(({ rel, claude = "x".repeat(8000), skills = [], today = false }) => {
+    const dir = path.join(server.home, PROJECTS, rel);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "CLAUDE.md"), claude);
+    for (const name of skills) skill(dir, name);
+    if (today) {                                             // «сьогодні»: теку відмічено наперед
+      const sessions = path.join(server.home, ".claude", "projects", dir.replace(/[^A-Za-z0-9]/g, "-"));
+      mkdirSync(sessions, { recursive: true });
+      writeFileSync(path.join(sessions, "a.jsonl"), "x");
+    }
+    return dir;
+  });
+  writeFileSync(path.join(server.home, ".claude.json"), JSON.stringify({ projects: Object.fromEntries(dirs.map((d) => [d, {}])) }));
+  const context = await browser.newContext({ viewport });
+  t.after(() => context.close());
+  await quietAgentsOffer(context);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e.message ?? e)));
+  await page.goto(`${server.url}/app/`);
+  await waitBarReady(page, 15000);
+  if (!(await page.locator(".set-nav").count())) await page.click('[data-act="settings"]');
+  await page.click('.set-nav [data-v="ctx"]');
+  await page.waitForSelector('[data-v="find"]', { timeout: 15000 });
+  const entry = () => JSON.parse(readFileSync(path.join(server.deaiHome, "spaces.json"), "utf8")).spaces[0];
+  const added = () => (entry().context?.folders ?? []).map((p) => path.basename(p));
+  const agentsMd = () => { const f = path.join(entry().path, "AGENTS.md"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
+  return { page, dirs, errors, added, entry, agentsMd };
+}
+
+const find = async (page) => {
+  await page.click('[data-v="find"]');
+  await page.waitForSelector("#ctx-f0");
+};
+/* За назвою рядка, а не за всім текстом: імʼя теки є і в рядках її скілів. */
+const row = (page, name) => page.locator(".ctx-found").filter({ has: page.locator(".set-row-t", { hasText: new RegExp(`^${name}$`) }) });
+const box = (page, text) => row(page, text).locator(".ctx-box");
+const focused = (page) => page.evaluate(() => {
+  const a = document.activeElement;
+  return a?.id || a?.dataset?.v || a?.tagName;
+});
+const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const until = async (check, what) => {
+  for (let i = 0; i < 300; i += 1) {
+    if (await check()) return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  assert.fail(`не дочекались: ${what}`);
+};
+
+test("1: відповідь сервера зі справжніх тек; тека, що зникла до «Додати вибране», названа, решта додається другим натисканням", async (t) => {
+  const { page, dirs, added, entry, errors } = await boot(t, {
+    repos: [{ rel: "demo-repo", claude: "Use `repo-check` and mine-kit.\n", skills: ["repo-check"], today: true }, { rel: "vanishing-repo", today: true }],
+    mine: ["mine-kit"],
+  });
+  const answer = page.waitForResponse((r) => r.url().includes("/api/space-find"));
+  await find(page);
+  const got = await (await answer).json();
+  assert.deepEqual([got.ok, got.seen, got.slow], [true, 2, 0]);
+  const byName = Object.fromEntries(got.folders.map((f) => [f.name, f]));
+  assert.deepEqual(Object.keys(byName).sort(), ["demo-repo", "vanishing-repo"]);
+  assert.deepEqual([byName["demo-repo"].short, byName["demo-repo"].claudeMd, byName["demo-repo"].skills, byName["demo-repo"].tick],
+    [`~/${PROJECTS}/demo-repo`, true, 1, true]);
+  assert.deepEqual(got.skills.map((s) => [s.name, s.tick]).sort(), [["mine-kit", true], ["repo-check", true]]);
+  assert.equal(await page.getByRole("checkbox", { name: new RegExp(`demo-repo ~/${PROJECTS}/demo-repo`) }).count(), 1, "назва позначки — імʼя й шлях");
+  rmSync(dirs[1], { recursive: true, force: true });
+  await page.click('[data-v="add-picked"]');
+  await page.waitForSelector(".ctx-found .ctx-err");
+  assert.equal(await row(page, "vanishing-repo").locator(".ctx-err").textContent(), "Теки нема");
+  assert.equal(await box(page, "vanishing-repo").isChecked(), false);
+  assert.equal(await box(page, "demo-repo").isChecked(), true);
+  assert.deepEqual(added(), [], "нічого не записано");
+  await page.click('[data-v="add-picked"]');
+  await page.waitForSelector('[data-v="folder-remove"]');
+  assert.deepEqual(added(), ["demo-repo"]);
+  assert.deepEqual((entry().context.skills ?? []).map((s) => s.name).sort(), ["mine-kit", "repo-check"]);
+  assert.deepEqual(errors, []);
+});
+
+test("2: клік по будь-якому місцю рядка перемикає; виділення тексту — ні", async (t) => {
+  const { page, errors } = await boot(t);
+  await find(page);
+  const it = box(page, "demo-repo");
+  assert.equal(await it.isChecked(), true);
+  const parts = [".set-row-t", ".ctx-short", ".fr-ic", "[id$='-why']", "[id$='-w']"];
+  for (const [i, part] of parts.entries()) {
+    await row(page, "demo-repo").locator(part).click();
+    assert.equal(await it.isChecked(), i % 2 === 1, part);
+    assert.equal(await focused(page), "ctx-f0", part);
+  }
+  const before = await it.isChecked();
+  const b = await row(page, "demo-repo").locator(".ctx-short").boundingBox();
+  await page.mouse.move(b.x + 1, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 2, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  assert.ok((await page.evaluate(() => String(getSelection()))).length > 0, "текст виділено");
+  assert.equal(await it.isChecked(), before);
+  assert.deepEqual(errors, []);
+});
+
+test("3: лише клавіатурою — від кнопки до «Додати вибране»; Escape скасовує", async (t) => {
+  const { page, added, errors } = await boot(t, { repos: [{ rel: "demo-repo", skills: ["repo-check"], today: true }] });
+  await page.locator('[data-v="find"]').focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.id === "ctx-f0");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.dataset?.v === "find");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.id === "ctx-f0");
+  await page.keyboard.press("Space");
+  assert.equal(await page.locator("#ctx-f0").isChecked(), false);
+  assert.equal(await focused(page), "ctx-f0");
+  await page.keyboard.press("Space");
+  assert.equal(await page.locator("#ctx-f0").isChecked(), true);
+  const seen = [];
+  for (let i = 0; i < 10 && seen.at(-1) !== "add-picked"; i += 1) {
+    await page.keyboard.press("Tab");
+    seen.push(await focused(page));
+  }
+  assert.deepEqual(seen, ["ctx-s0", "find-cancel", "add-picked"]);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('[data-v="folder-remove"]');
+  await page.waitForFunction(() => document.activeElement?.dataset?.v === "folder-remove");
+  assert.deepEqual(added(), ["demo-repo"]);
+  assert.deepEqual(errors, []);
+});
+
+test("4: інструкції, які набирають, поки йде пошук: те саме поле, фокус і текст на місці", async (t) => {
+  const { page, agentsMd, errors } = await boot(t);
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route("**/api/space-find*", async (route) => { await held; await route.continue(); });
+  await page.click('[data-v="find"]');
+  await page.waitForSelector("text=Шукаю контекст");
+  await page.click("#ctx-notes");
+  await page.evaluate(() => { document.querySelector("#ctx-notes").dataset.same = "1"; });
+  await page.keyboard.type("Пишу, поки шукає");
+  release();
+  await page.waitForSelector("#ctx-f0");
+  assert.equal(await focused(page), "ctx-notes", "фокус не забрано");
+  await page.keyboard.type(" — і далі");
+  assert.equal(await page.locator("#ctx-notes").inputValue(), "Пишу, поки шукає — і далі");
+  assert.equal(await page.locator("#ctx-notes").getAttribute("data-same"), "1", "поле не перемальовано");
+  await until(() => agentsMd().includes("Пишу, поки шукає — і далі"), "AGENTS.md");
+  assert.equal(await page.locator("#ctx-f0").count(), 1, "знайдене лишилось після збереження");
+  assert.deepEqual(errors, []);
+});
+
+test("5: 760 px із довгими назвами й шляхами: без горизонтальної прокрутки, стан видно, кнопка на місці", async (t) => {
+  const long = `long-${"n".repeat(120)}`;
+  const longSkill = `s${"k".repeat(79)}`;
+  const { page, errors } = await boot(t, { repos: [{ rel: `${"deep-".repeat(20)}/${long}`, skills: [longSkill] }], viewport: { width: 760, height: 800 } });
+  await find(page);
+  assert.equal(await noSideScroll(page), true);
+  const inside = async (locator, what) => {
+    const b = await locator.boundingBox();
+    assert.ok(b && b.width > 0 && b.x >= 0 && b.x + b.width <= 760, `${what}: ${JSON.stringify(b)}`);
+  };
+  await inside(page.locator(".ctx-found .ctx-rest").first(), "«CLAUDE.md · 1 скіл»");
+  await inside(page.locator("#ctx-f0"), "позначка теки");
+  await page.locator('.ctx-found[data-id="f:0"] .fr-ic').click();
+  await inside(page.locator('[data-v="add-picked"]'), "«Додати вибране»");
+  await page.click('[data-v="add-picked"]');
+  await page.waitForSelector('[data-v="folder-remove"]');
+  assert.equal(await noSideScroll(page), true);
+  assert.deepEqual(errors, []);
+});
+
+test("6: нічого не записано — сказано, і можна шукати ще раз, додати теку чи скіл", async (t) => {
+  const { page, errors } = await boot(t, { repos: [] });
+  await page.click('[data-v="find"]');
+  await page.waitForSelector(".ctx-empty >> text=не знайдено");
+  assert.equal(await page.locator('[data-v="find"]').count(), 1);
+  await page.click('[data-v="pick-open"]');
+  await page.waitForSelector("#ctx-menu:popover-open");
+  await page.keyboard.press("Escape");
+  await page.click('[data-v="folder-open"]');
+  await page.waitForSelector("#ctx-path");
+  assert.deepEqual(errors, []);
+});
