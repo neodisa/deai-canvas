@@ -111,6 +111,28 @@ class Own(unittest.TestCase):
         self.save(was + 'ще')
         self.assertEqual(self.raw(), was + 'ще\n')
 
+    def test_a_forgotten_begin_line_above_the_block_is_the_designers_text(self):
+        stray = '<!-- deai:begin v0.1.0 -->\nМій рядок\n'
+        self.put(stray + self.block + '\nЗнизу\n')
+        view = self.view()
+        self.assertEqual(view['text'], stray + '\nЗнизу')
+        self.save(view['text'] + '\nще')
+        self.assertEqual(self.view()['text'], stray + '\nЗнизу\nще')
+        agents_md.write(self.dir, version=V)
+        self.assertEqual(self.view()['text'], stray + '\nЗнизу\nще')
+        old = self.block.replace('Deai Canvas space', 'Deai Canvas old space')
+        for was, want in ((stray + self.block, stray + self.block), (stray + old, stray + self.block),
+                          (stray.replace('\n', '\r') + old, stray.replace('\n', '\r') + self.block)):
+            self.put(was)
+            agents_md.write(self.dir, version=V)          # «Підключити» міняє лише блок
+            self.assertEqual(self.raw(), want)
+
+    def test_of_two_whole_blocks_the_first_is_ours(self):
+        old = self.block.replace('Deai Canvas space', 'Deai Canvas old space')
+        self.put(old + '\nмій\n' + old)
+        agents_md.write(self.dir, version=V)
+        self.assertEqual(self.raw(), self.block + '\nмій\n' + old)
+
     def test_typed_marker_lines_are_refused(self):
         marker = '<!-- deai:begin v0.1.0 -->\nx\n<!-- deai:end -->'
         self.put('Моє\n')

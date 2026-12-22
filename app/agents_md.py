@@ -112,11 +112,13 @@ def render_block(*, version):
 
 
 def _parts(text):
-    """`(before, block, after, file_version)`; блоку нема (або begin без end) → `(text, None, '', None)`."""
+    """`(before, block, after, file_version)`; блоку нема (або begin без end) → `(text, None, '', None)`. Блок починається з
+    ОСТАННЬОГО begin перед своїм end: забутий рядок begin вище — текст дизайнера, а не початок блоку."""
     m = BEGIN_RE.search(text)
     if m:
         e = text.find(END, m.end())
         if e >= 0:
+            m = [m, *BEGIN_RE.finditer(text, m.end(), e)][-1]
             nl = _EOL_RE.search(text, e)
             stop = len(text) if nl is None else nl.end()
             return text[:m.start()], text[m.start():stop], text[stop:], m.group('v')
