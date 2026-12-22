@@ -89,6 +89,8 @@ class FilesTest(unittest.TestCase):
             self.put(turn, 1000 + turn)
         agent_pictures.prune(self.d, keep=2)
         self.assertEqual(len(self.left()), 7)                              # двоє з картками на місці, «було» без пари не рахуються в межу
+        agent_pictures.prune(self.d, keep=2, pending={f't-{n:012x}' for n in (3, 4, 5)})      # і ті, що в роботі (вони йдуть перед картками), теж
+        self.assertEqual(len(self.left()), 7)
 
     def test_under_the_byte_cap_a_finished_turn_without_a_card_goes_first_and_a_pending_one_stays(self):
         self.put(1, 1001, size=100)
