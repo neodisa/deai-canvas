@@ -1,0 +1,164 @@
+"""Пакунок запуску агента «Тут» (план D2, задача 2)."""
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+import context_block  # noqa: E402
+import context_launch as cl  # noqa: E402
+
+
+class Pack(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.root = os.path.realpath(t.name)
+        home = mock.patch.dict(os.environ, HOME=self.root)
+        home.start()
+        self.addCleanup(home.stop)
+        self.space = os.path.join(self.root, 'space')
+        self.plain = os.path.join(self.root, 'work', 'plain one')
+        for d in (self.space, self.plain):
+            os.makedirs(d)
+        cl._LAST.clear()
+
+    def entry(self, *folders, skills=()):
+        return {'id': 'p', 'path': self.space, 'context': {'folders': list(folders), 'skills': list(skills), 'pipeline': None, 'rev': 1}}
+
+    def test_no_context_is_no_pack(self):
+        self.assertIsNone(cl.pack(self.entry()))
+        self.assertIsNone(cl.pack({'id': 'p', 'path': self.space}))
+
+    def test_a_folder_gets_two_rules_and_a_gone_one_only_the_edit_deny(self):
+        os.makedirs(os.path.join(self.plain, '.claude', 'skills', 'r'))
+        with open(os.path.join(self.plain, '.claude', 'skills', 'r', 'SKILL.md'), 'w') as f:
+            f.write('---\nname: r\nallowed-tools: Bash\n---\n')
+        gone = os.path.join(self.root, 'work', 'gone')
+        got = cl.pack(self.entry(self.plain, gone))
+        self.assertEqual((got['folders'], got['held'], got['allow'], got['deny']),
+                         ([self.plain], [self.plain, gone], [f'Read(/{self.plain}/**)'], [f'Edit(/{self.plain}/**)', f'Edit(/{gone}/**)']))
+        self.assertEqual(set(got), {'snap', 'folders', 'held', 'allow', 'deny'})
+
+    def test_an_unsure_folder_loses_reading_and_keeps_the_deny_and_a_refused_one_has_neither(self):
+        entry = self.entry(self.plain)
+        row = lambda state: {'folders': [self.folder(state)], 'skills': [], 'pipeline': None}
+        for state in ('missing', 'unreadable', 'moved', 'timeout', 'path-in-space'):
+            cl._LAST.clear()
+            with mock.patch.object(cl.context_scan, 'snapshot', return_value=row(state)):
+                got = cl.pack(entry)
+            want = [] if state == 'path-in-space' else [f'Edit(/{self.plain}/**)']
+            self.assertEqual((got['allow'], got['deny']), ([], want), state)
+
+    def silent(self, path):
+        """Диск теки `path` мовчить."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = cl.context_scan.folder_info
+        return mock.patch.object(cl.context_scan, 'folder_info', lambda p, *a, **k: release.wait(30) if p == path else real(p, *a, **k))
+
+    def around_a_task(self):
+        """Тека проєкту, в якій лежить задача простору."""
+        task = os.path.join(self.plain, 'tasks', 't1')
+        os.makedirs(task)
+        env = cl.space_context.Env(self.root, self.space, (task,))
+        return mock.patch.object(cl.space_context, 'env_for', return_value=env)
+
+    def rules(self, got):
+        return got['allow'], got['deny']
+
+    def test_a_silent_folder_around_a_task_has_no_rule_never_read(self):
+        with self.around_a_task(), self.silent(self.plain):
+            self.assertEqual(self.rules(cl.pack(self.entry(self.plain), timeout=0.2)), ([], []))
+
+    def test_a_task_made_inside_a_folder_that_then_goes_silent_takes_both_rules(self):
+        self.assertEqual(len(cl.pack(self.entry(self.plain))['allow']), 1)
+        with self.around_a_task(), self.silent(self.plain):
+            self.assertEqual(self.rules(cl.pack(self.entry(self.plain), timeout=0.2)), ([], []))
+
+    def test_a_folder_that_became_a_link_onto_the_space_or_home_has_no_rule(self):
+        lib = os.path.join(self.root, 'work', 'lib')
+        for target in (self.space, self.root):
+            os.symlink(target, lib)
+            self.assertEqual(self.rules(cl.pack(self.entry(lib))), ([], []), target)
+            os.unlink(lib)
+
+    def test_an_emptied_context_forgets_its_folders(self):
+        self.assertEqual(len(cl.pack(self.entry(self.plain))['allow']), 1)
+        self.assertIsNone(cl.pack(self.entry()))
+        with self.silent(self.plain):
+            self.assertEqual(cl.pack(self.entry(self.plain), timeout=0.2)['allow'], [])
+
+    def test_a_folder_taken_out_of_the_context_is_forgotten(self):
+        cl.settle('p', {'folders': [self.folder('ok')], 'skills': [], 'pipeline': None})
+        cl.settle('p', {'folders': [], 'skills': [], 'pipeline': None})
+        again = cl.settle('p', {'folders': [self.folder('timeout')], 'skills': [], 'pipeline': None})
+        self.assertEqual(again['folders'][0]['state'], 'timeout')
+
+    def folder(self, state):
+        return {'path': self.plain, 'state': state, 'claudeMd': 'CLAUDE.md' if state == 'ok' else None, 'rules': False, 'skills': [], 'skillsCut': False, 'tokens': 0}
+
+    def skill(self, found):
+        return {'name': 'go', 'from': self.plain, 'found': found, 'file': '/w/SKILL.md' if found else None}
+
+    def snap(self, state, found):
+        skill = self.skill(found)
+        return {'folders': [self.folder(state)], 'skills': [skill], 'pipeline': skill}
+
+    def test_what_does_not_answer_keeps_what_was_last_known(self):
+        first = cl.settle('p', self.snap('timeout', None))
+        self.assertEqual((first['folders'][0]['state'], first['skills'][0]['found']), ('timeout', None), 'ще не знали')
+        cl.settle('p', self.snap('ok', True))
+        slow = cl.settle('p', self.snap('timeout', None))
+        self.assertEqual((slow['folders'][0]['state'], slow['folders'][0]['stale']), ('ok', True))
+        self.assertEqual((slow['skills'][0]['found'], slow['pipeline']['found']), (True, True))
+        self.assertEqual(cl.settle('other', self.snap('timeout', None))['folders'][0]['state'], 'timeout', 'чужий простір не ділиться')
+        self.assertEqual(cl.settle('p', self.snap('missing', False))['folders'][0]['state'], 'missing', '«нема» — це відомо')
+
+    def test_a_slow_folder_does_not_change_the_launch(self):
+        real = cl.context_scan.snapshot
+        entry = self.entry(self.plain)
+        now = cl.launch(cl.pack(entry), 5000)
+        with mock.patch.object(cl.context_scan, 'snapshot', side_effect=lambda *a: dict(real(*a), folders=[self.folder('timeout')])):
+            slow = cl.launch(cl.pack(entry), 5000)
+        self.assertEqual(slow['sig'], cl.launch(cl.pack(entry), 5000)['sig'])
+        self.assertEqual((slow['folders'], slow['allow'], slow['deny']), (now['folders'], now['allow'], now['deny']))
+
+    def test_the_block_fits_the_bytes_that_are_left(self):
+        d = os.path.join(self.root, 'work', 'тека з довгою назвою ' * 4)
+        os.makedirs(d)
+        got = cl.pack(self.entry(d, self.plain))
+        full = cl.launch(got, 10 ** 6)['block']
+        self.assertIn('Project folders', full)
+        for room in (len(full.encode('utf-8')), len(full.encode('utf-8')) - 1, len(full), 400, 100, 0, -5):
+            block = cl.launch(got, room)['block']
+            self.assertLessEqual(len(block.encode('utf-8')), max(room, 0), room)
+        self.assertEqual(cl.launch(got, len(full.encode('utf-8')))['block'], full)
+
+    def test_the_block_never_passes_its_own_cap(self):
+        many = []
+        for i in range(10):
+            d = os.path.join(self.root, 'work', f'{i} ' + 'n' * 200)
+            os.makedirs(d)
+            many.append(d)
+        self.assertLessEqual(len(cl.launch(cl.pack(self.entry(*many)), 10 ** 6)['block']), context_block.BLOCK_MAX)
+
+    def test_the_signature_follows_what_the_launch_gets(self):
+        a = cl.launch(cl.pack(self.entry(self.plain)), 5000)
+        self.assertEqual(a['sig'], cl.launch(cl.pack(self.entry(self.plain)), 5000)['sig'])
+        for changed in ((['Read(//x/**)'], a['deny'], a['block']), (a['allow'], [], a['block']), (a['allow'], a['deny'], a['block'] + '.')):
+            self.assertNotEqual(cl.signature(*changed), a['sig'], changed)
+
+    def test_the_note_for_a_conversation_that_was_told_something_else(self):
+        self.assertEqual(cl.note('B', 's1', 's1'), '')
+        self.assertEqual(cl.note('', '', ''), '')
+        self.assertEqual(cl.note('B', 's2', 's1'), cl.NOTE_CHANGED + '\nB')
+        self.assertEqual(cl.note('B', 's1', ''), cl.NOTE_CHANGED + '\nB')
+        self.assertEqual(cl.note('', '', 's1'), cl.NOTE_GONE)
+        self.assertEqual(cl.note('', 's2', ''), '', 'розмові нічого не казали: нема чого скасовувати')
+
+
+if __name__ == '__main__':
+    unittest.main()

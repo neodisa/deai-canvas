@@ -1,0 +1,136 @@
+"""Контекст простору для агента «Тут» (план D2): що прикладає один запуск, примітка відновленій розмові й відмітка про передачу.
+
+Пакунок — два правила на кожну теку проєкту (читати без питань, не редагувати) і знімок для блоку. Робочою тека не стає ніколи.
+"""
+import hashlib
+import json
+import os
+import threading
+import time
+
+import context_block
+import context_scan
+import context_settings
+import space_context
+import spaces
+
+#: Коли простір востаннє віддав контекст хуком старту сесії (агент «Зовні»). Лише на цій машині.
+SENT = 'context-sent.json'
+_SENT_LOCK = threading.Lock()
+
+NOTE_CHANGED = 'The space context changed since this conversation started. What holds now:'
+NOTE_GONE = 'The space context was removed since this conversation started: the project folders and chosen skills named earlier no longer apply.'
+
+
+def fit(snap, room):
+    """`(блок не довший за `room` БАЙТІВ, чого не вмістилось)` — аргумент процесу міряється байтами, `render` — знаками."""
+    limit = min(context_block.BLOCK_MAX, room)
+    while limit > 0:
+        text, cut = context_block.render(snap, limit)
+        over = len(text.encode('utf-8', 'surrogateescape')) - room
+        if over <= 0:
+            return text, cut
+        limit -= over
+    return '', context_block.render(snap, 0)[1]
+
+
+#: (простір, тека чи скіл) → те, що про нього знали востаннє.
+_LAST = {}
+
+
+def settle(space, snap):
+    """Те, що цього разу не відповіло, лишається таким, яким його знали востаннє (з позначкою `stale`): повільна тека не міняє
+    запуск процесу туди й назад. Чого ще не знали — так і «не відповіло»."""
+    def keep(key, row, unknown):
+        if not unknown:
+            _LAST[key] = row
+        return dict(_LAST[key], stale=True) if unknown and key in _LAST else row
+    here = {(space, f['path']) for f in snap['folders']}
+    for key in [k for k in list(_LAST) if len(k) == 2 and k[0] == space and k not in here]:
+        _LAST.pop(key, None)                # прибрану теку забуто: додана знову й мовчазна читання з памʼяті не дістає
+    folders = [keep((space, f['path']), f, f['state'] == 'timeout') for f in snap['folders']]
+    skills = [keep((space, s['from'], s['name']), s, s['found'] is None) for s in snap['skills']]
+    pipe = snap['pipeline']
+    if pipe:
+        pipe = next((s for s in skills if (s['from'], s['name']) == (pipe['from'], pipe['name'])), pipe)
+    return {'folders': folders, 'skills': skills, 'pipeline': pipe}
+
+
+def own_refused(snap, env):
+    """Мовчазна тека, що за текстом шляху накриває простір чи задачу (або лежить у них), — відмова, хоч би що про неї памʼятали:
+    ні читання, ні заборони, інакше агент не міг би редагувати власну задачу. Теку, що відповіла, судить `folder_state`."""
+    def judge(f):
+        quiet = f.get('stale') or f['state'] == 'timeout'
+        code = space_context.own_overlap(f['path'], env) if quiet else None
+        return dict(f, state=code) if code else f
+    return dict(snap, folders=[judge(f) for f in snap['folders']])
+
+
+def pack(entry, *, timeout=space_context.PROBE_S):
+    """Пакунок запуску для запису простору реєстру чи `None` (контекст порожній). Читає диск; не з потоку запиту. Тека проєкту
+    дістає лише два правила — читати й не редагувати — і ніколи не стає робочою: у робочій `acceptEdits` без питання виконує
+    `rm`, `mv`, `cp`. Коли про теку не певні (`context_settings.UNSURE`), читання не дається, а заборона редагувати лишається:
+    `folders` — читати, `held` — не редагувати."""
+    ctx = space_context.norm(entry.get('context'))
+    if not ctx['folders'] and not ctx['skills']:
+        settle(entry.get('id'), {'folders': [], 'skills': [], 'pipeline': None})     # і порожній контекст забуває свої теки
+        return None
+    env = space_context.env_for(entry)
+    snap = own_refused(settle(entry.get('id'), context_scan.snapshot(ctx, env, timeout)), env)
+    there = [f['path'] for f in snap['folders'] if f['state'] == 'ok']
+    held = [f['path'] for f in snap['folders'] if f['state'] in ('ok', *context_settings.UNSURE)]
+    return {'snap': snap, 'folders': there, 'held': held,
+            'allow': [context_settings.read_rule(p) for p in there],
+            'deny': [context_settings.deny_rule(p) for p in held]}
+
+
+def signature(allow, deny, block):
+    body = json.dumps([allow, deny, block], ensure_ascii=True)
+    return hashlib.sha256(body.encode('ascii')).hexdigest()[:16]
+
+
+def launch(found, room):
+    """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, held, allow, deny, block, cut, sig}`."""
+    block, cut = fit(found['snap'], room)
+    out = {k: found[k] for k in ('folders', 'held', 'allow', 'deny')}
+    return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], block))
+
+
+def note(block, sig, told):
+    """Що додати до повідомлення розмови, якій казали `told`, а тепер `sig`; нема чого — `''`. `claude` записує системний промпт на
+    першому запиті розмови й повторює його при `--resume`, хоч би наступний запуск передав інший, тож зміна йде повідомленням."""
+    if sig == told or not (block or told):
+        return ''
+    return f'{NOTE_CHANGED}\n{block}' if block else NOTE_GONE
+
+
+def _sent_all():
+    try:
+        with open(os.path.join(spaces.home(), SENT), encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def record_sent(space, rev):
+    """Запамʼятати, що сесія простору щойно дістала контекст ревізії `rev`. Best-effort: збій не заважає хукові."""
+    with _SENT_LOCK:
+        data = _sent_all()
+        data[space] = {'at': int(time.time()), 'rev': rev}
+        path = os.path.join(spaces.home(), SENT)
+        tmp = f'{path}.{os.getpid()}.tmp'
+        try:
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as f:
+                json.dump(data, f)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+
+
+def sent(space):
+    """`{at, rev}` останньої передачі чи `None`."""
+    row = _sent_all().get(space)
+    ok = isinstance(row, dict) and isinstance(row.get('at'), int) and isinstance(row.get('rev'), int)
+    return {'at': row['at'], 'rev': row['rev']} if ok else None
