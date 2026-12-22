@@ -327,8 +327,8 @@ def apply(sid, c, *, disconnect=False, dry=False, states=None):
             heard = {p: (states or {}).get(p, 'timeout') for p in ctx['folders']}
             states = {p: (sc.own_overlap(p, env) or s) if s == 'timeout' else s for p, s in heard.items()}
         dirs = [] if disconnect else grantable(ctx, None, record, states)
-        # Коли не певні (тека мовчить, не читається, зникла, веде деінде — `UNSURE`), читання йде, а записана заборона редагувати
-        # лишається. Відмова (у теці тепер задача простору тощо) забирає й заборону: інакше агент не міг би редагувати свою задачу.
+        # Коли не певні (тека не читається, зникла, веде деінде, мовчить — `UNSURE`), читання йде, а записана заборона редагувати
+        # лишається; мовчазна тека, вже віддана раніше, лишається й на читання (`grantable`). Відмова (у теці тепер задача простору тощо) забирає й заборону: інакше агент не міг би редагувати свою задачу.
         denied = norm_record(record)['deny']
         deny_only = [] if disconnect else [p for p in ctx['folders'] if p not in dirs and deny_rule(p) in denied
                                               and states[p] in UNSURE]
