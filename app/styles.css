@@ -2156,6 +2156,7 @@ body:not(.home-open) .cn-drawer{display:none}
 /* «Контекст» простору (D1): поле інструкцій, рядок шляху, меню скілів; решта — рядки `set-row` і частини ДС. */
 /* Рядки тривоги, оцінка в голові й шлях файла тримаються тієї самої колонки, що й картки. */
 .th-head:has(>[data-ctx="head"]),[data-ctx="alerts"]>.note{max-width:760px}
+[data-ctx="main"]>.note{max-width:760px}
 .ctx-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--ds-g-3) var(--ds-g-5);max-width:760px;min-height:28px;margin:var(--ds-g-7) 0 var(--ds-g-4)}
 .ctx-h .sub{margin:0}
 .ctx-meta{display:flex;align-items:center;gap:var(--ds-g-4);flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
@@ -2200,7 +2201,8 @@ body:not(.home-open) .cn-drawer{display:none}
 .ctx-found{cursor:pointer}
 .ctx-found--off{cursor:default}
 .ctx-grp{margin:0;padding:var(--ds-g-4) var(--ds-g-6) var(--ds-g-2);border-bottom:1px solid var(--line);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
-[data-ctx] .set-row-s,[data-ctx] .set-row-t{overflow-wrap:anywhere}
+[data-ctx] .set-row-s,[data-ctx] .set-row-t,.ctx-found>.ctx-tk,.ctx-err{overflow-wrap:anywhere}
+[data-ctx] .ctl[aria-disabled="true"]{cursor:default;opacity:.55}
 h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
 /* «Хуки» і «Скіли» в «Режимі агента» (A5): голова частини — заголовок і керування в один ряд, як у погодженому прототипі. */
 .agb-head{max-width:760px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 10px}

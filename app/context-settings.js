@@ -22,7 +22,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   selection = () => null, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const fresh = (space) => ({
     space, data: null, ins: null, failed: null, draft: "", synced: "", base: "", theirs: null, notesState: "", saveErr: null,
-    adding: { open: false }, picker: { open: false, q: "" }, find: null, err: null, seq: 0, writes: 0, pending: new Set(), said: "",
+    adding: { open: false }, picker: { open: false, q: "" }, find: null, added: null, err: null, seq: 0, writes: 0, pending: new Set(), said: "",
   });
   let cur = fresh(null);
   let timer = null;
@@ -309,6 +309,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   async function find(s) {
     if (s.find?.state === "searching") return;
     const mine = s.find = { state: "searching" };
+    s.added = null;
     s.adding = { open: false };
     s.err = null;
     paintParts(s, "alerts", "findbtn", "main");
@@ -334,6 +335,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   const findClose = (s) => {
     if (s.find?.busy) return;                           // додавання вже в дорозі
     s.find = null;
+    s.added = null;
     s.err = null;
     paintParts(s, "alerts", "findbtn", "main");
     say(s);
@@ -341,7 +343,11 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   };
 
   /* Фокус після відповіді на «Додати вибране»: лише там, де людина ще чекає, — не з поля інструкцій. */
-  const back = (s, selector) => { if (s === cur && shown() && !root()?.querySelector("#ctx-notes")?.matches?.(":focus")) focus(selector); };
+  const back = (s, selector) => {
+    const waits = s === cur && shown() && !root()?.querySelector("#ctx-notes")?.matches?.(":focus");
+    if (waits) focus(selector);
+    return waits;
+  };
 
   /* Зняття теки знімає і її скіли: без теки їх не додати. */
   const untick = (f, key) => {
@@ -380,12 +386,14 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     if (f?.state !== "done" || f.busy || !f.sel.size) return chain;
     f.busy = true;
     paintParts(s, "rows", "addbtn");
+    say(s);
     const picked = (rows, kind) => rows.filter((_, i) => f.sel.has(`${kind}:${i}`));
+    const folders = picked(f.r.folders, "f").map((x) => x.path);
     const skills = picked(f.r.skills, "s").map(({ name, from }) => ({ name, from }));
     const pipe = s.data.pipeline ? null : skills.find((k) => k.name === f.r.pipeline?.name && k.from === f.r.pipeline?.from) ?? null;
     return queue(async () => {
       let r;
-      try { r = await post("/api/space-context", { space: s.space, op: "add-many", folders: picked(f.r.folders, "f").map((x) => x.path), skills, pipeline: pipe }); }
+      try { r = await post("/api/space-context", { space: s.space, op: "add-many", folders, skills, pipeline: pipe }); }
       catch (e) {
         f.busy = false;
         const code = e?.code ?? null;
@@ -399,6 +407,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
         }
         refuse(live(s), code, max);
         paintParts(s, "main");
+        say(s);
         back(s, sel("add-picked"));
         return;
       }
@@ -411,11 +420,17 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
         const at = r.rows.map((row) => [keyOf(row), row.code]).filter(([key]) => !key.endsWith(":-1"));
         for (const [key, code] of at) { untick(f, key); f.refused[key] = code; }
         paintParts(s, "main");
-        back(s, at.length ? `#ctx-${at[0][0].replace(":", "")}` : sel("add-picked"));
+        say(s);
+        /* Фокус прокрутки не рухає: перший відмовлений рядок із причиною ставимо на середину вікна самі. */
+        if (back(s, at.length ? `#ctx-${at[0][0].replace(":", "")}` : sel("add-picked")) && at.length) {
+          root()?.querySelector(sel("row", at[0][0]))?.scrollIntoView?.({ block: "center" });
+        }
         return;
       }
-      arrived(s, r, () => { s.find = null; });
+      const added = { folders: folders.length, skills: skills.length };
+      arrived(s, r, () => { s.find = null; live(s).added = added; });
       paintParts(s, "findbtn", "main");
+      say(live(s));
       back(s, sel("find"));                              // кнопка пошуку в голові: «×» прибирав би без питання
     });
   }

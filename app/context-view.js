@@ -50,7 +50,7 @@ const xBtn = (v, id, label) => `<button type="button" class="icob" data-th="ctx"
 const h2 = (title, meta = "") => `<div class="ctx-h"><h2 class="sub">${esc(title)}</h2>${meta}</div>`;
 const dsBtn = (v, label, { kind = "line", icon = null, disabled = false, id = null, pressed = null } = {}) =>
   buttonHTML({ label, icon, kind, size: "sm", disabled, pressed, attrs: `data-th="ctx" data-v="${v}"${id === null ? "" : ` data-id="${esc(id)}"`}` });
-const count = (n, max) => (n >= max - 2 ? `<span class="ctx-tk">${n} / ${max}</span>` : "");
+const count = (n, max, id = "") => (n >= max - 2 ? `<span class="ctx-tk"${id ? ` id="${id}"` : ""}>${n} / ${max}</span>` : "");
 
 /** Оцінка в голові сторінки; порожній контекст — нічого. */
 export function headHTML(v) {
@@ -258,7 +258,9 @@ const fresh = (v, kind) => v.find.r[kind === "f" ? "folders" : "skills"].map((ro
 /** Слова для вузла стану (`data-ctx="said"`): він стоїть завжди, тож зчитувач оголошує кожну зміну. */
 export function saidText(v) {
   const f = v.find;
-  if (!f) return "";
+  /* Після «Додати вибране» знайденого вже нема, а що саме додано, сказати треба. */
+  if (!f) return v.added ? t("ctxAdded", t("ctxFoundN", v.added.folders, v.added.skills)) : "";
+  if (f.busy) return t("ctxAdding");
   if (f.state === "searching") return t("ctxFinding");
   if (f.state === "failed") return t("ctxLoadFailed");
   const [folders, skills] = [fresh(v, "f").length, fresh(v, "s").length];
@@ -289,7 +291,9 @@ function foundRow(v, key, { icon, name, subCls = "", sub, why, weight = "", badg
   const id = `ctx-${key.replace(":", "")}`;
   const bad = v.find.refused[key];
   const off = !!v.find.busy || !canTick(v, key);
-  const about = [bad && `${id}-e`, why && `${id}-why`, weight && `${id}-w`].filter(Boolean).join(" ");
+  /* Рядок без місця описаний числом у назві групи: скілу теки, якій нема місця, — числом тек. */
+  const over = !v.find.busy && off && (key[0] === "f" || taken(v).skills < v.data.limits.skills ? "ctx-max-f" : "ctx-max-s");
+  const about = [bad && `${id}-e`, why && `${id}-why`, weight && `${id}-w`, over].filter(Boolean).join(" ");
   return `<div class="set-row ctx-found${off ? " ctx-found--off" : ""}" data-th="ctx" data-v="row" data-id="${key}">`
     + `<input type="checkbox" class="ctx-box" id="${id}" data-th="ctx" data-v="tick" data-id="${key}"${v.find.sel.has(key) ? " checked" : ""}${off ? " disabled" : ""}`
     + ` aria-labelledby="${id}-n ${id}-s"${about ? ` aria-describedby="${about}"` : ""}>`
@@ -314,11 +318,9 @@ function rowsHTML(v) {
     return foundRow(v, key, { icon: pipe ? "flow" : "code", name: s.name, sub: esc(source), why: skillWhy(s),
       badge: pipe ? ` ${badgeHTML({ text: t("ctxPipeBadge"), tone: "accent", size: "sm" })}` : "" });
   }).join("");
-  const group = (title, rows) => (rows ? `<h3 class="ctx-grp">${esc(title)}</h3>${rows}` : "");
   const n = taken(v);
-  const near = [count(n.folders, v.data.limits.folders) && `${t("ctxFolders")} ${count(n.folders, v.data.limits.folders)}`,
-    count(n.skills, v.data.limits.skills) && `${t("ctxSkills")} ${count(n.skills, v.data.limits.skills)}`].filter(Boolean).join(" ");
-  return `<div data-ctx="rows">${group(t("ctxFolders"), folders)}${group(t("ctxSkills"), skills)}${near ? `<div class="set-row">${near}</div>` : ""}</div>`;
+  const group = (title, rows, kind, have, max) => (rows ? `<h3 class="ctx-grp"><span>${esc(title)}</span>${count(have, max, `ctx-max-${kind}`)}</h3>${rows}` : "");
+  return `<div data-ctx="rows">${group(t("ctxFolders"), folders, "f", n.folders, v.data.limits.folders)}${group(t("ctxSkills"), skills, "s", n.skills, v.data.limits.skills)}</div>`;
 }
 
 /** «+ ≈ 4,0 тис. токенів»: вага відмічених тек. */
@@ -330,7 +332,8 @@ export function sumText(v) {
 function addButtonHTML(v) {
   const n = v.find?.sel?.size ?? 0;
   const busy = !!v.find?.busy;
-  return `<span data-ctx="addbtn">${btn("add-picked", busy ? t("ctxAdding") : t("ctxAddPicked", n), { cls: "ctl ctl--pri", disabled: !n || busy })}</span>`;
+  /* Поки додаємо, кнопка лишається у фокусі (`aria-disabled`, не `disabled`); друге натискання відкидає контролер. */
+  return `<span data-ctx="addbtn">${btn("add-picked", busy ? t("ctxAdding") : t("ctxAddPicked", n), { cls: "ctl ctl--pri", disabled: !n && !busy, extra: busy ? ' aria-disabled="true"' : "" })}</span>`;
 }
 
 function findHTML(v) {
@@ -385,7 +388,7 @@ export function contextBodyHTML(v) {
     + `<div class="ctx-h"><h2 class="sub" id="ctx-notes-h">${esc(t("ctxNotes"))}</h2>${statusHTML(v)}</div>`
     + `<div class="set-rows ctx-notes"><textarea id="ctx-notes" class="ctx-ta" data-space="${esc(v.space ?? "")}" rows="5" aria-labelledby="ctx-notes-h" placeholder="${esc(t("ctxNotesPh"))}"${ro ? " readonly" : ""}>\n${esc(v.draft ?? "")}</textarea></div>`
     + (ro ? `<p class="ctx-file">${esc(v.ins.path)}</p>` : "")
-    + `<span class="ctx-live" role="status" data-ctx="said">${esc(v.find ? saidText(v) : "")}</span>` + mainHTML(v) + menuPartHTML(v);
+    + `<span class="ctx-live" role="status" data-ctx="said">${esc(saidText(v))}</span>` + mainHTML(v) + menuPartHTML(v);
 }
 
 /** Одна частина за назвою — нею контролер перемальовує лише змінене. */

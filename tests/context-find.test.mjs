@@ -202,6 +202,32 @@ test("двічі «Додати» — один запит", async () => {
   assert.equal(h.posts.length, 1);
 });
 
+test("поки додаємо, сказано «Додаю…», а потім — що додано, обома мовами; наступний пошук це забуває", async () => {
+  for (const [lang, busy, added] of [["uk", "Додаю…", "Додано: 1 тека · 1 скіл"], ["en", "Adding…", "Added: 1 folder · 1 skill"]]) {
+    setLang(lang);
+    const h = await open();
+    const run = h.c.act("add-picked");
+    assert.equal(h.said.at(-1), busy);
+    await run;
+    assert.equal(h.said.at(-1), added);
+    assert.match(contextBodyHTML(h.c.view()), new RegExp(`data-ctx="said">${added}<`), "повна перемальовка слів не губить");
+    await h.c.act("find");
+    h.c.act("find-cancel");
+    assert.equal(h.said.at(-1), "");
+  }
+});
+
+test("додавання не вдалось — «Додаю…» не лишається", async () => {
+  const h = await open();
+  const found = h.said.at(-1);
+  h.answer = fail("too-many");
+  await h.c.act("add-picked");
+  assert.equal(h.said.at(-1), found);
+  h.answer = { ok: false, code: "add-refused", rows: [{ path: "/w/web", code: "path-missing" }] };
+  await h.c.act("add-picked");
+  assert.match(h.said.at(-1), /^Знайдено:/);
+});
+
 test("рядок відмовлено: нічого не додано, його позначку знято разом зі скілами, інші лишились", async () => {
   const h = await open();
   h.c.act("tick", "s:1");

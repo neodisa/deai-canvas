@@ -119,10 +119,11 @@ test("пошук не вдався: причина, «Повторити», «С
   assert.deepEqual(buttons(h), ["find", "find-cancel"]);
 });
 
-test("кнопка «Додати вибране» вимкнена без позначок і поки додаємо", () => {
+test("кнопка «Додати вибране» вимкнена без позначок; поки додаємо — лише `aria-disabled`, фокус вона тримає", () => {
   assert.match(PARTS.addbtn(view({ find: done({ sel: new Set() }) })), / disabled/);
-  assert.match(PARTS.addbtn(view({ find: done({ busy: true }) })), / disabled/);
-  assert.doesNotMatch(PARTS.addbtn(view({ find: done() })), / disabled/);
+  assert.match(PARTS.addbtn(view({ find: done({ busy: true }) })), / aria-disabled="true"/);
+  assert.doesNotMatch(PARTS.addbtn(view({ find: done({ busy: true }) })), / disabled/);
+  assert.doesNotMatch(PARTS.addbtn(view({ find: done() })), /disabled/);
   assert.match(contextBodyHTML(view({ find: done() })), /data-ctx="rows"/);
 });
 
@@ -182,4 +183,17 @@ test("рядок без вільного місця не кличе натисн
   const h = main(done({ sel: new Set() }), ten);
   assert.match(h, /class="set-row ctx-found ctx-found--off" data-th="ctx" data-v="row" data-id="f:0"/);
   assert.match(h, /class="set-row ctx-found" data-th="ctx" data-v="row" data-id="s:0"/);
+});
+
+test("число на межі стоїть у назві групи, і рядки без місця описані ним", () => {
+  const ten = { ...EMPTY, folders: Array.from({ length: 10 }, (_, i) => ({ ...HELD.folders[0], path: `/w/h${i}` })) };
+  const h = main(done({ sel: new Set() }), ten);
+  assert.match(h, /<h3 class="ctx-grp"><span>Теки<\/span><span class="ctx-tk" id="ctx-max-f">10 \/ 10<\/span><\/h3>/);
+  assert.match(h, /<h3 class="ctx-grp"><span>Скіли<\/span><\/h3>/);
+  assert.match(h, /id="ctx-f0"[^>]* aria-describedby="ctx-f0-why ctx-f0-w ctx-max-f"/);
+  assert.match(h, /id="ctx-s1"[^>]* aria-describedby="[^"]* ctx-max-f"/, "скіл теки, для якої нема місця, — про теки");
+  assert.doesNotMatch(h, /id="ctx-s0"[^>]* aria-describedby="[^"]*ctx-max/, "рядок, який можна відмітити, нічого не пояснює");
+  assert.equal(h.split("10 / 10").length, 2, "окремого рядка під переліком нема");
+  const many = { ...EMPTY, skills: Array.from({ length: 20 }, (_, i) => ({ name: `k${i}`, from: "user", found: true })) };
+  assert.match(main(done({ sel: new Set() }), many), /id="ctx-s0"[^>]* aria-describedby="ctx-s0-why ctx-max-s"/);
 });
