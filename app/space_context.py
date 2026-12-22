@@ -110,8 +110,10 @@ def start(key, fn, *, owner='', path=None):
         for k in [k for k, v in _BUSY.items() if not v[0].is_alive()]:
             del _BUSY[k]
         now = time.monotonic()
-        mine = [v for v in _BUSY.values() if v[2] == owner]
-        if len(mine) >= BUSY_MAX or (path is not None and any(v[3] == path and now - v[4] > PROBE_S for v in mine)):
+        mine = [(k, v) for k, v in _BUSY.items() if v[2] == owner]
+        # Легкій перевірці стану не заважають подробиці тієї ж теки, що читаються довго: вона чекає лише на таку ж свою.
+        if len(mine) >= BUSY_MAX or (path is not None and any(
+                v[3] == path and now - v[4] > PROBE_S and (key[0] != 'state' or k[0] == 'state') for k, v in mine)):
             return None
         box = []
 

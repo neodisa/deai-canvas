@@ -463,7 +463,8 @@ class Hung(Case):
                 self.assertLess(time.monotonic() - before, 2.0, name)
             with open(os.path.join(self.p_path, '.claude', 'settings.local.json'), encoding='utf-8') as f:
                 self.assertIn(f'Read(/{self.repo}/**)', f.read(), 'здорова тека записана попри десять завислих')
-            self.assertLessEqual(sum(t.name == 'deai-context-probe' and t.is_alive() for t in threading.enumerate()), 12)
+            self.assertLessEqual(sum(t.name == 'deai-context-probe' and t.is_alive() for t in threading.enumerate()), 22,
+                                 'на завислу теку — по одному потоку на подробиці й на стан, а не по одному на запит')
 class Races(Case):
     """Зміни разом: жодне наше правило не переживає свою теку."""
     def setUp(self):
@@ -559,6 +560,96 @@ class Lengths(Case):
             for header, status in (('-1', 400), ('abc', 400), ('-99999999999', 400), ('99999999999', 413), (str(serve.CONTEXT_BODY_MAX + 1), 413)):
                 with self.subTest(path=path, header=header):
                     self.assertIn(f' {status} ', self.status_line(path, header))
+
+
+class Fresh(Case):
+    """Щойно додана тека й тека, що повернулась: правила є, а «ok» сказано лише про файл, який такий, як має."""
+    def setUp(self):
+        super().setUp()
+        self.other = os.path.join(os.path.realpath(self.home), 'Work', 'other-repo')
+        os.makedirs(self.other, exist_ok=True)
+
+    def connect(self):
+        agent_clients.connect(self.p_path, 'claude', agent_clients.ctx(self.port, serve.UPDATER_ROOT, self.p_id))
+
+    def rules(self):
+        try:
+            with open(os.path.join(self.p_path, '.claude', 'settings.local.json'), encoding='utf-8') as f:
+                return json.load(f).get('permissions', {})
+        except FileNotFoundError:
+            return {}
+
+    @contextlib.contextmanager
+    def slow_details(self):
+        """Подробиці теки (скіли, CLAUDE.md) читаються довше за ліміт відповіді; сама тека відповідає."""
+        real = context_scan.folder_info
+
+        def slow(path, env):
+            time.sleep(2.2)
+            return real(path, env)
+        with mock.patch.object(context_scan, 'folder_info', slow):
+            yield
+        for t in threading.enumerate():
+            if t.name == 'deai-context-probe':
+                t.join(5)
+
+    def test_slow_details_do_not_cost_the_rules(self):
+        self.change(op='folder-add', path=self.other)
+        self.connect()
+        with self.slow_details():
+            st, d = self.change(op='folder-add', path=self.repo)
+            self.assertEqual((st, d['settings'], [f['state'] for f in d['folders']]), (200, 'ok', ['timeout', 'timeout']), d)
+            self.assertEqual(self.rules()['allow'], [f'Read(/{self.other}/**)', f'Read(/{self.repo}/**)'])
+
+    def test_the_folder_this_change_has_checked_is_granted_even_when_it_is_late_to_answer_again(self):
+        self.connect()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(space_context, 'folder_state', lambda p, e: release.wait(30) and 'ok'):
+            st, d = self.change(op='folder-add', path=self.repo)
+        self.assertEqual((st, d['settings']), (200, 'ok'), d)
+        self.assertEqual(self.rules()['allow'], [f'Read(/{self.repo}/**)'])
+        release.set()
+
+    def test_opening_the_section_writes_what_is_not_written_yet(self):
+        self.change(op='folder-add', path=self.repo)
+        self.connect()
+        self.assertEqual(self.rules(), {})
+        self.assertEqual(self.context()['settings'], 'ok')
+        self.assertEqual(self.rules()['allow'], [f'Read(/{self.repo}/**)'])
+
+    def test_a_folder_that_came_back_heals_when_the_section_is_opened(self):
+        self.connect()
+        self.change(op='folder-add', path=self.repo)
+        os.rename(self.repo, self.repo + '-x')
+        self.addCleanup(shutil.rmtree, self.repo + '-x', True)
+        self.assertEqual(self.context()['settings'], 'ok')
+        self.assertNotIn('allow', self.rules())
+        os.rename(self.repo + '-x', self.repo)
+        d = self.context()
+        self.assertEqual((d['settings'], self.rules()['allow']), ('ok', [f'Read(/{self.repo}/**)']))
+
+    def test_a_section_whose_write_fails_is_not_called_ok(self):
+        self.change(op='folder-add', path=self.repo)
+        self.connect()
+        with mock.patch.object(agent_clients, '_write', side_effect=OSError(28, 'full')):
+            self.assertEqual(self.context()['settings'], 'unwritten')
+
+    def test_a_change_waits_for_the_disk_one_limit_only(self):
+        seen, real = [], context_scan.snapshot
+
+        def snapshot(ctx, env, timeout=space_context.PROBE_S):
+            seen.append(timeout)
+            return real(ctx, env, timeout)
+        same = space_context.same_folder
+
+        def slow_same(*a, **kw):
+            time.sleep(1.0)
+            return same(*a, **kw)
+        with mock.patch.object(context_scan, 'snapshot', snapshot), mock.patch.object(space_context, 'same_folder', slow_same):
+            self.assertEqual(self.change(op='folder-add', path=self.repo)[0], 200)
+        self.assertEqual(len(seen), 1)
+        self.assertLess(seen[0], space_context.PROBE_S - 0.9, 'відповідь не починає другий ліміт')
 
 
 class Privacy(Case):

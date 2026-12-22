@@ -6602,19 +6602,22 @@ def _context_room(entry, port):
         return context_block.BLOCK_MAX
 
 
-def _context_states(snap):
-    return {f['path']: f['state'] for f in snap['folders']}
-
-
-def context_payload(entry, port, snap=None):
+def context_payload(entry, port, snap=None, states=None):
     """Відповідь `GET|POST /api/space-context`: збережене, знайдене на диску, оцінка й стан файла налаштувань. Абсолютні шляхи —
     лише в цій відповіді своїй сторінці."""
     ctx = space_context.norm(entry.get('context'))
     env = space_context.env_for(entry)
-    snap = snap or context_scan.snapshot(ctx, env)
+    if snap is None:
+        # Стани тек питаються окремо й легко, поруч із подробицями: повільні подробиці не коштують теці її правил.
+        until = time.monotonic() + space_context.PROBE_S
+        probes = context_settings.start_states(ctx, env)
+        snap = context_scan.snapshot(ctx, env)
+        states = context_settings.read_states(probes, until)
     block, cut = context_block.render(snap, _context_room(entry, port))
     try:
-        state = context_settings.apply(entry['id'], agent_clients.ctx(port, UPDATER_ROOT, entry['id']), dry=True, states=_context_states(snap))
+        state = context_settings.apply(entry['id'], agent_clients.ctx(port, UPDATER_ROOT, entry['id']), dry=True, states=states)
+        if state == 'stale':        # файл відстав (тека повернулась, минулий запис не відбувся): пишемо зараз і кажемо, чим скінчилось
+            state = _context_apply(entry['id'], port, states=states)
     except Exception as e:  # noqa: BLE001
         print(f'context: settings state: {type(e).__name__}', file=sys.stderr)
         state = 'unreadable'
@@ -10841,7 +10844,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _space_context_get(self):
         """`GET /api/space-context?space=` → `context_payload`; `GET /api/space-skills?space=` → `{ok, groups, slow}` для меню «Додати
-        скіл». Лише читання; чужа сторінка — 403 (абсолютні шляхи цієї машини)."""
+        скіл». Пишеться лише файл налаштувань простору, коли він відстав від контексту; чужа сторінка — 403 (абсолютні шляхи цієї
+        машини)."""
         sp = self._context_reader()
         if sp is None:
             return
@@ -10883,10 +10887,17 @@ class Handler(SimpleHTTPRequestHandler):
             self._space_failed(e)
             return
         fresh = next(s for s in spaces.read_registry()['spaces'] if s['id'] == sp['id'])
-        snap = context_scan.snapshot(space_context.norm(fresh.get('context')), space_context.env_for(fresh), max(0.3, until - time.monotonic()))
-        _context_apply(sp['id'], self.server.server_port, states=_context_states(snap))
+        ctx, env = space_context.norm(fresh.get('context')), space_context.env_for(fresh)
+        left = max(0.3, until - time.monotonic())
+        deadline = time.monotonic() + left
+        probes = context_settings.start_states(ctx, env)
+        snap = context_scan.snapshot(ctx, env, left)
+        states = context_settings.read_states(probes, deadline)
+        if kind in ('folder-add', 'folder-move') and states.get(canon) == 'timeout':
+            states[canon] = 'ok'        # цей самий запит щойно її перевірив
+        _context_apply(sp['id'], self.server.server_port, states=states)
         fresh = next(s for s in spaces.read_registry()['spaces'] if s['id'] == sp['id'])
-        self._send_json(context_payload(fresh, self.server.server_port, snap), no_store=True)
+        self._send_json(context_payload(fresh, self.server.server_port, snap, states), no_store=True)
 
     @staticmethod
     def _agent_write(folder, c, agent, on):

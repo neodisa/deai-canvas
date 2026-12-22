@@ -157,7 +157,7 @@ class File(Space):
 
     def test_a_dry_run_only_reports(self):
         self.put(b'{}')
-        self.assertEqual(self.sync([A], dry=True), 'ok')
+        self.assertEqual(self.sync([A], dry=True), 'stale', 'файл не такий, як має: «ok» про нього не кажуть')
         self.assertEqual((self.get(), self.saved), (b'{}', []))
 
     def test_a_shared_file_is_not_written(self):
@@ -236,7 +236,7 @@ class File(Space):
             self.assertEqual(self.sync([A]), 'changed')
         self.assertEqual(self.get(), b'{"theirs": 1}')
         self.assertEqual(self.saved[-1], {})
-        self.assertEqual(self.sync([A], dry=True), 'changed')
+        self.assertEqual(self.sync([A], dry=True), 'stale')
         self.assertEqual(self.sync([A]), 'ok')
         self.assertEqual(self.sync([A], dry=True), 'ok')
 
@@ -262,7 +262,7 @@ class File(Space):
                     self.assertEqual(self.sync(after), 'unwritten')
                     self.assertEqual(self.get(), held, 'попередній доступ лишився')
                     self.assertEqual(self.saved[-1], record)
-                    self.assertEqual(self.sync(after, dry=True), 'unwritten', 'після перезавантаження сторінки — те саме')
+                    self.assertEqual(self.sync(after, dry=True), 'stale', 'невдалий запис не стає «ok»')
                     mend()
                     self.assertEqual(self.sync(after), 'ok')
                     self.assertEqual(self.sync(after, dry=True), 'ok')
@@ -273,7 +273,7 @@ class File(Space):
         broken = mock.Mock(side_effect=spaces.SpacesError('spaces-unwritable', 'spaces.json', 'full'))
         self.assertEqual(cs.sync(self.space, [A], record, broken, connected=True), 'unwritten')
         self.assertEqual(self.get(), held, 'теку B не прибрано')
-        self.assertEqual(self.sync([A], dry=True), 'unwritten', 'після перезавантаження сторінки — те саме')
+        self.assertEqual(self.sync([A], dry=True), 'stale', 'невдалий запис не стає «ok»')
         self.assertEqual(self.sync([A]), 'ok')
 
     def test_a_record_that_fails_after_the_file_was_written_is_no_error(self):
@@ -289,14 +289,21 @@ class File(Space):
 
     def test_a_file_that_is_only_out_of_date_is_not_called_a_failure(self):
         self.assertEqual(self.sync([A, B]), 'ok')
-        self.assertEqual(self.sync([A], dry=True), 'ok', 'теки не стало')
+        self.assertEqual(self.sync([A], dry=True), 'stale', 'теки не стало')
         self.put(b'{}')
-        self.assertEqual(self.sync([A, B], dry=True), 'ok', 'правила прибрано руками')
+        self.assertEqual(self.sync([A, B], dry=True), 'stale', 'правила прибрано руками')
         with mock.patch.object(cs.agent_clients, '_write', side_effect=OSError(28, 'full')):
             self.assertEqual(self.sync([A, B]), 'unwritten')
         self.assertEqual(self.sync([A, B]), 'ok')
         self.put(b'{}')
-        self.assertEqual(self.sync([A, B], dry=True), 'ok', 'після вдалого запису минулий збій забуто')
+        self.assertEqual(self.sync([A, B], dry=True), 'stale', 'після вдалого запису минулий збій забуто')
+
+    def test_without_claude_code_a_deleted_file_is_not_made_again(self):
+        self.assertEqual(self.sync([A]), 'ok')
+        os.remove(self.path)
+        self.assertEqual(self.sync([A], connected=False), 'not-connected')
+        self.assertFalse(os.path.exists(self.path))
+        self.assertEqual(self.saved[-1], {})
 
     def test_rules_that_stay_without_claude_code_are_said(self):
         self.assertEqual(self.sync([A]), 'ok')
@@ -314,7 +321,7 @@ class File(Space):
         self.assertEqual(self.sync([A]), 'ok')
         with mock.patch.object(cs.agent_clients, '_remove', side_effect=OSError(13, 'denied')):
             self.assertEqual(self.sync([]), 'unwritten')
-        self.assertEqual(self.sync([], dry=True), 'unwritten')
+        self.assertEqual(self.sync([], dry=True), 'stale')
         self.assertEqual(self.sync([]), 'ok')
         self.assertFalse(os.path.exists(self.path))
 
@@ -325,7 +332,7 @@ class File(Space):
             self.assertEqual(self.sync(folders), 'unreadable')
             self.assertEqual(self.sync(folders, dry=True), 'unreadable')
         os.chmod(self.path, 0o600)
-        self.assertEqual(self.sync([A, B], dry=True), 'ok', 'запису, що не вдався, не було')
+        self.assertEqual(self.sync([A, B], dry=True), 'stale', 'файл ще не записаний')
         self.assertEqual(self.sync([A, B]), 'ok')
         self.assertEqual(self.sync([A, B], dry=True), 'ok')
 

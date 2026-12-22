@@ -24,9 +24,6 @@ _WS = ' \t\n\r'
 #: Один запис наших правил за раз: від читання реєстру до заміни файла. Порядок локів: спершу цей, під ним `spaces.WRITE_LOCK`
 #: (запис «нашого»); навпаки ніхто не бере. Диск тек проєктів під цим локом не читається. Реентерабельний: `apply` кличе `sync`.
 _LOCK = threading.RLock()
-#: Тека простору → чим скінчився останній запис файла, що НЕ вдався. Лише з памʼяттю про це читання каже «не записано»: файл, який
-#: просто ще не оновлений (теки не стало, правило прибрали руками), не є збоєм. Канвас після перезапуску дізнається це знову на старті.
-_FAILED = {}
 
 
 def deny_rule(folder):
@@ -183,8 +180,8 @@ def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()
     """Привести наші елементи до `folders` (читати й не редагувати) і `deny_only` (лише не редагувати). `connected` — Claude Code підключено: лише тоді щось ДОПИСУЄТЬСЯ; без цього наше може
     тільки зменшуватись (теку прибрали з контексту — доступ забирається). `save(запис)` кладе «наше» в реєстр: ДО заміни файла —
     разом старе й нове, щоб збій не лишив у файлі елементів, про які ми не памʼятаємо. → `ok`, `none`, `not-connected`, `shared`,
-    `elsewhere`, `unreadable`, `changed`, `unwritten` (запис не вдався: попередній доступ лишається; `dry` повторює це, доки
-    файл не став таким, як має), `left` (Claude Code не підключено, а наші правила у файлі лишились), `exposed` (записано, але git файл бачить)."""
+    `elsewhere`, `unreadable`, `changed`, `unwritten` (запис не вдався: попередній доступ лишається), `stale` (лише `dry`: файл не такий, як має, — його треба
+    записати; відповідь Налаштувань тоді пише й каже, чим скінчилось), `left` (Claude Code не підключено, а наші правила у файлі лишились), `exposed` (записано, але git файл бачить)."""
     record = norm_record(record)
     if not folders and not deny_only and not _has(record):
         return 'none'
@@ -199,14 +196,14 @@ def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()
             return 'elsewhere'
         want = wanted(folders)
         want['deny'] += [deny_rule(f) for f in deny_only]
-        if not connected:
-            want = {k: [x for x in want[k] if x in record[k]] for k in KEYS}
         try:
             raw = agent_clients._read_raw(space_dir, REL)
+            if not connected:       # наше лише зменшується: файла, якого вже нема, не заводимо знову
+                want = {k: [x for x in want[k] if raw is not None and x in record[k]] for k in KEYS}
             data, new = rewrite(raw, want, record)
             if dry:                                    # лише стан для Налаштувань: нічого не пишемо
-                if data != raw and space_dir in _FAILED:
-                    return _FAILED[space_dir]
+                if data != raw:                        # файл не такий, як має: «ok» про нього не кажуть
+                    return 'stale'
                 if _rules(record) and agent_clients.exposed(space_dir, REL):
                     return 'exposed'
                 if not connected and any(record[k] for k in KEYS):
@@ -226,13 +223,11 @@ def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()
                         save(record if _has(record) else {})
                     except (OSError, ValueError, spaces.SpacesError):
                         pass                                   # диск повний: лишається обʼєднання, воно нічого не забуває
-                    _FAILED[space_dir] = 'changed' if isinstance(e, ValueError) else 'unwritten'
-                    return _FAILED[space_dir]
+                    return 'changed' if isinstance(e, ValueError) else 'unwritten'
             try:
                 save(new)
             except (OSError, ValueError, spaces.SpacesError):
                 pass                                           # файл уже такий, як має: запис лишається обʼєднанням і нічого не забуває
-            _FAILED.pop(space_dir, None)                       # файл такий, як має бути
             if not any(norm_record(new)[k] for k in KEYS):
                 agent_clients.release(space_dir, REL)          # наших правил нема: прибрати свою позначку, коли нема й хуків
             if _rules(new) and agent_clients.exposed(space_dir, REL):
@@ -248,10 +243,13 @@ def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()
     return 'ok' if connected else 'not-connected'
 
 
-def probe_states(ctx, env):
-    """Стани тек контексту: усі питаються разом і чекаються до однієї миті; хто не встиг — `timeout`."""
-    until = time.monotonic() + sc.PROBE_S
-    probes = {p: sc.start(('state', p, env), lambda p=p: sc.folder_state(p, env), owner=env.space, path=p) for p in ctx['folders']}
+def start_states(ctx, env):
+    """Пустити легку перевірку стану кожної теки контексту; відповіді забирає `read_states`."""
+    return {p: sc.start(('state', p, env), lambda p=p: sc.folder_state(p, env), owner=env.space, path=p) for p in ctx['folders']}
+
+
+def read_states(probes, until):
+    """Відповіді `start_states` до миті `until`; хто не встиг — `timeout`."""
     states = {}
     for p, h in probes.items():
         try:
@@ -259,6 +257,12 @@ def probe_states(ctx, env):
         except (sc.Slow, OSError):
             states[p] = 'timeout'
     return states
+
+
+def probe_states(ctx, env):
+    """Стани тек контексту: усі питаються разом і чекаються до однієї миті."""
+    until = time.monotonic() + sc.PROBE_S
+    return read_states(start_states(ctx, env), until)
 
 
 def grantable(ctx, env, record, states=None):
