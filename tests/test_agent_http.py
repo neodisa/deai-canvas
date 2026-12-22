@@ -216,6 +216,61 @@ class AgentHttp(Http):
         h = {k: v for k, v in self.hdr.items() if k != 'Sec-Fetch-Site'}
         self.assertEqual(self.call('GET', '/api/agent/runtime', headers=h)[0], 403)
 
+    def test_the_picture_route_has_its_own_ceiling(self):
+        """Картинка ходу — сотні КіБ: її маршрут приймає до `PICTURE_BODY_MAX`, решта — ні."""
+        big = {'dataUrl': 'x' * (serve.AGENT_BODY_MAX * 4)}
+        self.assertNotEqual(self.call('POST', '/t/a/api/agent/picture', big)[0], 413)
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.putrequest('POST', '/t/a/api/agent/picture')
+        for k, v in dict(self.hdr, **{'Content-Type': 'application/json', 'Content-Length': str(agent_routes.PICTURE_BODY_MAX + 1)}).items():
+            conn.putheader(k, v)
+        conn.endheaders()
+        self.assertEqual(conn.getresponse().status, 413)
+
+    def test_the_page_for_a_picture_is_the_bare_mockup_with_the_guard_first(self):
+        """`bare=1&shot=1`: жодного шару чи інспектора, охоронець кадру раніше за будь-який скрипт сторінки; без `bare` прапорець не діє."""
+        def body(query):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            conn.request('GET', '/t/a/commented?' + query)
+            r = conn.getresponse()
+            return r.status, r.read().decode('utf-8')
+        st, html = body('it=it1&page=main&bare=1&shot=1')
+        self.assertEqual(st, 200)
+        self.assertTrue(html[html.index('<script'):].startswith('<script>/* Охоронець'), 'перший скрипт сторінки — охоронець')
+        self.assertNotIn('comment-layer', html)
+        for part in ('this.muted = true', 'A.prototype.resume', 'w.BroadcastChannel =', 'copy(snapshot.local)', 'w.__dcPause'):      # охоронець — увесь файл
+            self.assertIn(part, html)
+        self.assertNotIn('__dcChanged', body('it=it1&page=main&bare=1')[1])
+        self.assertNotIn('__dcChanged', body('it=it1&page=main&shot=1')[1])
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)       # сторінка з шаром (поточна задача): прапорець без `bare` не діє
+        conn.request('GET', '/commented?it=it1&page=main&shot=1')
+        r = conn.getresponse()
+        layered = r.read().decode('utf-8')
+        self.assertEqual(r.status, 200)
+        self.assertIn('comment-layer', layered)
+        self.assertNotIn('__dcChanged', layered)
+        for page, before in (('<html><head lang="x"><script>p()</script></head><body><header></header></body></html>', '<script>p()'),
+                             ('<script>p()</script><head></head><header></header>', '<script>p()'),
+                             ('<html><body><header></header><script src="a.js"></script></body></html>', '<script src="a.js">')):
+            out = serve._with_shot_guard(page)
+            self.assertLess(out.index('__dcChanged'), out.index(before), page)
+            self.assertIn('<header></header>', out, 'у `<header>` охоронець не стає')
+        for page in ('<!DOCTYPE html><!-- <head> --><html><head></head><body><script>p()</script></body></html>',      # теги в коментарі — не теги:
+                     '<!DOCTYPE html><!-- <!doctype x> <script> --><html><body><script>p()</script></body></html>'):        # охоронець там не виконався б
+            out = serve._with_shot_guard(page)
+            at = out.index('<script>/* Охоронець')
+            self.assertLess(at, out.index('p()'), page)
+            self.assertEqual(out[:at].count('<!--'), out[:at].count('-->'), 'охоронець не всередині коментаря: ' + page)
+        bare = serve._with_shot_guard('<!DOCTYPE html><header></header>')                  # без `<head>` і скриптів: після доктайпу
+        self.assertTrue(bare.startswith('<!DOCTYPE html><script>') and bare.endswith('<header></header>'))
+        os.makedirs(os.path.join(self.a_dir, '.dc-local-shots'), exist_ok=True)      # картинка картки читається з теки ЗАДАЧІ з адреси
+        with open(os.path.join(self.a_dir, '.dc-local-shots', 'chg-t-000000000001-b.jpg'), 'wb') as f:
+            f.write(b'\xff\xd8\xff')
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.request('GET', '/t/a/api/local-shots/chg-t-000000000001-b.jpg')
+        r = conn.getresponse()
+        self.assertEqual((r.status, r.read()), (200, b'\xff\xd8\xff'))
+
     def test_body_over_the_cap_is_413(self):
         conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
         body = b'{"text":"' + b'x' * (serve.AGENT_BODY_MAX + 10) + b'"}'

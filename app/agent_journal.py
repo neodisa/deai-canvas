@@ -14,7 +14,7 @@ import agent_store
 
 CAP = 5 * 1024 * 1024
 #: Події, що йдуть у журнал.
-KEPT = frozenset({'user', 'turn', 'text', 'thought', 'tool', 'plan', 'usage', 'config', 'error', 'silent', 'compacted'})
+KEPT = frozenset({'user', 'turn', 'text', 'thought', 'tool', 'plan', 'usage', 'config', 'error', 'silent', 'compacted', 'picture'})
 #: Службові поля кільця: у журнал не йдуть (на відтворенні кільце видасть свої).
 DROP = ('seq', 'chat', 'replay')
 

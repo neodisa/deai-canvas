@@ -1220,6 +1220,32 @@ def _iter_dir(task, it):
     return os.path.join(task['dir'], 'iterations', it)
 
 
+def _with_shot_guard(html):
+    """`app/shot-guard.js` тегом на початку `<head>` прихованого кадру знімка (C2), а коли скрипт стоїть раніше за нього чи `<head>` нема —
+    на самому початку, одразу після доктайпу: так він теж раніше за будь-який скрипт. Теги в коментарях не рахуються: охоронець усередині
+    коментаря не виконався б, і скрипти прихованого кадру писали б у справжні сховища."""
+    seen = re.sub(r'<!--.*?(?:-->|\Z)', lambda m: ' ' * len(m.group()), html, flags=re.S)                    # та сама довжина: позиції — як у `html`
+    head = re.search(r'<head(?=[\s/>])[^>]*>', seen, re.I)
+    script = re.search(r'<script(?=[\s/>])', seen, re.I)
+    if head and (not script or head.end() <= script.start()):
+        at = head.end()
+    else:
+        doctype = re.search(r'<!doctype[^>]*>', seen, re.I)
+        at = doctype.end() if doctype else 0
+    with open(os.path.join(APP_DIR, 'shot-guard.js'), encoding='utf-8') as f:
+        return f'{html[:at]}<script>{f.read()}</script>{html[at:]}'
+
+
+def _iteration_stamps(task_dir):
+    """`{ітерація: відбиток вмісту}` задачі — той самий `_content_mtime`, що віддає `/api/it-stamp` (C2)."""
+    try:
+        names = os.listdir(os.path.join(task_dir, 'iterations'))
+    except OSError:
+        return {}
+    return {it: _content_mtime(os.path.join(task_dir, 'iterations', it)) for it in names
+            if NAME_RE.fullmatch(it) and os.path.isdir(os.path.join(task_dir, 'iterations', it))}
+
+
 def iteration_pages(task, it):
     return pm.read_pages(_iter_dir(task, it))
 
@@ -6609,7 +6635,7 @@ def _agent(port=None):
             port = port or int(os.environ.get('PORT', 8765))
             runtime = _runtime_seam(agent_runtime.Runtime(busy=_agent_busy))
             host = agent_host.CanvasHost(port=port, deai=ROOT, ignore=ensure_task_gitignore, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
-                                         guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl)
+                                         guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl, stamps=_iteration_stamps)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
                                    version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
         return _AGENT
@@ -7504,6 +7530,9 @@ class Handler(SimpleHTTPRequestHandler):
             st, d = agent_routes.get(hub, hub.runtime, '', '', path, fresh=q.get('fresh', ['0'])[0] == '1')
             if path == 'runtime':
                 d = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))      # «Оновити, коли агенти закінчать» показується, лише коли є що чекати
+        elif path == 'turn':
+            tid, _task = self._current_task()
+            st, d = agent_routes.get_turn(hub, spaces.request_space_id() or '', tid, (q.get('chat') or [''])[0], (q.get('turn') or [''])[0])
         else:
             tid, _task = self._current_task()
             st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path)
@@ -7915,6 +7944,9 @@ class Handler(SimpleHTTPRequestHandler):
                           html, count=1, flags=re.I)
         if not n:
             html = f'<base href="{base}">' + html
+        # `shot=1` (C2, лише разом із `bare=1`): охоронець кадру для знімка — раніше за будь-який скрипт сторінки.
+        if bare and q.get('shot', ['0'])[0] == '1':
+            html = _with_shot_guard(html)
         # bare=1 — чистый макет без comment-layer (для замороженного обзору на холсте)
         if not bare:
             origin = f'http://{self.headers.get("Host", "localhost:8765")}'
@@ -9150,7 +9182,7 @@ class Handler(SimpleHTTPRequestHandler):
             if length > FLOW_EDITS_BODY_MAX and self.path in ('/api/flow-edits', '/api/flow-edit-reply'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'flow-edits body is too large')    # так само: ДО читання
                 return
-            if length > (agent_routes.BRIDGE_BODY_MAX if self.path == agent_routes.BRIDGE_PATH else AGENT_BODY_MAX) and self.path.startswith('/api/agent/'):   # ДО читання; міст дозволів — 20 МіБ
+            if length > {agent_routes.BRIDGE_PATH: agent_routes.BRIDGE_BODY_MAX, agent_routes.PICTURE_PATH: agent_routes.PICTURE_BODY_MAX}.get(self.path, AGENT_BODY_MAX) and self.path.startswith('/api/agent/'):   # ДО читання; міст дозволів — 20 МіБ, картинка ходу — 3 МіБ
                 self._refuse_unread(413, 'body-too-large', 'agent body is too large')
                 return
             if self.path == agent_routes.BRIDGE_PATH and not (_AGENT is not None and agent_routes.bridge_authorized(_AGENT, self.headers)):
