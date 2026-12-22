@@ -405,7 +405,7 @@ class BuildPreview(TaskFixture):
     def test_comments_on_is_the_control_for_the_comments_off_checks(self):
         """Без цього контролю «у дереві нема supabase» могло б бути простою відсутністю фічі."""
         pub = self._build(comments=self._league(), gate_pw='x')['dir']
-        for b in ('comment-layer.min.js', 'supabase.min.js', 'adapter.js'):          # шар + файли адаптера модуля
+        for b in ('comment-layer.min.js', 'html2canvas.min.js', 'html2canvas.LICENSE.txt', 'supabase.min.js', 'adapter.js'):   # шар, бібліотека знімка з ліцензією, файли адаптера
             self.assertTrue(os.path.isfile(os.path.join(pub, 'comment-layer', b)), b)
         self.assertFalse(os.path.exists(os.path.join(pub, 'comment-layer', 'supabase-adapter.min.js')))
         for rel in self._inner_pages(pub):
@@ -3360,7 +3360,7 @@ class ResealModuleBuilds(TaskFixture):
         serve.build_preview(task, tid, its, comments=comments, build='legacy',
                             gate_pw=serve.preview_password(task))
         self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, 'publish', 'comment-layer'))),
-                         ['adapter.js', 'comment-layer.min.js'], 'контроль: бандлів ЛІГА там нема')
+                         ['adapter.js', 'comment-layer.min.js', 'html2canvas.LICENSE.txt', 'html2canvas.min.js'], 'контроль: бандлів ЛІГА там нема')
         out, deployed = self._reseal('fixture')
         self.assertIn('передеплоєно', out)
         self.assertEqual(deployed, [os.path.join(self.tmp, 'publish')])
@@ -4644,7 +4644,7 @@ class CommentsBuild(TaskFixture):
     def test_the_build_has_exactly_the_layer_and_the_declared_adapter_files(self):
         pub = self._build(comments=self.comments(), gate_pw=None)['dir']
         vend = os.path.join(pub, 'comment-layer')
-        self.assertEqual(sorted(os.listdir(vend)), ['adapter.js', 'comment-layer.min.js'])
+        self.assertEqual(sorted(os.listdir(vend)), ['adapter.js', 'comment-layer.min.js', 'html2canvas.LICENSE.txt', 'html2canvas.min.js'])
         self.assertEqual(_bytes(os.path.join(vend, 'comment-layer.min.js')), _bytes(LAYER_SRC))
         self.assertEqual(_bytes(os.path.join(vend, 'adapter.js')), _bytes(os.path.join(MEMO_SRC, 'adapter.js')))
         self.assertFalse(os.path.exists(os.path.join(vend, 'supabase-adapter.min.js')))
@@ -4662,7 +4662,7 @@ class CommentsBuild(TaskFixture):
         self.assertEqual((twin.status, twin.client), ('ok', ('lib.js', 'adapter.js')), twin.error)
         pub = self._build(comments=self.comments(module=twin), gate_pw=None)['dir']
         self.assertEqual(sorted(os.listdir(os.path.join(pub, 'comment-layer'))),
-                         ['adapter.js', 'comment-layer.min.js', 'lib.js'])
+                         ['adapter.js', 'comment-layer.min.js', 'html2canvas.LICENSE.txt', 'html2canvas.min.js', 'lib.js'])
         html = _read(os.path.join(pub, 'it2', 'index.html'))
         at = [html.index(f'<script src="../comment-layer/{n}"') for n in ('lib.js', 'adapter.js')]
         self.assertEqual(at, sorted(at))
@@ -4739,7 +4739,7 @@ class CommentsBuild(TaskFixture):
         self.assertEqual(len(module_calls), len(calls), 'одна ін\'єкція на сторінку в обох збірках')
         self.assertTrue(all(urls[-1].endswith('/adapter.js') for urls, _cfg in calls + module_calls))
         self.assertEqual(sorted(os.listdir(os.path.join(pub, 'comment-layer'))),
-                         ['adapter.js', 'comment-layer.min.js', 'supabase.min.js'])
+                         ['adapter.js', 'comment-layer.min.js', 'html2canvas.LICENSE.txt', 'html2canvas.min.js', 'supabase.min.js'])
         self.assertIn('CommentLayer.init', _read(os.path.join(pub, 'it2', 'index.html')))
 
     def test_anything_but_false_or_a_complete_module_dict_raises_before_touching_the_disk(self):
@@ -4819,7 +4819,7 @@ class CommentsBuild(TaskFixture):
     def test_an_adapter_file_named_like_a_core_bundle_is_refused_before_anything_is_written(self):
         """Також ЗА ІНШОГО РЕГІСТРУ: на macOS/Windows `Comment-layer.min.js` — це той самий файл, що й шар коментатора."""
         n = 0
-        for core in serve.BUNDLES:
+        for core in serve.BUNDLES + serve.LAYER_SHOT_FILES[:1]:     # і бібліотека знімка, що їде поруч із шаром
             for name in (core, core[0].upper() + core[1:], core.replace('layer', 'LAYER').replace('adapter', 'ADAPTER')):
                 n += 1
                 with self.subTest(name=name):
@@ -5005,7 +5005,7 @@ class CommentsPublish(DispatchWorld):
     def assert_module_build(self, root, channel, pages=tuple(SOURCE_PAGES)):
         """Збірка з коментарями модуля `memo-comments` у `root` (`publish/` або опублікована тека)."""
         vend = os.path.join(root, 'comment-layer')
-        self.assertEqual(sorted(os.listdir(vend)), ['adapter.js', 'comment-layer.min.js'])
+        self.assertEqual(sorted(os.listdir(vend)), ['adapter.js', 'comment-layer.min.js', 'html2canvas.LICENSE.txt', 'html2canvas.min.js'])
         self.assertEqual(_bytes(os.path.join(vend, 'comment-layer.min.js')), _bytes(LAYER_SRC))
         self.assertEqual(_bytes(os.path.join(vend, 'adapter.js')), _bytes(os.path.join(MEMO_SRC, 'adapter.js')))
         for rel in pages:
@@ -5146,7 +5146,7 @@ class CommentsPublish(DispatchWorld):
         comments = bp.call_args.kwargs['comments']
         self.assertEqual((comments['module'].id, comments['channel']), ('supabase-comments', 'dc/ty'))
         vend = os.path.join(body['dir'], 'comment-layer')
-        self.assertEqual(sorted(os.listdir(vend)), ['adapter.js', 'comment-layer.min.js', 'supabase.min.js'])
+        self.assertEqual(sorted(os.listdir(vend)), ['adapter.js', 'comment-layer.min.js', 'html2canvas.LICENSE.txt', 'html2canvas.min.js', 'supabase.min.js'])
         html = _read(os.path.join(body['dir'], 'it2', 'index.html'))
         self.assertIn('CommentLayer.init', html)
         cfg = _page_cfg(html)

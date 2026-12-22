@@ -1477,6 +1477,20 @@ def _is_4d4b_leaf(path):
             or path.startswith('/js/disable_consequences_publish'))
 
 
+#: C2: знімок Canvas їде поруч із шаром коментарів — у теці `comment-layer/` на два файли більше, ніж у замороженому знімку. Рівно ці два, за іменами:
+#: будь-який третій, як і зниклий із цих, лишається різницею.
+SHOT_FILES = ('html2canvas.LICENSE.txt', 'html2canvas.min.js')
+
+
+def amend_layer_files(obj):
+    """Знімок «було» з двома файлами знімка в кожному непорожньому `comment_layer_files`."""
+    if isinstance(obj, list):
+        return [amend_layer_files(x) for x in obj]
+    if not isinstance(obj, dict):
+        return obj
+    return {k: sorted([*v, *SHOT_FILES]) if k == 'comment_layer_files' and v else amend_layer_files(v) for k, v in obj.items()}
+
+
 def _diff(before, after):
     """Звіт відмінностей знімків без листків причин 4d-4b (`_is_4d4b_leaf`)."""
     return {k: v for k, v in _diff_all(before, after).items() if not _is_4d4b_leaf(k)}
@@ -1528,7 +1542,7 @@ class AfterMigrationParity4d3c(unittest.TestCase):
         import make_before_4d3c as g
         cls.g, cls.lm = g, lm
         with open(BEFORE, encoding='utf-8') as f:
-            cls.before = amend_subjects(json.load(f))
+            cls.before = amend_layer_files(amend_subjects(json.load(f)))
         cls.results, cls.marks = {}, {}
         orig = g._stand
 
@@ -1872,7 +1886,7 @@ class RealPublishNonIsolated(unittest.TestCase):
         self.maxDiff = None
         self.assertEqual(mig, mig1)
         with open(BEFORE, encoding='utf-8') as f:
-            before = amend_subjects(json.load(f))
+            before = amend_layer_files(amend_subjects(json.load(f)))
         for stand in ('unmigrated', 'ab'):
             for sc in ('first', 'second'):
                 snap = before['stands'][stand]['publish'][sc]

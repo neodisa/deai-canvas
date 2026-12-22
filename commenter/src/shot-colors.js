@@ -73,7 +73,9 @@ export function canvasColorConverter(doc) {
  */
 export function normalizeClone(cloneDoc, cloneEl, toRgba) {
   const style = cloneDoc.createElement('style');
-  style.textContent = '*,*::before,*::after{transition:none!important}';
+  /* Анімації доводимо до кінця: у клоні вони стартують наново, і вхідна анімація знімалась порожнім місцем. */
+  style.textContent = '*,*::before,*::after{transition:none!important;animation-delay:-999s!important;animation-play-state:paused!important;'
+    + 'animation-iteration-count:1!important;animation-fill-mode:both!important}';
   (cloneDoc.head || cloneDoc.documentElement).appendChild(style);
   const win = cloneDoc.defaultView;
   const nodes = [cloneDoc.documentElement, cloneDoc.body];

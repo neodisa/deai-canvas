@@ -425,7 +425,7 @@ class LegacyPagesTest(tcr.PagesEnv):
         self.assertIsNone(warn)
         pub = self.build(comments)['dir']
         self.assertEqual(sorted(os.listdir(os.path.join(pub, 'comment-layer'))),
-                         ['adapter.js', 'comment-layer.min.js', 'supabase.min.js'])
+                         ['adapter.js', 'comment-layer.min.js', 'html2canvas.LICENSE.txt', 'html2canvas.min.js', 'supabase.min.js'])
         html = _text(os.path.join(pub, 'it1', 'index.html'))
         cfg = self.cfg_of(html)
         self.assertEqual(cfg['channel'], self.before['page_publish']['channel'])

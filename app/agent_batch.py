@@ -430,6 +430,11 @@ def _foreign(s):
     return {'type': 'text', 'text': quiet_mentions(s)}
 
 
+#: Чого рендер сторінки не малює: агент не повинен читати порожнє місце на знімку як порожнє місце в макеті.
+PICTURE_LIMITS = ('The pictures of the pins are renderings of the page: video, WebGL, embedded frames, images from other sites, '
+                  'gradient text and CSS filters may be missing or wrong in them.')
+
+
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
     """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
     ходу (`host.skills_line`: рядок навичок простору, вибраних у «Скілах»; порожній, коли нічого не вибрано), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,
@@ -452,6 +457,8 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
         blocks.append({'type': 'text', 'text': text})
     shot_of = _shots(pins, shots_dir, read_file or _read_bytes)
     lines = [HEADER.format(n=len(pins), s='' if len(pins) == 1 else 's'), '']
+    if shot_of:
+        lines.insert(1, PICTURE_LIMITS)
     for i, pin in enumerate(pins, 1):
         meta = pin.get('meta') if isinstance(pin.get('meta'), dict) else {}
         seq = meta.get('seq')

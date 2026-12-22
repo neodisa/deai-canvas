@@ -20,6 +20,7 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 import { aimCursorCss } from './aim-cursor.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
+import { realBackground, shippedLib, libSources, freezeEndless } from './shot-page.js';
 import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
 
 (function (global) {
@@ -1594,6 +1595,18 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       return { url: null, failed: true };
     },
 
+    // Бібліотека знімка: джерела по черзі (`libSources`), на кожне свій бюджет 8 с; жодне не відповіло — `null`.
+    async _shotLib() {
+      for (const url of libSources(shotLibSrc(this.opts && this.opts.shotLib), SHOT_LIB, SHOT_CDN)) {
+        const libP = loadShotLib(url);
+        try {
+          const lib = await raceTimeout(libP, 8000);
+          if (lib === SHOT_TIMEOUT) dropShotLib(url, libP); else if (typeof lib === 'function') return lib;
+        } catch (e) { /* наступне джерело */ }
+      }
+      return null;
+    },
+
     // target = an element. Element renders are the only html2canvas path that
     // stays faithful across pages; coordinate-cropped document renders drift.
     // Повертає `{ shot }` або `{ miss: код }` (too-big | no-lib | timeout | render | detached).
@@ -1604,18 +1617,13 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         if (!target || target.nodeType !== 1 || !target.isConnected) return { miss: 'detached' };
         const trim = svgTrim(target);
         if (target.getElementsByTagName('*').length - trim.dropped > SHOT_MAX_NODES) return { miss: 'too-big' };
-        const libSrc = shotLibSrc(this.opts && this.opts.shotLib);
-        let h2c;
-        const libP = loadShotLib(libSrc);
-        try {
-          const lib = await raceTimeout(libP, 8000);   // свій бюджет 8 с — не їсть бюджет рендеру
-          if (lib === SHOT_TIMEOUT) { dropShotLib(libSrc, libP); return { miss: 'no-lib' }; }
-          h2c = lib;
-        } catch (e) { return { miss: 'no-lib' }; }
-        if (typeof h2c !== 'function') return { miss: 'no-lib' };
+        const h2c = await this._shotLib();
+        if (!h2c) return { miss: 'no-lib' };
         if (!target.isConnected) return { miss: 'detached' };   // поки вантажилась бібліотека, ціль могли прибрати
         const r = target.getBoundingClientRect();
-        const base = { backgroundColor: '#ffffff', scale: shotScale(r.width, r.height, window.devicePixelRatio), useCORS: true, logging: false };
+        let ground = '#ffffff';
+        try { ground = realBackground(target.parentElement || target, (n) => getComputedStyle(n), canvasColorConverter(document)); } catch (e) { /* білий, як було */ }
+        const base = { backgroundColor: ground, scale: shotScale(r.width, r.height, window.devicePixelRatio), useCORS: true, logging: false };
         if (picked.classList) picked.classList.remove('cl-hl');
         target.classList.remove('cl-hl');            // don't bake the hover outline into the shot
         // Без сусідів розкладка цілі в клоні може попливти (flex:1, grid, space-between) — фіксуємо її бокс.
@@ -1626,11 +1634,13 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
           set('flex', '0 0 auto'); set('max-width', 'none'); set('min-width', '0'); set('max-height', 'none');
           // Переходи в клоні вимкнути, сучасні кольори (color-mix/oklab/oklch…) переписати в rgba — html2canvas їх не розбирає.
           try { normalizeClone(doc, el, canvasColorConverter(document)); } catch (e) { /* збій нормалізації не губить знімок, що вдався б і так */ }
+          try { still.apply(doc); } catch (e) { /* те саме */ }
         };
-        let canvas;
+        let canvas, still = { apply() {}, undo() {} };
         try {
+          try { still = freezeEndless(document, (n) => getComputedStyle(n)); } catch (e) { /* без заморозки, як було */ }
           canvas = await raceTimeout(h2c(target, { ...base, ignoreElements: shotScope(target, trim.roots), onclone }), 8000);
-        } catch (e) { return { miss: 'render' }; }
+        } catch (e) { return { miss: 'render' }; } finally { still.undo(); }
         if (canvas === SHOT_TIMEOUT) return { miss: 'timeout' };
         if (!canvas) return { miss: 'render' };
         const thumb = fitCanvas(canvas, SHOT_THUMB_MAX).toDataURL('image/jpeg', 0.7);   // мініатюра: inline у `meta.shot`
@@ -2769,7 +2779,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
   const SHOT_MAX_NODES = 1500;
   // SVG-вузли найдорожчі для клонування html2canvas (~10 мс кожен) — окремий ліміт.
   const SHOT_MAX_SVG = 300;
-  const SHOT_CDN = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+  const SHOT_CDN = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';   // останній запас
+  const SHOT_LIB = shippedLib(typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '');   // читається лише під час виконання самого тега
   const SHOT_TIMEOUT = {};   // відрізняє таймаут від порожнього результату
   // Розміри знімка: рендер min(DPR, 2) у межах стелі пікселів полотна; мініатюра (inline) і повний (у сховище) — вписані в квадрат.
   const SHOT_MAX_PX = 6000000;

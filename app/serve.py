@@ -4436,6 +4436,8 @@ BUILD_KINDS = ('legacy', 'module')
 #: Тож збірка, де є ОБИДВА бандли, — збірка ЛІГА: це запасне правило `ops/reseal_gate.py` для збірок БЕЗ мітки
 #: `build` у маніфесті (зібраних до неї); для решти рішає мітка (`BUILD_KINDS`).
 LAYER_BUNDLE = 'comment-layer.min.js'
+#: Бібліотека знімка й її ліцензія їдуть поруч із шаром (шар шукає її біля власної адреси).
+LAYER_SHOT_FILES = ('html2canvas.min.js', 'html2canvas.LICENSE.txt')
 
 #: Спільні модулі оболонки в publish/shell/ — копіюються з app/ БЕЗ правок.
 #: Саме тому вони й зроблені чистими (ні DOM-глобалів, ні fetch, ні
@@ -5112,7 +5114,7 @@ def _read_module_comments(comments):
         raise ValueError("build_preview: comments — словник {'module': Module ролі comments, 'config': {…}, "
                          "'channel': '…'}")
     files = []
-    core = {b.lower() for b in BUNDLES}
+    core = {b.lower() for b in BUNDLES + LAYER_SHOT_FILES}
     for name in mod.client:
         if name.lower() in core:           # без урахування регістру: на macOS/Windows `Comment-Layer.min.js` — той самий файл
             raise deai_modules.ModuleError(
@@ -5243,7 +5245,8 @@ def build_preview(task, tid, its, *, comments, gate_pw, build, space=None, token
         # шар коментатора й файли адаптера модуля — один раз
         vend = os.path.join(pub, 'comment-layer')
         os.makedirs(vend)
-        shutil.copy2(os.path.join(ROOT, 'app', 'vendor', LAYER_BUNDLE), os.path.join(vend, LAYER_BUNDLE))
+        for name in (LAYER_BUNDLE,) + LAYER_SHOT_FILES:
+            shutil.copy2(os.path.join(ROOT, 'app', 'vendor', name), os.path.join(vend, name))
         for name, data in adapter.files:
             with open(os.path.join(vend, name), 'wb') as fh:
                 fh.write(data)
