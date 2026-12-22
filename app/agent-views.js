@@ -248,7 +248,7 @@ export function contextChipsHTML(items) {
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
 const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
 
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
@@ -265,7 +265,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const chips = chipsHTML(pins) + contextChipsHTML(context);
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
-  return { queue: queueRowHTML(queued, queuedPins), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
+  return { queue: queueRowHTML(queued, queuedPins, queuedMore), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
     note: noteHTML(error, limitNote({ rate, now, t: tr })), left: pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "",
     right: menus + stop + send, field, text };
 }
@@ -284,7 +284,7 @@ export function composerHTML(opts = {}) {
  * Блок черги над композером (v5): «Наступна пачка · N» (хід чекає, поки йде попередній) з × і рядки пінів (номер і текст), або причина, чому хід ще не
  * стартував. `queuedPins` — `[{id, n, text}]` пінів цього ходу з довідника.
  */
-export function queueRowHTML(turn, pins = []) {
+export function queueRowHTML(turn, pins = [], more = []) {
   const key = queueKey(turn);
   if (!key) return "";
   const n = arr(turn.pins).length;
@@ -292,7 +292,8 @@ export function queueRowHTML(turn, pins = []) {
   const why = queueWhy(turn, tr);                                                                    // хід чекає (слот, задача або інший чат у цій задачі): причина — одна для рядка й для підказки торця
   const rows = turn.command ? `<div class="agc-q-row"><span class="agc-q-row__t">${esc(short(turn.text, 80))}</span></div>`   // черга з командою: що саме чекає, бо пінів у неї нема
     : arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("") + contextRows(turn.context, "agc-q-row");
-  return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>`
+  const rest = arr(more).length ? `<span class="agc-queue__more" data-tip="${esc(arr(more).map((x) => short(x, 40) || "\u2026").join(" \u00b7 "))}">${esc(tr("agmQueueMore", arr(more).length))}</span>` : "";   // × знімає показаний, тоді видно наступний
+  return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>${rest}`
     + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}</div>`;
 }
 

@@ -35,6 +35,7 @@
 .agc-queue__h{display:flex;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-3)}
 .agc-queue__n{color:var(--ds-fg-1);font-weight:var(--ds-fw-2)}
 .agc-queue__why{flex:1;min-width:0}
+.agc-queue__more{flex:none;color:var(--ds-fg-3)}
 .agc-q-row{display:flex;align-items:center;gap:var(--ds-g-2);min-height:var(--ds-h-2);padding-left:var(--ds-g-3);min-width:0}
 .agc-q-row__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 

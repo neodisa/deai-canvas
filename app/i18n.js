@@ -2063,6 +2063,7 @@ const UK = {
   agmQueueTaskChat: (name) => `Чекає: у чаті «${name}» агент ще працює`,
   agmQueueNext: (n) => `Наступна пачка · ${n}`,
   agmQueueCancel: 'Зняти з черги',
+  agmQueueMore: (n) => `ще ${n}`,
   /* Острівець: торець капсули («↑ N» над пачкою), підказка пігулки за місцем, число поза «Тут» (рішення 07.12, B2) */
   islAgentOpenAbove: 'Відкрити агента над острівцем',
   islAgentOpenPanel: 'Відкрити агента в панелі',
@@ -4067,6 +4068,7 @@ const EN = {
   agmQueueTaskChat: (name) => `Waiting: an agent is still working in the chat “${name}”`,
   agmQueueNext: (n) => `Next batch · ${n}`,
   agmQueueCancel: 'Remove from the queue',
+  agmQueueMore: (n) => `${n} more`,
   /* Island: the capsule's end-cap («↑ N» over the batch), the pill's tip by place, the number outside «Here» (decision 07.12, B2) */
   islAgentOpenAbove: 'Open the agent above the island',
   islAgentOpenPanel: 'Open the agent in the panel',

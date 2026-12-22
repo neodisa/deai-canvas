@@ -52,6 +52,8 @@ export function createAgentMode({
   const ready = () => !!(st.runtime && st.runtime.ready);
   const usable = () => ready() && st.loaded;
   const queued = () => st.batch.turns.findLast((t) => t.state === "queued") || null;
+  /** Решта черги, крім показаного ходу: перші слова кожного — щоб повідомлення, за яким стала команда, не виглядало загубленим. */
+  const waiting = (shown) => st.batch.turns.filter((t) => t.state === "queued" && t !== shown).map((t) => t.text || pinInfo(t.pins || [])[0]?.text || t.context?.[0]?.label || "");
   /** Поле — команда (`/назва …` з переліку сервера): вона піде сама, пачка лишиться. */
   const commandNow = () => isCommandText(st.text, st.openCmds);
   /** Вибрані на макеті елементи цієї задачі (B3b). */
@@ -61,6 +63,7 @@ export function createAgentMode({
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
     return { config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+      queuedMore: waiting(q),
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
