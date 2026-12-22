@@ -200,6 +200,21 @@ class Pack(unittest.TestCase):
         self.assertEqual(after['sig'], before['sig'])
         self.assertEqual(cl.launch(cl.pack(entry), 0)['sig'], before['sig'], 'і місце під блок — не вибір дизайнера')
 
+    def test_a_folder_that_falls_silent_and_answers_again_leaves_the_block_as_it_was(self):
+        with open(os.path.join(self.plain, 'CLAUDE.md'), 'w') as f:
+            f.write('x')
+        entry = self.entry(self.plain)
+        before = cl.launch(cl.pack(entry), 5000)
+        with self.silent(self.plain):
+            quiet = cl.launch(cl.pack(entry, timeout=0.2), 5000)
+        after = cl.launch(cl.pack(entry), 5000)
+        self.assertEqual([(x['blk'], x['sure']) for x in (quiet, after)], [(before['blk'], True)] * 2)
+
+    def test_what_was_never_known_is_not_a_state_to_tell(self):
+        with self.silent(self.plain):
+            got = cl.launch(cl.pack(self.entry(self.plain), timeout=0.2), 5000)
+        self.assertFalse(got['sure'])
+
     def test_a_folder_known_from_before_is_readable_but_did_not_answer(self):
         cl.pack(self.entry(self.plain))
         with self.silent(self.plain):

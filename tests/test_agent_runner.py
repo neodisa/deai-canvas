@@ -807,6 +807,79 @@ class SpaceContext(unittest.TestCase):
         self.assertEqual(self.said(h), ['go'])
         self.assertEqual(h.spec.ctx, '')
 
+    def detailed(self, *paths, md=None, skills=()):
+        """Пакунок з подробицею в блоці: правила й вибір ті самі, інший лише текст."""
+        got = self.pack(*paths)
+        for f in got['snap']['folders']:
+            f['claudeMd'] = md
+        got['snap']['skills'] = list(skills)
+        return got
+
+    def now(self, note):
+        return note.startswith(ar.context_launch.NOTE_NOW + '\nSpace context:')
+
+    def detail_told_once(self, **kw):
+        box = [self.detailed('/w/a')]
+        h = self.make(box, **kw)
+        self.turn(h)
+        box[0] = self.detailed('/w/a', md='CLAUDE.md')
+        self.turn(h, 'two')
+        self.assertEqual(len(h.argvs()), 1, 'подробиця процес не перезапускає')
+        note, text = self.said(h)
+        self.assertTrue(self.now(note) and '(CLAUDE.md)' in note, note[:120])
+        self.assertEqual(text, 'two')
+        for n in ('three', 'four'):
+            self.turn(h, n)
+            self.assertEqual(self.said(h), [n])
+        self.assertEqual(len(h.argvs()), 1)
+
+    def test_a_detail_that_changed_reaches_a_live_fresh_conversation_with_its_next_message_once(self):
+        self.detail_told_once()
+
+    def test_a_detail_that_changed_reaches_a_live_resumed_conversation_with_its_next_message_once(self):
+        self.detail_told_once(session_id=SID)
+
+    def test_a_detail_counts_as_told_only_when_the_message_went_out(self):
+        box = [self.detailed('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        was = (h.spec.ctx, h.spec.blk)
+        box[0] = self.detailed('/w/a', md='CLAUDE.md')
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, {'turns': [[{'op': 'crash'}]]}), h.log)
+        h.chat._stop_process()                       # наступний хід — новий процес
+        h.go('lost')
+        self.assertTrue(wait_for(lambda: len(h.of('turn_end')) == 2, 10))
+        self.assertEqual((h.spec.ctx, h.spec.blk), was)
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.chat._stop_process()
+        h.chat.open()                                # після збою чат у помилці
+        self.turn(h, 'again')
+        self.assertTrue(self.now(self.said(h)[0]))
+        self.assertNotEqual(h.spec.blk, was[1])
+
+    def test_what_is_not_known_now_sends_nothing_and_coming_back_as_it_was_sends_nothing(self):
+        skill = {'name': 'r', 'from': '/w/a', 'found': True, 'file': '/w/a/r/SKILL.md'}
+        box = [self.detailed('/w/a', skills=[skill])]
+        h = self.make(box)
+        self.turn(h)
+        told = h.spec.blk
+        for found in (dict(skill, found=None, file=None), skill):
+            box[0] = self.detailed('/w/a', skills=[found])
+            self.turn(h, 'next')
+            self.assertEqual((self.said(h), h.spec.blk), (['next'], told))
+
+    def test_a_detail_that_leaves_nothing_to_name_is_said_without_calling_it_removed(self):
+        skill = {'name': 'r', 'from': 'user', 'found': True, 'file': '/u/r/SKILL.md'}
+        only = lambda row: {'snap': {'folders': [], 'skills': [row], 'pipeline': None}, 'folders': [], 'answered': [], 'held': [], 'allow': [], 'deny': []}
+        box = [only(skill)]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = only(dict(skill, found=False, file=None))
+        self.turn(h, 'two')
+        self.assertEqual(self.said(h), [ar.context_launch.NOTE_NONE, 'two'])
+        self.turn(h, 'three')
+        self.assertEqual(self.said(h), ['three'])
+
     def test_a_change_between_turns_restarts_the_process_and_tells_the_conversation_once(self):
         box = [self.pack('/w/a')]
         h = self.make(box)
@@ -998,7 +1071,7 @@ class SpaceContext(unittest.TestCase):
         h = self.make([self.pack('/w/a')], 'handshake')
         heard = {'type': 'assistant', 'message': {'model': 'm', 'content': []}}
         for sent, want in ((object(), ''), (h.chat._stream, 'f' * 16)):
-            h.chat._turn = {'done': False, 'command': False, 'said': False, 'tell': 'f' * 16, 'sent': sent}
+            h.chat._turn = {'done': False, 'command': False, 'said': False, 'tell': ('f' * 16, 'e' * 16), 'sent': sent}
             h.spec.ctx = ''
             h.chat._on_line(h.chat._stream, heard)
             self.assertEqual(h.spec.ctx, want)

@@ -121,6 +121,19 @@ class Index(Base):
             ix.update(a['id'], ctx='0123456789abcdef')
             self.assertNotIn('ctx', ix.update(a['id'], ctx=bad), bad)
 
+    def test_the_hash_of_the_told_block_is_kept_like_the_told_signature(self):
+        ix = st.ChatIndex(self.home)
+        a = ix.create('s', 't', 'claude', mode='plan')
+        ix.update(a['id'], blk='0123456789abcdef')
+        self.assertEqual(st.ChatIndex(self.home).get(a['id'])['blk'], '0123456789abcdef')
+        self.assertNotIn('blk', ix.update(a['id'], blk=''))
+        with open(ix.path, encoding='utf-8') as f:
+            raw = json.load(f)
+        raw['chats'][0]['blk'] = 'x' * 16
+        with open(ix.path, 'w', encoding='utf-8') as f:
+            json.dump(raw, f)
+        self.assertNotIn('blk', st.ChatIndex(self.home).get(a['id']))
+
     def test_a_broken_ctx_written_into_the_index_by_hand_is_not_read(self):
         ix = st.ChatIndex(self.home)
         a = ix.create('s', 't', 'claude', mode='plan')

@@ -66,6 +66,7 @@ class ChatSpec:
     autoCompact: str = 'on'              # «Стискати автоматично»: `off` — `autoCompactEnabled: false` у нашому `--settings`
     always: tuple = ()                    # «Завжди для цього»: імена інструментів; вузол агента (A2) дописує їх у індекс чатів і подає назад при відновленні
     ctx: str = ''                        # підпис контексту простору, який розмові вже сказано (D2); порожній — нічого не казали
+    blk: str = ''                        # підпис тексту блоку, який розмові сказано востаннє; порожній — невідомо
 
 
 @dataclasses.dataclass
@@ -326,6 +327,7 @@ class Chat:
             off = self._hooks_now()           # ОДИН виклик: і прапор процесу, і те, з чим його порівняють на наступному ході (поза замками: читає реєстр з диска)
             used['hooks_off'] = off
             used['ctx'] = ctx['sig'] if ctx else '' if known else None      # `None` — не знаємо, з чим запущено
+            used['blk'] = ctx['blk'] if ctx else ''                          # блок, що ліг у системний промпт
             prompt = self.deps.system_prompt()
             if ctx and ctx['block']:
                 prompt = agent_stream.cap_prompt(prompt) + '\n\n' + ctx['block']
@@ -340,6 +342,7 @@ class Chat:
                                          interrupt_wait=self.deps.interrupt_wait_s, grace=self.deps.grace_s)
             holder.append(stream)
             stream.resumed = bool(resume)
+            stream.named = False
             with self._lock:
                 if self._closing:             # `close` пройшов між запуском і записом потоку
                     raise SpawnFail('process')
@@ -484,7 +487,7 @@ class Chat:
             self.rate = {k: info.get(k) for k in ('status', 'resetsAt', 'rateLimitType')}
         turn = self._turn
         if turn is not None and not turn['done'] and turn.get('sent') is stream and 'tell' in turn and _heard(obj, self.rate):
-            self.spec.ctx = turn.pop('tell')
+            self.spec.ctx, self.spec.blk = turn.pop('tell')
         clean = clean_line(obj)
         if clean is not None:
             note = self._command_note(obj)
@@ -525,8 +528,11 @@ class Chat:
             if used.get('effort'):
                 self.spec.effort = used['effort']
             self.spec.autoCompact = used.get('autoCompact') or self.spec.autoCompact
-            if not stream.resumed:            # свіжа розмова: контекст несе системний промпт, хай навіть хід зупинять до першого виводу
-                self.spec.ctx = used.get('ctx') or ''
+            # Свіжа розмова: контекст несе системний промпт, хай навіть хід зупинять до першого виводу. `init` приходить щоходу, а
+            # промпт у розмови один — запамʼятовуємо його лише з першого, інакше сказане пізніше приміткою забулося б.
+            if not stream.resumed and not stream.named:
+                stream.named = True
+                self.spec.ctx, self.spec.blk = used.get('ctx') or '', used.get('blk') or ''
             self._want = {k: v for k, v in self._want.items() if v != used.get(k)}
         self._emit('config', dict(self._config_payload(), actual={'model': model, 'mode': obj.get('permissionMode')}))
         return True
@@ -649,17 +655,24 @@ class Chat:
                 self._ctx = ctx
 
     def _tell(self, stream, content, turn):
-        """`(рядок stdin, новий підпис)`, коли розмові треба щось сказати про контекст чи запамʼятати сказане; `None` — нічого. Хід-команда
-        нічого не несе й не рахується. Свіжа розмова дістає блок системним промптом, відновлена — повідомленням (див. `context_launch.note`)."""
+        """`(рядок stdin, (підпис, підпис блоку))`, коли розмові треба щось сказати про контекст чи запамʼятати сказане; `None` —
+        нічого. Хід-команда нічого не несе й не рахується. Свіжа розмова дістає блок системним промптом, відновлена — повідомленням
+        (див. `context_launch.note`). Подробиця, що змінилась при тих самих правилах і виборі, йде повідомленням і живому процесу."""
         sig = self._used.get('ctx', '')
         if turn.get('command') or sig is None:
             return None
         c = self._ctx or {'block': '', 'allow': (), 'deny': ()}
+        now = c.get('blk', '') if c.get('sure') else ''             # не все відомо — блок не порівнюємо й сказане не міняємо
         note = context_launch.note(c['block'], sig, self.spec.ctx, rules=bool(c['allow'] or c['deny'])) if stream.resumed else ''
+        if note:
+            now = c.get('blk', '')                                 # сказане цією приміткою — саме цей блок
+        elif now and sig == self.spec.ctx and (stream.resumed or stream.named):
+            note = context_launch.detail_note(c['block'], now, self.spec.blk)
+        tell = (sig, now or self.spec.blk)
         if not note:
-            return (agent_stream.user_line(content), sig) if sig != self.spec.ctx else None
+            return (agent_stream.user_line(content), tell) if tell != (self.spec.ctx, self.spec.blk) else None
         blocks = [{'type': 'text', 'text': content}] if isinstance(content, str) else list(content)
-        return agent_stream.user_line([{'type': 'text', 'text': note}] + blocks), sig
+        return agent_stream.user_line([{'type': 'text', 'text': note}] + blocks), tell
 
     def _snapshots(self, stop, stream):
         while not stop.wait(self.deps.snapshot_s):

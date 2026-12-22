@@ -21,6 +21,9 @@ _SENT_LOCK = threading.Lock()
 NOTE_CHANGED = 'The space context changed since this conversation started. What holds now:'
 NOTE_GONE = 'The space context was removed since this conversation started: the project folders and chosen skills named earlier no longer apply.'
 NOTE_UNREACHABLE = 'The project folders of the space context cannot be reached now. They stay read only.'
+#: Змінилась лише подробиця (на диску, а не у виборі дизайнера): нічого не «прибрано» й не «змінено» — це стан зараз.
+NOTE_NOW = 'This is the space context as it is now. It replaces the description given earlier in this conversation:'
+NOTE_NONE = 'This is the space context as it is now: none of the chosen skills can be found on this computer.'
 
 
 def fit(snap, room):
@@ -99,11 +102,26 @@ def signature(allow, deny, snap):
     return hashlib.sha256(body.encode('ascii')).hexdigest()[:16]
 
 
+def block_hash(block):
+    """Підпис тексту блоку, який розмові сказано: за ним видно подробицю, заради якої процес не перезапускають."""
+    return hashlib.sha256(block.encode('utf-8', 'surrogatepass')).hexdigest()[:16]
+
+
 def launch(found, room):
-    """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, answered, held, allow, deny, block, cut, sig}`."""
+    """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, answered, held, allow, deny, block, cut, sig, blk,
+    sure}`. `sure` — про кожну теку й скіл є відомості (свіжі чи памʼятані); «ще не відповіло» — не стан, про який кажуть."""
     block, cut = fit(found['snap'], room)
     out = {k: found[k] for k in ('folders', 'answered', 'held', 'allow', 'deny')}
-    return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], found['snap']))
+    snap = found['snap']
+    sure = all(f['state'] != 'timeout' for f in snap['folders']) and all(s['found'] is not None for s in snap['skills'])
+    return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], snap), blk=block_hash(block), sure=sure)
+
+
+def detail_note(block, blk, told):
+    """Примітка розмові, якій казали блок `told`, а тепер `blk` (підпис вибору й правил той самий); нема чого — `''`."""
+    if not told or blk == told:
+        return ''
+    return f'{NOTE_NOW}\n{block}' if block else NOTE_NONE
 
 
 def note(block, sig, told, rules=False):
