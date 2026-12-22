@@ -5,6 +5,7 @@
 Ядро: итерации (замороженные копии), публикация на Vercel со свитчером,
 comment-layer с каналами: internal (локально, для Claude) / external (Vercel).
 """
+import _thread
 import atexit
 import base64
 import binascii
@@ -6647,9 +6648,25 @@ def _agent_stop_task(tid):
         _agent_call(lambda a: a.stop_task(sp['id'], tid), 'зупинка задачі')
 
 
+def _leave():
+    """Вихід за сигналом: чати закрито, надруковане дописано, процесу нема. `os._exit`, а не кінець інтерпретатора: той чекав би чужі
+    потоки (публікація, знімки) і зрідка падає, коли потік саме пише в stderr (macOS показує «Python неочікувано завершив роботу»)."""
+    try:
+        _agent_shutdown()
+        sys.stdout.flush()
+    finally:
+        os._exit(0)
+
+
 def _term(signum, _frame):
-    signal.signal(signum, signal.SIG_IGN)      # друга TERM/HUP під час виходу не обриває закриття чатів (atexit)
-    sys.exit(0)
+    """⛔ Без `sys.exit` тут: виняток з обробника виринає там, де саме стояв головний потік, і в `__del__` чи колбеку weakref Python
+    його мовчки ковтає — канвас жив би далі, а наступні TERM уже ігнорував. `_thread`, а не `threading.Thread`: сигнал приходить і
+    посеред `Thread.start()` головного потоку, під його замком."""
+    signal.signal(signum, signal.SIG_IGN)      # друга TERM/HUP під час виходу не обриває закриття чатів
+    try:
+        _thread.start_new_thread(_leave, ())
+    except RuntimeError:                       # потоків більше не дають
+        _leave()
 
 
 def _install_exit_hooks():

@@ -522,9 +522,10 @@ class AgentHttp(Http):
         reg.assert_called_once_with(serve._agent_shutdown)
         self.assertEqual({c.args[0] for c in sig.call_args_list}, {signal.SIGTERM, signal.SIGHUP})
         for c in sig.call_args_list:
-            with self.assertRaises(SystemExit) as cm:
-                c.args[1](c.args[0], None)
-            self.assertEqual(cm.exception.code, 0)
+            left = threading.Event()
+            with mock.patch.object(serve, '_leave', side_effect=left.set):
+                c.args[1](c.args[0], None)               # без винятку: у невдалій точці Python проковтнув би його мовчки
+                self.assertTrue(left.wait(5), 'вихід веде окремий потік')
         serve._AGENT = mock.Mock()
         serve._agent_shutdown()
         serve._AGENT.shutdown.assert_called_once()
@@ -598,10 +599,19 @@ class AgentHttp(Http):
         for sig in (signal.SIGTERM, signal.SIGHUP):
             handler = signal.getsignal(sig)
             self.assertTrue(callable(handler), sig)
-            with self.assertRaises(SystemExit) as cm:
+            left = threading.Event()
+            with mock.patch.object(serve, '_leave', side_effect=left.set):
                 handler(sig, None)
-            self.assertEqual(cm.exception.code, 0)
+                self.assertTrue(left.wait(5))
             self.assertIs(signal.getsignal(sig), signal.SIG_IGN, 'друга TERM/HUP під час виходу не обриває закриття чатів')
+
+    def test_no_thread_for_the_exit_means_the_handler_leaves_itself(self):
+        saved = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, saved)
+        with mock.patch.object(serve._thread, 'start_new_thread', side_effect=RuntimeError("can't start new thread")), \
+                mock.patch.object(serve, '_leave') as leave:
+            serve._term(signal.SIGTERM, None)
+        leave.assert_called_once_with()
 
     def test_a_bad_content_length_on_an_agent_route_is_a_400_at_once(self):
         for value in ('-5', 'abc'):
@@ -1071,6 +1081,84 @@ class RealProcess(unittest.TestCase):
         self.assertIsNone(proc.poll(), 'свідомо ігнорований SIGHUP не вбиває канвас')
         proc.send_signal(signal.SIGTERM)
         self.assertEqual(proc.wait(timeout=15), 0)
+
+
+class LeavingOnASignal(unittest.TestCase):
+    """Вихід за TERM/HUP у справжньому процесі. Раніше обробник кидав `SystemExit`: коли сигнал приходив усередині `__del__` чи колбека
+    weakref, Python виняток мовчки ковтав, TERM уже ігнорувався, і канвас лишався жити; а звичайне завершення інтерпретатора чекало чужі
+    потоки й зрідка падало (`_enter_buffered_busy`)."""
+    HEAD = '''
+import os, signal, sys, threading, time
+sys.path.insert(0, sys.argv[1])
+import serve
+def down():
+    print('down', flush=True)
+serve._agent_shutdown = down
+'''
+
+    def leave(self, body, sig=signal.SIGTERM):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('DEAI_', 'DC_'))}
+        env.update(HOME=tmp, DEAI_HOME=os.path.join(tmp, 'deai'), PYTHONDONTWRITEBYTECODE='1')
+        t0 = time.monotonic()
+        r = subprocess.run([sys.executable, '-B', '-c', self.HEAD + body.replace('SIG', str(int(sig))), os.path.join(ROOT, 'app')],
+                           capture_output=True, text=True, timeout=60, env=env)
+        return r, time.monotonic() - t0
+
+    def test_a_signal_where_python_swallows_exceptions_still_ends_the_canvas(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            r, _ = self.leave('''
+serve._install_exit_hooks()
+class Trap:
+    def __del__(self):
+        os.kill(os.getpid(), SIG)
+        for _ in range(1000): pass
+x = Trap()
+del x
+time.sleep(5)
+print('alive', flush=True)
+''', sig)
+            self.assertEqual((r.returncode, r.stdout), (0, 'down\n'), r.stderr[-400:])
+
+    def test_a_busy_thread_does_not_hold_the_exit(self):
+        r, _ = self.leave('''
+serve._install_exit_hooks()
+def work():
+    time.sleep(5)
+    print('late', flush=True)
+threading.Thread(target=work).start()
+os.kill(os.getpid(), SIG)
+time.sleep(20)
+''')
+        self.assertEqual((r.returncode, r.stdout), (0, 'down\n'), r.stderr[-400:])
+
+    def test_a_second_signal_does_not_cut_the_shutdown_and_a_failing_shutdown_does_not_stop_the_exit(self):
+        r, _ = self.leave('''
+def slow():
+    print('begin', flush=True)
+    time.sleep(1)
+    print('end', flush=True)
+    raise RuntimeError('x')
+serve._agent_shutdown = slow
+serve._install_exit_hooks()
+os.kill(os.getpid(), SIG)
+time.sleep(0.3)
+os.kill(os.getpid(), SIG)
+time.sleep(20)
+print('alive', flush=True)
+''')
+        self.assertEqual((r.returncode, r.stdout), (0, 'begin\nend\n'), r.stderr[-400:])
+
+    def test_what_the_canvas_printed_is_not_lost(self):
+        r, _ = self.leave('''
+serve._agent_shutdown = lambda: None
+serve._install_exit_hooks()
+print('last line')
+os.kill(os.getpid(), SIG)
+time.sleep(20)
+''')
+        self.assertEqual((r.returncode, r.stdout), (0, 'last line\n'), r.stderr[-400:])
 
 
 if __name__ == '__main__':
