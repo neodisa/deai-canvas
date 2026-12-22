@@ -10843,7 +10843,7 @@ class Handler(SimpleHTTPRequestHandler):
         self._send_json({'ok': True, 'space': sp['id'], **view}, no_store=True)
 
     def _space_context_get(self):
-        """`GET /api/space-context?space=` → `context_payload`; `GET /api/space-skills?space=` → `{ok, groups, slow}` для меню «Додати
+        """`GET /api/space-context?space=` → `context_payload`; `GET /api/space-skills?space=` → `{ok, groups, slow, slowSkills}` для меню «Додати
         скіл». Пишеться лише файл налаштувань простору, коли він відстав від контексту; чужа сторінка — 403 (абсолютні шляхи цієї
         машини)."""
         sp = self._context_reader()
@@ -10856,7 +10856,8 @@ class Handler(SimpleHTTPRequestHandler):
         groups, slow = context_scan.groups(space_context.norm(sp.get('context')), env)
         for g in groups:
             g['title'] = '' if g['id'] in ('user', 'plugins') else os.path.basename(g['id'])
-        self._send_json({'ok': True, 'groups': groups, 'slow': len(slow)}, no_store=True)
+        late = [g for g in slow if g in ('user', 'plugins')]       # це не теки: розділ називає їх своїми словами
+        self._send_json({'ok': True, 'groups': groups, 'slow': len(slow) - len(late), 'slowSkills': late}, no_store=True)
 
     def _space_context_post(self, payload):
         """`POST /api/space-context {space, op, …}` — одна зміна (`space_context.apply`), потім файл налаштувань; відповідь — той самий

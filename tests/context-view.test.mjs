@@ -214,3 +214,20 @@ test("кнопка пайплайна називає свій скіл", () => {
   assert.match(h, /data-v="pipe" data-id="0" aria-label="Не пайплайн: dev-pipeline"/);
   assert.match(h, /data-v="pipe" data-id="1" aria-label="Зробити пайплайном: widget"/);
 });
+
+test("меню: теки, що не відповіли, і групи скілів — різними словами; на межі — сказано в меню й більше не додати", () => {
+  const groups = [{ id: "user", title: "", skills: [{ name: "a", from: "user", desc: "" }, { name: "b", from: "user", desc: "" }] }];
+  const picker = { open: true, q: "", groups, slow: 2, slowSkills: ["user", "plugins"] };
+  const h = text(listHTML(view({ picker })));
+  assert.match(h, /Не всі теки відповіли: 2/);
+  assert.match(h, /Не відповіли скіли: Мої, Плагіни/);
+  assert.doesNotMatch(text(listHTML(view({ picker: { ...picker, slow: 0 } }))), /теки/);
+  assert.doesNotMatch(text(listHTML(view({ picker: { ...picker, slowSkills: [] } }))), /Не відповіли скіли/);
+
+  const full = { ...DATA, skills: [{ name: "a", from: "user", found: true }, ...Array(19).fill(DATA.skills[1])] };
+  const m = listHTML(view({ data: full, picker: { ...picker, slow: 0, slowSkills: [] } }));
+  assert.ok(m.indexOf("Не більше 20") > -1 && m.indexOf("Не більше 20") < m.indexOf('role="option"'), "над списком, а не під ним");
+  assert.match(m, /aria-selected="false"[^>]* aria-disabled="true"[^>]*data-id="0:1"/);
+  assert.doesNotMatch(/<button[^>]*data-id="0:0"/.exec(m)[0], /aria-disabled/, "вибране можна зняти");
+  assert.doesNotMatch(listHTML(view({ picker })), /aria-disabled|Не більше/);
+});

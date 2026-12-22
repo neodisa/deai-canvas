@@ -153,6 +153,13 @@ class Routes(Case):
         self.assertEqual([(g['title'], g['skills']) for g in d['groups']],
                          [('zz-private-repo', [{'name': 'check', 'from': self.repo, 'desc': 'Checks'}])])
 
+    def test_the_menu_counts_late_folders_apart_from_late_groups_of_skills(self):
+        self.change(op='folder-add', path=self.repo)
+        late = (['user', 'plugins', self.repo], [])
+        with mock.patch.object(context_scan, 'groups', lambda ctx, env: (late[1], late[0])):
+            st, d = self.jget(f'/api/space-skills?space={self.p_id}')
+        self.assertEqual((st, d['slow'], d['slowSkills']), (200, 1, ['user', 'plugins']))
+
     def test_foreign_pages_and_unknown_spaces(self):
         for path in ('/api/space-context', '/api/space-skills', '/api/space-instructions'):
             st, d = self.jget(f'{path}?space={self.p_id}', {'Sec-Fetch-Site': 'cross-site'})

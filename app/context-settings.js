@@ -315,15 +315,17 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     let r = null;
     try { r = await api(`/api/space-skills${q(s.space)}`); } catch { /* нижче — «не вдалося» */ }
     if (s.picker !== mine) return;
-    if (r) Object.assign(mine, { groups: r.groups, slow: r.slow, failed: false });
+    if (r) Object.assign(mine, { groups: r.groups, slow: r.slow, slowSkills: r.slowSkills, failed: false });
     else mine.failed = true;
     paintList(s);
   }
+  const atLimit = (s) => s.data.skills.length >= s.data.limits.skills;
   const pickClose = (s) => {
     s.picker = { open: false, q: "" };
     menuNode()?.hidePopover();
     paintParts(s, "menu", "main");
-    focus(sel("pick-open"));
+    /* На межі «Додати скіл» вимкнена й фокуса не бере: тоді — «×» останнього скіла. */
+    focus(atLimit(s) ? sel("skill-remove", s.data.skills.length - 1) : sel("pick-open"));
   };
 
   /** Після кожної перемальовки сторінки: розділ щойно показано — читаємо свіже; відкритий поповер — показати знову. */
@@ -395,6 +397,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
       const row = pickRows(s.picker).find((r) => r.g === g && r.i === n);
       if (row) {
         const has = s.data.skills.some((k) => k.name === row.s.name && k.from === row.s.from);
+        if (!has && atLimit(s)) return chain;
         return once(s, "skill", row.s, { op: has ? "skill-remove" : "skill-add", name: row.s.name, from: row.s.from }).then(() => { if (s.picker.open) paintList(s); });
       }
     } else if (v === "open-agents") { flush(); openSec("agents"); }

@@ -164,6 +164,7 @@ export function listHTML(v) {
   const p = v.picker;
   let groups = [];
   const notes = [];
+  const full = !!v.data && v.data.skills.length >= v.data.limits.skills;
   if (p.failed) notes.push(t("ctxLoadFailed"));
   else if (!p.groups) notes.push(t("ctxSearching"));
   else {
@@ -175,15 +176,19 @@ export function listHTML(v) {
         cur = { group: r.group, title, items: [] };
         groups.push(cur);
       }
-      cur.items.push({ label: r.s.name, why: r.s.desc, checked: v.data.skills.some((s) => s.name === r.s.name && s.from === r.s.from),
+      const checked = v.data.skills.some((s) => s.name === r.s.name && s.from === r.s.from);
+      cur.items.push({ label: r.s.name, why: r.s.desc, checked, disabled: full && !checked,
         attrs: `data-th="ctx" data-v="pick" data-id="${r.g}:${r.i}"` });
     }
     groups = groups.map((g) => ({ title: `${g.title} · ${g.items.length}${g.group.cut ? "+" : ""}`, items: g.items }));
     if (n < 0) notes.push(t("ctxNoSkills"));
     if (p.slow) notes.push(t("ctxSlow", p.slow));
+    if (p.slowSkills?.length) notes.push(t("ctxSlowSkills", p.slowSkills.map((id) => t(id === "user" ? "ctxMine" : "ctxPlugins")).join(", ")));
   }
   const retry = p.failed ? `<div class="ctx-add">${dsBtn("pick-open", t("retry"))}</div>` : "";   // Tab із поля веде сюди
-  return `<div data-ctx="list" role="presentation">${searchListHTML({ id: "ctx-opt", groups, active: p.active ?? 0, notes })}${retry}</div>`;
+  /* Межа — над списком: під двадцятьма рядками її не видно. */
+  const limit = full ? `<div class="ds-menu__head" role="status">${esc(t("ctxErrMany", v.data.limits.skills))}</div>` : "";
+  return `<div data-ctx="list" role="presentation">${limit}${searchListHTML({ id: "ctx-opt", groups, active: p.active ?? 0, notes })}${retry}</div>`;
 }
 
 /** Поповер «Додати скіл»; закрите — порожня ніша, щоб контролер мав куди його поставити. */

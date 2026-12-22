@@ -883,3 +883,20 @@ test("після «Повторити» фокус — у полі інстру�
   await again.c.act("reload");
   assert.equal(again.focused.at(-1), "#ctx-notes");
 });
+
+test("20 з 20: меню не додає; закрите — фокус не губиться на вимкненій кнопці", async () => {
+  const skills = Array.from({ length: 19 }, (_, i) => ({ name: `s${i}`, from: "user", found: true }));
+  const sv = server(make({ skills }));
+  sv.groups[0].skills.push({ name: "b", from: "user", desc: "" });
+  const h = harness(sv);
+  await h.c.load();
+  await h.c.act("pick-open");
+  await h.c.act("pick", "0:0");                  // двадцятий
+  await h.settle();
+  const posts = sv.posts.length;
+  await h.c.act("pick", "0:1");
+  await h.settle();
+  assert.equal(sv.posts.length, posts);
+  h.c.key({ target: { id: "ctx-q" }, key: "Escape" });
+  assert.equal(h.focused.at(-1), '[data-th="ctx"][data-v="skill-remove"][data-id="19"]');
+});

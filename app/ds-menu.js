@@ -192,7 +192,7 @@ export function searchKey({ count = 0, index = 0 } = {}, key) {
   return null;
 }
 
-/** Рядки списку: `groups` — `[{title, items: [{label, why, checked, attrs}]}]`; `active` — номер активного пункту поспіль по всіх
+/** Рядки списку: `groups` — `[{title, items: [{label, why, checked, disabled, attrs}]}]`; `active` — номер активного пункту поспіль по всіх
  *  групах; `notes` — рядки під списком (порожньо, ще шукаємо). `attrs` — довірена розмітка викликача. */
 export function searchListHTML({ id = "", groups = [], active = 0, notes = [] } = {}) {
   if (!id) throw new Error("search list needs an id");
@@ -202,7 +202,7 @@ export function searchListHTML({ id = "", groups = [], active = 0, notes = [] } 
     + g.items.map((it) => {
       n += 1;
       return `<button type="button" role="option" id="${esc(id)}-${n}" class="ds-menu__item" tabindex="-1" aria-selected="${it.checked ? "true" : "false"}"`
-        + `${n === active ? " data-active" : ""}${it.attrs ? ` ${it.attrs}` : ""}><span class="ds-menu__check">${ico("check", 16)}</span>`
+        + `${n === active ? " data-active" : ""}${it.disabled ? ' aria-disabled="true"' : ""}${it.attrs ? ` ${it.attrs}` : ""}><span class="ds-menu__check">${ico("check", 16)}</span>`
         + `<span class="ds-menu__label">${esc(it.label)}${it.why ? `<span class="ds-menu__why">${esc(it.why)}</span>` : ""}</span></button>`;
     }).join("")).join("")
     + notes.map((x) => `<div class="ds-menu__head" role="status">${esc(x)}</div>`).join("");
