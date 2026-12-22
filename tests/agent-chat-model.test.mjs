@@ -273,7 +273,8 @@ test("які частини панелі міняє подія: чат, комп
   assert.deepEqual(partsFor("state"), ["chat", "composer"]);
   assert.deepEqual(partsFor("user"), ["chat", "composer"]);
   assert.deepEqual(partsFor("config"), ["composer"]);
-  for (const t of ["usage", "title", "commands", "plan", "closed", "nope", undefined, "constructor"]) assert.deepEqual(partsFor(t), [], String(t));       // `title` A2 не шле: рядка для нього нема
+  assert.deepEqual(partsFor("usage"), ["composer"], "B3a: ліміт плану живе в примітці композера");
+  for (const t of ["title", "commands", "plan", "closed", "nope", undefined, "constructor"]) assert.deepEqual(partsFor(t), [], String(t));       // `title` A2 не шле: рядка для нього нема
 });
 
 test("запит «в дорозі»: картка закрита одразу, підсумок приходить подією; невдалий запит повертає її; закриту не чіпаємо", () => {

@@ -17,6 +17,7 @@ import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
 import { activity, bridgeDenied, crashed, groupRows, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
 import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
+import { limitNote } from "./limit-note.js";
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
 export const LOGIN_CMD = "claude auth login";
@@ -207,11 +208,21 @@ export function ownCardHTML(m) {
 }
 
 /**
+ * Примітка композера: збій відправки (тон застереження, `role="alert"`) і рядок про ліміт плану (B3a). Коли збій — саме «ліміт», а рядок про ліміт є, лишається ВІН (і з `role=alert`, бо несе свіжий збій відправки): він каже вікно й час скидання,
+ * а збій каже те саме без них. Рядок про ліміт — не тривога (`role` не ставимо): він стоїть, поки ліміт діє, а не з'являється раптом.
+ */
+function noteHTML(error, limit) {
+  if (error === "limit" && limit && limit.tone === "warn") return composerNoteHTML({ text: limit.text, tone: "warn", alert: true });   // це свіжий збій відправки: тривога лишається, текст — точніший
+  const err = error ? composerNoteHTML({ text: errorText(error), tone: "warn", alert: true }) : "";
+  return err + (limit ? composerNoteHTML({ text: limit.text, tone: limit.tone }) : "");
+}
+
+/**
  * Шматки композера (B2a): кожен малюється окремо (`paintComposerParts`), поле — лише при першій побудові (воно НЕ шматок). `error` — код збою відправки:
  * він живе в рядку-примітці композера (в обох місцях), а не лише в чаті панелі, якого над острівцем не видно; сирий код не показується ніколи.
  * → `{ queue, chipsHTML, chips, top, note, left, right, field, text }` (`chips` — група з назвою, `chipsHTML` — чипи без групи для будівника).
  */
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "" } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now() } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
@@ -224,7 +235,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
   const chips = chipsHTML(pins);
   return { queue: queueRowHTML(queued, queuedPins), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
-    note: error ? composerNoteHTML({ text: errorText(error), tone: "warn", alert: true }) : "", left: "", right: menus + stop + send, field, text };
+    note: noteHTML(error, limitNote({ rate, now, t: tr })), left: "", right: menus + stop + send, field, text };
 }
 
 /** Назви композера й поля зараз: група — `agmComposerLabel`, поле — `agmInputLabel` (мова змінилась — `relabelComposer` ставить їх на місці). */

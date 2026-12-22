@@ -82,11 +82,11 @@ export function applyEvent(chat, ev) {
 }
 
 /**
- * Які частини панелі міняє подія SSE: `chat` (історія), `composer` (кнопки, меню, пачка). Подія, що нічого не малює (`usage`, `title`, `commands`, `plan`),
+ * Які частини панелі міняє подія SSE: `chat` (історія), `composer` (кнопки, меню, пачка). Подія, що нічого не малює (`title`, `commands`, `plan`),
  * не перемальовує нічого: інакше кожна з них стирала б недообрану картку питання (радіо, свій текст).
  */
 const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset"]);
-const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user"]);
+const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user", "usage"]);   // `usage` — через рядок про ліміт плану в примітці композера (B3a)
 export const partsFor = (type) => [...(CHAT_EVENTS.has(type) ? ["chat"] : []), ...(COMPOSER_EVENTS.has(type) ? ["composer"] : [])];
 
 /** Відновити відкриті картки з рядка чату (`pending`: поля події + `request` і `type`) — після перезавантаження вкладки, `reset` і `history reload`. Ідемпотентно. */

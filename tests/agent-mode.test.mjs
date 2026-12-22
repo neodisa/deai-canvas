@@ -390,17 +390,17 @@ test("batchSig міняється з пачкою; canSendNow іде за тек
   assert.equal(d.canSendNow(), false);
 });
 
-test("події, що міняють кнопки й меню (state, config, user, turn), перемальовують композер; текст — лише чат; usage, commands, plan, closed — нічого", async () => {
+test("події, що міняють кнопки й меню (state, config, user, turn), перемальовують композер; текст — лише чат; commands, plan, closed — нічого; usage — лише композер (рядок про ліміт, B3a)", async () => {
   const f = fake();
   const parts = [];
   const c = mk(f, { onChange: (p) => parts.push(p.join("+")) });
   await c.init();
   for (const [ev, want] of [[{ type: "state", state: "running" }, "chat+composer"], [{ type: "config", model: "opus", mode: "plan", effort: null, held: {}, pending: {} }, "composer"],
-    [{ type: "user", text: "x", pins: [] }, "chat+composer"], [{ type: "text", id: "t", text: "x" }, "chat"], [{ type: "thought", id: "u", text: "x" }, "chat"]]) {
+    [{ type: "user", text: "x", pins: [] }, "chat+composer"], [{ type: "text", id: "t", text: "x" }, "chat"], [{ type: "thought", id: "u", text: "x" }, "chat"], [{ type: "usage", used: 1, size: 9 }, "composer"]]) {
     f.emit(ev);
     assert.equal(parts.at(-1), want, ev.type);
   }
-  for (const ev of [{ type: "usage", used: 1, size: 9 }, { type: "commands", commands: [] }, { type: "plan", entries: [] }]) {
+  for (const ev of [{ type: "commands", commands: [] }, { type: "plan", entries: [] }]) {
     const n = parts.length;
     f.emit(ev);
     assert.equal(parts.length, n, `${ev.type}: нічого не перемальовується (інакше недообрана картка питання зникала б)`);
