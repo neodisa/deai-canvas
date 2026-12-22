@@ -225,11 +225,19 @@ test("7: лише клавіатурою — Tab від пілюлі доход�
 
 test("8: над відкритим композером картка стоїть над усім острівцем і не перекриває поле", async (t) => {
   const { page } = await permOnIsland(t, PORT_BASE);
+  /* Композер відкривається з анімацією, і картка їде разом із ним: обидві міряємо в ОДНОМУ кадрі, і так кожен кадр (два окремі заміри дали б різні кадри й хибне перекриття). */
+  await page.evaluate(([c, t]) => {
+    window.__gaps = [];
+    const f = () => { const card = document.querySelector(c), top = document.querySelector(t); if (card && top) window.__gaps.push(top.getBoundingClientRect().top - card.getBoundingClientRect().bottom); requestAnimationFrame(f); };
+    f();
+  }, [PERM, TOP]);
   await page.locator(COUNTER).click();
   const field = page.locator(`${TOP} ${FIELD}`);
   await field.waitFor({ timeout: 10000 });
-  const card = await page.locator(PERM).first().boundingBox(), top = await page.locator(TOP).boundingBox();
-  assert.ok(card.y + card.height <= top.y + 1, `картка перекриває композер: ${card.y + card.height} > ${top.y}`);
+  await page.waitForTimeout(500);
+  const gaps = await page.evaluate(() => window.__gaps);
+  assert.ok(gaps.length > 5, `кадрів з обома: ${gaps.length}`);
+  assert.ok(Math.min(...gaps) >= -1, `картка перекриває композер на ${-Math.min(...gaps)}`);
   await field.fill("лишається");
   await page.waitForTimeout(GUARD + 100);
   await page.locator(`${PERM} [data-option="allow_once"]`).first().click();
