@@ -323,7 +323,7 @@ export function askCardHTML(row) {
     const type = q.multi ? "checkbox" : "radio";
     /* Ім'я групи радіо несе id запиту: відповіджена картка лишається в чаті, і спільне імʼя з'єднало б радіо двох карток в одну групу (вибір в одній скидав би іншу). */
     const opts = arr(q.options).map((o) => `<label class="agc-opt"><input type="${type}" name="agc-q-${esc(row.request)}-${i}" value="${esc(o.value)}"><span>${esc(o.label)}</span></label>`).join("");
-    const custom = q.custom ? `<input class="agc-custom" type="text" maxlength="500" aria-label="${esc(tr("agmAskCustom"))}">` : "";
+    const custom = q.custom ? `<input class="agc-custom" type="text" maxlength="500" placeholder="${esc(tr("agmAskCustom"))}" aria-label="${esc(tr("agmAskCustom"))}">` : "";
     return `<fieldset class="agc-q" data-key="${esc(q.key)}" data-multi="${q.multi ? "1" : "0"}"><legend>${esc(q.label)}</legend>${opts}${custom}</fieldset>`;
   }).join("");
   const acts = row.answered === "pending" ? "" : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "accept" ? "agmAnswered" : "agmSkipped"))}</span>`

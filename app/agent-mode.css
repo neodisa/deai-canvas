@@ -82,14 +82,14 @@
 .agc-card--ask{border-inline-start:2px solid var(--ds-pick)}
 .agc-card--silent,.agc-card--crash{border-inline-start:2px solid var(--ds-warn)}
 .agc-card__head{color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
-.agc-card__target{padding:var(--ds-g-3);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.agc-card__target{padding:var(--ds-g-3);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);color:var(--ds-fg-1);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
 .agc-card__full{color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-card__full summary{cursor:pointer;padding:var(--ds-g-2) 0}
 .agc-card__warn{color:var(--ds-fg-1);font-size:var(--ds-fs-2)}
 .agc-card__acts{display:flex;gap:var(--ds-g-3);flex-wrap:wrap}
 .agc-card__done{color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-q{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:var(--ds-g-3)}
-.agc-q legend{padding:0;color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
+.agc-q legend{padding:0 0 var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
 .agc-opt{display:flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3)}
 /* Тему сторінки рідні поля самі не знають: без `color-scheme` порожнє радіо — білий кружок і виглядає обраним. */
 .agc-opt input{color-scheme:dark;accent-color:var(--ds-fg-1)}

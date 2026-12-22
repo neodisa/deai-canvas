@@ -624,3 +624,9 @@ test("кожен код, яким сервер відмовляє у відпр�
   }
   assert.match(errorText("cancelled"), /cancelled/);
 });
+
+test("H-4: поле свого тексту на картці питання названо й на екрані, не лише для читача", () => {
+  setLang("en");
+  const h = askCardHTML({ request: "q", questions: [{ key: "k", label: "L", options: [], multi: false, custom: true }], answered: null });
+  assert.match(h, /<input class="agc-custom" type="text" maxlength="500" placeholder="Your own answer" aria-label="Your own answer">/);
+});
