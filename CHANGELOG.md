@@ -85,6 +85,11 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
 - A message sent while another conversation of the same task has a turn waiting now queues its own turn; it no longer moves that turn to your conversation.
 - The options of the agent's question and the queue line are easier to read and to reach from the keyboard.
 
+### Виправлено: знімки пінів
+- **The picture that goes to the agent with a pin now looks like the page.** It was blank while an entrance animation played, and white on white for a dark
+  transparent element. Looping animations are caught as they look at that moment, and a gradient or a dark page behind the element is kept. The library that
+  takes the picture now ships with Deai, so it works without the CDN.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover
