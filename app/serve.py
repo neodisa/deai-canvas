@@ -5,6 +5,7 @@
 Ядро: итерации (замороженные копии), публикация на Vercel со свитчером,
 comment-layer с каналами: internal (локально, для Claude) / external (Vercel).
 """
+import _thread
 import atexit
 import base64
 import binascii
@@ -6627,11 +6628,26 @@ def _agent_close_all(reason):
     _agent_call(lambda a: a.close_all(reason), 'зупинка чатів')
 
 
+_EXIT_LOCK = threading.RLock()
+EXIT_MAX_S = 60         # довше за найдовше чесне закриття чатів; далі процес іде як є
+
+
 def _agent_shutdown():
+    """Закриття чатів — одне на процес: другий, хто прийшов (інший сигнал, `atexit`), чекає на перше, а не обриває його своїм виходом."""
     global _AGENT_DOWN
-    with _AGENT_LOCK:
-        _AGENT_DOWN = True
-    _agent_call(lambda a: a.shutdown(), 'вимкнення')
+    with _EXIT_LOCK:
+        with _AGENT_LOCK:
+            _AGENT_DOWN = True
+        _agent_call(lambda a: a.shutdown(), 'вимкнення')
+
+
+def _at_exit():
+    """Звичайний вихід (Ctrl+C). Друге Ctrl+C посеред закриття чатів його не обриває; TERM далі діє, і в нього є межа."""
+    try:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except ValueError:
+        pass
+    _agent_shutdown()
 
 
 def _agent_stop_task(tid):
@@ -6647,9 +6663,32 @@ def _agent_stop_task(tid):
         _agent_call(lambda a: a.stop_task(sp['id'], tid), 'зупинка задачі')
 
 
+def _leave_late():
+    time.sleep(EXIT_MAX_S)
+    os._exit(0)
+
+
+def _leave():
+    """Вихід за сигналом: чати закрито, надруковане дописано, процесу нема. `os._exit`, а не кінець інтерпретатора: той чекав би чужі
+    потоки (публікація, знімки) і зрідка падає, коли потік саме пише в stderr (macOS показує «Python неочікувано завершив роботу»)."""
+    try:
+        with contextlib.suppress(RuntimeError):
+            _thread.start_new_thread(_leave_late, ())
+        _agent_shutdown()
+        sys.stdout.flush()
+    finally:
+        os._exit(0)
+
+
 def _term(signum, _frame):
-    signal.signal(signum, signal.SIG_IGN)      # друга TERM/HUP під час виходу не обриває закриття чатів (atexit)
-    sys.exit(0)
+    """⛔ Без `sys.exit` тут: виняток з обробника виринає там, де саме стояв головний потік, і в `__del__` чи колбеку weakref Python
+    його мовчки ковтає — канвас жив би далі, а наступні TERM уже ігнорував. `_thread`, а не `threading.Thread`: сигнал приходить і
+    посеред `Thread.start()` головного потоку, під його замком."""
+    signal.signal(signum, signal.SIG_IGN)      # друга TERM/HUP під час виходу не обриває закриття чатів
+    try:
+        _thread.start_new_thread(_leave, ())
+    except RuntimeError:                       # потоків більше не дають
+        _leave()
 
 
 def _install_exit_hooks():
@@ -6657,7 +6696,7 @@ def _install_exit_hooks():
     вікно термінала) стають нормальним виходом. SIGHUP, який процес свідомо ігнорує (`nohup` у `start.command`), лишається ігнорованим: такий
     канвас має пережити вікно. SIGINT не чіпаємо: Ctrl+C кидає `KeyboardInterrupt`, і `atexit` після нього спрацьовує. SIGHUP є не на всіх
     платформах. Не з головного потоку (тести) обробник не ставиться."""
-    atexit.register(_agent_shutdown)
+    atexit.register(_at_exit)
     for sig in (signal.SIGTERM, getattr(signal, 'SIGHUP', None)):
         if sig is None:
             continue
