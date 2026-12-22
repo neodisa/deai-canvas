@@ -118,29 +118,104 @@ export function regionOf(boxes, { view, page }) {
 
 const meets = (a, b) => a.w > 0 && a.h > 0 && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+const OURS = '[data-comment-layer],[data-canvas-inspector],[data-deai-marks]';
+const set = (v) => !!v && v !== 'none' && v !== 'normal';
+
+/** Те саме правило, що `maskIcon` коментатора (`commenter/src/shot-page.js`, бандл якого тут не імпортувати): значок, чию маску знімок перемалює. */
+export function maskIcon(el, cs, base, origin) {
+  const image = cs.maskImage || cs.webkitMaskImage || '';
+  const m = /^url\("((?:[^"\\]|\\.)*)"\)$/.exec(image);
+  if (!m || /^(IMG|INPUT|TEXTAREA|SELECT|CANVAS|VIDEO|IFRAME|SVG)$/i.test(el.tagName || '')) return null;
+  if (el.children?.length || String(el.textContent || '').trim()) return null;
+  const all = (v, want) => !v || v === want;
+  const repeat = cs.maskRepeat || cs.webkitMaskRepeat, size = cs.maskSize || cs.webkitMaskSize;
+  if (repeat !== 'no-repeat' && size !== '100% 100%') return null;
+  if (cs.maskMode === 'luminance' || !all(cs.maskClip, 'border-box') || !all(cs.backgroundImage, 'none') || !all(cs.boxShadow, 'none')) return null;
+  const edge = (p) => ['Top', 'Right', 'Bottom', 'Left'].some((s) => parseFloat(cs[p.replace('*', s)]) > 0);
+  if (edge('border*Width') || (!all(cs.maskOrigin, 'border-box') && edge('padding*'))) return null;
+  try {
+    const url = new URL(m[1], base);
+    return !m[1].startsWith('#') && (url.protocol === 'data:' || url.origin === origin) ? url.href : null;
+  } catch { return null; }
+}
+
+/** Поворот чи перспектива поза площиною: html2canvas бере з `matrix3d` лише пласку частину (зсув по z і `translate3d` їй не шкодять). */
+function solid(transform) {
+  const m = /^matrix3d\((.*)\)$/.exec(transform || '');
+  return !!m && m[1].split(',').map(Number).some((v, i) => [2, 3, 6, 7, 8, 9, 11].includes(i) && Math.abs(v) > 1e-6);
+}
+
+/** Чим цей стиль псує знімок того, що під ним: код чи `''`. `icon` — чи полагодить знімок маску цього стилю. */
+function spoils(cs, icon) {
+  if (set(cs.filter) || set(cs.backdropFilter)) return 'filter';
+  if (/text/.test(`${cs.backgroundClip} ${cs.webkitBackgroundClip}`)) return 'gradient-text';
+  if (set(cs.clipPath)) return 'clip-path';
+  if (set(cs.mixBlendMode)) return 'blend';
+  if (solid(cs.transform) || set(cs.perspective)) return 'transform-3d';
+  if (set(cs.maskImage || cs.webkitMaskImage) && !icon(cs)) return 'mask';
+  return '';
+}
+
+/** Те саме для елемента з його `::before` та `::after`. */
+function spoilt(el, win) {
+  const at = (cs, node) => spoils(cs, (s) => maskIcon(node, s, win.document.baseURI, win.location.origin));
+  const box = docBox(el, win);
+  const cs = win.getComputedStyle(el);
+  /* Схований лише для читача (1×1 із `clip-path`) не видно ні там, ні тут. */
+  let why = at(box.w <= 1 && box.h <= 1 ? { ...pick(cs), clipPath: 'none' } : cs, el);
+  for (const side of ['::before', '::after']) {
+    if (why) break;
+    const p = win.getComputedStyle(el, side);
+    if (p.content && p.content !== 'none' && p.content !== 'normal') why = at(p, { textContent: p.content === '""' ? '' : p.content });
+  }
+  return why;
+}
+const READ = ['filter', 'backdropFilter', 'backgroundClip', 'webkitBackgroundClip', 'clipPath', 'mixBlendMode', 'transform', 'perspective',
+  'maskImage', 'webkitMaskImage', 'maskRepeat', 'webkitMaskRepeat', 'maskSize', 'webkitMaskSize', 'maskMode', 'maskClip', 'maskOrigin', 'backgroundImage', 'boxShadow'];
+const pick = (cs) => Object.fromEntries(READ.map((k) => [k, cs[k]]));
+
+/** Предок у дереві, яке малюється: з тіньового дерева — до його господаря (`nodeType` 11: сторінка живе у своєму вікні). */
+const above = (el) => {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode?.();
+  return root && root.nodeType === 11 ? root.host || null : null;
+};
+
+/** Усі елементи, разом із тими, що у відкритих тіньових деревах (наші власні панелі — не сторінка). */
+function deep(root, out = []) {
+  for (const el of root.querySelectorAll('*')) {
+    out.push(el);
+    if (el.shadowRoot && !el.closest(OURS)) deep(el.shadowRoot, out);
+  }
+  return out;
+}
+
 /** Чого знімок не покаже в цій ділянці: `{ why }` (порожнє — можна) і адреси картинок з інших сайтів, які ще треба перевірити. `pause` — віддати кадр. */
 export async function blockers(win, box, pause = () => Promise.resolve()) {
-  const nodes = arr(win.document.body.querySelectorAll('*'));
+  const nodes = deep(win.document.body);
   if (nodes.length > MAX_ELEMENTS) return { why: 'too-big', images: [] };
-  const images = [];
+  const images = [], asked = new Set();
   let n = 0;
   for (const el of nodes) {
     n += 1;
     if (n % 200 === 0) await pause();
-    if (el.closest('[data-comment-layer],[data-canvas-inspector]') || !meets(docBox(el, win), box)) continue;
+    if (el.closest(OURS) || !meets(docBox(el, win), box)) continue;
     const tag = el.tagName.toUpperCase();
     if (tag === 'VIDEO' || tag === 'IFRAME' || tag === 'FRAME' || tag === 'EMBED' || tag === 'OBJECT') return { why: 'frame-or-video', images };
-    // Не `getContext`: він створив би контекст. Вид першого памʼятає охоронець; без контексту полотно просто порожнє.
-    if (tag === 'CANVAS' && !['', '2d'].includes(win.__dcCanvas?.(el) || '')) return { why: 'webgl', images };
+    // Не `getContext`: він створив би контекст. Вид першого памʼятає охоронець; без контексту полотно порожнє, а без охоронця — невідомо що.
+    if (tag === 'CANVAS' && !['', '2d'].includes(win.__dcCanvas ? win.__dcCanvas(el) : '?')) return { why: 'webgl', images };
     if (tag === 'IMG') {
       try {
         const u = new URL(el.currentSrc || el.src, win.document.baseURI);
         if (/^https?:$/.test(u.protocol) && u.origin !== win.location.origin) images.push(u.href);
       } catch { /* без адреси — нічого малювати */ }
     }
-    const cs = win.getComputedStyle(el);
-    if ((cs.filter && cs.filter !== 'none') || (cs.backdropFilter && cs.backdropFilter !== 'none')) return { why: 'filter', images };
-    if (/text/.test(`${cs.backgroundClip} ${cs.webkitBackgroundClip}`)) return { why: 'gradient-text', images };
+    // Ефект предка накриває й те, що виступає за його бокс; `body` і `html` у переліку нема, тож підіймаємось до самого верху.
+    for (let at = el; at && !asked.has(at); at = above(at)) {
+      asked.add(at);
+      const why = spoilt(at, win);
+      if (why) return { why, images };
+    }
   }
   return { why: '', images };
 }

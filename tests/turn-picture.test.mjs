@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { LEVELS, MARGIN, anchorIn, clipped, flaky, seen, blockers, chainOf, differs, findAgain, markOf, planAfter, planBefore, regionOf, selectorOf, settled, tagPath, textAnchor, themeOf } from "../app/turn-picture.js";
+import { maskIcon as capture } from "../commenter/src/shot-page.js";
+import { maskIcon } from "../app/turn-picture.js";
 import { el, fingerprint, page } from "./turn-picture-dom.mjs";
 
 const fp = fingerprint(tagPath);
@@ -431,4 +433,72 @@ test("OBJECT у ділянці — не знімаємо; шрифти ще ва
   const win = page(el("body"));
   win.document.fonts.status = "loading";
   assert.equal(settled(win, 10_000, 0), false);
+});
+
+/* Чого знімок не покаже й після ремонту клона — картки нема. */
+const styled = (style, attrs = {}, ...kids) => el("div", { rect: at, style, ...attrs }, ...kids);
+const MOVED = "matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1)";           // translate3d: у площині
+const TURNED = "matrix3d(0.64, 0, -0.77, 0, 0, 1, 0, 0, 0.77, 0, 0.64, 0, 0, 0, 0, 1)";   // rotateY(50deg)
+const ICON = { maskImage: 'url("/i.svg")', maskRepeat: "no-repeat", maskSize: "contain", backgroundColor: "red" };
+
+test("clip-path, накладання, 3D і непоправна маска — кожне зі своїм кодом; плоске 3D і значок-маска не заважають", async () => {
+  assert.equal(await why(styled({ clipPath: "circle(50%)" })), "clip-path");
+  assert.equal(await why(styled({ mixBlendMode: "multiply" })), "blend");
+  assert.equal(await why(styled({ transform: TURNED })), "transform-3d");
+  assert.equal(await why(styled({ transform: "matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.002, 0, 0, 0, 1)" })), "transform-3d");
+  assert.equal(await why(styled({ perspective: "400px" })), "transform-3d");
+  assert.equal(await why(styled({ maskImage: "linear-gradient(black, transparent)" })), "mask");
+  assert.equal(await why(styled({ webkitMaskImage: "linear-gradient(black, transparent)" })), "mask");
+  assert.equal(await why(styled(ICON, {}, "text")), "mask");
+  for (const style of [{ clipPath: "none", mixBlendMode: "normal", perspective: "none", maskImage: "none", transform: "none" }, { transform: MOVED },
+    { transform: "matrix(0, 1, -1, 0, 0, 0)" }, ICON]) assert.equal(await why(styled(style)), "", JSON.stringify(style));
+  assert.equal(await why(el("div", { rect: [10, 10, 1, 1], style: { clipPath: "inset(50%)" } })), "", "схований лише для читача");
+});
+
+test("псевдоелемент із тим самим — теж; без вмісту його нема", async () => {
+  assert.equal(await why(styled({}, { "::before": { content: '""', mixBlendMode: "overlay" } })), "blend");
+  assert.equal(await why(styled({}, { "::after": { content: '""', ...ICON } })), "");
+  assert.equal(await why(styled({}, { "::after": { content: "none", mixBlendMode: "overlay" } })), "");
+});
+
+test("предок, чий бокс ділянки не торкає, а ефект накриває, — теж перешкода: і body, і html, і господар тіньового дерева", async () => {
+  const far = [0, 2000, 100, 100];
+  for (const style of [{ filter: "invert(1)" }, { mixBlendMode: "difference" }, { clipPath: "inset(10px)" }, { transform: TURNED }]) {
+    const inside = el("div", { rect: at });
+    assert.notEqual(await why(el("section", { rect: far, style }, el("div", { rect: [0, 0, 0, 0] }, inside))), "", JSON.stringify(style));
+  }
+  const win = page(el("body", {}, el("div", { rect: at })));
+  win.document.documentElement.style.filter = "invert(1)";
+  assert.equal((await blockers(win, box)).why, "filter");
+  const inner = el("canvas", { rect: at, context: "webgl" }), host = el("x-card", { rect: at });
+  host.shadowRoot = el("root", {}, inner);
+  inner.parentElement = null;
+  inner.root = { nodeType: 11, host };
+  assert.equal(await why(host), "webgl", "усередині тіньового дерева");
+  const plain = el("div", { rect: at });
+  host.shadowRoot = el("root", {}, plain);
+  plain.parentElement = null;
+  plain.root = { nodeType: 11, host };
+  host.style.filter = "blur(1px)";
+  assert.equal(await why(host), "filter");
+});
+
+test("охоронця в кадрі нема — про полотно не знаємо нічого: картки нема; віддане воркеру — як WebGL", async () => {
+  const win = page(el("body", {}, el("canvas", { rect: at })));
+  delete win.__dcCanvas;
+  assert.equal((await blockers(win, box)).why, "webgl");
+  assert.equal(await why(el("canvas", { rect: at, context: "offscreen" })), "webgl");
+});
+
+test("яку маску знімок полагодить — те саме правило, що в самому ремонті", () => {
+  const cases = [{}, ICON, { ...ICON, maskRepeat: "repeat" }, { ...ICON, maskRepeat: "repeat", maskSize: "100% 100%" }, { ...ICON, maskImage: 'url("https://cdn.example/i.svg")' },
+    { ...ICON, maskImage: 'url("data:image/png;base64,AA")' }, { ...ICON, maskImage: 'url("#m")' }, { ...ICON, maskMode: "luminance" }, { ...ICON, borderTopWidth: "2px" },
+    { ...ICON, boxShadow: "red 0px 0px 2px" }, { ...ICON, maskOrigin: "content-box", paddingTop: "2px" }, { ...ICON, maskClip: "text" }, { ...ICON, backgroundImage: 'url("/b.png")' },
+    { ...ICON, maskImage: 'url("/a.svg"), url("/b.svg")' }];
+  for (const cs of cases) {
+    for (const node of [el("span"), el("span", {}, "x"), el("img"), el("span", {}, el("i"))]) {
+      assert.equal(!!maskIcon(node, cs, "http://canvas.test/p/", "http://canvas.test"), !!capture(node, cs, "http://canvas.test/p/", "http://canvas.test"), node.tagName + JSON.stringify(cs));
+    }
+  }
+  assert.ok(maskIcon(el("span"), ICON, "http://canvas.test/p/", "http://canvas.test"));
 });

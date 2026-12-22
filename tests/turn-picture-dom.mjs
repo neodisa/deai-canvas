@@ -5,6 +5,8 @@ export function el(tag, attrs = {}, ...kids) {
   const node = {
     tagName: tag.toUpperCase(), id: attrs.id || "", parentElement: null, children: [], attrs, style: attrs.style || {}, rect: attrs.rect || [0, 0, 0, 0],
     text: kids.filter((k) => typeof k === "string").join(""),
+    shadowRoot: null, root: null,
+    getRootNode() { return this.root || { nodeType: 9 }; },
     get textContent() { return this.text + this.children.map((c) => c.textContent).join(""); },
     getAttribute(n) { return n in attrs ? String(attrs[n]) : null; },
     hasAttribute(n) { return n in attrs; },
@@ -38,7 +40,7 @@ export function page(body, { scrollX = 0, scrollY = 0, w = 1000, h = 700, pageW 
     location: { origin: "http://canvas.test" },
     performance: { timeOrigin: origin },
     matchMedia: () => ({ matches: dark }),
-    getComputedStyle: (n) => n.style,
+    getComputedStyle: (n, pseudo) => (pseudo ? n.attrs[pseudo] || {} : n.style),
     __dcCanvas: (c) => c.attrs.context || "",                  // те, що памʼятає охоронець
     document: { documentElement: html, body, baseURI: "http://canvas.test/p/", readyState: ready, fonts: { status: "loaded" }, images: body.querySelectorAll("img"), getAnimations: () => animations },
   };
