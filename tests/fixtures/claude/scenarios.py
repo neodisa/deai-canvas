@@ -29,6 +29,8 @@ QUESTIONS = [{'question': 'Which style?', 'header': 'Style', 'multiSelect': Fals
 
 SCENARIOS = {
     'handshake': {'turns': [[text('Hello')]]},
+    'mention_ok': {'mentions': 'at', 'turns': [[text('Hello')]]},          # `@файл` у повідомленні долучає файл, доки нема запобіжної змінної
+    'mention_leaks': {'mentions': 'escaped', 'turns': [[text('Hello')]]},  # вада: долучає і `\\u0040файл`
     'turn_text': {'turns': [[{'op': 'thinking', 'text': 'hmm'}, {'op': 'tool', 'id': 'toolu_r', 'name': 'Read', 'input': {'file_path': '<TASK>/index.html'}, 'result': 'html'},
                              text('Done ', 'it')]]},
     'init_start': {'init_at': 'start', 'turns': [[text('Hello')]]},
@@ -69,7 +71,7 @@ SCENARIOS = {
     # хід стоїть, доки тест не створить файл `<журнал>.release`: за цей час тест (агент) закриває пін через MCP, годинник нічого не вирішує.
     # Файл-мітка лишається на диску, тож затримка одноразова на журнал: другий запуск із тим самим журналом уже не тримає хід.
     'silent_turn': {'turns': [[]]},                 # звичайний хід без жодного тексту: є лише `result`
-    'compact_nothing': {'compact': 'nothing', 'turns': [[text('Hello')]]},
+    'compact_nothing': {'mentions': 'at', 'compact': 'nothing', 'turns': [[text('Hello')]]},
     'compact_hold': {'command_hold': True, 'turns': [[text('Hello')]]},
     'compact_auto': {'turns': [[text('Before'), {'op': 'boundary'}, text('After')]]},
     'hold_release': {'turns': [[text('Working'), {'op': 'hold'}, text('Done.')]]},

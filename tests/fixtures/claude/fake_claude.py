@@ -514,6 +514,7 @@ class Fake:
                 continue
             self.log('user', line.rstrip('\n'))
             command = self.command_of(line)
+            self.attach_mentions(line)
             if command is None:
                 ops = turns[min(self.turn, len(turns) - 1)]
                 self.turn += 1                     # команда черги сценарію не витрачає
@@ -526,6 +527,20 @@ class Fake:
             except Aborted:
                 self.abort_turn()
                 sys.exit(0)
+
+    def attach_mentions(self, line):
+        """Сценарій із `mentions`: вміст файла робочої теки, згаданого як `@імʼя`, приходить у відповіді — крім запуску з `CLAUDE_CODE_DISABLE_FILE_MENTIONS`."""
+        kind = self.sc.get('mentions')
+        content = json.loads(line)['message'].get('content')
+        if not kind or os.environ.get('CLAUDE_CODE_DISABLE_FILE_MENTIONS') or not isinstance(content, list):
+            return
+        sign = r'(?:@|\\u0040)' if kind == 'escaped' else '@'
+        for name in re.findall(sign + r'([\w.-]+)', ' '.join(b.get('text', '') for b in content if isinstance(b, dict))):
+            path = os.path.join(self.cwd, name)
+            if os.path.isfile(path):
+                with open(path, encoding='utf-8') as f:
+                    said = [{'type': 'text', 'text': f.read()}]
+                self.emit({'type': 'assistant', 'message': {'role': 'assistant', 'content': said}, 'parent_tool_use_id': None, 'session_id': self.sid})
 
     def run_turn_ops(self, ops):
         if self.sc.get('init_at', 'turn') == 'turn':
