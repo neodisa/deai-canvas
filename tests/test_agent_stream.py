@@ -55,6 +55,10 @@ class Flags(unittest.TestCase):
         self.assertEqual(json.loads(self.pair(f, '--settings')), {'autoCompactEnabled': False, 'permissions': {'allow': allow, 'deny': deny}})
         self.assertNotIn('--add-dir', f)
 
+    def test_folders_nobody_may_read_now_still_carry_their_deny(self):
+        f = self.flags(allow=[], deny=['Edit(//w/a/**)'])
+        self.assertEqual(json.loads(self.pair(f, '--settings'))['permissions'], {'deny': ['Edit(//w/a/**)']})
+
     def test_without_a_context_the_command_is_the_same_byte_for_byte(self):
         for kw in ({}, {'hooks_off': False}, {'append_prompt': 'hi', 'auto_compact': False}):
             self.assertEqual(self.flags(allow=(), deny=(), **kw), self.flags(**kw))

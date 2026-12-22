@@ -40,7 +40,8 @@ class Pack(unittest.TestCase):
         got = cl.pack(self.entry(self.plain, gone))
         self.assertEqual((got['folders'], got['held'], got['allow'], got['deny']),
                          ([self.plain], [self.plain, gone], [f'Read(/{self.plain}/**)'], [f'Edit(/{self.plain}/**)', f'Edit(/{gone}/**)']))
-        self.assertEqual(set(got), {'snap', 'folders', 'held', 'allow', 'deny'})
+        self.assertEqual(set(got), {'snap', 'folders', 'answered', 'held', 'allow', 'deny'})
+        self.assertEqual(got['answered'], [self.plain])
 
     def test_an_unsure_folder_loses_reading_and_keeps_the_deny_and_a_refused_one_has_neither(self):
         entry = self.entry(self.plain)
@@ -179,6 +180,30 @@ class Pack(unittest.TestCase):
         self.assertEqual(a['sig'], cl.launch(cl.pack(self.entry(self.plain)), 5000)['sig'])
         for changed in ((['Read(//x/**)'], a['deny'], a['block']), (a['allow'], [], a['block']), (a['allow'], a['deny'], a['block'] + '.')):
             self.assertNotEqual(cl.signature(*changed), a['sig'], changed)
+
+    def test_a_folder_known_from_before_is_readable_but_did_not_answer(self):
+        cl.pack(self.entry(self.plain))
+        with self.silent(self.plain):
+            got = cl.pack(self.entry(self.plain), timeout=0.2)
+        self.assertEqual((got['folders'], got['answered']), ([self.plain], []))
+        self.assertEqual(cl.launch(got, 5000)['answered'], [])
+
+    def test_folders_that_cannot_be_reached_are_not_called_removed(self):
+        self.assertEqual(cl.note('', 's2', 's1', rules=True), cl.NOTE_UNREACHABLE)
+        self.assertEqual(cl.note('', 's2', 's1', rules=False), cl.NOTE_GONE)
+        self.assertEqual(cl.note('', 's2', '', rules=True), '', 'розмові нічого не казали')
+        self.assertEqual(cl.note('B', 's2', 's1', rules=True), cl.NOTE_CHANGED + '\nB')
+
+    def test_a_record_of_a_handover_that_is_not_in_shape_is_no_record(self):
+        deai = os.path.join(self.root, '.deai')
+        os.makedirs(deai)
+        with mock.patch.dict(os.environ, DEAI_HOME=deai):
+            for row in ('[1]', '{"p": 1}', '{"p": {"at": "x", "rev": 1}}', '{"p": {"at": 1}}', '{"p": {"at": 1, "rev": "2"}}', 'not json'):
+                with open(os.path.join(deai, cl.SENT), 'w') as f:
+                    f.write(row)
+                self.assertIsNone(cl.sent('p'), row)
+            cl.record_sent('p', 3)
+            self.assertEqual(cl.sent('p')['rev'], 3)
 
     def test_the_note_for_a_conversation_that_was_told_something_else(self):
         self.assertEqual(cl.note('B', 's1', 's1'), '')

@@ -20,6 +20,7 @@ _SENT_LOCK = threading.Lock()
 
 NOTE_CHANGED = 'The space context changed since this conversation started. What holds now:'
 NOTE_GONE = 'The space context was removed since this conversation started: the project folders and chosen skills named earlier no longer apply.'
+NOTE_UNREACHABLE = 'The project folders of the space context cannot be reached now. They stay read only.'
 
 
 def fit(snap, room):
@@ -72,7 +73,7 @@ def pack(entry, *, timeout=space_context.PROBE_S):
     """Пакунок запуску для запису простору реєстру чи `None` (контекст порожній). Читає диск; не з потоку запиту. Тека проєкту
     дістає лише два правила — читати й не редагувати — і ніколи не стає робочою: у робочій `acceptEdits` без питання виконує
     `rm`, `mv`, `cp`. Коли про теку не певні (`context_settings.UNSURE`), читання не дається, а заборона редагувати лишається:
-    `folders` — читати, `held` — не редагувати."""
+    `folders` — читати, `held` — не редагувати, `answered` — ті з `folders`, що відповіли саме цього разу."""
     ctx = space_context.norm(entry.get('context'))
     if not ctx['folders'] and not ctx['skills']:
         settle(entry.get('id'), {'folders': [], 'skills': [], 'pipeline': None})     # і порожній контекст забуває свої теки
@@ -80,8 +81,9 @@ def pack(entry, *, timeout=space_context.PROBE_S):
     env = space_context.env_for(entry)
     snap = own_refused(settle(entry.get('id'), context_scan.snapshot(ctx, env, timeout)), env)
     there = [f['path'] for f in snap['folders'] if f['state'] == 'ok']
+    answered = [f['path'] for f in snap['folders'] if f['state'] == 'ok' and not f.get('stale')]      # диск, якого можна ще питати
     held = [f['path'] for f in snap['folders'] if f['state'] in ('ok', *context_settings.UNSURE)]
-    return {'snap': snap, 'folders': there, 'held': held,
+    return {'snap': snap, 'folders': there, 'answered': answered, 'held': held,
             'allow': [context_settings.read_rule(p) for p in there],
             'deny': [context_settings.deny_rule(p) for p in held]}
 
@@ -92,18 +94,21 @@ def signature(allow, deny, block):
 
 
 def launch(found, room):
-    """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, held, allow, deny, block, cut, sig}`."""
+    """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, answered, held, allow, deny, block, cut, sig}`."""
     block, cut = fit(found['snap'], room)
-    out = {k: found[k] for k in ('folders', 'held', 'allow', 'deny')}
+    out = {k: found[k] for k in ('folders', 'answered', 'held', 'allow', 'deny')}
     return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], block))
 
 
-def note(block, sig, told):
+def note(block, sig, told, rules=False):
     """Що додати до повідомлення розмови, якій казали `told`, а тепер `sig`; нема чого — `''`. `claude` записує системний промпт на
-    першому запиті розмови й повторює його при `--resume`, хоч би наступний запуск передав інший, тож зміна йде повідомленням."""
+    першому запиті розмови й повторює його при `--resume`, хоч би наступний запуск передав інший, тож зміна йде повідомленням.
+    `rules` — чи є ще правила тек: тоді порожній блок означає «теки зараз недоступні», а не «контекст прибрали»."""
     if sig == told or not (block or told):
         return ''
-    return f'{NOTE_CHANGED}\n{block}' if block else NOTE_GONE
+    if block:
+        return f'{NOTE_CHANGED}\n{block}'
+    return NOTE_UNREACHABLE if rules else NOTE_GONE
 
 
 def _sent_all():
