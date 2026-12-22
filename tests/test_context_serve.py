@@ -646,6 +646,17 @@ class Fresh(Case):
         with mock.patch.object(agent_clients, '_write', side_effect=OSError(28, 'full')):
             self.assertEqual(self.context()['settings'], 'unwritten')
 
+    def test_a_removed_folder_loses_its_rules_even_when_the_answer_cannot_be_built(self):
+        self.connect()
+        self.change(op='folder-add', path=self.repo)
+        with mock.patch.object(serve.context_block, 'render', side_effect=RuntimeError('boom')), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.suppress(Exception):
+            self.change(op='folder-remove', path=self.repo)
+        deadline = time.monotonic() + 5
+        while self.rules() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.rules(), {})
+
     def test_a_change_waits_for_the_disk_one_limit_only(self):
         seen, real = [], context_scan.snapshot
 
