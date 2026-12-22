@@ -440,6 +440,23 @@ test("інший спосіб гасить те, що належало спос�
   assert.equal(names(chip.data)[0][1], "Змінено після старту");
 });
 
+test("спосіб змінили при схованій панелі: спізніла відповідь старого способу не приймається", async () => {
+  const { reads, get } = wire();
+  let seen = true;
+  const chip = createContextChip({ get, visible: () => seen });
+  const scope = { key: "p|t", task: "t", chat: "c1", way: "inside", turn: "" };
+  chip.sync(scope);
+  reads[0].ok(data());
+  await later();
+  chip.sync({ ...scope, turn: "running" });
+  seen = false;
+  chip.sync({ ...scope, turn: "running", way: "outside" });
+  assert.equal(reads.length, 2, "сховане не читає");
+  reads[1].ok(data({ tokens: 5 }));
+  await later();
+  assert.deepEqual([chip.data.way, chip.data.tokens], [null, 7800]);
+});
+
 test("вигляд: нема що показувати чи нема чипа — поповер закривається", async () => {
   for (const gone of ["data", "button"]) {
     const s = shell();

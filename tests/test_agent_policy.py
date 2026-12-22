@@ -172,6 +172,31 @@ class ContextFolders(unittest.TestCase):
             got = ap.decide({'tool_name': 'Edit', 'input': {'file_path': typed}, 'tool_use_id': 't'}, task_dir=self.task, readonly=(folder,))
             self.assertEqual(got['route'], 'deny', typed)
 
+    def test_a_link_from_a_readable_folder_into_a_held_one_is_not_a_free_read(self):
+        """Тека, яку лише тримаємо (її правити не можна), читається через картку, хоч би звідки на неї вело посилання."""
+        os.symlink(self.other, os.path.join(self.proj, 'link'))
+        got = ap.decide({'tool_name': 'Read', 'input': {'file_path': os.path.join(self.proj, 'link', 'a')}, 'tool_use_id': 't'},
+                        task_dir=self.task, readonly=(self.proj, self.other), readable=(self.proj,), answered=(self.proj, self.other))
+        self.assertEqual(got['route'], 'card')
+
+    def test_a_glob_that_climbs_from_a_project_folder_is_a_card(self):
+        for pattern in ('..*/x', '*../x'):
+            self.assertEqual(self.decide('Glob', {'pattern': pattern, 'path': self.proj})['route'], 'card', pattern)
+
+    def test_one_of_two_paths_in_a_held_folder_that_is_silent_is_enough_to_refuse(self):
+        import time
+        from unittest import mock
+        held, real = '/nonexistent/net/lib', os.path.realpath
+
+        def silent(p, *a, **k):
+            if str(p).startswith(held):
+                time.sleep(3)
+            return real(p, *a, **k)
+        with mock.patch.object(os.path, 'realpath', silent):
+            got = ap.decide({'tool_name': 'Write', 'input': {'file_path': os.path.join(self.task, 'a'), 'path': held + '/a'}, 'tool_use_id': 't'},
+                            task_dir=self.task, readonly=(held,), answered=())
+        self.assertEqual(got['route'], 'deny')
+
     def test_a_disk_that_stops_answering_leaves_a_card_and_never_a_free_call(self):
         import time
         from unittest import mock
