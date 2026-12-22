@@ -1021,6 +1021,8 @@ BANNED = (
     ('Не деплой: old-site.', 'old-site'),
     ('Не деплой: теку old-site.', 'old-site'),
     ('Never deploy: the old-site folder.', 'old-site'),
+    ('Never deploy: the old-site repository.', 'old-site'),
+    ('Never deploy: repo old-site.', 'old-site'),
     ('Беремо new-kit (не old-kit).', 'old-kit'),
     ('Беремо new-kit (крім old-kit).', 'old-kit'),
     ('old-site (legacy).', 'old-site'),
