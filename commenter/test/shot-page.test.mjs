@@ -78,6 +78,12 @@ test("кожен шар тла — свій колір зі своєю проз�
   assert.equal(ground(grad(violet, "rgb(11, 11, 26)")), "rgb(27, 9, 60)", "те саме над кольором елемента");
 });
 
+test("шар покриває блок, коли кожна частина його розміру — `auto`, `cover` чи не менше 100%: анімований `400% 400%` лендинга — тло", () => {
+  const wash = `linear-gradient(-45deg, ${DARK}, ${DARK})`;
+  for (const size of ["400% 400%", "100%", "100% auto", "auto 200%", "150.5% 100%"]) assert.equal(card(wash, size), DARK, size);
+  for (const size of ["50% 100%", "100% 50%", "400px 400px", "99% auto", "contain"]) assert.equal(card(wash, size), WHITE, size);
+});
+
 test("середнє зупинок зважене за прозорістю: бліда зупинка майже не тягне колір", () => {
   assert.equal(ground(grad("linear-gradient(rgba(255, 0, 0, 0.25), rgb(0, 0, 255))")), "rgb(128, 96, 223)");
 });

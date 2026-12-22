@@ -24,7 +24,8 @@ function split(value) {
   return out.map((x) => x.trim()).filter(Boolean);
 }
 const at = (items, i) => (items.length ? items[i % items.length] : '');
-const COVERS = ['auto', 'auto auto', 'cover', '100% 100%'];
+/** Шар покриває блок: кожна частина розміру — `auto`, `cover` чи відсоток від 100 (анімований градієнт `400% 400%`). */
+const covers = (size) => (size || 'auto').split(/\s+/).every((x) => x === 'auto' || x === 'cover' || (x.endsWith('%') && parseFloat(x) >= 100));
 const ABSOLUTE = /(?:^|[\s(,+*/-])(\d*\.?\d+)(?:px|pt|pc|cm|mm|in|q|r?em|ex|ch|v[whib]|vmin|vmax)\b/gi;
 const POSITION = /-?\d*\.?\d+/g;
 
@@ -32,7 +33,7 @@ const POSITION = /-?\d*\.?\d+/g;
  *  країв (позиція не більша за попередню). Інакше — порожньо: смужка-акцент, підкреслення, сітка з ліній не стають кольором тла. */
 function washStops(layer, size) {
   const m = /^(?:-webkit-)?(?:linear|radial|conic)-gradient\((.*)\)$/i.exec(layer);
-  if (!m || !COVERS.includes(size || 'auto')) return [];
+  if (!m || !covers(size)) return [];
   if ([...layer.matchAll(ABSOLUTE)].some((x) => Number(x[1]) !== 0)) return [];
   const stops = [];
   let last = -Infinity;
