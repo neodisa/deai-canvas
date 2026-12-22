@@ -3649,17 +3649,24 @@ function agmEnsure() {
   const key = `${spaceNow().id}|${currentTaskId}`;
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
+  let own = null;
   agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, openPins: agmOpenPins, snapMark: () => cmtSnap,
     openedChats: agmOpened, onChange: (parts) => agmSchedule(parts),
-    onSendError: (code) => { if (!composerVisible()) toast(errorText(code)); },        // збій відправки: у примітці композера, а коли композера на екрані нема — тим самим реченням у тості
+    onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
     contexts: agmContextStore,
     drafts: agmDraftStore,
     onLostText: (text) => agmLostText(key, text) });                                    // задачу змінили, поки відправка йшла, і вона не вдалась
+  own = agm;
   agm.init();
   if (agmWant && agmWant.key === key) { agm.openChat(agmWant.chat); agmWant = null; }
   agmApplyBack(agm);
   return agm;
+}
+/** Збій відправки видно в примітці композера, а коли композера на екрані нема — тим самим реченням у тості. Контролер, якого вже змінив інший (задачу чи простір перемкнули під відправкою),
+ *  своєї примітки не намалює, а композер на екрані — чужий: тоді тост завжди. */
+function agmSendFailed(ctl, code) {
+  if (agm !== ctl || !composerVisible()) toast(errorText(code));
 }
 /* Тексти черги, що не пішли («Зупинити й оновити»), чекають у сховищі (`BACK_KEY`, ключ — як у контролера, `простір|задача`) до відкриття СВОЄЇ задачі. */
 const agmBackRead = () => { try { return localStorage.getItem(BACK_KEY); } catch (e) { return null; } };

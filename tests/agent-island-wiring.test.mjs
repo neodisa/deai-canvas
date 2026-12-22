@@ -78,7 +78,7 @@ test("чернетка (S5, S4): ОДИН власник — контролер;
   assert.match(src, /const agmDraftStore = createDrafts\(\{ storage:/);
   assert.match(fn("agmEnsure"), /drafts: agmDraftStore,\n    onLostText: \(text\) => agmLostText\(key, text\) \}\);/);
   assert.doesNotMatch(fn("agmEnsure"), /readDraft|agm\.setText\(draft\)/, "чернетку бере сам контролер");
-  assert.match(src, /onSendError: \(code\) => \{ if \(!composerVisible\(\)\) toast\(errorText\(code\)\); \}/);
+  assert.match(fn("agmSendFailed"), /if \(agm !== ctl \|\| !composerVisible\(\)\) toast\(errorText\(code\)\);/);
   assert.match(src, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); const b/, "правка йде в контролер, а він пише чернетку");
   assert.doesNotMatch(src, /agmSaveDraft|agmKeepDraft|agmDraftSig|agmDrafts\b/, "жодного шляху чернетки повз контролер");
   assert.match(src, /agmDraftStore\.drop\(`\$\{spaceId\}\|\$\{id\}`\)/, "видалена задача чернетки не лишає ніде");
