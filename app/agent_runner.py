@@ -293,8 +293,6 @@ class Chat:
 
     def _spawn_locked(self, epoch):
         with self._lock:
-            # Прочитане для цього ж ходу береться ОДРАЗУ: старт, що не вдасться, не лишає його наступному — прибрана тека не читається ще хід.
-            ready, self._next_ctx = self._next_ctx, None
             pending = list(self._stoppers)
         for t in pending:                     # попередній процес (`--resume` читає сесію, яку він ще дописує) мусить піти до запуску нового
             t.join(self.deps.grace_s + 15.0)
@@ -309,6 +307,7 @@ class Chat:
         if not argv:
             raise SpawnFail('process')
         claude = self.deps.claude_path()
+        ready = self._next_ctx                                   # прочитане щойно для цього ж ходу — вдруге диск не обходимо; забирає хід
         ctx = ready[0] if ready else self.launch_context()
         known = ctx is not UNKNOWN
         if not known:
