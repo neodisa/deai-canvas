@@ -95,6 +95,7 @@ PATTERN_TOOLS = frozenset({'Glob'})      # у `Grep` `pattern` — регуля�
 GLOB_KEYS = {'Glob': 'pattern', 'Grep': 'glob'}      # де в інструмента лежить glob
 BRACE_RE = re.compile(r'\{([^{}]*)\}')
 BRACE_MAX = 64                          # більше варіантів не розкриваємо: такий glob питає людину
+EXTGLOB_RE = re.compile(r'[@+*?!]\(')
 BRIDGE = 'bridge'                       # чиї потоки читання диска (`space_context.start`)
 
 
@@ -121,9 +122,9 @@ def _variants(glob):
 
 def _leaves(glob):
     """Чи може glob вести за межі теки, від якої його читають: абсолютний, з `~`, з `..`, з крапкою в `[…]` (`[.][.]` — теж `..`),
-    з `(` (розширені шаблони на кшталт `@(..)` тут не розбираємо), чи такий якийсь його варіант у `{a,b}` — хоч би як сам
+    з розширеним шаблоном (`(` одразу після `@ + * ? !`: їх тут не розбираємо; дужка, що відкриває сегмент, — частина імені), чи такий якийсь його варіант у `{a,b}` — хоч би як сам
     інструмент їх розкривав. Дивимось і на шаблон без `\\`: екранована крапка лишається крапкою."""
-    return '(' in glob or any(_climbs(v) for v in _spellings(glob))
+    return any(EXTGLOB_RE.search(v) or _climbs(v) for v in _spellings(glob))
 
 
 def _spellings(glob):

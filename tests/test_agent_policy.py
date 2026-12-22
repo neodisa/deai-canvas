@@ -217,10 +217,11 @@ class ContextFolders(unittest.TestCase):
     def test_an_escaped_or_extended_pattern_that_may_leave_the_folder_asks(self):
         os.symlink(self.other, os.path.join(self.proj, 'out'))
         for name, key in (('Glob', 'pattern'), ('Grep', 'glob')):
-            for pat in (r'\.\./*', r'\.\./\.\./etc/*', r'.\./x', r'\/etc/*', r'\~/*', r'o\ut/*', '@(..)/*', '+(.)./*', '.@(.)/x', 'app/(main)/*'):
+            for pat in (r'\.\./*', r'\.\./\.\./etc/*', r'.\./x', r'\/etc/*', r'\~/*', r'o\ut/*', '@(..)/*', '+(.)./*', '.@(.)/x', '!(x)/*', '*(a)/b', '?(a)/b', r'@\\(..)/*'):
                 inp = {'pattern': 'x', 'path': self.proj, key: pat}
                 self.assertEqual(self.decide(name, inp)['route'], 'card', (name, pat))
-            self.assertEqual(self.decide(name, {'pattern': 'x', 'path': self.proj, key: r'a\*b/*.md'})['route'], 'auto', name)
+            for pat in (r'a\*b/*.md', 'app/(main)/*', 'app/(main)/(tabs)/page.tsx', '(main)/*'):       # групи маршрутів — звичайні імена
+                self.assertEqual(self.decide(name, {'pattern': 'x', 'path': self.proj, key: pat})['route'], 'auto', (name, pat))
 
     def test_shell_commands_ask_as_always(self):
         self.assertEqual(self.decide('Bash', {'command': f'rm "{self.proj}/a"'})['route'], 'card')
