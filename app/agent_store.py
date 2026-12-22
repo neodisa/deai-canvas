@@ -27,6 +27,11 @@ def _mode_ok(m):
     return isinstance(m, str) and m in agent_policy.MODE_VALUES        # нехешований режим (`[]`, `{}`) — не збій, а відмова
 
 
+def _ctx_ok(v):
+    """Підпис контексту простору: 16 шістнадцяткових знаків."""
+    return isinstance(v, str) and re.fullmatch(r'[0-9a-f]{16}', v) is not None
+
+
 def _value_ok(v):
     return isinstance(v, str) and agent_stream.VALUE_RE.fullmatch(v) is not None
 
@@ -116,7 +121,7 @@ class ChatIndex:
                 'preview': agent_policy.clean_text(r['preview'], PREVIEW_MAX) if isinstance(r.get('preview'), str) else '',
                 'model': r['model'] if _value_ok(r.get('model')) else None, 'effort': r['effort'] if _value_ok(r.get('effort')) else None,
                 'mode': r['mode'] if _mode_ok(r.get('mode')) else agent_policy.DEFAULT_MODE, 'autoCompact': 'off' if r.get('autoCompact') == 'off' else 'on',
-                'always': clean_always(r.get('always'))}
+                'always': clean_always(r.get('always')), **({'ctx': r['ctx']} if _ctx_ok(r.get('ctx')) else {})}
 
     def _save(self, rows):
         d = os.path.dirname(self.path)
@@ -162,6 +167,10 @@ class ChatIndex:
                     v = agent_policy.clean_text(str(v or '').strip().splitlines()[0] if str(v or '').strip() else '', TITLE_MAX)
                 elif k == 'always':
                     v = clean_always(v)
+                elif k == 'ctx':
+                    if not _ctx_ok(v):
+                        row.pop('ctx', None)      # нічого не сказано: поля нема
+                        continue
                 elif k == 'mode':
                     if not _mode_ok(v):
                         continue

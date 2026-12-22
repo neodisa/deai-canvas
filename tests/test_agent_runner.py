@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -752,6 +753,246 @@ def card(h, n=1):
 
 def fake_bridge_answers(h):
     return {r['kind'].split(':', 1)[1]: r['msg'] for r in h.records() if r['kind'].startswith('bridge:')}
+
+
+class SpaceContext(unittest.TestCase):
+    """Контекст простору на запуску процесу й між ходами (план D2)."""
+
+    def pack(self, *folders):
+        snap = {'folders': [{'path': p, 'state': 'ok', 'claudeMd': None} for p in folders], 'skills': [], 'pipeline': None}
+        rules = {'allow': [f'Read(/{p}/**)' for p in folders], 'deny': [f'Edit(/{p}/**)' for p in folders]}
+        return dict(rules, snap=snap, folders=list(folders), answered=list(folders), held=list(folders)) if folders else None
+
+    def make(self, box, scenario='two_turns', **kw):
+        h = Harness(self, scenario, **kw)
+        h.deps.context = lambda: box[0]
+        h.open()
+        return h
+
+    def turn(self, h, text='go'):
+        n = len(h.of('turn_end'))
+        h.go(text)
+        self.assertTrue(h.wait_kind('turn_end', n + 1))
+
+    def said(self, h, n=-1):
+        """Тексти блоків повідомлення, яке дістав процес."""
+        content = json.loads(h.records('user')[n]['msg'])['message']['content']          # рядок — лише текст, список — з блоками
+        return [content] if isinstance(content, str) else [b['text'] for b in content]
+
+    def test_a_launch_carries_two_rules_a_folder_and_the_block_after_the_rules_and_no_working_directory(self):
+        h = self.make([self.pack('/w/a b', '/w/r')])
+        self.turn(h)
+        argv = h.argvs()[0]
+        self.assertNotIn('--add-dir', argv)
+        self.assertEqual(json.loads(h.flag('--settings')), {'disableAllHooks': True, 'permissions': {
+            'allow': ['Read(//w/a b/**)', 'Read(//w/r/**)'], 'deny': ['Edit(//w/a b/**)', 'Edit(//w/r/**)']}})
+        prompt = h.flag('--append-system-prompt')
+        self.assertTrue(prompt.startswith('agent mode text\n\nSpace context:'), prompt[:60])
+        self.assertIn('"/w/a b"', prompt)
+        self.assertNotIn('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', h.records('env')[0]['msg'])
+        self.assertEqual(self.said(h), ['go'], 'свіжа розмова дістала блок системним промптом')
+        self.assertTrue(h.spec.ctx)
+
+    def test_without_a_context_the_process_gets_what_it_got_before(self):
+        plain = Harness(self, 'two_turns')
+        plain.open()
+        self.turn(plain)
+        h = self.make([None])
+        self.turn(h)
+        strip = lambda hh: [x for x in hh.argvs()[0] if not x.startswith(hh.home)]
+        self.assertEqual(strip(h), strip(plain))
+        self.assertEqual(h.records('env')[0]['msg'], plain.records('env')[0]['msg'])
+        self.assertEqual(self.said(h), ['go'])
+        self.assertEqual(h.spec.ctx, '')
+
+    def test_a_change_between_turns_restarts_the_process_and_tells_the_conversation_once(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        first = h.spec.ctx
+        box[0] = self.pack('/w/a', '/w/new')
+        self.turn(h, 'more')
+        self.assertEqual(len(h.argvs()), 2)
+        self.assertEqual(h.flag('--resume'), SID)
+        self.assertIn('Read(//w/new/**)', h.flag('--settings', 1))
+        note, text = self.said(h)
+        self.assertTrue(note.startswith(ar.context_launch.NOTE_CHANGED + '\nSpace context:'), note[:90])
+        self.assertIn('"/w/new"', note)
+        self.assertEqual(text, 'more')
+        self.assertNotEqual(h.spec.ctx, first)
+        self.turn(h, 'again')
+        self.assertEqual((len(h.argvs()), self.said(h)), (2, ['again']))
+
+    def test_a_context_taken_away_is_said_and_the_folders_are_gone(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = None
+        self.turn(h)
+        self.assertNotIn('permissions', h.argvs()[1][h.argvs()[1].index('--settings') + 1])
+        self.assertEqual(self.said(h)[0], ar.context_launch.NOTE_GONE)
+        self.assertEqual(h.spec.ctx, '')
+
+    def test_nothing_restarts_in_the_middle_of_a_turn(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box, 'perm_write')
+        h.go()
+        c = card(h)
+        box[0] = self.pack('/w/b')
+        h.chat.set_config('mode', 'acceptEdits')                  # будь-яка перевірка «чи застарів процес» посеред ходу
+        self.assertEqual(len(h.argvs()), 1)
+        self.assertEqual(h.chat.context_state()['busy'], True)
+        h.chat.answer_permission(c['request'], 'allow_once')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(len(h.argvs()), 1)
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        self.turn(h, 'next')
+        self.assertIn('Read(//w/b/**)', h.argvs()[1][h.argvs()[1].index('--settings') + 1])
+
+    def test_a_resumed_conversation_is_told_only_what_it_was_not_told(self):
+        box = [self.pack('/w/a')]
+        told = self.make(box, session_id=SID)
+        self.turn(told)
+        self.assertEqual(len(self.said(told)), 2, 'розмові, старшій за контекст, про нього кажуть')
+        spec = ar.ChatSpec(chat_id='a-00000000000b', space='s1', task='t1', task_dir='', session_id=SID, ctx=told.spec.ctx)
+        again = self.make(box, spec=spec)
+        self.turn(again)
+        self.assertEqual(self.said(again), ['go'])
+
+    def test_a_command_turn_carries_no_note(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box, session_id=SID)
+        self.turn(h, '/compact')
+        self.assertEqual(json.loads(h.records('user')[-1]['msg'])['message']['content'], '/compact')
+        self.assertEqual(h.spec.ctx, '')
+
+    def test_the_room_for_the_block_is_what_the_rules_and_the_paths_leave(self):
+        h = self.make([self.pack('/w/a', '/w/б')], 'handshake')
+        with mock.patch.object(ar.context_launch, 'launch', side_effect=lambda found, room: room) as asked:
+            h.chat.launch_context()
+        rules = [f'{kind}(//w/{name}/**)' for kind in ('Read', 'Edit') for name in ('a', 'б')]
+        self.assertEqual(asked.call_args.args[1], agent_stream.APPEND_PROMPT_MAX - len('agent mode text') - 2 - sum(len(r.encode()) for r in rules))
+
+    def test_the_bridge_refuses_an_edit_in_the_folders_of_this_process(self):
+        h = self.make([None], 'perm_outside')
+        h.chat._ctx = {'folders': [], 'answered': [], 'held': [os.path.realpath('/etc')], 'allow': [], 'deny': [], 'block': ''}  # теки — справжні шляхи
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.of('permission'), [])
+        self.assertEqual(fake_bridge_answers(h)['toolu_1']['body'], {'behavior': 'deny', 'message': agent_policy.READONLY_MESSAGE})
+
+    def test_folders_that_stopped_answering_are_not_said_to_be_removed(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        silent = self.pack('/w/a')
+        silent.update(allow=[], folders=[], answered=[], snap={'folders': [], 'skills': [], 'pipeline': None})
+        box[0] = silent
+        self.turn(h, 't2')
+        self.assertEqual(self.said(h)[0], ar.context_launch.NOTE_UNREACHABLE)
+
+    def test_who_answered_is_taken_from_the_last_read_without_a_restart(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = dict(self.pack('/w/a'), answered=[])              # з тими самими правилами, але вже з памʼяті
+        self.turn(h, 't2')
+        self.assertEqual((len(h.argvs()), h.chat._ctx['answered']), (1, []))
+
+    def test_the_bridge_is_told_which_folders_answered(self):
+        h = self.make([None], 'perm_outside')
+        h.chat._ctx = {'folders': ['/w/a'], 'answered': ['/w/b'], 'held': ['/w/c'], 'allow': [], 'deny': [], 'block': ''}
+        with mock.patch.object(agent_policy, 'decide', wraps=agent_policy.decide) as asked:
+            h.go()
+            card(h)
+        got = asked.call_args.kwargs
+        self.assertEqual((got['readonly'], got['readable'], got['answered']), (('/w/c',), ('/w/a',), ('/w/b',)))
+
+    def boom(self):
+        raise OSError('SECRET /w/path')
+
+    def test_a_context_that_cannot_be_read_launches_without_one_and_says_nothing(self):
+        h = Harness(self, 'handshake')
+        h.deps.context = self.boom
+        h.open()
+        self.turn(h)
+        self.assertNotIn('permissions', h.flag('--settings'))
+        self.assertEqual((self.said(h), h.spec.ctx), (['go'], ''))
+        self.assertNotIn('SECRET', json.dumps(h.events, default=str))
+
+    def test_one_failed_read_keeps_the_process_and_tells_nothing(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        h.deps.context = self.boom
+        self.turn(h, 't2')
+        self.assertEqual((len(h.argvs()), self.said(h)), (1, ['t2']))
+        h.deps.context = lambda: box[0]
+        self.turn(h, 't3')
+        self.assertEqual(self.said(h), ['t3'])
+
+    def test_a_respawn_while_the_context_cannot_be_read_keeps_the_last_one(self):
+        h = self.make([self.pack('/w/a')])
+        self.turn(h)
+        h.deps.context = self.boom
+        h.chat.set_config('mode', 'manual')
+        self.turn(h, 't2')
+        self.assertEqual(len(h.argvs()), 2)
+        self.assertIn('Read(//w/a/**)', h.argvs()[1][h.argvs()[1].index('--settings') + 1])
+        self.assertEqual(self.said(h), ['t2'])
+
+    def test_one_read_of_the_disk_for_a_turn_that_restarts(self):
+        box, asked = [self.pack('/w/a')], []
+        h = self.make(box)
+        h.deps.context = lambda: asked.append(1) or box[0]
+        self.turn(h)
+        box[0] = self.pack('/w/b')
+        asked.clear()
+        self.turn(h, 'more')
+        self.assertEqual((len(h.argvs()), len(asked)), (2, 1))
+
+    def lost(self, scenario):
+        """Розмові, старшій за контекст, примітка йде ходом, який нічим не відповів: вона не вважається сказаною."""
+        h = self.make([self.pack('/w/a')], scenario, session_id=SID)
+        h.go('one')
+        self.assertTrue(wait_for(lambda: h.of('turn_end'), 10))
+        self.assertEqual(h.spec.ctx, '', scenario)
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.chat._stop_process()                       # наступний хід — новий процес із `--resume`
+        h.chat.open()
+        self.turn(h, 'two')
+        self.assertTrue(self.said(h)[0].startswith(ar.context_launch.NOTE_CHANGED), scenario)
+        self.assertTrue(h.spec.ctx, scenario)
+
+    def test_a_refused_resume_does_not_count_as_told(self):
+        self.lost('gone')
+
+    def test_a_crash_before_any_output_does_not_count_as_told(self):
+        self.lost({'turns': [[{'op': 'crash'}]]})
+
+    def test_a_login_failure_does_not_count_as_told(self):
+        self.lost('auth_error')
+
+    def test_a_limit_does_not_count_as_told(self):
+        self.lost('limit_error')
+
+    def test_a_stopped_turn_that_had_output_counts(self):
+        h = self.make([self.pack('/w/a')], 'long', session_id=SID)
+        h.go('one')
+        self.assertTrue(wait_for(lambda: h.spec.ctx, 10), 'перший вивід моделі')
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(h.spec.ctx)
+
+    def test_only_output_and_a_normal_result_prove_the_message_arrived(self):
+        heard = lambda obj: ar._heard(obj, None)
+        self.assertTrue(heard({'type': 'stream_event', 'event': {'type': 'content_block_delta'}}))
+        self.assertTrue(heard({'type': 'assistant', 'message': {'model': 'm'}}))
+        self.assertTrue(heard({'type': 'result', 'subtype': 'success', 'terminal_reason': 'completed'}))
+        for obj in ({'type': 'stream_event', 'event': {'type': 'message_start'}}, {'type': 'assistant', 'message': {'model': '<synthetic>'}},
+                    {'type': 'assistant', 'error': 'authentication_failed', 'message': {'model': 'm'}},
+                    {'type': 'result', 'terminal_reason': 'aborted_streaming'}, {'type': 'system', 'subtype': 'init'}, {'type': 'user'}):
+            self.assertFalse(heard(obj), obj)
 
 
 class Asks(unittest.TestCase):

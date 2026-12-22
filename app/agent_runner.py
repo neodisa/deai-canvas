@@ -12,6 +12,7 @@ import threading
 import time
 
 import agent_bridge
+import context_launch
 import agent_policy
 import agent_proc
 import agent_store
@@ -29,6 +30,9 @@ NO_TURN_MESSAGE = 'No active turn in Deai: ask again during the next turn.'
 #: Що `system/init` каже про режим, який ми просили прапором (`manual` Claude Code може назвати `default`).
 MODE_INIT = {'manual': ('manual', 'default'), 'acceptEdits': ('acceptEdits',), 'plan': ('plan',), 'auto': ('auto',)}
 PASS_TYPES = ('stream_event', 'assistant', 'user', 'rate_limit_event')
+#: Контекст простору «не вдалося прочитати» — не те саме, що «його нема» (`None`).
+UNKNOWN = object()
+_UNREAD = object()
 RESULT_KEYS = ('type', 'subtype', 'is_error', 'session_id', 'total_cost_usd', 'usage', 'terminal_reason', 'stop_reason', 'num_turns')
 #: Слеш-команди, які бачить UI (спека A3a); решта списку (скіли, плагіни дизайнера) назовні не йде.
 SLASH_ALLOWED = ('compact', 'context')
@@ -61,6 +65,7 @@ class ChatSpec:
     effort: object = None
     autoCompact: str = 'on'              # «Стискати автоматично»: `off` — `autoCompactEnabled: false` у нашому `--settings`
     always: tuple = ()                    # «Завжди для цього»: імена інструментів; вузол агента (A2) дописує їх у індекс чатів і подає назад при відновленні
+    ctx: str = ''                        # підпис контексту простору, який розмові вже сказано (D2); порожній — нічого не казали
 
 
 @dataclasses.dataclass
@@ -72,6 +77,7 @@ class Deps:
     system_prompt: object           # () -> текст для `--append-system-prompt`
     canvas_port: object             # () -> порт канваса, куди міст дозволів шле запити
     hooks_off: object = lambda: True    # () -> чи вимкнені хуки в цьому просторі (`--settings '{"disableAllHooks":true}'`)
+    context: object = lambda: None      # () -> пакунок `context_launch.pack` простору чи None (контекст порожній)
     version: str = '0'
     snapshot_s: float = 5.0
     grace_s: float = agent_proc.STOP_GRACE_S
@@ -136,6 +142,18 @@ def clean_line(obj):
     return obj if t in PASS_TYPES else None
 
 
+def _heard(obj, rate):
+    """Чи цей рядок доводить, що модель дістала повідомлення: її вивід чи звичайний `result`. Відмова `--resume`, збій, вхід і
+    ліміт такого рядка не дають, тож примітка про контекст піде ще раз."""
+    t = obj.get('type')
+    if t == 'stream_event':
+        return (obj.get('event') or {}).get('type') == 'content_block_delta'
+    if t == 'assistant':
+        message = obj.get('message')
+        return not obj.get('error') and isinstance(message, dict) and message.get('model') != '<synthetic>'
+    return t == 'result' and not classify_result(obj, rate) and obj.get('terminal_reason') in (None, 'completed')
+
+
 class Chat:
     def __init__(self, spec, deps, sink):
         if not (isinstance(spec.chat_id, str) and agent_store.CHAT_ID_RE.fullmatch(spec.chat_id)):
@@ -152,6 +170,8 @@ class Chat:
         self._want = {}                       # нові значення налаштувань: застосуються при наступному запуску процесу
         self._used = {}                       # прапори поточного процесу
         self._stream = None
+        self._ctx = None                  # контекст, з яким запущено поточний процес
+        self._next_ctx = None             # `(контекст,)`, прочитаний перед перезапуском
         self._cfg_path = None
         self._closing = False
         self._cancelled = False
@@ -256,6 +276,21 @@ class Chat:
         with self._spawn_lock:                # один запуск за раз: застарілий не псує файл і секрет наступного
             return self._spawn_locked(epoch)
 
+    def launch_context(self, found=_UNREAD):
+        """Контекст простору для запуску зараз: `{folders, allow, deny, block, cut, sig}`, `None` (його нема) чи `UNKNOWN` (не
+        прочитався). `found` — пакунок, уже прочитаний для цього ж запиту. Читає диск — лише з робочих потоків і з маршруту панелі.
+        Місце блоку — те, що лишили правила агента й самі теки в командному рядку: правила не ріжуться ніколи."""
+        try:
+            if found is _UNREAD:
+                found = self.deps.context()
+            if not found:
+                return None
+            prompt = agent_stream.cap_prompt(self.deps.system_prompt())
+            paths = sum(len(x.encode('utf-8', 'surrogateescape')) for k in ('allow', 'deny') for x in found[k])
+            return context_launch.launch(found, agent_stream.APPEND_PROMPT_MAX - len(prompt.encode('utf-8')) - 2 - paths)
+        except Exception:  # noqa: BLE001 — не знаємо: ні «прибрано», ні «нове»
+            return UNKNOWN
+
     def _spawn_locked(self, epoch):
         with self._lock:
             pending = list(self._stoppers)
@@ -272,6 +307,11 @@ class Chat:
         if not argv:
             raise SpawnFail('process')
         claude = self.deps.claude_path()
+        ready, self._next_ctx = self._next_ctx, None             # прочитане щойно для цього ж ходу — вдруге диск не обходимо
+        ctx = ready[0] if ready else self.launch_context()
+        known = ctx is not UNKNOWN
+        if not known:
+            ctx = self._ctx                                      # останнє, з яким запускали; не було — без контексту
         env = agent_proc.build_env(self.deps.environ if self.deps.environ is not None else os.environ, [os.path.dirname(claude)] if claude else [])
         script = self.deps.bridge_script or os.path.join(ROOT, 'bin', 'deai-permission-mcp.py')
         perm = {'command': sys.executable, 'args': ['-B', script],
@@ -285,9 +325,14 @@ class Chat:
             used = self._flags_for()
             off = self._hooks_now()           # ОДИН виклик: і прапор процесу, і те, з чим його порівняють на наступному ході (поза замками: читає реєстр з диска)
             used['hooks_off'] = off
+            used['ctx'] = ctx['sig'] if ctx else '' if known else None      # `None` — не знаємо, з чим запущено
+            prompt = self.deps.system_prompt()
+            if ctx and ctx['block']:
+                prompt = agent_stream.cap_prompt(prompt) + '\n\n' + ctx['block']
             resume = self.spec.session_id
             flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=used['effort'], resume=resume,
-                                             hooks_off=off, auto_compact=used['autoCompact'] != 'off', append_prompt=self.deps.system_prompt())
+                                             hooks_off=off, auto_compact=used['autoCompact'] != 'off', append_prompt=prompt,
+                                             allow=ctx['allow'] if ctx else (), deny=ctx['deny'] if ctx else ())
             log = os.path.join(self.deps.home, 'logs', f'agent-{self.spec.chat_id}.log')
             holder = []
             stream = agent_stream.Stream(list(argv) + flags, env, self.spec.task_dir, log, lambda o: self._on_line(holder[0], o),
@@ -301,6 +346,7 @@ class Chat:
                 if epoch != self._epoch:
                     raise Superseded()
                 old, self._stream, self._used = self._stream, stream, used
+                self._ctx = ctx
                 self._last_event = time.monotonic()
             if old is not None:               # процес, якого ніхто вже не веде, не лишаємо жити
                 self._stop_in_worker(old)
@@ -436,6 +482,9 @@ class Chat:
         elif t == 'rate_limit_event' and isinstance(obj.get('rate_limit_info'), dict):
             info = obj['rate_limit_info']
             self.rate = {k: info.get(k) for k in ('status', 'resetsAt', 'rateLimitType')}
+        turn = self._turn
+        if turn is not None and not turn['done'] and turn.get('sent') is stream and 'tell' in turn and _heard(obj, self.rate):
+            self.spec.ctx = turn.pop('tell')
         clean = clean_line(obj)
         if clean is not None:
             note = self._command_note(obj)
@@ -579,6 +628,37 @@ class Chat:
                     raise Superseded()    # чат уже не той, для якого хід запускає процес
         return self._spawn(epoch)
 
+    def _restart_if_context_changed(self, epoch):
+        """Живий процес, запущений з іншим контекстом простору, перед ходом зупиняється; посеред ходу — ніколи. Контекст, що не
+        прочитався, нічого не міняє."""
+        with self._lock:
+            s, used = self._stream, self._used.get('ctx', '')
+        if s is None:
+            return
+        ctx = self.launch_context()
+        if ctx is UNKNOWN:
+            return
+        if (ctx['sig'] if ctx else '') != used:
+            self._next_ctx = (ctx,)
+            self._stop_process(epoch=epoch, only=s)
+            return
+        with self._lock:                     # правила ті самі; хто з тек відповів, міст бере зі свіжого читання
+            if ctx and self._stream is s:
+                self._ctx = ctx
+
+    def _tell(self, stream, content, turn):
+        """`(рядок stdin, новий підпис)`, коли розмові треба щось сказати про контекст чи запамʼятати сказане; `None` — нічого. Хід-команда
+        нічого не несе й не рахується. Свіжа розмова дістає блок системним промптом, відновлена — повідомленням (див. `context_launch.note`)."""
+        sig = self._used.get('ctx', '')
+        if turn.get('command') or sig is None:
+            return None
+        c = self._ctx or {'block': '', 'allow': (), 'deny': ()}
+        note = context_launch.note(c['block'], sig, self.spec.ctx, rules=bool(c['allow'] or c['deny'])) if stream.resumed else ''
+        if not note:
+            return (agent_stream.user_line(content), sig) if sig != self.spec.ctx else None
+        blocks = [{'type': 'text', 'text': content}] if isinstance(content, str) else list(content)
+        return agent_stream.user_line([{'type': 'text', 'text': note}] + blocks), sig
+
     def _snapshots(self, stop, stream):
         while not stop.wait(self.deps.snapshot_s):
             if not stream.alive():            # pid завершеного процесу міг дістатись чужому: знімків після його кінця не робимо
@@ -599,7 +679,9 @@ class Chat:
         with self._lock:
             epoch = self._epoch
         try:
+            self._restart_if_context_changed(epoch)
             stream = self._ensure_stream(epoch)
+            self._next_ctx = None
         except Superseded:                    # `close`/`open` відбулися, поки ми чекали запуск: хід скасовано, нічого не пишемо
             self._finish_turn('aborted_streaming', cancelled=True, crashed=True)
             return
@@ -634,7 +716,10 @@ class Chat:
                     turn['sent'] = stream     # ДО запису: вихід процесу посеред запису теж належить цьому ходу
             if not mine:
                 raise agent_stream.StreamClosed()     # як коли процес помер до відмітки: хід закінчується тут, нічого не пишемо
-            stream.send(line)
+            told = self._tell(stream, content, turn)
+            if told:
+                turn['tell'] = told[1]                 # сказаним стане з першим виводом моделі (`_on_line`), не із записом
+            stream.send(told[0] if told else line)
         except agent_stream.StreamClosed:
             # Процес помер до відмітки `sent` (або це саме запис): обробник виходу такий хід не бачить — закінчуємо його тут (ідемпотентно)
             if self._closing:
@@ -707,9 +792,12 @@ class Chat:
         with self._lock:
             stopped = self._cancelled and self.state in ('running', 'waiting')
             always = frozenset(self._always)
+            readonly, readable, answered = (tuple(self._ctx[k]) for k in ('held', 'folders', 'answered')) if self._ctx else ((), (), ())
         if stopped:                           # «Стоп» уже натиснуто, SIGINT ще в дорозі: нова картка нікому не потрібна
             return agent_policy.deny(agent_policy.STOP_MESSAGE)
-        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always)
+        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered)
+        if d['route'] == 'deny':
+            return agent_policy.deny(d['message'])
         if d['route'] == 'auto':
             return agent_policy.allow(req['input'])
         kind = 'ask' if d['route'] == 'question' else 'permission'
@@ -731,6 +819,13 @@ class Chat:
         """Відкриті запити до дизайнера: `[{request, type, …}]`; решта полів — ТІ САМІ, що були в події `permission`/`ask` (картка), щоб перезавантажена
         вкладка відновила картки."""
         return [dict(w.meta['payload'], request=w.key, type=w.kind) for w in self._bridge.pending()]
+
+    def context_state(self):
+        """Для чипа «Контекст»: з чим запущено живий процес і що розмові сказано."""
+        with self._lock:
+            live = self._stream is not None
+            return {'used': self._used.get('ctx', '') if live else None, 'told': self.spec.ctx, 'busy': self.state in ('running', 'waiting'),
+                    'started': bool(self.spec.session_id)}
 
     def secret_ok(self, secret):
         """Чи секрет мосту чинний цього разу (сталий час, `Secret.check`): для перевірки заголовків ДО читання тіла `POST /api/agent/bridge`."""

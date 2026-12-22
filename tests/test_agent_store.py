@@ -111,6 +111,16 @@ class Index(Base):
         self.assertEqual((row['title'], len(row['preview']), row['sessionId']), ('First line', st.PREVIEW_MAX, 'sess-1'))
         self.assertNotIn('bogus', row)
 
+    def test_what_the_conversation_was_told_is_a_short_hex_or_nothing(self):
+        ix = st.ChatIndex(self.home)
+        a = ix.create('s', 't', 'claude', mode='plan')
+        self.assertNotIn('ctx', a)
+        ix.update(a['id'], ctx='0123456789abcdef')
+        self.assertEqual(st.ChatIndex(self.home).get(a['id'])['ctx'], '0123456789abcdef')
+        for bad in ('', 'x' * 16, '0123', 5, None):
+            ix.update(a['id'], ctx='0123456789abcdef')
+            self.assertNotIn('ctx', ix.update(a['id'], ctx=bad), bad)
+
     def test_a_value_that_would_become_a_flag_is_refused_everywhere(self):
         d = st.Defaults(self.home)
         for bad in ('--dangerously-skip-permissions', '-x', 'a b'):
