@@ -47,6 +47,10 @@ import task_trash  # кошик задач простору (етап Д, 0.30.0
 import feedback  # відгук (0.23.0): кільце помилок, збирач діагностики, черга відправки
 import agents_md  # AGENTS.md простору (етап Е, 0.31.0): блок з шаблону + «Ваше»
 import agent_guide  # живий гайд агента й автооновлення блоків AGENTS.md (23.11.2026)
+import space_context  # «Контекст» простору (D1): дані, шляхи тек, ліміт часу
+import context_scan  # що лежить на диску за контекстом: скіли, CLAUDE.md, оцінка токенів
+import context_block  # блок контексту, з яким стартує сесія агента
+import context_settings  # теки проєктів у `.claude/settings.local.json` простору (лише наші елементи)
 import claude_hook  # Stop-хук Claude Code простору: правки AI в історії без скіла власника (23.11.2026)
 import agent_clients  # «Підключити» агентів: пакет хуків, сервера MCP і вказівника для кожного клієнта (план В)
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
@@ -6558,6 +6562,72 @@ def _agent_guide_text(space):
         return agent_guide.render_live(_live_guide(sp, updater.current_version(UPDATER_ROOT), None))
 
 
+#: Скільки хук старту чекає диск: сам `curl` хука обривається за 2 с.
+CONTEXT_HOOK_S = 0.7
+
+
+def _context_block(entry, timeout, room=context_block.BLOCK_MAX):
+    """Блок контексту простору для сесії агента; нема контексту чи збій — `''` (хук і гайд відповідають, як без нього)."""
+    try:
+        ctx = space_context.norm(entry.get('context'))
+        if space_context.is_empty(ctx):
+            return ''
+        return context_block.render(context_scan.snapshot(ctx, space_context.env_for(entry), timeout), room)[0]
+    except Exception as e:  # noqa: BLE001 — контекст не валить ні хук, ні гайд; шляхів у журналі нема
+        print(f'context: block skipped: {type(e).__name__}', file=sys.stderr)
+        return ''
+
+
+def _context_apply(sid, port, disconnect=False, states=None):
+    """Синхронізувати `.claude/settings.local.json` простору з контекстом → стан (`context_settings.sync`); не кидає."""
+    try:
+        return context_settings.apply(sid, agent_clients.ctx(port, UPDATER_ROOT, sid), disconnect=disconnect, states=states)
+    except Exception as e:  # noqa: BLE001 — дія людини не падає через файл налаштувань, а стан її назве
+        print(f'context: settings not synced: {type(e).__name__}', file=sys.stderr)
+        return 'unreadable'
+
+
+def _context_room(entry, port):
+    """Скільки місця блок має в тексті старту сесії цього простору: розділ каже про скорочення те саме, що дістане агент."""
+    try:
+        version = updater.current_version(UPDATER_ROOT)
+        guide = agent_guide.render_live(_live_guide(entry, version, agent_state.file_mark(entry, version)))
+        # Ті самі рядки стану, що й у хуку, але без сесії: нічого не позначається «баченим», команду ніхто не питає.
+        lines = agent_state.build(entry, version=version, port=port, deai=ROOT, view=VIEWS.latest(), team=lambda sid, tid: 'unchecked')
+        return min(context_block.BLOCK_MAX, agent_state.block_room(guide, lines))
+    except Exception as e:  # noqa: BLE001
+        print(f'context: guide size: {type(e).__name__}', file=sys.stderr)
+        return context_block.BLOCK_MAX
+
+
+def _context_states(snap):
+    return {f['path']: f['state'] for f in snap['folders']}
+
+
+def context_payload(entry, port, snap=None):
+    """Відповідь `GET|POST /api/space-context`: збережене, знайдене на диску, оцінка й стан файла налаштувань. Абсолютні шляхи —
+    лише в цій відповіді своїй сторінці."""
+    ctx = space_context.norm(entry.get('context'))
+    env = space_context.env_for(entry)
+    snap = snap or context_scan.snapshot(ctx, env)
+    block, cut = context_block.render(snap, _context_room(entry, port))
+    try:
+        state = context_settings.apply(entry['id'], agent_clients.ctx(port, UPDATER_ROOT, entry['id']), dry=True, states=_context_states(snap))
+    except Exception as e:  # noqa: BLE001
+        print(f'context: settings state: {type(e).__name__}', file=sys.stderr)
+        state = 'unreadable'
+    return {'ok': True, 'space': entry['id'], 'rev': ctx['rev'],
+            'folders': [{'path': f['path'], 'name': os.path.basename(f['path']), 'short': space_context.short(f['path'], env.home),
+                         'state': f['state'], 'claudeMd': bool(f['claudeMd']), 'skills': len(f['skills']), 'skillsCut': f['skillsCut'], 'tokens': f['tokens']}
+                        for f in snap['folders']],
+            'skills': [{k: s[k] for k in ('name', 'from', 'found')} for s in snap['skills']],
+            'pipeline': ctx['pipeline'],
+            'tokens': sum(f['tokens'] for f in snap['folders'])
+            + (len(block.encode('utf-8')) + context_scan.file_bytes(os.path.join(entry['path'], agents_md.NAME))) // context_scan.BYTES_PER_TOKEN,
+            'cut': cut, 'settings': state,
+            'limits': {'folders': space_context.FOLDERS_MAX, 'skills': space_context.SKILLS_MAX}}
+
+
 RUNTIME_FAKE_ENV = 'DEAI_AGENT_RUNTIME_FAKE'
 _FAKE_STATES = ('ready', 'no-claude', 'not-logged-in', 'error')
 
@@ -7244,7 +7314,8 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
                         '/api/module-trust', '/api/module-untrust', '/api/agents-md', '/api/agent-guide', '/api/agent-state',
-                        '/api/agent-show', '/api/demo-task')
+                        '/api/agent-show', '/api/demo-task', '/api/space-context', '/api/space-skills',
+                        '/api/space-instructions')
 
     #: Маршрути МАШИНИ (оновлення, відгук): потрібні саме тоді, коли щось зламано (порожня машина, битий реєстр, нечитабельний
     #: `tasks.json`). `_take_task` для них НЕ фіксує простір і не читає задач; префіксна форма `/t/<id>/api/…` відхиляється 400.
@@ -7588,6 +7659,12 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path.split('?')[0] == '/api/agents-md':
             self._agents_md(parse_qs(urlparse(self.path).query).get('space', [None])[0], False)
+            return
+        if self.path.split('?')[0] in ('/api/space-context', '/api/space-skills'):
+            self._space_context_get()
+            return
+        elif self.path.split('?')[0] == '/api/space-instructions':
+            self._space_instructions_get()
             return
         if self.path.split('?')[0] == '/api/agent-guide':
             self._agent_guide_get()
@@ -9287,6 +9364,10 @@ class Handler(SimpleHTTPRequestHandler):
             self._space_tool(payload)
         elif self.path == '/api/agents-md':
             self._agents_md_post(payload)
+        elif self.path == '/api/space-context':
+            self._space_context_post(payload)
+        elif self.path == '/api/space-instructions':
+            self._space_instructions_post(payload)
         elif self.path == '/api/space-switch':
             self._space_switch(payload)
         elif self.path == '/api/module-enable':
@@ -10675,7 +10756,11 @@ class Handler(SimpleHTTPRequestHandler):
         agent_extra = {}
         try:
             if isinstance(write, tuple):
+                if write == ('claude', False):
+                    _context_apply(sp['id'], port, disconnect=True)     # наші теки — геть раніше, ніж приберуться хуки
                 agent_extra = self._agent_write(folder, c, *write)
+                if write == ('claude', True):
+                    _context_apply(sp['id'], port)
                 st = agents_md.status(folder, version=version)
             elif write:
                 existed = os.path.lexists(os.path.join(folder, agents_md.NAME))
@@ -10699,6 +10784,101 @@ class Handler(SimpleHTTPRequestHandler):
                          'paths': {'deai': deai, 'inbox': os.path.join(deai, 'bin', 'inbox.py'),
                                    'authoring': os.path.join(deai, 'docs', 'modules', 'authoring.md'),
                                    'agents': os.path.join(deai, 'docs', 'agents'), 'mcp': agent_clients.script(c)}})
+
+    def _context_space(self, want):
+        """Простір із текою для маршрутів контексту; нема — відповідь надіслано, `None`."""
+        sp = self._module_space(want)
+        if sp is None:
+            return None
+        if spaces._is_implicit(sp) or not sp.get('path') or not os.path.isdir(sp['path']):
+            self._space_error(409, 'no-folder', 'no-folder')
+            return None
+        return sp
+
+    def _context_reader(self):
+        """Простір для читання «Контексту»: чужа сторінка — 403 (абсолютні шляхи й текст цієї машини). Відмова надіслана — `None`."""
+        if self.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site') or not _local_origin(self.headers.get('Origin'), self.server.server_address[1]):
+            self._send_json({'ok': False, 'error': 'foreign origin'}, status=403)
+            return None
+        return self._context_space(parse_qs(urlparse(self.path).query).get('space', [None])[0])
+
+    def _space_instructions_get(self):
+        """`GET /api/space-instructions?space=` → `agents_md.own_view`: власна частина AGENTS.md простору, її відбиток і чи можна писати."""
+        sp = self._context_reader()
+        if sp is not None:
+            self._send_json({'ok': True, 'space': sp['id'], **agents_md.own_view(sp['path'], version=updater.current_version(UPDATER_ROOT))}, no_store=True)
+
+    #: Код відмови `agents_md.write_own` → HTTP-статус.
+    _OWN_STATUS = {'changed': 409, 'newer': 409, 'not-kept': 409, 'too-big': 413, 'marker': 400, 'not-utf8': 400}
+
+    def _space_instructions_post(self, payload):
+        """`POST /api/space-instructions {space, text, base}` — записати власну частину AGENTS.md; блок Deai не змінюється
+        (`agents_md.write_own`). `base` — відбиток із читання: частину змінили ззовні — 409 `changed`."""
+        sp = self._context_space(payload.get('space'))
+        if sp is None:
+            return
+        text, base = payload.get('text'), payload.get('base')
+        if not isinstance(text, str) or not isinstance(base, str):
+            self._space_error(400, 'bad-op', 'bad-op')
+            return
+        try:
+            view = agents_md.write_own(sp['path'], text, base, version=updater.current_version(UPDATER_ROOT))
+        except ValueError as e:
+            self._space_error(self._OWN_STATUS.get(str(e), 503), str(e), str(e))
+            return
+        except OSError:
+            self._space_error(503, 'unwritable', 'unwritable')
+            return
+        self._send_json({'ok': True, 'space': sp['id'], **view}, no_store=True)
+
+    def _space_context_get(self):
+        """`GET /api/space-context?space=` → `context_payload`; `GET /api/space-skills?space=` → `{ok, groups, slow}` для меню «Додати
+        скіл». Лише читання; чужа сторінка — 403 (абсолютні шляхи цієї машини)."""
+        sp = self._context_reader()
+        if sp is None:
+            return
+        if self.path.split('?')[0] == '/api/space-context':
+            self._send_json(context_payload(sp, self.server.server_port), no_store=True)
+            return
+        env = space_context.env_for(sp)
+        groups, slow = context_scan.groups(space_context.norm(sp.get('context')), env)
+        for g in groups:
+            g['title'] = '' if g['id'] in ('user', 'plugins') else os.path.basename(g['id'])
+        self._send_json({'ok': True, 'groups': groups, 'slow': len(slow)}, no_store=True)
+
+    def _space_context_post(self, payload):
+        """`POST /api/space-context {space, op, …}` — одна зміна (`space_context.apply`), потім файл налаштувань; відповідь — той самий
+        `context_payload`. Шляхи перевіряються тут, ДО лока реєстру. Відмова — `{ok: false, code}` (400)."""
+        sp = self._context_space(payload.get('space'))
+        if sp is None:
+            return
+        kind = payload.get('op')
+        op = {k: v for k, v in payload.items() if k in ('op', 'path', 'to', 'name', 'from')}
+        until = time.monotonic() + space_context.PROBE_S      # один ліміт на весь запит
+        try:
+            if kind in ('folder-add', 'folder-move'):
+                old = payload.get('path') if kind == 'folder-move' else None
+                if kind == 'folder-move' and not isinstance(old, str):
+                    raise space_context.Refused('bad-op')
+                canon, code = space_context.check_folder(payload.get('to' if old is not None else 'path'), space_context.env_for(sp))
+                if code:
+                    raise space_context.Refused(code)
+                others = [p for p in space_context.norm(sp.get('context'))['folders'] if p != old]
+                if space_context.same_folder(canon, others, max(0.1, until - time.monotonic()), owner=sp['path']):
+                    raise space_context.Refused('path-dup')
+                op = {'op': kind, 'path': canon} if old is None else {'op': kind, 'path': old, 'to': canon}
+            spaces.change_context(sp['id'], op)
+        except space_context.Refused as e:
+            self._space_error(400, e.code, e.code, **e.extra)
+            return
+        except (spaces.InputError, spaces.SpacesError) as e:
+            self._space_failed(e)
+            return
+        fresh = next(s for s in spaces.read_registry()['spaces'] if s['id'] == sp['id'])
+        snap = context_scan.snapshot(space_context.norm(fresh.get('context')), space_context.env_for(fresh), max(0.3, until - time.monotonic()))
+        _context_apply(sp['id'], self.server.server_port, states=_context_states(snap))
+        fresh = next(s for s in spaces.read_registry()['spaces'] if s['id'] == sp['id'])
+        self._send_json(context_payload(fresh, self.server.server_port, snap), no_store=True)
 
     @staticmethod
     def _agent_write(folder, c, agent, on):
@@ -10744,10 +10924,13 @@ class Handler(SimpleHTTPRequestHandler):
             self._space_error(404, 'unknown-space', 'unknown space')
             return
         d = self._live_guide(sp, version, arg('have'))
+        # Для агента без хука старту: той самий блок контексту, що й у хуку. Нема контексту — відповідь та сама, що без нього.
+        block = _context_block(sp, space_context.PROBE_S, context_block.FULL) if sp is not None and not spaces._is_implicit(sp) else ''
         if as_json:
-            self._send_json(d)
+            self._send_json({**d, 'context': block} if block else d)
         else:
-            self._send_text(agent_guide.render_live(d))
+            text = agent_guide.render_live(d)
+            self._send_text(f'{block}\n\n{text}' if block else text)
 
     def _live_guide(self, sp, version, have):
         """Обгортка над модульною `_live_guide` (модульна функція: її кличе й вузол агента)."""
@@ -10779,12 +10962,19 @@ class Handler(SimpleHTTPRequestHandler):
             text = agent_state.build(entry, version=version, port=self.server.server_address[1], deai=ROOT, view=VIEWS.latest(),
                                      team=TEAM.get, seen=agent_seen.Seen(spaces.home()), key=f'{client}:{sess}' if sess else None)
             if guide is not None:
-                text = agent_state.start_text(guide, text)
+                # Власний агент канваса («Тут») блок дістане при запуску процесу (D2), а не з хука.
+                room = min(context_block.BLOCK_MAX, agent_state.block_room(guide, text))
+                block = _context_block(entry, CONTEXT_HOOK_S, room) if Handler._own_agent(self) is None else ''
+                text = agent_state.start_text(guide, text, block)
         except Exception as e:  # noqa: BLE001 — хук мовчить (`curl -f`), а причина лишається в журналі
             print(f'agent-state: {client}/{event}: {type(e).__name__}', file=sys.stderr)
             self._send_json({'ok': False, 'error': 'agent-state failed'}, status=500)
             return
         self._send_json(agent_state.hook_output(client, event, text))
+        if event == 'start' and client == 'claude' and ('context' in entry or 'contextWritten' in entry):
+            # Тека зникла чи повернулась від минулого разу — файл налаштувань це дізнається; у фоні, щоб хук не чекав.
+            threading.Thread(target=_in_space(_context_apply), args=(entry['id'], self.server.server_port),
+                             name='context-settings', daemon=True).start()
 
     def _hook_beat(self, entry, sess, status, stop=False):
         """Удар від хука агента (0.44): пігулка «Агент» показує «працює», поки агент у вікні САМОГО дизайнера працює над задачею
@@ -12190,6 +12380,13 @@ def serve_main(port):
                              name='agents-upgrade', daemon=True).start()
     except Exception as e:  # noqa: BLE001 — крок не валить старт
         print('агенти: крок пропущено (%s)' % type(e).__name__, file=sys.stderr)
+    try:
+        if not (isolation.isolated() and isolation.real_home(spaces.home())):
+            # Контекст просторів (D1): теки, що зникли чи повернулись, поки канвас був вимкнений, — у файл налаштувань.
+            threading.Thread(target=_in_space(context_settings.sync_spaces), args=(srv.server_address[1], UPDATER_ROOT),
+                             name='context-sync', daemon=True).start()
+    except Exception as e:  # noqa: BLE001 — крок не валить старт
+        print('контекст: крок пропущено (%s)' % type(e).__name__, file=sys.stderr)
     try:
         updater.start_background(_updater())          # перша перевірка тегів через ~5 с, далі раз на 6 год; не валить старт
     except Exception as e:  # noqa: BLE001
