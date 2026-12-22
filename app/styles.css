@@ -2154,8 +2154,8 @@ body:not(.home-open) .cn-drawer{display:none}
    Червоний — лише крапка стану й причина помилки (текст `--bad` дає AA лише на `--s1`, тож причину на `--s2` не фарбуємо). */
 .mg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
 /* «Контекст» простору (D1): поле інструкцій, рядок шляху, меню скілів; решта — рядки `set-row` і частини ДС. */
-.ctx-h{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-5);max-width:760px}
-.ctx-h .sub{margin:var(--ds-g-7) 0 var(--ds-g-4)}
+.ctx-h{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-5);max-width:760px;min-height:28px;margin:var(--ds-g-7) 0 var(--ds-g-4)}
+.ctx-h .sub{margin:0}
 .ctx-meta{display:flex;align-items:center;gap:var(--ds-g-4);flex-wrap:wrap;justify-content:flex-end}
 .ctx-tok,.ctx-st,.ctx-tk{color:var(--ds-fg-3);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
 .ctx-tok--warn,.ctx-st--warn,.ctx-tk--warn{color:var(--ds-warn)}
@@ -2166,6 +2166,11 @@ body:not(.home-open) .cn-drawer{display:none}
 .ctx-path{font-family:var(--ds-mono)}
 .ctx-err{color:var(--ds-danger);font-size:var(--ds-fs-2)}
 .ctx-st{display:inline-flex;align-items:center;gap:var(--ds-g-3)}
+.ctx-st>.ico{color:var(--ds-ok)}
+.ctx-st--warn>.ico{color:inherit}
+.set-row>.ctx-tk{min-width:64px;text-align:right}
+.set-row.ctx-add:not(.ctx-add--in){min-height:48px;padding-top:var(--ds-g-4);padding-bottom:var(--ds-g-4)}
+[data-ctx] .set-row-t .ds-badge{margin-left:var(--ds-g-2);vertical-align:1px}
 .ctx-acts{display:contents}
 .ctx-spin{width:12px;height:12px;border-radius:var(--ds-r-full);border:1.5px solid var(--line2);border-top-color:var(--ds-fg-1);animation:ctx-rot calc(var(--ds-d-4)*3) var(--ds-ease-in-out) infinite}
 @keyframes ctx-rot{to{transform:rotate(1turn)}}
