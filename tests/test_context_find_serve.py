@@ -8,6 +8,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -99,6 +100,37 @@ class Find(base.Case):
         put(other_dir)
         self.record(self.repo, other_dir)
         self.assertEqual([f['path'] for f in self.find()[1]['folders']], [self.repo])
+
+    def test_the_tasks_of_another_space_that_do_not_answer_hold_nothing_up_and_its_folder_stays_foreign(self):
+        other_dir = os.path.join(os.path.dirname(self.repo), 'zz-silent-space')
+        os.makedirs(other_dir, exist_ok=True)
+        with open(os.path.join(other_dir, 'CLAUDE.md'), 'w') as f:
+            f.write('x')
+        reg = spaces.read_registry()
+        other = next(s for s in reg['spaces'] if s['id'] != self.p_id and s.get('path'))
+        was = other['path']
+
+        def put(path):
+            now = spaces.read_registry()
+            next(s for s in now['spaces'] if s['id'] == other['id'])['path'] = path
+            with open(spaces.registry_path(), 'w') as f:
+                json.dump(now, f)
+        self.addCleanup(put, was)
+        put(other_dir)
+        self.record(self.repo, other_dir)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = space_context.env_for
+
+        def env_for(sp):
+            if sp.get('path') == other_dir:
+                release.wait(30)
+            return real(sp)
+        with mock.patch.object(space_context, 'env_for', env_for), mock.patch.object(space_context, 'PROBE_S', 2):
+            started = time.monotonic()
+            st, d = self.find()
+        self.assertEqual((st, [f['path'] for f in d['folders']]), (200, [self.repo]))
+        self.assertLess(time.monotonic() - started, 20)
 
     def test_a_foreign_page_reads_nothing(self):
         st, text = self.get(f'/api/space-find?space={self.p_id}', headers={'Origin': 'http://evil.example'})

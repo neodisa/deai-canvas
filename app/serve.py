@@ -6606,9 +6606,16 @@ def _find_env(entry):
     """Оточення пошуку: теки задач УСІХ просторів і теки інших просторів — не проєкти, їх не пропонуємо."""
     env = space_context.env_for(entry)
     taken = list(env.tasks)
-    for other in spaces.read_registry()['spaces']:
-        if other.get('id') != entry.get('id'):
-            taken += [other.get('path') or '', *space_context.env_for(other).tasks]
+    others = [o for o in spaces.read_registry()['spaces'] if o.get('id') != entry.get('id')]
+    reads = [space_context.start(('tasks', o.get('id'), o.get('path')), lambda o=o: space_context.env_for(o).tasks, owner=env.space)
+             for o in others]
+    until = time.monotonic() + space_context.PROBE_S
+    for other, read in zip(others, reads):
+        taken.append(other.get('path') or '')       # тека простору чужа, хоч би його файл задач і не прочитався
+        try:
+            taken += space_context.wait(read, until)
+        except Exception:  # noqa: BLE001
+            pass
     return env._replace(tasks=tuple(taken))
 
 

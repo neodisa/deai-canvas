@@ -7,10 +7,12 @@
 Позначки. Хибна позначка гірша за відсутню: вона дає агентові доступ, а людина тисне «Додати вибране», не читаючи. Теку:
 названа в інструкціях простору, або в ній працювали за останні `RECENT_DAYS` днів; ніколи — домівка, Documents, Desktop,
 Downloads, корінь тому, тека з іншим проєктом усередині, worktree. Скіл: названий в інструкціях або в `CLAUDE.md` відміченої теки;
-скіл теки — лише разом із нею. Рядок, що забороняє, не відмічає нічого.
+скіл теки — лише разом із нею. Рядок, що забороняє чи відставляє («не», «instead of», «застарілий»), не відмічає нічого й знімає
+позначку за датою. Коли якогось місця не видно (теку чи джерело не прочитано), назва скіла не вважається єдиною.
 """
 import os
 import re
+import threading
 import time
 import unicodedata
 
@@ -24,15 +26,18 @@ OFFER_MAX = 12
 SKILLS_SHOWN = 14
 RECENT_DAYS = 7
 TIMEOUT_S = 4.0           # увесь пошук
-WINDOW = 16               # тек, що читаються разом; завісла звільняє місце, щойно її чекали `PROBE_S`
+WINDOW = 64               # проб, що пускаються разом
+PATIENCE = 0.2            # проба, що мовчить довше, звільняє своє місце наступній (сама чекає далі)
 PATHS_MAX = 1000          # записів переліку, які взагалі дивимось
 HEAD = 64 * 1024
 TEMP_DIRS = ('/tmp', '/private/tmp', '/var/folders', '/private/var/folders')
 COMMON = ('documents', 'desktop', 'downloads')
-_NO = (r'не|без|ніколи|никогда|нельзя|заборон\w*|запрещ\w*|запрет\w*|ігнор\w*|игнор\w*|уника\w*|избега\w*|do not|don[\'’]?t|never|avoid(?:s|ed|ing)?|'
+_NO = (r'не|ні|без|крім|окрім|замість|кроме|вместо|ніколи|никогда|нельзя|застаріл\w*|устарел\w*|архів\w*|архив\w*|'
+       r'not|no|isn[\'’]t|aren[\'’]t|without|instead of|rather than|except|deprecated|legacy|archived|stop(?:s|ped|ping)?|'
+       r'заборон\w*|запрещ\w*|запрет\w*|ігнор\w*|игнор\w*|уника\w*|избега\w*|do not|don[\'’]?t|never|avoid(?:s|ed|ing)?|'
        r'ignor(?:e|es|ed|ing)|forbid(?:s|den|ding)?|forbade|prohibit\w*|out of scope|поза скоупом|вне скоупа')
 #: Рядок із будь-чим із цього забороняє.
-NEGATION = re.compile(rf'(?<![\w-])(?:{_NO}|without|does not|doesn[\'’]t|cannot|can[\'’]t|must not|mustn[\'’]t|should not|shouldn[\'’]t)(?![\w-])',
+NEGATION = re.compile(rf'(?<![\w-])(?:{_NO}|does not|doesn[\'’]t|cannot|can[\'’]t|must not|mustn[\'’]t|should not|shouldn[\'’]t)(?![\w-])',
                       re.IGNORECASE)
 #: Заголовок глушить свій розділ, лише коли з цього ПОЧИНАЄТЬСЯ: «## Дизайн без Figma» не забороняє нічого.
 HEADING_NO = re.compile(rf'(?:{_NO}|(?:чого|чего|що|что) (?:не|уника\w*|избега\w*)|(?:what|things) (?:not|to avoid))(?![\w-])', re.IGNORECASE)
@@ -201,12 +206,18 @@ def named(name, text, command=True):
     """Чи назване `name` у тексті. Назва з `-`, `_`, `.` чи `:` — цілим словом; з одного слова (`docs`, `check`) — лише як
     `` `назва` `` чи `/назва` після пробілу: інакше її «знайшло» б звичайне речення. `command=False` (тека): `/назва` — це команда."""
     n = re.escape(name)
-    pattern = rf'(?<![\w-]){n}(?![\w-])' if re.search(r'[-_.:]', name) else (rf'`/?{n}`|(?<![^\s(])/{n}(?![\w/-])' if command else rf'`{n}/?`|(?<![^\s(]){n}/(?![^\s.,;:!?)])')
+    #: Шматок довшого слова (`my-app.example.com`, `my-app-old`, `admin@my-app`, `my-app:v2`) — не згадка.
+    pattern = rf'(?<![\w@-])(?<!\w[.:]){n}(?![\w@-]|[.:]\w)' if re.search(r'[-_.:]', name) else (rf'`/?{n}`|(?<![^\s(])/{n}(?![\w/-])' if command else rf'`{n}/?`|(?<![^\s(]){n}/(?![^\s.,;:!?)])')
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
 def _path_named(path, home, text):
     return any(re.search(r'(?<![\w./~-])' + re.escape(p) + r'(?!/*[\w.@+~-]*[\w@+~-])', text) for p in (path, sc.short(path, home)))
+
+
+def _bare(name, text):
+    """Чи стоїть назва в тексті хоч би й без лапок — так читаються заборони: зайва забрана позначка дешевша за хибну."""
+    return any(re.search(rf'(?<![\w-]){re.escape(n)}(?![\w-])', text, re.IGNORECASE) for n in {name, name.rsplit(':', 1)[-1]})
 
 
 def _claude_text(folder, rel):
@@ -221,57 +232,135 @@ def _main_repo(folder):
     return os.path.realpath(os.path.join(folder, m.group(1))) if m else None
 
 
-def _candidate(path, env, have):
-    canon, code = sc.check_path(path, env)
-    if code or canon in have:
-        return None
-    info = context_scan.folder_info(canon, env, confine=True)
-    if not (info['claudeMd'] or info['skills']):
-        return None
-    return {'path': canon, 'raw': path, 'info': info, 'head': _claude_text(canon, info['claudeMd']), 'main': _main_repo(canon)}
+#: Шлях → (ключ, потік, коробка, коли пущено). Проба, що висить довше за `PROBE_S`, вдруге не пускається й місця не займає.
+_PROBES = {}
+_PROBES_LOCK = threading.Lock()
 
 
-def _each(paths, key, fn, env, until, owner=None):
-    """`fn(path)` для кожного шляху, по `WINDOW` разом, до миті `until` → `(відповіді, скільки не відповіли)`. Та, що не відповідає,
-    коштує лише себе: її чекають `PROBE_S`, а місце віддають наступній."""
-    out, slow = {}, 0
-    owner = owner or f'{key} {env.space}'      # свої місця: пошук не займає тих, що потрібні самому контексту
-    waiting, running = list(paths), []
+def _start(path, key, fn):
+    """Пустити пробу шляху чи пристати до такої самої; `None` — цей шлях уже завис."""
+    with _PROBES_LOCK:
+        h = _PROBES.get(path)
+        if h is not None and h[1].is_alive():
+            if time.monotonic() - h[3] >= sc.PROBE_S:
+                return None
+            if h[0] == key:
+                return h
+        box = []
 
-    def take(p, h):
-        nonlocal slow
-        try:
-            out[p] = sc.wait(h, time.monotonic())
-        except sc.Slow:
-            slow += 1
-        except Exception:  # noqa: BLE001 — одна зіпсована тека не валить пошук
-            pass
-    while (waiting or running) and time.monotonic() < until:
-        while waiting and len(running) < WINDOW:
-            p = waiting.pop(0)
-            h = sc.start((key, p, env), lambda p=p: fn(p), owner=owner, path=p)
-            if h is None:
-                slow += 1
-            else:
-                running.append((p, h))
-        if running:
-            running[0][1][0].join(0.01)
+        def run():
+            try:
+                box.append(fn())
+            except Exception:  # noqa: BLE001 — одна зіпсована тека не валить пошук
+                box.append(None)
+        h = _PROBES[path] = (key, threading.Thread(target=run, daemon=True, name='deai-find-probe'), box, time.monotonic())
+        h[1].start()
+    return h
+
+
+def _all(jobs, until, enough=lambda answered: False):
+    """`jobs` — `{імʼя: (шлях, ключ, читання)}`, пускаються по черзі. Кожен шлях чекають окремо (не довше за `PROBE_S`), і мовчазний не
+    тримає чергу: за `PATIENCE` його місце бере наступний. `enough(відповіді)` — решту вже не треба. → `({імʼя: відповідь},
+    {імена, що не відповіли})`; кого не питали, бо досить, — ні там, ні там."""
+    queue, running, young, answered = list(jobs.items())[::-1], {}, [], []
+    while queue and time.monotonic() < until and not enough(answered):
         now = time.monotonic()
-        for p, h in list(running):
-            if not h[0].is_alive() or now - h[4] >= sc.PROBE_S:
-                running.remove((p, h))
-                take(p, h)
-    for p, h in running:
-        take(p, h)
-    return out, slow + len(waiting)
+        for h in [h for h in young if not h[1].is_alive()]:
+            answered += h[2]
+        young = [h for h in young if h[1].is_alive() and now - h[3] < PATIENCE]
+        if len(young) >= WINDOW:
+            young[0][1].join(0.005)
+            continue
+        name, (path, key, fn) = queue.pop()
+        h = running[name] = _start(path, key, fn)
+        if h is not None:
+            young.append(h)
+    out, silent = {}, set()
+    if queue and time.monotonic() >= until:
+        silent = {name for name, _job in queue}
+    for name, h in running.items():
+        if h is not None:
+            h[1].join(max(0.0, min(until, h[3] + sc.PROBE_S) - time.monotonic()))
+        if h is None or h[1].is_alive():
+            silent.add(name)
+        else:
+            out[name] = h[2][0] if h[2] else None
+    with _PROBES_LOCK:          # прочитане не тримаємо: лишаються тільки проби, що ще висять
+        for path in [p for p, h in _PROBES.items() if not h[1].is_alive()]:
+            del _PROBES[path]
+    return out, silent
+
+
+def _chain(path):
+    """`(пристрій, номер)` теки й усіх тек над нею — за ними «лежить усередині» видно хоч би яким написанням."""
+    out = []
+    while True:
+        try:
+            st = os.stat(path)
+            out.append((st.st_dev, st.st_ino))
+        except OSError:
+            out.append(None)
+        parent = os.path.dirname(path)
+        if parent == path:
+            return out
+        path = parent
+
+
+def _own_chain(path):
+    real = os.path.realpath(path)
+    return real, _chain(real)
+
+
+def _overlaps(canon, chain, texts, own):
+    """Чи лежить `canon` у теці простору чи задачі, або містить її. `own` — ланцюжки тих, що відповіли; `texts` — усі, як записані:
+    тека, якої нема чи чий диск мовчить, порівнюється текстом."""
+    low = _fold(canon)
+    if any(low == t or low.startswith(t + os.sep) or t.startswith(low + os.sep) for t in texts):
+        return True
+    ids = set(chain) - {None}
+    return any((mine[0] is not None and mine[0] in ids) or (chain[0] is not None and chain[0] in mine) for _real, mine in own)
+
+
+def _hidden(path, home):
+    home = os.path.realpath(home) + os.sep
+    return path.startswith(home) and any(part.startswith('.') for part in path[len(home):].split(os.sep))
+
+
+def _probe(path, env, have):
+    """Усе про один шлях з переліку одним заходом: чи тека, куди веде, що в ній. `env` — без тек простору й задач: з ними
+    порівнює `find` разом для всіх (`_overlaps`)."""
+    if not os.path.isdir(path):
+        return {'gone': True}
+    real = os.path.realpath(path)
+    out = {'real': real}
+    canon, code = sc.check_path(path, env)
+    if code:
+        return dict(out, unread=code == 'path-unreadable')
+    if canon in have or _hidden(canon, env.home):
+        return out
+    info = context_scan.folder_info(canon, env, confine=True)
+    skills = info['skills']
+    out['unread'] = info['state'] != 'ok' or bool(getattr(skills, 'unread', False) or getattr(skills, 'cut', False))
+    if info['claudeMd'] or skills:
+        out['cand'] = {'path': canon, 'raw': path, 'info': info, 'chain': _chain(canon),
+                       'head': unicodedata.normalize('NFC', _claude_text(canon, info['claudeMd'])), 'main': _main_repo(canon)}
+    return out
+
+
+def _held(folder):
+    """Скіли теки, яка вже в контексті: вони теж «місця», де живе назва."""
+    return context_scan.skills_in(os.path.join(folder, '.claude', 'skills'), '', folder)
 
 
 def check_many(paths, env, timeout=sc.PROBE_S):
-    """Шляхи, які людина відмітила, — тією самою перевіркою, що й `folder-add` → `(канонічні, відмови [{path, code}])`."""
-    got, _slow = _each(paths, 'add-many', lambda p: sc.check_path(p, env), env, time.monotonic() + timeout)
+    """Шляхи, які людина відмітила, — те саме, що приймає `folder-add` (абсолютні чи `~/`), і та сама перевірка →
+    `(канонічні, відмови [{path, code}])`."""
+    full = {p: sc.expand(p, env.home) for p in paths}
+    got, _slow = _all({f: (f, ('add', env.space, f), lambda f=f: sc.check_path(f, env)) for f in full.values() if f},
+                      time.monotonic() + timeout)
     good, bad = [], []
     for p in paths:
-        canon, code = got.get(p) or (None, 'path-timeout')
+        canon, code = (got.get(full[p]) or (None, 'path-timeout')) if full[p] else (None, 'path-not-absolute')
         if code is None:
             good.append(canon)
         else:
@@ -280,35 +369,39 @@ def check_many(paths, env, timeout=sc.PROBE_S):
 
 
 def _sources(env):
-    """Ваші скіли й скіли плагінів; джерело, що не відповіло, — порожнє."""
-    sources = {}
+    """Ваші скіли й скіли плагінів → `(скіли, чи знаємо їх не всі)`: джерело не відповіло, не прочиталось чи обрізане."""
     probes = {'user': sc.start(('user', env.home), lambda: context_scan.user_skills(env), owner=env.space),
               'plugin': sc.start(('plugin', env.home, env.space), lambda: context_scan.plugin_skills(env), owner=env.space)}
     until = time.monotonic() + sc.PROBE_S
-    for k, h in probes.items():
+    skills, partial = [], False
+    for h in probes.values():
         try:
-            sources[k] = sc.wait(h, until)
+            got = sc.wait(h, until)
         except Exception:  # noqa: BLE001
-            sources[k] = []
-    return [*sources['user'], *sources['plugin']]
+            partial = True
+            continue
+        skills += got
+        partial = partial or got.unread or got.cut
+    return skills, partial
 
 
-def _skill_rows(ctx, instructions, raw, folders, skills):
+def _skill_rows(ctx, instructions, raw, forbidding, folders, offered, skills, partial):
     """Пропоновані скіли: названі (ваші, плагінів, тек) і всі скіли пропонованих тек; не додані. Чи РЯДОК Є, вирішує весь текст
-    (`raw`, `f['all']`); чи він відмічений — лише текст без заборон."""
+    (`raw`, `f['all']`); чи він відмічений — лише текст без заборон (`forbidding` — те, що відпало). `folders` — усі знайдені,
+    `offered` — ті з них, що в переліку; `partial` — якогось місця ми не бачили."""
     have = {(s['name'], s['from']) for s in ctx['skills']}
-    every = {(r['name'], r['from']): r for r in [*skills, *(s for f in folders for s in f['info']['skills'])]}
-    ticked = {f['path'] for f in folders if f['tick']}
-    places = {}                                   # назва → звідки вона ще може бути
-    for name, src in every:
-        places.setdefault(name, []).append(src)
+    every = {(r['name'], r['from']): r for r in [*skills, *(s for f in offered for s in f['info']['skills'])]}
+    ticked = {f['path'] for f in offered if f['tick']}
+    places = {}                                   # назва → звідки вона ще може бути: усе, що ми знаємо
+    for row in [*skills, *(s for f in folders for s in f['info']['skills']), *ctx['held']]:
+        places.setdefault(row['name'], set()).add(row['from'])
     rows = []
     for key, row in every.items():
         if key in have:
             continue
-        own = next((f for f in folders if f['path'] == row['from']), None)
+        own = next((f for f in offered if f['path'] == row['from']), None)
         why, tick = {'kind': '', 'folder': ''}, False
-        hits = [f for f in folders if named(row['name'], f['text'])]
+        hits = [f for f in offered if named(row['name'], f['text'])]
         if named(row['name'], instructions):
             why, tick = {'kind': 'agents', 'folder': ''}, True
         elif hits:
@@ -316,16 +409,16 @@ def _skill_rows(ctx, instructions, raw, folders, skills):
             why, tick = {'kind': 'claude', 'folder': os.path.basename(best['path'])}, best['tick']
         elif own:
             why = {'kind': 'folder', 'folder': os.path.basename(own['path'])}
-        elif not (named(row['name'], raw) or any(named(row['name'], f['all']) for f in folders)):
+        elif not (named(row['name'], raw) or any(named(row['name'], f['all']) for f in offered)):
             continue                          # ваш чи плагіна, ніде не названий: він є в «Додати скіл»
         if own:
             tick = tick and own['tick']       # скіл теки додається лише разом із нею
-        if named(row['name'], raw) and not named(row['name'], instructions):
-            tick = False                      # у просторі названий лише там, де його забороняють: чужий `CLAUDE.md` цього не скасовує
-        if len(places[row['name']]) > 1:      # одна назва в кількох місцях: лише той, чия тека відмічена, і лише коли така одна
-            tick = tick and row['from'] in ticked and sum(src in ticked for src in places[row['name']]) == 1
-        if any(n == row['name'] for n, _src in have):
-            tick = False
+        if not named(row['name'], instructions) and (_bare(row['name'], forbidding) or any(_bare(row['name'], f['against']) for f in folders)):
+            tick = False                      # названий там, де забороняють, — у просторі чи в чиємусь `CLAUDE.md`
+        if partial or len(places[row['name']]) > 1:     # не «єдине місце»: лише той, чия тека відмічена, і лише коли така одна
+            tick = tick and row['from'] in ticked and len(places[row['name']] & ticked) == 1
+        if any(n == row['name'] for n, _src in have) or any(s['name'] == row['name'] for s in ctx['held']):
+            tick = False                      # така назва вже є в контексті: другу наперед не відмічаємо
         rows.append({'name': row['name'], 'from': row['from'], 'why': why, 'tick': tick})
     rank = {'agents': 0, 'claude': 1, '': 2, 'folder': 3}      # '' — названий лише там, де його забороняють
     rows.sort(key=lambda r: (not r['tick'], rank[r['why']['kind']], r['name']))
@@ -339,7 +432,7 @@ def _skill_rows(ctx, instructions, raw, folders, skills):
 def find(ctx, env, instructions, timeout=TIMEOUT_S):
     """`{seen, slow, folders, skills, pipeline}` для контексту `ctx`. `instructions` — власна частина AGENTS.md простору; `None` —
     її не прочитано цілою: заборон у ній не видно, тож наперед не відмічається нічого."""
-    unread, instructions = instructions is None, instructions or ''
+    unread, instructions = instructions is None, unicodedata.normalize('NFC', instructions or '')
     until = time.monotonic() + timeout
     try:
         paths = sc.bounded(('projects', env.home), lambda: context_projects.project_paths(env.home), owner=env.space)
@@ -354,40 +447,74 @@ def find(ctx, env, instructions, timeout=TIMEOUT_S):
     names = {os.path.basename(p) for p in paths}
     paths = sorted(paths, key=lambda p: (days.get(p) is None, days.get(p) or 0, p))
     paths = [p for p in paths if not _temporary(p, env.home)][:PATHS_MAX]
-    owner = f'find {env.space}'
-    there, _ = _each(paths, 'there', lambda p: os.path.isdir(p) and os.path.realpath(p), env, until, owner)
-    listed += [_fold(real) for real in there.values() if real]           # запис через посилання: де тека насправді
-    paths = [p for p in paths if there.get(p, True)][:PROJECTS_MAX]      # тих, кого вже нема, у межі не рахуємо
     have = set(ctx['folders'])
-    got, slow = _each(paths, 'find', lambda p: _candidate(p, env, have), env, until, owner)
-    found = {}
+    alone = sc.Env(env.home, '', ())              # простір і теки задач порівнюємо нижче — один раз на пошук, а не на кожну теку
+    own_paths = [p for p in (env.space, *env.tasks) if p]
+    #: Спершу те, з чим порівнювати й що вже додане, далі — проєкти, новіші попереду.
+    jobs = {('own', p): (p, ('own', p), lambda p=p: _own_chain(p)) for p in own_paths}
+    jobs.update({('held', p): (p, ('held', env.space, p), lambda p=p: _held(p)) for p in ctx['folders']})
+    jobs.update({('find', p): (p, ('find', env.space, p, *sorted(have)), lambda p=p: _probe(p, alone, have)) for p in paths})
+    answers, silent = _all(jobs, until, lambda got: sum(isinstance(r, dict) and 'real' in r for r in got) >= PROJECTS_MAX)
+    own = [answers[('own', p)] for p in own_paths if answers.get(('own', p))]
+    texts = [_fold(p) for p in own_paths] + [_fold(real) for real, _chain_ in own]
+    slow = sum(kind == 'find' for kind, _p in silent)
+    #: Чогось не бачили — тоді жодна назва скіла не «лише в одному місці».
+    partial = bool(silent)
+    held, found, seen = [], {}, 0
+    for p in ctx['folders']:
+        got = answers.get(('held', p))
+        if got is not None:
+            held += got
+            partial = partial or got.unread or got.cut
     for p in paths:                                       # два записи однієї теки — одна пропозиція з новішою датою
-        c = got.get(p)
-        if c and c['path'] not in found:
-            found[c['path']] = dict(c, days=days.get(p))
+        r = answers.get(('find', p))
+        if r is None or seen >= PROJECTS_MAX:
+            partial = partial or ('find', p) not in silent
+            continue
+        if r.get('gone'):
+            continue
+        seen += 1                                         # тих, кого вже нема, у межі не рахуємо
+        partial = partial or r.get('unread', False)
+        listed.append(_fold(r['real']))                   # запис через посилання: де тека насправді
+        c = r.get('cand')
+        if not c or _overlaps(c['path'], c['chain'], texts, own):
+            continue
+        if c['path'] in found:
+            found[c['path']]['raws'].append(p)
+        else:
+            found[c['path']] = dict(c, days=days.get(p), raws=[p])
     listed += [_fold(p) for p in found]
     repos = {*listed, *map(_fold, have)}
     folders = [f for f in found.values() if not (f['main'] and _fold(f['main']) in repos)]
-    skills = _sources(env)
+    skills, unseen = _sources(env)
+    partial = partial or unseen
     names |= {k['name'] for k in skills} | {k['name'] for f in found.values() for k in f['info']['skills']}
     knows = lambda line: any(named(n, line) for n in names)              # чи заборона сама назвала, що забороняє
     raw = words(instructions)
-    forbidding = []                                          # рядки інструкцій, що відпали
-    said = words(allowed(instructions, knows, forbidding))
-    forbidding = words('\n'.join(forbidding))
+    dropped = []                                             # рядки інструкцій, що відпали
+    said = words(allowed(instructions, knows, dropped))
+    dropped = '\n'.join(dropped)
+    forbidding = words(dropped)
     for f in folders:
-        name = os.path.basename(f['path'])
-        #: У рядку, що забороняє, назва теки — згадка й без лапок: «Never touch the app folder».
-        f['mentioned'] = (named(name, raw, command=False) or _path_named(f['path'], env.home, instructions)
-                          or re.search(rf'(?<![\w-]){re.escape(name)}(?![\w-])', forbidding, re.IGNORECASE) is not None)
-        f['all'], f['text'] = words(f['head']), words(allowed(f['head'], knows))
-    instructions = allowed(instructions, knows)
+        f['all'], f['text'] = words(f['head']), words(allowed(f['head'], knows, against := []))
+        f['against'] = words('\n'.join(against))
+    instructions_said = allowed(instructions, knows)
+    #: Назва теки й назви посилань, якими вона записана: заборона чи згадка будь-якої — про цю теку.
     for f in folders:
-        by_text = named(os.path.basename(f['path']), said, command=False) or _path_named(f['path'], env.home, instructions)
+        f['names'] = {unicodedata.normalize('NFC', os.path.basename(p)) for p in (f['path'], *f['raws'])}
+    bases = [unicodedata.normalize('NFC', os.path.basename(p)).casefold() for p in (*(f['path'] for f in folders), *ctx['folders'])]
+    for f in folders:
+        where = (f['path'], *f['raws'])
+        by_text = any(bases.count(n.casefold()) < 2 and named(n, said, command=False) for n in f['names']) \
+            or any(_path_named(p, env.home, instructions_said) for p in where)
+        #: У рядку, що забороняє, назва — заборона й без лапок («Never touch the app folder»); у чужому `CLAUDE.md` — лише виділена.
+        against = (any(_bare(n, forbidding) for n in f['names']) or any(_path_named(p, env.home, dropped) for p in where)
+                   or any(named(n, g['against'], command=False) for n in f['names'] for g in folders))
+        f['mentioned'] = against or by_text or any(named(n, raw, command=False) for n in f['names'])
         wanted = by_text or (f['days'] is not None and f['days'] <= RECENT_DAYS)
         f['why'] = 'agents' if by_text else ''
-        banned = f['mentioned'] and not by_text              # названа лише там, де забороняють: свіжа робота цього не скасовує
-        f['tick'] = wanted and not (banned or f['main'] or too_wide(f['path'], env.home) or _holds((f['path'], f['raw']), listed))
+        banned = against and not by_text                     # свіжа робота заборони не скасовує
+        f['tick'] = wanted and not (banned or f['main'] or too_wide(f['path'], env.home) or _holds(where, listed))
     #: Відмічені; далі названі в інструкціях без позначки (щоб межа переліку їх не зрізала); далі за датою.
     order = lambda f: (not f['tick'], f['tick'] or not f['mentioned'], f['days'] is None, f['days'] or 0, os.path.basename(f['path']))
     folders.sort(key=order)
@@ -396,15 +523,15 @@ def find(ctx, env, instructions, timeout=TIMEOUT_S):
         if f['tick']:
             f['tick'], free = free > 0, free - 1
     folders.sort(key=order)
-    folders = folders[:OFFER_MAX]
-    skills = _skill_rows(ctx, said, raw, folders, skills)
+    offered = folders[:OFFER_MAX]
+    skills = _skill_rows(dict(ctx, held=held), said, raw, forbidding, folders, offered, skills, partial)
     if unread:
-        for row in (*folders, *skills):
+        for row in (*offered, *skills):
             row['tick'] = False
     pipes = [s for s in skills if s['tick'] and s['why']['kind'] == 'agents' and 'pipeline' in s['name']]   # лише з інструкцій простору
-    return {'seen': len(paths), 'slow': slow,
+    return {'seen': seen + slow, 'slow': slow,
             'folders': [{'path': f['path'], 'name': os.path.basename(f['path']), 'short': sc.short(f['path'], env.home),
                          'claudeMd': bool(f['info']['claudeMd']), 'skills': len(f['info']['skills']), 'days': f['days'], 'why': f['why'],
-                         'tick': f['tick'], 'tokens': f['info']['tokens']} for f in folders],
+                         'tick': f['tick'], 'tokens': f['info']['tokens']} for f in offered],
             'skills': skills,
             'pipeline': {k: pipes[0][k] for k in ('name', 'from')} if len(pipes) == 1 and not ctx['pipeline'] else None}

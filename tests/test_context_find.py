@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import unittest
 from unittest import mock
 
@@ -274,7 +275,7 @@ class FolderTicks(Case):
 
 class Skills(Case):
     def test_table(self):
-        self.project('Work/app', days=1, claude='Use dev-pipeline and `check`. Not prototypes.\n', skills=['widget-list', 'e2e-smoke'])
+        self.project('Work/app', days=1, claude='Use dev-pipeline and `check`.\n\nNot prototypes.\n', skills=['widget-list', 'e2e-smoke'])
         self.project('Work/old', days=90, claude='Use old-skill.\n')
         self.mine('dev-pipeline', 'check', 'old-skill', 'said-in-agents', 'proto', 'unused-one')
         got = self.find('Працюй через said-in-agents і dev-pipeline.')
@@ -440,6 +441,214 @@ class Defaults(Case):
                 f, s = self.check(random.Random(seed))
                 ticks = [ticks[0] + f, ticks[1] + s]
         self.assertGreater(min(ticks), 40, 'генератор щось відмічає')
+
+
+class Real(Case):
+    """Те, що видно лише на справжній машині: мовчазні диски, сотні задач."""
+
+    def silent_under(self, root):
+        release, asked = threading.Event(), []
+        self.addCleanup(release.set)
+        real = os.path.isdir
+
+        def isdir(p):
+            if str(p).startswith(root + os.sep):
+                asked.append(p)
+                release.wait(60)
+            return real(p)
+        return mock.patch.object(os.path, 'isdir', isdir), asked
+
+    def hang(self, healthy, silent):
+        dead = [self.project(f'Net/d{i:03d}', days=1) for i in range(silent)]        # новіші: стоять попереду
+        for i in range(healthy):
+            self.project(f'Work/g{i:02d}', days=9)
+        patched, asked = self.silent_under(os.path.join(self.home, 'Net'))
+        with patched, mock.patch.object(sc, 'PROBE_S', 3), mock.patch.object(cf, 'OFFER_MAX', 500):
+            got, again = [], []
+            for press in (got, again):
+                before, started = len(asked), time.monotonic()
+                r = cf.find(sc.norm(None), self.where, '', timeout=12)
+                press += [sorted(f['name'] for f in r['folders']), r['slow'], time.monotonic() - started, len(asked) - before]
+        for press in (got, again):
+            self.assertEqual((press[0], press[1]), ([f'g{i:02d}' for i in range(healthy)], silent))
+            self.assertLess(press[2], 11)
+        self.assertEqual((got[3], again[3]), (len(dead), 0), 'те, що висить із минулого натискання, вдруге не питають')
+
+    def test_half_silent_folders_do_not_empty_the_search_and_a_second_press_gives_the_same(self):
+        self.hang(50, 50)
+
+    def test_more_silent_folders_than_the_cap_lose_no_healthy_one(self):
+        self.hang(20, 110)
+
+    def test_many_tasks_do_not_slow_the_search_down(self):
+        tasks = [self.dir(f'other/t{i:03d}') for i in range(300)]
+        for i in range(60):
+            self.project(f'Work/x/y/g{i:02d}', days=1)
+        self.where = sc.Env(self.home, self.space, tuple(tasks))
+        real, asked = os.path.realpath, []
+        with mock.patch.object(cf, 'OFFER_MAX', 100), \
+                mock.patch.object(os.path, 'realpath', lambda p, *a, **k: asked.append(str(p)) or real(p, *a, **k)):
+            started = time.monotonic()
+            got = cf.find(sc.norm(None), self.where, '', timeout=20)
+        self.assertEqual((len(got['folders']), got['slow']), (60, 0))
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertLessEqual(sum(p.startswith(os.path.join(self.home, 'other')) for p in asked), 600, 'теки задач — раз на пошук')
+
+    def test_what_holds_a_task_or_lies_in_one_is_still_not_offered(self):
+        task = self.dir('Work/outer/task')
+        self.project('Work/outer', days=1)
+        self.project('Work/outer/task/inside', days=1)
+        linked = os.path.join(self.home, 'link-to-inside')
+        os.symlink(os.path.join(task, 'inside'), linked)
+        self.record(linked)
+        self.project('Work/free', days=1)
+        self.where = sc.Env(self.home, self.space, (task,))
+        self.assertEqual(self.names(self.find()), ['free'])
+        os.symlink(task, os.path.join(self.home, 'alias'))
+        self.where = sc.Env(self.home, self.space, (os.path.join(self.home, 'alias'),))
+        self.assertEqual(self.names(self.find()), ['free'], 'тека задачі, записана через посилання')
+
+    def test_a_huge_config_is_read_within_the_limit_or_gives_nothing(self):
+        d = self.project('Work/a', days=1)
+        self.put(os.path.join(self.home, '.claude.json'), json.dumps({'pad': 'x' * (30 * 1024 * 1024), 'projects': {d: {}}}))
+        started = time.monotonic()
+        got = cf.find(sc.norm(None), self.where, '', timeout=4)
+        self.assertLess(time.monotonic() - started, 6)
+        self.assertIn(self.names(got), (['a'], []))
+
+
+class Wrong(Case):
+    """Хибна позначка гірша за відсутню."""
+
+    def test_a_forbidden_skill_is_not_ticked_wherever_it_is_named(self):
+        self.project('Work/a', days=1, claude='Deploy with `/deploy`. Test with `/check`.\n')
+        self.mine('deploy', 'check')
+        self.assertEqual(sorted(self.ticked(self.find()['skills'])), ['check', 'deploy'])
+        for text in ('Не використовуй скіл deploy.', 'Never use the deploy skill.', 'Never use `deploy`.', '## Не використовувати\n- deploy'):
+            self.assertEqual(self.ticked(self.find(text)['skills']), ['check'], text)
+
+    def test_a_ban_in_a_claude_md_takes_the_tick_too(self):
+        self.project('Work/a', days=1, claude='Use `/deploy`.\n')
+        self.project('Work/b', days=1, claude='Never deploy from here, and never touch old-site.\n')
+        self.project('Work/old-site', days=1)
+        self.mine('deploy')
+        got = self.find()
+        self.assertEqual((self.ticked(got['skills']), sorted(self.ticked(got['folders']))), ([], ['a', 'b']))
+
+    def test_words_that_forbid_or_put_aside(self):
+        self.project('Work/old-site', days=1)
+        self.mine('old-kit')
+        for text in ('{} is not used anymore.', '{} isn\'t ours.', 'These aren\'t ours: {}.', 'No changes in {}, please.', 'Use new-thing instead of {}.',
+                     'Бери нове замість {}.', '{} is deprecated.', 'Legacy: {}.', '{} was archived.', 'Stop using {}.', 'Rather than {}, write new.',
+                     'Everything except {}.', 'Усі проєкти, крім {}.', 'Усе, окрім {}.', '{} — застарілий.', '{} в архіві.', 'Ні {}, ні інших.',
+                     'Все, кроме {}.', 'Бери новое вместо {}.', '{} устарел.', '## Deprecated\n- {}', 'Deprecated:\n- {}'):
+            for name in ('old-site', 'old-kit'):
+                got = self.find(text.format(f'`{name}`'))
+                self.assertEqual(self.ticked([r for r in got['folders'] + got['skills'] if r['name'] == name]), [], (text, name))
+
+    def test_a_bare_word_that_puts_aside_takes_the_line_above_but_not_across_a_blank_one(self):
+        self.mine('good-kit')
+        self.assertEqual(self.ticked(self.find('good-kit\nDeprecated.')['skills']), [])
+        self.assertEqual(self.ticked(self.find('Use good-kit.\n\nNot prototypes.')['skills']), ['good-kit'])
+
+    def test_two_folders_of_one_name_are_ticked_by_path_or_day_and_never_by_name(self):
+        a, b = self.project('Work/web-kit', days=90), self.project('Backup/web-kit', days=90)
+        self.assertEqual(self.ticked(self.find('Бібліотека `web-kit`.')['folders']), [])
+        self.assertEqual([f['path'] for f in self.find('Бібліотека тут: ~/Work/web-kit')['folders'] if f['tick']], [a])
+        os.utime(os.path.join(cp.sessions_dir(self.home), cp.dir_name(b), 'a.jsonl'))
+        self.assertEqual([f['path'] for f in self.find('Бібліотека `web-kit`.')['folders'] if f['tick']], [b], 'свіжа робота лишається')
+
+    def test_a_name_inside_a_longer_token_is_no_mention(self):
+        self.project('Work/my-app', days=90)
+        for text in ('Прод живе на my-app.example.com.', 'Гілка my-app-old.', 'Див. x/my-app/y.', 'Пошта admin@my-app, мітка my-app:v2.'):
+            self.assertEqual(self.ticked(self.find(text)['folders']), [], text)
+        self.assertEqual(self.ticked(self.find('Код у my-app.')['folders']), ['my-app'])
+
+    def test_a_ban_on_a_link_holds_for_its_target_and_the_other_way_round(self):
+        target = self.project('Work/linked-target', days=1)
+        link = os.path.join(self.home, 'Work', 'payments-live')
+        os.symlink(target, link)
+        self.record(link)
+        for text in ('Never touch `payments-live`.', 'Never touch `linked-target`.', 'Не чіпай ~/Work/payments-live'):
+            got = self.find(text)
+            self.assertEqual((len(got['folders']), self.ticked(got['folders'])), (1, []), text)
+
+    def test_a_name_written_in_another_unicode_form_is_still_banned(self):
+        name = unicodedata.normalize('NFD', 'Стара-копія')
+        self.project('Work/' + name, days=1)
+        self.assertEqual([f['tick'] for f in self.find('Не чіпай `Стара-копія`.')['folders']], [False])
+
+    def test_a_day_in_the_future_is_no_day(self):
+        self.project('Work/future', days=-400)
+        self.assertEqual([(f['days'], f['tick']) for f in self.find()['folders']], [(None, False)])
+
+    def test_one_place_counts_the_folders_already_in_the_context(self):
+        added = self.project('Work/added', days=1, skills=['check'])
+        self.project('Work/b', days=1, claude='Use `/check`.\n', skills=['check'])
+        got = self.find(ctx={'folders': [added]})
+        self.assertEqual([(s['name'], s['tick']) for s in got['skills']], [('check', False)])
+
+    def test_one_place_counts_the_folders_cut_off_the_offer(self):
+        self.project('Work/a', days=1, claude='Use dev-kit.\n')
+        self.project('Work/z', days=90, skills=['dev-kit'])
+        self.mine('dev-kit')
+        with mock.patch.object(cf, 'OFFER_MAX', 1):
+            self.assertEqual(self.ticked(self.find()['skills']), [])
+
+    def test_a_source_that_is_not_read_leaves_no_tick_by_one_place(self):
+        self.project('Work/a', days=1, claude='Use mine-kit and own-kit.\n', skills=['own-kit'])
+        other = self.project('Work/other', days=1)
+        self.mine('mine-kit')
+        self.assertEqual(sorted(self.ticked(self.find()['skills'])), ['mine-kit', 'own-kit'])
+        locked = self.dir('Work/other/.claude/skills')
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o755)
+        self.assertEqual(self.ticked(self.find()['skills']), ['own-kit'], 'скіл відміченої теки — не «єдине місце»')
+        os.chmod(locked, 0o755)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = context_scan.folder_info
+        with mock.patch.object(context_scan, 'folder_info', lambda p, *a, **k: release.wait(30) if p == other else real(p, *a, **k)), \
+                mock.patch.object(sc, 'PROBE_S', 1):
+            self.assertEqual(self.ticked(cf.find(sc.norm(None), self.where, '', timeout=6)['skills']), ['own-kit'])
+        real_user = context_scan.user_skills
+
+        def unread(env):
+            got = real_user(env)
+            got.unread = True
+            return got
+        with mock.patch.object(context_scan, 'user_skills', unread):
+            self.assertEqual(self.ticked(self.find()['skills']), ['own-kit'])
+
+    def test_add_many_takes_only_what_folder_add_takes(self):
+        d = self.project('Work/a')
+        was = os.getcwd()
+        os.chdir(self.dir('Work/cwd'))
+        self.addCleanup(os.chdir, was)
+        good, bad = cf.check_many(['..', '.', '../a', 'Work/a', '~/Work/a', d], self.where, timeout=60)
+        self.assertEqual((good, [r['path'] for r in bad], {r['code'] for r in bad}), ([d, d], ['..', '.', '../a', 'Work/a'], {'path-not-absolute'}))
+
+    def test_a_hidden_folder_at_any_level_is_not_offered(self):
+        self.project('Work/.hidden/p', days=1)
+        self.project('Work/seen', days=1)
+        self.assertEqual(self.names(self.find()), ['seen'])
+
+    def test_a_worktree_of_a_repository_only_in_the_context_is_not_offered(self):
+        repo = self.dir('Work/repo')
+        wt = self.project('Work/repo-wt', days=1)
+        self.put(os.path.join(wt, '.git'), f'gitdir: {repo}/.git/worktrees/wt\n')
+        self.assertEqual(self.names(self.find(ctx={'folders': [repo]})), [])
+
+    def test_a_project_listed_inside_the_link_path_keeps_the_folder_unticked(self):
+        target = self.project('Elsewhere/real', claude='x', days=None)
+        self.projects.remove(target)
+        link = os.path.join(self.home, 'front')
+        os.symlink(target, link)
+        self.record(link, os.path.join(link, 'sub-gone'))
+        f = os.path.join(cp.sessions_dir(self.home), cp.dir_name(link), 'a.jsonl')
+        self.put(f, 'x')
+        got = self.find()
+        self.assertEqual((self.names(got), self.ticked(got['folders'])), (['real'], []))
 
 
 class Text(Case):
