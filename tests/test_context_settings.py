@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -429,6 +431,85 @@ class Apply(Space):
         spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
         self.assertEqual(cs.sync(self.space, [self.repo], {}, lambda r: None, connected=True), 'ok')
         self.assertEqual(self.hidden(), ['/' + cs.REL])
+
+    def second_repo(self):
+        other = os.path.join(self.home, 'Work', 'other')
+        os.makedirs(other, exist_ok=True)
+        return other
+
+    def test_a_slow_apply_does_not_orphan_the_rules_another_one_wrote(self):
+        other = self.second_repo()
+        agent_clients.connect(self.space, 'claude', self.c)
+        spaces.change_context('p', {'op': 'folder-add', 'path': other})
+        paused, go, real = threading.Event(), threading.Event(), cs.grantable
+
+        def slow(*args):
+            out = real(*args)
+            if threading.current_thread().name == 'first':
+                paused.set()
+                go.wait(3)
+            return out
+
+        def second():
+            spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+            cs.apply('p', self.c)
+        with mock.patch.object(cs, 'grantable', slow):
+            one = threading.Thread(target=cs.apply, args=('p', self.c), name='first')
+            one.start()
+            self.assertTrue(paused.wait(5))
+            two = threading.Thread(target=second)
+            two.start()
+            two.join(1)
+            go.set()
+            one.join(10)
+            two.join(10)
+        self.assertEqual(sorted(self.folders()), sorted([self.repo, other]))
+        for folder in (self.repo, other):
+            spaces.change_context('p', {'op': 'folder-remove', 'path': folder})
+        cs.apply('p', self.c)
+        self.assertNotIn('permissions', json.loads(self.get()), 'жодного правила без теки в контексті')
+
+    def test_a_space_that_is_gone_by_the_time_of_the_write_is_left_alone(self):
+        agent_clients.connect(self.space, 'claude', self.c)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        before, real = self.get(), sc.folder_state
+
+        def gone(path, env):
+            with open(spaces.registry_path(), 'w') as f:
+                json.dump({'version': 1, 'current': 'q', 'spaces': [{'id': 'q', 'path': self.space + '-q'}]}, f)
+            return real(path, env)
+        with mock.patch.object(sc, 'folder_state', gone):
+            self.assertEqual(cs.apply('p', self.c), 'none')
+        self.assertEqual(self.get(), before)
+
+    def test_a_hung_folder_of_one_space_does_not_hold_the_write_of_another(self):
+        other, q_dir = self.second_repo(), os.path.join(self.home, 'spaces', 'q')
+        os.makedirs(q_dir)
+        with open(spaces.registry_path(), 'w') as f:
+            json.dump({'version': 1, 'current': 'p', 'spaces': [{'id': 'p', 'path': self.space}, {'id': 'q', 'path': q_dir}]}, f)
+        c_q = agent_clients.ctx(8901, os.path.dirname(HERE), 'q')
+        agent_clients.connect(self.space, 'claude', self.c)
+        agent_clients.connect(q_dir, 'claude', c_q)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        spaces.change_context('q', {'op': 'folder-add', 'path': other})
+        probing, release, real = threading.Event(), threading.Event(), sc.folder_state
+        self.addCleanup(release.set)
+
+        def state(path, env):
+            if path == self.repo:
+                probing.set()
+                release.wait(20)
+            return real(path, env)
+        with mock.patch.object(sc, 'folder_state', state), mock.patch.object(sc, 'PROBE_S', 3):
+            one = threading.Thread(target=cs.apply, args=('p', self.c))
+            one.start()
+            self.assertTrue(probing.wait(5))
+            start = time.monotonic()
+            self.assertEqual(cs.apply('q', c_q), 'ok')
+            took = time.monotonic() - start
+            release.set()
+            one.join(10)
+        self.assertLess(took, 1.5, 'чужа зависла тека не тримає запис цього простору')
 
 
 if __name__ == '__main__':

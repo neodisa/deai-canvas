@@ -21,7 +21,9 @@ import spaces
 REL = claude_hook.FILE
 KEYS = ('allow', 'deny')
 _WS = ' \t\n\r'
-_LOCK = threading.Lock()
+#: Один запис наших правил за раз: від читання реєстру до заміни файла. Порядок локів: спершу цей, під ним `spaces.WRITE_LOCK`
+#: (запис «нашого»); навпаки ніхто не бере. Диск тек проєктів під цим локом не читається. Реентерабельний: `apply` кличе `sync`.
+_LOCK = threading.RLock()
 #: Тека простору → чим скінчився останній запис файла, що НЕ вдався. Лише з памʼяттю про це читання каже «не записано»: файл, який
 #: просто ще не оновлений (теки не стало, правило прибрали руками), не є збоєм. Канвас після перезапуску дізнається це знову на старті.
 _FAILED = {}
@@ -241,36 +243,63 @@ def sync(space_dir, folders, record, save, *, connected, dry=False):
     return 'ok' if connected else 'not-connected'
 
 
+def probe_states(ctx, env):
+    """Стани тек контексту: усі питаються разом і чекаються до однієї миті; хто не встиг — `timeout`."""
+    until = time.monotonic() + sc.PROBE_S
+    probes = {p: sc.start(('state', p, env), lambda p=p: sc.folder_state(p, env), owner=env.space, path=p) for p in ctx['folders']}
+    states = {}
+    for p, h in probes.items():
+        try:
+            states[p] = sc.wait(h, until)
+        except (sc.Slow, OSError):
+            states[p] = 'timeout'
+    return states
+
+
 def grantable(ctx, env, record, states=None):
-    """Теки контексту, які зараз можна віддати агентові. Та, що не відповіла вчасно, лишається, лише коли вже була віддана.
-    `states` — стани зі знімка цього ж запиту; без нього всі теки питаються разом і чекаються до однієї миті."""
+    """Теки контексту, які зараз можна віддати агентові. Та, що не відповіла вчасно (чи її нема в `states`), лишається, лише
+    коли вже була віддана. `states` — уже зібрані стани; без нього питаються тут (`probe_states`)."""
     if states is None:
-        until = time.monotonic() + sc.PROBE_S
-        probes = {p: sc.start(('state', p, env), lambda p=p: sc.folder_state(p, env), owner=env.space, path=p) for p in ctx['folders']}
-        states = {}
-        for p, h in probes.items():
-            try:
-                states[p] = sc.wait(h, until)
-            except (sc.Slow, OSError):
-                states[p] = 'timeout'
+        states = probe_states(ctx, env)
     allowed = norm_record(record)['allow']
     had = [p for p in ctx['folders'] if read_rule(p) in allowed]
     return [p for p in ctx['folders'] if states.get(p, 'timeout') == 'ok' or (states.get(p, 'timeout') == 'timeout' and p in had)]
 
 
-def apply(sid, c, *, disconnect=False, dry=False, states=None):
-    """Синхронізувати файл простору `sid` з його контекстом (`c` — `agent_clients.ctx`). `disconnect` — прибрати все наше;
-    `dry` — лише сказати стан."""
+def _space_record(sid):
+    """Запис простору з реєстру, у чию теку можна писати, чи `None`."""
     sp = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None)
     folder = sp.get('path') if sp else None
     if not folder or spaces._is_implicit(sp) or not os.path.isdir(folder):
+        return None
+    return sp
+
+
+def apply(sid, c, *, disconnect=False, dry=False, states=None):
+    """Синхронізувати файл простору `sid` з його контекстом (`c` — `agent_clients.ctx`). `disconnect` — прибрати все наше;
+    `dry` — лише сказати стан.
+
+    Два кроки. Без лока — стани тек (диск проєктів, може зависнути). Під `_LOCK` — контекст, «наше» й «чи підключено» читаються
+    ЗАНОВО: інакше зміна, що йшла поруч, лишила б у файлі правило, про яке реєстр не памʼятає, і його вже ніхто б не прибрав.
+    Тека, якої нема в станах (її щойно додали), нічого нового не дістає: її віддасть запит, що додав."""
+    sp = _space_record(sid)
+    if sp is None:
         return 'none'
-    ctx, record = sc.norm(sp.get('context')), sp.get('contextWritten')
-    if not ctx['folders'] and not _has(norm_record(record)):
+    ctx = sc.norm(sp.get('context'))
+    if not ctx['folders'] and not _has(norm_record(sp.get('contextWritten'))):
         return 'none'
-    connected = not disconnect and agent_clients.status(folder, 'claude', c)['state'] in ('ok', 'old')
-    dirs = [] if disconnect else grantable(ctx, sc.env_for(sp), record, states)
-    return sync(folder, dirs, record, lambda r: spaces.set_context_written(sid, r), connected=connected, dry=dry)
+    if disconnect:
+        states = {}
+    elif states is None:
+        states = probe_states(ctx, sc.env_for(sp))
+    with _LOCK:
+        sp = _space_record(sid)
+        if sp is None:
+            return 'none'                                       # простору вже нема: нічого не пишемо
+        folder, ctx, record = sp['path'], sc.norm(sp.get('context')), sp.get('contextWritten')
+        connected = not disconnect and agent_clients.status(folder, 'claude', c)['state'] in ('ok', 'old')
+        dirs = [] if disconnect else grantable(ctx, None, record, states)
+        return sync(folder, dirs, record, lambda r: spaces.set_context_written(sid, r), connected=connected, dry=dry)
 
 
 def sync_spaces(port, deai, *, log=None):

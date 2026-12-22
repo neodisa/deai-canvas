@@ -10759,6 +10759,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if write == ('claude', False):
                     _context_apply(sp['id'], port, disconnect=True)     # наші теки — геть раніше, ніж приберуться хуки
                 agent_extra = self._agent_write(folder, c, *write)
+                if write == ('claude', False):
+                    # Ще раз після хуків: тека, додана поки їх прибирали, встигла б дістати правила; тепер Claude не підключено.
+                    _context_apply(sp['id'], port, disconnect=True)
                 if write == ('claude', True):
                     _context_apply(sp['id'], port)
                 st = agents_md.status(folder, version=version)

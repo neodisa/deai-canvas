@@ -464,6 +464,83 @@ class Hung(Case):
             with open(os.path.join(self.p_path, '.claude', 'settings.local.json'), encoding='utf-8') as f:
                 self.assertIn(f'Read(/{self.repo}/**)', f.read(), 'здорова тека записана попри десять завислих')
             self.assertLessEqual(sum(t.name == 'deai-context-probe' and t.is_alive() for t in threading.enumerate()), 12)
+class Races(Case):
+    """Зміни разом: жодне наше правило не переживає свою теку."""
+    def setUp(self):
+        super().setUp()
+        self.both = ((self.p_id, self.p_path), (self.e_id, self.e_path))
+        self.addCleanup(shutil.rmtree, os.path.join(self.e_path, '.claude'), True)
+        self.addCleanup(lambda: os.path.exists(os.path.join(self.e_path, '.mcp.json')) and os.remove(os.path.join(self.e_path, '.mcp.json')))
+        for sid, _ in self.both:
+            self.assertEqual(self.post('/api/agents-md', {'space': sid, 'agent': 'claude', 'connect': True})[0], 200)
+        self.dirs = {}
+        for sid, _ in self.both:
+            self.dirs[sid] = [os.path.join(os.path.realpath(self.home), 'Work', f'race-{sid}-{i}') for i in range(10)]
+            for d in self.dirs[sid]:
+                os.makedirs(d, exist_ok=True)
+
+    def at_once(self, calls):
+        out = []
+        threads = [threading.Thread(target=lambda f=f: out.append(f())) for f in calls]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        self.assertEqual(len(out), len(calls))
+        return out
+
+    def calls(self, op):
+        return [lambda s=sid, d=d: self.post('/api/space-context', {'space': s, 'op': op, 'path': d})[0]
+                for sid, _ in self.both for d in self.dirs[sid]]
+
+    def starts(self):
+        return [lambda s=sid, i=i: self.post_raw(f'/api/agent-state/claude/start/{s}', {'session_id': f'r{i}'})[0]
+                for sid, _ in self.both for i in range(5)]
+
+    def settle(self):
+        for t in threading.enumerate():
+            if t.name == 'context-settings':
+                t.join(10)
+
+    def check_nothing_left(self):
+        for sid, path in self.both:
+            with open(os.path.join(path, '.claude', 'settings.local.json'), encoding='utf-8') as f:
+                self.assertNotIn('permissions', json.load(f), sid)
+            record = next(s for s in spaces.read_registry()['spaces'] if s['id'] == sid).get('contextWritten')
+            self.assertFalse(record and (record.get('allow') or record.get('deny')), sid)
+
+    def test_ten_adds_then_ten_removes_at_once_leave_nothing_of_ours(self):
+        self.assertEqual(set(self.at_once(self.calls('folder-add'))), {200})
+        self.assertEqual(set(self.at_once(self.calls('folder-remove'))), {200})
+        self.check_nothing_left()
+
+    def test_the_same_with_session_starts_syncing_in_between(self):
+        for op in ('folder-add', 'folder-remove'):
+            self.assertEqual(set(self.at_once(self.calls(op) + self.starts())), {200})
+            self.settle()
+        self.check_nothing_left()
+
+    def test_a_folder_added_while_claude_is_disconnected_leaves_nothing(self):
+        self.assertEqual(self.change(op='folder-add', path=self.repo)[0], 200)
+        real, seen = serve.Handler._agent_write, []
+        path = os.path.join(self.p_path, '.claude', 'settings.local.json')
+        late = self.dirs[self.p_id][0]
+
+        def write(folder, c, agent, on):
+            with open(path, encoding='utf-8') as f:
+                seen.append('permissions' in json.load(f))
+            spaces.change_context(self.p_id, {'op': 'folder-add', 'path': late})
+            serve._context_apply(self.p_id, self.port)
+            return real(folder, c, agent, on)
+        with mock.patch.object(serve.Handler, '_agent_write', staticmethod(write)):
+            st, d = self.post('/api/agents-md', {'space': self.p_id, 'agent': 'claude', 'connect': False})
+        self.assertEqual(st, 200, d)
+        self.assertEqual(seen, [False], 'наші теки прибрано раніше, ніж хуки')
+        with open(path, encoding='utf-8') as f:            # файл, що спорожнів не від наших хуків, лишається як `{}`
+            self.assertEqual(json.load(f), {}, 'тека, додана посеред «Відключити», не лишає правил')
+        self.assertIsNone(next(s for s in spaces.read_registry()['spaces'] if s['id'] == self.p_id).get('contextWritten'))
+
+
 class Privacy(Case):
     """Абсолютні шляхи тек і скілів не їдуть із машини: ні в публікацію, ні в спільні файли простору, ні в журнал. Інструкцій тут
     нема за рішенням: вони живуть у спільному AGENTS.md."""
