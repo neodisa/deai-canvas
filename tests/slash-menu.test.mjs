@@ -103,8 +103,8 @@ test("Esc при відкритому меню: перший слухач гас
   assert.ok(i > 0 && j > i);
   const body = SRC.slice(i + "composerEl.addEventListener('keydown', ".length, j + 2);
   const state = { open: true, closed: 0, picked: [], sectionClosed: 0, at: 0, items: [{ name: "context" }] };
-  const make = new Function("deps", `const { slashOpen, slashClose, slashStep, slashPick, slashSync, slashItems } = deps; let slashAt = 0, slashHtml = '';\nreturn ${body};`);
-  const first = make({ slashOpen: () => state.open, slashClose: () => { state.open = false; state.closed += 1; }, slashStep, slashPick: (n) => state.picked.push(n), slashSync: () => {}, slashItems: state.items });
+  const make = new Function("deps", `const { slashOpen, slashClose, slashStep, slashPick, slashSync, slashItems, composerEl, slashEl } = deps; let slashAt = 0, slashHtml = '';\nreturn ${body};`);
+  const first = make({ slashOpen: () => state.open, slashClose: () => { state.open = false; state.closed += 1; }, slashStep, slashPick: (n) => state.picked.push(n), slashSync: () => {}, slashItems: state.items, composerEl: { contains: () => true }, slashEl: {} });
   const et = new EventTarget();
   et.matches = () => true;
   const second = (e) => { if (e.defaultPrevented) return; state.sectionClosed += 1; };
@@ -124,4 +124,72 @@ test("проводка Esc: слухач меню стоїть ПЕРЕД слу
   assert.match(SRC.slice(a, b), /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);/);
   assert.doesNotMatch(SRC.slice(a, b), /e\.stopPropagation\(\)/);
   assert.match(SRC.slice(b, b + 700), /if \(e\.key === 'Escape' && !e\.isComposing/);
+});
+
+/* ── Меню йде за полем: справжній блок «Меню /» і `agmPaintComposer` з `app.js`, поле й композер — заглушки ── */
+function menuHarness() {
+  const block = SRC.slice(SRC.indexOf("const slashEl = document.createElement"), SRC.indexOf("composerEl.addEventListener('keydown', (e) => {\n  if (e.defaultPrevented) return;"));
+  const on = {}, attrs = {};
+  const sendBtn = {};
+  const slashEl = { isConnected: false, nextSibling: null, innerHTML: "", addEventListener() {}, replaceChildren() { this.innerHTML = ""; }, remove() { this.isConnected = false; this.nextSibling = null; }, querySelector: () => null };
+  const reply = { before() { slashEl.isConnected = true; slashEl.nextSibling = reply; } };
+  const ta = { value: "", selectionStart: 0, selectionEnd: 0, setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }, matches: () => true, closest: () => reply,
+    setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; }, focus() {}, dispatchEvent() {} };
+  let built = true;
+  const composerEl = { hidden: false, firstElementChild: {}, addEventListener: (t, f) => (on[t] ||= []).push(f), contains: (x) => x === ta || x === sendBtn || (x === slashEl && built && slashEl.isConnected),
+    querySelector: (s) => (s === ".ds-reply__ta" ? ta : s === ".ds-composer" ? {} : s === ".ds-menu:popover-open" ? null : null), querySelectorAll: () => [] };
+  const document = { createElement: () => slashEl, activeElement: ta };
+  const agm = { hostWanted: () => true, composerParts: () => ({}), state: { text: "", chat: { commands: [{ name: "compact" }, { name: "context" }] } } };
+  const syncComposerValue = (slot, v) => { if (ta.value === v) return false; ta.value = v; ta.selectionStart = ta.selectionEnd = v.length; return true; };
+  const paint = new Function("document", "composerEl", "agm", "t", "slashMatches", "slashStep", "slashInsert", "slashDescribed", "slashMenuHTML", "Event", "syncComposerValue",
+    `const agmParts = new Set(), agmMenuBound = new WeakSet(); let agmComposing = false, islandCmpOpen = false;
+     const composerPlaced = () => true, agmOffersIsland = () => false, agmFocusKey = () => null, agmRefocus = () => {}, paintComposerParts = () => {}, growReply = () => {};
+     ${block}\n${fnSrc("agmPaintComposer")}\nreturn agmPaintComposer;`)(
+    document, composerEl, agm, (k) => k, slashMatches, slashStep, slashInsert, slashDescribed, slashMenuHTML, class {}, syncComposerValue);
+  const fire = (t, e) => { for (const f of on[t] ?? []) { f(e); if (e.stopped) break; } return e; };
+  const type = (v) => { ta.value = v; ta.selectionStart = ta.selectionEnd = v.length; agm.state.text = v; fire("input", { target: ta }); };
+  const key = (k, extra = {}) => fire("keydown", { key: k, target: ta, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra });
+  return { type, key, paint, fire, ta, agm, attrs, document, sendBtn, open: () => slashEl.isConnected, rebuild: () => { built = false; ta.value = ""; }, chosen: () => ta.value };
+}
+test("меню: ⌘Enter меню не бере; відправка очистила поле — меню закрите, а наступний Enter меню не чіпає (піде пачка)", () => {
+  const h = menuHarness();
+  h.type("/co");
+  assert.equal(h.open(), true);
+  assert.notEqual(h.key("Enter", { metaKey: true }).defaultPrevented, true);
+  h.agm.state.text = ""; h.paint();
+  assert.deepEqual([h.open(), h.attrs["aria-controls"]], [false, undefined]);
+  assert.notEqual(h.key("Enter").defaultPrevented, true);
+  assert.equal(h.ta.value, "");
+});
+test("меню: текст, що прийшов у поле кодом (чернетка, черга), його й відкриває; інша розмова перемальовує перелік", () => {
+  const h = menuHarness();
+  h.agm.state.text = "/con"; h.paint();
+  assert.equal(h.open(), true);
+  h.agm.state.text = "звичайний текст"; h.paint();
+  assert.equal(h.open(), false);
+  h.type("/co");
+  h.agm.state.chat = { commands: [] }; h.paint();
+  assert.equal(h.open(), false, "у цій розмові команд нема");
+});
+test("меню: композер перебудовано (інша задача) — Enter у новому полі меню не перехоплює", () => {
+  const h = menuHarness();
+  h.type("/co"); h.rebuild();
+  assert.notEqual(h.key("Enter").defaultPrevented, true);
+  assert.equal(h.ta.value, "");
+  assert.equal(h.open(), false);
+});
+test("меню: фокус пішов із поля на іншу кнопку композера — меню закрите", async () => {
+  const h = menuHarness();
+  h.type("/co");
+  h.document.activeElement = h.sendBtn;
+  h.fire("focusout", { target: h.ta });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(h.open(), false);
+});
+test("меню: стрілки ведуть `aria-activedescendant`", () => {
+  const h = menuHarness();
+  h.type("/co");
+  assert.equal(h.attrs["aria-activedescendant"], "agc-slash-0");
+  h.key("ArrowDown");
+  assert.equal(h.attrs["aria-activedescendant"], "agc-slash-1");
 });

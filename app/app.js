@@ -3775,8 +3775,10 @@ function agmPaintComposer() {
     paintComposerParts(slot, parts);
   }
   const ta = slot.querySelector('.ds-reply__ta');
-  if (ta && syncComposerValue(slot, agm.state.text, { composing: agmComposing })) growReply(ta);
+  const wrote = !!ta && syncComposerValue(slot, agm.state.text, { composing: agmComposing });
+  if (wrote) growReply(ta);
   else if (ta && agmComposing && ta.value !== agm.state.text) agmParts.add('composer');   // запис пропущено через IME: після `compositionend` шматок мусить бути в черзі (F-1)
+  if (wrote || slashOpen()) slashSync();   // меню йде за полем і переліком: відправка, чернетка, текст із черги, інша розмова — `input` тут не стається
   /* Меню: дію пункту шле `onSelect` самого `attachMenu` — і для миші, і для Enter/Space (клавіатурний шлях `attachMenu` гасить клік). Делегований клік композера кнопку меню не обробляє. Кожен тригер підключаємо один раз. */
   for (const trg of slot.querySelectorAll('[data-agm-menu]')) {
     if (agmMenuBound.has(trg)) continue;
@@ -4274,7 +4276,7 @@ function slashPick(name) {
 }
 composerEl.addEventListener('input', (e) => { if (e.target.matches?.('.ds-reply__ta')) slashSync(); });
 composerEl.addEventListener('focusin', (e) => { if (e.target.matches?.('.ds-reply__ta')) slashSync(); });
-composerEl.addEventListener('focusout', () => { setTimeout(() => { if (!composerEl.contains(document.activeElement)) slashSync(); }, 0); });
+composerEl.addEventListener('focusout', (e) => { if (e.target.matches?.('.ds-reply__ta')) setTimeout(() => { if (slashOpen() && document.activeElement !== slashField()) slashClose(); }, 0); });   // фокус пішов із ПОЛЯ (на кнопку композера теж): меню нема
 slashEl.addEventListener('mousedown', (e) => {                // `mousedown`, не `click`: поле не втрачає фокус, і меню не закривається до вибору
   const o = e.target.closest?.('[data-slash]');
   if (!o) return;
@@ -4284,6 +4286,7 @@ slashEl.addEventListener('mousedown', (e) => {                // `mousedown`, н
 /* Клавіші меню — ПЕРШИМИ (фаза занурення на композері, до Esc нижче й до власних клавіш поля): Esc закриває СПЕРШУ меню і далі не йде (композер над острівцем лишається); ↑ ↓ ходять; Enter й Tab вибирають. */
 composerEl.addEventListener('keydown', (e) => {
   if (!slashOpen() || e.isComposing || !e.target.matches?.('.ds-reply__ta')) return;
+  if (!composerEl.contains(slashEl)) { slashClose(); return; }   // композер перебудовано (інша задача, простір): меню старого поля не перехоплює клавіші нового
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };   // не просто stopPropagation: другий слухач на тому самому вузлі (Esc секції, B2a) теж у фазі занурення й інакше спрацював би
   if (e.key === 'Escape') { stop(); slashClose(); }
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { stop(); slashAt = slashStep(slashAt, e.key === 'ArrowDown' ? 1 : -1, slashItems.length); slashHtml = ''; slashSync(); }

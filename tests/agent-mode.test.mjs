@@ -1645,3 +1645,11 @@ test("R4-2: після справжнього `init` перелік чату н�
   f.emit({ type: "reset", head: 2, last: 2 });
   assert.deepEqual(c.state.chat.commands, [], "`reset` теж");
 });
+
+test("B3a: розмову видалено — перелік меню «/» засівається знову (чату й потоку вже нема)", async () => {
+  const f = fake({ way: "inside", current: "c1", commands: OPEN_CMDS });
+  const c = mk(f);
+  await c.init();
+  await c.act("chat-delete");
+  assert.deepEqual(c.state.chat.commands.map((x) => x.name), ["compact", "context"]);
+});

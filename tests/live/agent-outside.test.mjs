@@ -223,6 +223,21 @@ test("6: меню «/» — перелік дозволених команд; �
   assert.deepEqual(sends, [], "меню нічого не відправляє");
 });
 
+test("6а: ⌘Enter при відкритому меню відправляє — меню зникає з текстом, а наступний Enter у порожньому полі нічого не пише в поле", async (t) => {
+  const { page } = await boot(t, SLASH_PORT_BASE + 20, "handshake");
+  await chooseInsideTop(page);
+  const ta = page.locator(`${TOP} ${FIELD}`);
+  await ta.click();
+  await ta.fill("/co");
+  await page.waitForSelector("#agc-slash [role=option]", { timeout: 15000 });
+  await page.keyboard.press("Meta+Enter");
+  await page.waitForFunction((s) => document.querySelector(s)?.value === "", `${TOP} ${FIELD}`, { timeout: 15000 });
+  await page.waitForSelector("#agc-slash", { state: "detached", timeout: 5000 });
+  await ta.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await ta.inputValue(), "", "команда в поле не лягла");
+});
+
 test("6б: три дозволені команди є до першого ходу (типовий `init` приходить на ході): меню не порожнє на свіжому чаті", async (t) => {
   const { page } = await boot(t, SLASH_PORT_BASE + 10, "handshake");
   const sends = watchSends(page);
