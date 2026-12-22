@@ -405,8 +405,9 @@ test("10: збереження не вдалося — після перезав
 });
 
 test("11: скіли не прочитались — Tab на «Повторити», Escape звідти вертає фокус на «Додати скіл»", async (t) => {
-  const { open, errors } = await boot(t);
+  const { open, repo, errors } = await boot(t);
   const page = await open();
+  await addFolder(page, repo);     // у порожньому розділі «Додати скіл» нема: там «Знайти контекст» і «Додати теку»
   const skills = (u) => u.pathname === "/api/space-skills";
   await page.route(skills, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: "x", code: "x" }) }));
   const inMenu = '#ctx-menu [data-v="pick-open"]';
