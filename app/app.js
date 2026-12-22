@@ -51,7 +51,7 @@ import { attachPrompt } from './ds-prompt.js';
 import { slashMatches, slashStep, slashInsert, slashDescribed } from './slash-menu.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
-import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
 import { pinTones } from './pin-tones.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
@@ -3800,6 +3800,23 @@ function agmChatShown(el, was) {
   if (el.dataset.unseen || el.scrollHeight - el.scrollTop - was < 48) el.scrollTop = el.scrollHeight;
   delete el.dataset.unseen;
 }
+/* Картки запитів у чаті: клік проходить той самий `clickGuard`, що й над острівцем. Відповідь чи зміна набору пересуває картки під нерухомим курсором, і другий клік подвійного
+   дозволив би команду, якої дизайнер не читав: після кліку й після зміни набору жодна картка `GUARD_MS` не відповідає. */
+let agmCards = { scope: '', open: 0, order: [], prints: new Map(), until: 0 };
+const agmScope = () => scopeOf({ task: currentTaskId, chat: agm.state.chatId });
+function agmStampCards(at) {
+  const rows = openAsks(agm.state.chat), scope = agmScope(), was = agmCards, same = scope === was.scope;
+  const order = agm.state.chat.rows.filter((r) => r.kind === 'permission' || r.kind === 'ask').map(idOf);      // з відповідженими: пізній підсумок теж міняє місця
+  const until = same && !was.open ? was.until      // перша картка на чистому місці нікого не зсунула
+    : holdAfter({ prev: same ? was.order : [], ids: order, at, until: was.until, changed: changedIds(was.prints, rows) });
+  agmCards = { scope, open: rows.length, order, prints: printsOf(rows), until };
+}
+function agmCardOk(el, at) {
+  const { agmAct: act, request } = el.dataset, key = `${act === 'perm' ? 'permission' : 'ask'}:${request}`, row = agm.state.chat.byId.get(key);
+  const g = clickGuard({ act, request, onCard: agmCards.scope, now: agmScope(), row, at, shownAt: 0, until: agmCards.until, shown: agmCards.prints.get(key) ?? '' });
+  if (g.ok && answerGate({ act, row, answers: readAnswers(el.closest('.agc-card')) }).ok) agmCards.until = at + GUARD_MS;   // утримання лише тут, коли запит справді йде
+  return g.ok;
+}
 /** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку.
  *  Одне правило місця: інша розмова відкривається з кінця; та сама (перемальовка, інша вкладка, перелік і назад) — там, де читали: унизу лишається внизу, вище — на тому ж місці. */
 let agmKeptAsks = null;      // вибране в картках питань, поки замість чату стоїть перелік розмов
@@ -3808,6 +3825,7 @@ let agmLeft = null;          // місце читача в чаті, поки з
 function agmPaintChat() {
   const el = agentHost.querySelector('[data-agm="chat"]');
   if (!el || !agm) return;
+  if (agm.state.chat === agmPainted && agm.state.chat.gap && !agm.state.chat.rows.length && !agm.bodyHTML() && !el.querySelector('.agc-hist')) return;   // `reset`: аркуш чистий, повтор іде слідом; старе лишається, і місце читача теж
   const opened = [...el.querySelectorAll('details')].map((d) => d.open);
   const picked = snapshotAsks(el);
   const wasHist = !!el.querySelector('.agc-hist');
@@ -3823,12 +3841,14 @@ function agmPaintChat() {
   if (isHist) {                                          // перелік відкривається згори й не тікає вниз на перемальовці
     if (!wasHist) el.scrollTop = 0;
     delete el.dataset.unseen;
+    agmCards = { ...agmCards, scope: '' };                // картка, що стане на місце рядка переліку, другого кліку подвійного не приймає
   } else {
     const end = agm.state.chat !== agmPainted || !place || place.end;
     agmPainted = agm.state.chat;
     if (end) { el.scrollTop = el.scrollHeight; delete el.dataset.up; }
     else if (wasHist) el.scrollTop = place.top;
     if (end && !el.clientHeight) el.dataset.unseen = '1';   // панель чи вкладку сховано: прокручувати нікуди, це зробить поява (`agmChatShown`)
+    agmStampCards(Date.now());
   }
   agmRefocus(fk);
 }
@@ -4368,11 +4388,13 @@ function agmDispatch(el) {
   agm.act(el.dataset.agmAct, data);
 }
 /* Клік по `[data-agm-act]`: чат веде `agentHost`, композер — свій вузол (де б він не стояв: у панелі всередині `agentHost` чи над острівцем). Подвійного кроку нема: хост пропускає все, що в композері. */
+const CARD_ACTS = new Set(['perm', 'ask-accept', 'ask-decline']);
 const agmOnClick = (host) => (e) => {
   const el = e.target.closest?.('[data-agm-act]');
   if (!el || !agm || !host.contains(el)) return;
   if (host === agentHost && composerEl.contains(el)) return;
   if (el.closest('.ds-menu')) return;   // пункти меню веде `attachMenu` (`onSelect`): клік мишею й Enter/Space йдуть одним шляхом, делегований клік їх не дублює
+  if (CARD_ACTS.has(el.dataset.agmAct) && (e.detail > 1 || !agmCardOk(el, Date.now()))) return;      // `detail` 2+ — подвійний клік: у системі він буває й довшим за утримання
   agmDispatch(el);
 };
 agentHost.addEventListener('click', agmOnClick(agentHost));

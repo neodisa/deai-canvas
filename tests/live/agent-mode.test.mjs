@@ -74,6 +74,7 @@ test("1: хід — поле без плейсхолдера, «Відправи
   assert.deepEqual(page.__errors, []);
 });
 
+const GUARD = 500;   // `GUARD_MS` карток (`app/island-cards.js`)
 test("2: дозволи — цикл по всіх картках сценарію: лише запропоновані кнопки, кожну закрито, хід завершується", async (t) => {
   const { page } = await boot(t, PERM_PORT_BASE, "perm_two_writes");
   await openInside(page);
@@ -87,6 +88,7 @@ test("2: дозволи — цикл по всіх картках сценарі
     const kinds = await card.locator("[data-agm-act='perm']").evaluateAll((els) => els.map((e) => e.dataset.option));
     assert.ok(kinds.length > 0 && kinds.every((o) => ["allow_once", "allow_always", "reject_once"].includes(o)), kinds.join());
     const request = await card.getAttribute("data-request");           // `card` — вибірка «ще не закрита»: після кліку вона вже інша, тож далі тримаємось id запиту
+    await page.waitForTimeout(GUARD + 100);                            // після відповіді й зміни набору картки пів секунди не приймають кліку (13d)
     await card.locator(`[data-option="${kinds.includes("reject_once") && i % 2 ? "reject_once" : "allow_once"}"]`).click();
     await page.locator(`${P} .agc-card--perm[data-request="${request}"] .agc-card__done`).waitFor({ timeout: 10000 });
     answered += 1;
@@ -304,6 +306,7 @@ test("13: сторінку перезавантажили, поки агент �
   const card = page.locator(`${P} .agc-card--perm[data-request="${request}"]`);
   await card.waitFor({ timeout: 20000 });
   assert.equal(await page.locator(`${P} .agc-card--perm`).count(), 1, "одна картка: рядок чату й кільце потоку не дублюють її");
+  await page.waitForTimeout(GUARD + 100);
   await card.locator('[data-option="allow_once"]').click();
   await card.locator(".agc-card__done").waitFor({ timeout: 10000 });
   assert.deepEqual(page.__errors, []);
@@ -363,6 +366,29 @@ test("13c: чат тримає місце читача: угорі він лиш
   await away(); assert.equal((await at()).top, 500, "читав вище — місце не загублено");
   await field(page).fill("рядок\n".repeat(6)); await page.waitForTimeout(300);
   assert.equal((await at()).top, 500, "і ріст поля його не зсуває");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("13d: подвійний клік по «Дозволити» в панелі дозволяє ОДНУ команду, хоч наступна картка стає під той самий курсор (ревʼю H2)", async (t) => {
+  const { page } = await boot(t, PERM_PORT_BASE, "perm_two_writes");
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /allow_once/.test(r.postData() ?? "")) sent.push(r.postData()); });
+  await openInside(page);
+  await field(page).fill("write"); await send(page).click();
+  const allow = page.locator(`${P} .agc-card--perm:not(:has(.agc-card__done)) [data-option="allow_once"]`);
+  await allow.first().waitFor({ timeout: 20000 });
+  const first = await allow.first().evaluate((b) => b.closest("[data-request]").dataset.request);
+  await page.waitForTimeout(600);
+  await allow.first().click();
+  await page.waitForFunction((r) => { const c = [...document.querySelectorAll("#agent-panel .agc-card--perm")].find((x) => !x.querySelector(".agc-card__done")); return !!c && c.dataset.request !== r && !!c.querySelector("[data-option]"); }, first, { timeout: 15000, polling: "raf" });
+  await allow.first().evaluate((b) => b.click());                                  // друга картка щойно стала під курсор
+  await page.waitForTimeout(250);
+  const early = sent.length;
+  assert.equal(early, 1, `наосліп дозволено: ${early}`);
+  await page.waitForTimeout(500);
+  await allow.first().click();
+  await page.waitForFunction(() => document.querySelectorAll("#agent-panel .agc-card--perm .agc-card__done").length === 2, null, { timeout: 15000 });
+  assert.equal(sent.length, 2, "після утримання — звичайний клік");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -467,7 +493,8 @@ const FAKE_DOC = (doc) => {                                         // влас�
   const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], json.loads(sys.argv[3])), sys.argv[2] + '/claude.log')))";
   return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, JSON.stringify(doc)], { encoding: "utf8" }).trim();
 };
-const agentReqs = (page) => { const reqs = []; page.on("request", (r) => { if (/\/api\/agent\//.test(r.url())) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); }); return reqs; };
+/* Запити до агента цієї задачі. `/api/agent/asks` не рахується: це опит усієї машини для бейджа Dock, він іде своїм кроком у будь-якому способі й екрані. */
+const agentReqs = (page) => { const reqs = []; page.on("request", (r) => { if (/\/api\/agent\//.test(r.url()) && new URL(r.url()).pathname !== "/api/agent/asks") reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); }); return reqs; };
 const turnDone = (page) => page.waitForFunction(() => !document.querySelector("#agent-panel .agc-work"), null, { timeout: 20000 });
 const chatCount = (page, task) => page.evaluate(async (tk) => {
   const r = await fetch(`/t/${tk}/api/agent/chats`, { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content || "" } });

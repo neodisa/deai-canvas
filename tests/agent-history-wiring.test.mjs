@@ -83,7 +83,7 @@ function chatPanel() {
     set innerHTML(v) { panel.picks = {}; panel.hist = v === "hist"; } };
   const model = { open: false, chat: { rows: [ask("Колір?")] }, chatId: "c1" };
   const agm = { historyOpen: () => model.open, bodyHTML: () => (model.open ? "hist" : "chat"), state: { get chatId() { return model.chatId; }, get chat() { return model.chat; } } };
-  const given = { agm, agentHost: { querySelector: () => panel }, agmKeptAsks: null, agmPainted: null, agmLeft: null, agmAtEnd, agmFocusKey: () => null, agmRefocus: () => {}, openAsks, printsOf, pickedStillValid,
+  const given = { agm, agentHost: { querySelector: () => panel }, agmKeptAsks: null, agmPainted: null, agmLeft: null, agmAtEnd, agmCards: {}, agmStampCards: () => {}, agmFocusKey: () => null, agmRefocus: () => {}, openAsks, printsOf, pickedStillValid,
     snapshotAsks: () => ({ ...panel.picks }), restoreAsks: (_el, snap) => { if (!panel.hist) panel.picks = { ...panel.picks, ...snap }; } };      // у переліку карток нема: повертати вибір нікуди
   const scope = new Proxy(given, { has: (t, k) => typeof k === "string" && (k in t || !(k in globalThis)), get: (t, k) => t[k] });
   const paint = new Function("__s", `with (__s) { ${fnSrc("agmPaintChat")}\nreturn agmPaintChat; }`)(scope);
