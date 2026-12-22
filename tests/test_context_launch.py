@@ -241,6 +241,23 @@ class Pack(unittest.TestCase):
         self.assertEqual((len(told), news), (2, True), 'тепер вмістилась — новина')
         self.assertEqual(cl.merge(tight['items'], told), (told, False), 'лише випала — не новина')
 
+    def test_a_skill_whose_file_moved_is_said_differently(self):
+        row = lambda file: {'folders': [], 'skills': [{'name': 'r', 'from': 'plugin:p', 'found': True, 'file': file}], 'pipeline': None}
+        said = [cl.launch(dict(folders=[], answered=[], held=[], allow=[], deny=[], snap=row(file)), 5000)['items']
+                for file in ('/p/1.0/skills/r/SKILL.md', '/p/1.1/skills/r/SKILL.md')]
+        self.assertNotEqual(*said, 'оновлений плагін переїхав — це новина')
+
+    def test_nothing_of_an_attempt_that_was_too_long_counts_as_said(self):
+        names = [os.path.join(self.root, 'work', f'{i} ' + 'ї' * 60) for i in range(4)]       # байтів удвічі більше, ніж знаків
+        for d in names:
+            os.makedirs(d)
+        snap = cl.pack(self.entry(*names))['snap']
+        room = len(cl.fit(snap, 10 ** 6)[0].encode()) - 100
+        said = set()
+        text = cl.fit(snap, room, said)[0]
+        self.assertEqual(sorted(k[1] for k in said), sorted(d for d in names if d in text))
+        self.assertLess(len(said), len(names))
+
     def test_what_was_told_about_an_item_no_longer_chosen_is_forgotten(self):
         self.assertEqual(cl.merge({'a' * 16: '1' * 16}, {'b' * 16: '2' * 16}), ({'a' * 16: '1' * 16}, True))
 

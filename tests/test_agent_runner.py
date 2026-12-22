@@ -941,6 +941,15 @@ class SpaceContext(unittest.TestCase):
         self.turn(h, 'four')
         self.assertEqual((self.said(h)[0], h.spec.items), (ar.context_launch.NOTE_GONE, {}))
 
+    def test_a_detail_is_told_only_to_a_conversation_that_holds_this_very_choice(self):
+        """Контекст прибрали, тоді взяли теку, якої нема: блок порожній, про скіли казати нічого."""
+        box = [{'snap': {'folders': [{'path': '/w/gone', 'state': 'missing', 'claudeMd': None}], 'skills': [], 'pipeline': None},
+                'folders': [], 'answered': [], 'held': ['/w/gone'], 'allow': [], 'deny': ['Edit(//w/gone/**)']}]
+        spec = ar.ChatSpec(chat_id='a-00000000000f', space='s1', task='t1', task_dir='', session_id=SID, ctx='', items={})
+        h = self.make(box, spec=spec)
+        self.turn(h)
+        self.assertEqual(self.said(h), ['go'])
+
     def test_a_detail_that_leaves_nothing_to_name_is_said_without_calling_it_removed(self):
         skill = {'name': 'r', 'from': 'user', 'found': True, 'file': '/u/r/SKILL.md'}
         only = lambda row: {'snap': {'folders': [], 'skills': [row], 'pipeline': None}, 'folders': [], 'answered': [], 'held': [], 'allow': [], 'deny': []}
