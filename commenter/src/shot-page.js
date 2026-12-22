@@ -47,17 +47,21 @@ function washStops(layer, size) {
   return stops.filter(Boolean);
 }
 
-/** Градієнти тла як один колір: середнє їхніх зупинок (прозорі важать за своєю прозорістю). Жодного, що є фоном, — `null`. */
-function gradientMean(cs, toRgba) {
-  if (!/gradient\(/.test(String(cs.backgroundImage || ''))) return null;
-  const sizes = split(cs.backgroundSize);
-  const stops = split(rewriteColors(cs.backgroundImage, toRgba)).flatMap((layer, i) => washStops(layer, at(sizes, i)));
+/** Один шар як один колір зі своєю прозорістю: середнє зупинок, прозорі важать за своєю прозорістю. Зупинок нема чи всі прозорі — `null`. */
+function mean(stops) {
   const weight = stops.reduce((sum, c) => sum + c[3], 0);
   return weight ? [...[0, 1, 2].map((i) => Math.round(stops.reduce((sum, c) => sum + c[i] * c[3], 0) / weight)), weight / stops.length] : null;
 }
 
+/** Градієнти тла елемента, що є фоном (`washStops`), по кольору на шар, у порядку CSS: перший лежить зверху. */
+function gradientWashes(cs, toRgba) {
+  if (!/gradient\(/.test(String(cs.backgroundImage || ''))) return [];
+  const sizes = split(cs.backgroundSize);
+  return split(rewriteColors(cs.backgroundImage, toRgba)).map((layer, i) => mean(washStops(layer, at(sizes, i))));
+}
+
 /** Колір під ціллю: шари тла від `el` угору (ціль свій фон малює сама, тож їй передають батька) до першого непрозорого; у кожного
- *  елемента градієнт лежить над його кольором. Нема жодного — колір чистої сторінки: темне полотно, коли корінь каже лише `dark`
+ *  елемента градієнти лежать над його кольором, шар на шарі. Нема жодного — колір чистої сторінки: темне полотно, коли корінь каже лише `dark`
  *  або дозволяє його, а система темна (`prefersDark`). Картинки тла й прозорість предків не враховуються. */
 export function realBackground(el, styleOf, toRgba, prefersDark = false) {
   const layers = [];
@@ -67,7 +71,7 @@ export function realBackground(el, styleOf, toRgba, prefersDark = false) {
     const cs = styleOf(n);
     if (!n.parentElement) scheme = String(cs.colorScheme || '');
     if ((cs.webkitBackgroundClip || cs.backgroundClip) === 'text') continue;       // тло під літерами, а не під блоком
-    add(gradientMean(cs, toRgba));
+    gradientWashes(cs, toRgba).forEach(add);
     add(rgba(rewriteColors(cs.backgroundColor, toRgba)));
   }
   let out = /\bdark\b/.test(scheme) && (prefersDark || !/\blight\b/.test(scheme)) ? [18, 18, 18] : [255, 255, 255];

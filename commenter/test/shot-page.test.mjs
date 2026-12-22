@@ -60,6 +60,15 @@ test("градієнт на всю площу лишається тлом: те�
   assert.equal(ground(grad(`linear-gradient(${DARK}, ${DARK})`, WHITE, { backgroundSize: "auto auto" })), DARK);
 });
 
+test("кожен шар тла — свій колір зі своєю прозорістю, і лягають вони один на одного в порядку CSS: сяйво поверх темного градієнта лишає його темним", () => {
+  const dark = "linear-gradient(rgb(11, 11, 26), rgb(17, 17, 51))";                             // сам — (14, 14, 39), непрозорий
+  const violet = "radial-gradient(circle at 50% 0%, rgba(120, 0, 255, 0.3), rgba(0, 0, 0, 0))";   // (120, 0, 255), прозорість 0.15
+  const cyan = "radial-gradient(rgba(0, 200, 255, 0.2), rgba(0, 0, 0, 0))";                       // (0, 200, 255), прозорість 0.1
+  assert.equal(ground(grad(`${violet}, ${dark}`)), "rgb(30, 12, 71)");
+  assert.equal(ground(grad(`${violet}, ${cyan}, ${dark}`)), "rgb(29, 28, 90)");
+  assert.equal(ground(grad(violet, "rgb(11, 11, 26)")), "rgb(27, 9, 60)", "те саме над кольором елемента");
+});
+
 test("середнє зупинок зважене за прозорістю: бліда зупинка майже не тягне колір", () => {
   assert.equal(ground(grad("linear-gradient(rgba(255, 0, 0, 0.25), rgb(0, 0, 255))")), "rgb(128, 96, 223)");
 });
