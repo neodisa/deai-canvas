@@ -216,7 +216,7 @@ def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()
                     save(union)
                     if data is None:
                         agent_clients._remove(space_dir, REL, raw)
-                        agent_clients._unexclude(space_dir, REL)
+                        agent_clients._unexclude(space_dir, REL, marked_only=True)      # немічений рядок міг написати дизайнер
                     else:
                         agent_clients._write(space_dir, REL, data, raw)
                 except (OSError, ValueError, spaces.SpacesError) as e:        # реєстр, який не записався, — той самий незаписаний файл

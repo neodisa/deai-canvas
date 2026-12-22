@@ -128,7 +128,41 @@ class Space(unittest.TestCase):
     def sync(self, folders, record=None, connected=True, **kw):
         return cs.sync(self.space, folders, self.saved[-1] if record is None and self.saved else record, self.saved.append, connected=connected, **kw)
 
+class Died(BaseException):
+    """Процес убито посеред запису: жоден `except` цього не бачить."""
+
+
 class File(Space):
+    def test_a_death_in_the_middle_of_a_write_leaves_nothing_forgotten(self):
+        real = cs.agent_clients._write
+        for written in (False, True):
+            with self.subTest(written=written):
+                self.put(SHAPES[6])
+                self.saved.clear()
+                self.assertEqual(self.sync([A]), 'ok')
+
+                def die(*args):
+                    if written:
+                        real(*args)
+                    raise Died
+                with mock.patch.object(cs.agent_clients, '_write', die), self.assertRaises(Died):
+                    self.sync([B])
+                self.assertEqual(self.sync([]), 'ok')
+                self.assertEqual(self.get(), SHAPES[6])
+                self.assertEqual(self.saved[-1], {})
+
+    def test_deleting_our_file_leaves_the_exclude_line_of_the_designer(self):
+        subprocess.run(['git', '-C', self.space, 'init', '-q'], check=True, capture_output=True)
+        exclude = os.path.join(self.space, '.git', 'info', 'exclude')
+        os.makedirs(os.path.dirname(exclude), exist_ok=True)
+        with open(exclude, 'w') as f:
+            f.write('mine\n/' + cs.REL + '\n')
+        self.assertEqual(self.sync([A]), 'ok')
+        self.assertEqual(self.sync([]), 'ok')
+        self.assertFalse(os.path.exists(self.path))
+        with open(exclude) as f:
+            self.assertEqual(f.read(), 'mine\n/' + cs.REL + '\n')
+
     def test_write_and_revoke(self):
         self.put(SHAPES[6])
         self.assertEqual(self.sync([A]), 'ok')
