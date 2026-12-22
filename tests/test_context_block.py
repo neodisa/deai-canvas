@@ -169,7 +169,7 @@ class Start(unittest.TestCase):
         self.assertEqual(len(text), agent_state.START_MAX)
         self.assertTrue(text.startswith('B' * room + '\n\n' + guide))
         self.assertEqual(agent_state.block_room('g' * 20000, lines), 0)
-        self.assertEqual(agent_state.block_room(guide, 'L' * 300), agent_state.START_MAX - len(guide) - 300 - 4, 'справжня довжина рядків, не запас')
+        self.assertEqual(agent_state.block_room(guide, 'L' * 300), agent_state.START_MAX - len(guide) - agent_state.LINES_RESERVE - 4, 'коротким рядкам — той самий запас')
 
     def test_a_guide_is_never_cut_by_a_block(self):
         guide, lines = 'g' * 9000, 'L' * 400

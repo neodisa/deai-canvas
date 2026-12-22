@@ -272,11 +272,11 @@ class Start(Case):
         self.assertIn('# Deai Canvas', text)
         self.assertNotIn('zz-private-repo/CLAUDE.md', text)
 
-    def ten(self):
-        """Десять тек з довгими іменами й двадцять скілів — найбільше, що може бути."""
+    def ten(self, pad=200):
+        """Десять тек (імена з `pad` зайвих знаків) і двадцять скілів — найбільше, що може бути."""
         self.fill()
         for i in range(9):
-            d = os.path.join(os.path.realpath(self.home), 'Work', f'project number {i} ' + 'n' * 200)
+            d = os.path.join(os.path.realpath(self.home), 'Work', f'project number {i} ' + 'n' * pad)
             os.makedirs(os.path.join(d, '.claude', 'skills', f'skill-{i}'), exist_ok=True)
             with open(os.path.join(d, 'CLAUDE.md'), 'w') as f:
                 f.write('x')
@@ -304,6 +304,37 @@ class Start(Case):
         cut = self.context()['cut']
         self.assertGreater(cut['folders'] + cut['skills'], 0, 'розділ каже те саме, що дістав агент')
         self.assertIn(serve.context_block.MORE.format(cut['folders'] or cut['skills']), block)
+
+    def test_the_section_and_the_agent_count_the_cut_alike_whatever_the_state_lines(self):
+        """Рядки стану міняються від старту до старту (перший, далі «без змін»), а в розділу — свої: місце для блоку те саме."""
+        real = agent_state.block_room
+        rooms = []
+
+        def room(guide, lines):
+            rooms.append((len(lines), real(guide, lines)))
+            return rooms[-1][1]
+
+        for pad in (1, 37, 90, 200):
+            with self.subTest(pad=pad), mock.patch.object(agent_state, 'block_room', room):
+                self.reset()
+                self.ten(pad)
+                for _ in range(2):
+                    rooms.clear()
+                    block = self.start(sid=f'n{pad}').split('\n\n# Deai Canvas')[0]
+                    cut = self.context()['cut']
+                    self.assertEqual(len({r for _n, r in rooms}), 1, rooms)
+                    for n in (cut['folders'], cut['skills']):
+                        if n:
+                            self.assertIn(serve.context_block.MORE.format(n), block)
+
+    def test_state_lines_longer_than_the_reserve_cost_the_block_not_the_guide(self):
+        guide = 'g' * 6000
+        short, long = agent_state.block_room(guide, 'x' * 100), agent_state.block_room(guide, 'x' * (agent_state.LINES_RESERVE + 300))
+        self.assertEqual(short, agent_state.block_room(guide, 'x' * agent_state.LINES_RESERVE))
+        self.assertEqual(long, short - 300)
+        text = agent_state.start_text(guide, 'x' * (agent_state.LINES_RESERVE + 300), 'b' * long)
+        self.assertTrue(text.startswith('b' * long + '\n\n' + guide))
+        self.assertLessEqual(len(text), agent_state.START_MAX)
 
     def test_the_guide_tool_lists_what_the_start_text_cut(self):
         self.ten()
