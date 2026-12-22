@@ -10,8 +10,11 @@ const DROP_TAGS = new Set(["script", "style", "template", "noscript", "iframe", 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const DROP_ATTRS = new Set(["value", "srcdoc", "nonce", "integrity", "checked", "selected", "ping"]);
 const DATA = /(^|[\s("'=,])data:/i;
+const FILE = /(^|[\s("'=,])file:(?=[/\\])/i;                              // шлях на машині: так само
+/** `логін:пароль@` перед хостом адреси. */
+const USERINFO = /((?:^|[\s("'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})[^/\\?#\s"'()]*@/gi;
 /** Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`). */
-const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "srcset", "xlink:href"]);
+const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "srcset", "xlink:href", "cite", "background", "imagesrcset"]);
 const PLAIN = /^[A-Za-z0-9_-]{1,32}$/;                                     // значення `data-*` лишається лише таким; інакше імʼя без значення
 /** Гачки тестів — імена вузлів, а не дані: довші й з крапкою чи двокрапкою. */
 const TEST_HOOKS = new Set(["data-testid", "data-test", "data-qa", "data-cy"]);
@@ -60,10 +63,15 @@ const cssUrl = (all, open, inner) => { const q = inner[0] === '"' || inner[0] ==
 
 /** Одне правило для атрибута (те саме — `attr_value` у `agent_context.py`; рівність пінить спільна фікстура). → значення чи `null` (атрибут геть). */
 export function attrValue(name, value) {
-  if (!NAME.test(name) || DROP_ATTRS.has(name) || name.startsWith("on") || /^\s*(javascript|vbscript):/i.test(value)) return null;
+  if (!NAME.test(name) || DROP_ATTRS.has(name) || name.startsWith("on")) return null;
+  value = clean(value);                                              // СПЕРШУ очистити: невидимий знак попереду сховав би схему від правил нижче
+  const scheme = value.replace(/[\t\n\r]/g, "");                        // браузер переноси й табуляції в адресі пропускає
+  if (/^\s*(javascript|vbscript):/i.test(scheme)) return null;
   if (name.startsWith("data-")) return (TEST_HOOKS.has(name) ? HOOK : PLAIN).test(value) ? value : "";
   if (DATA.test(value)) return "data:(removed)";
-  if (name === "srcset") return value.replace(/[?#]\S*/g, "");
+  if (FILE.test(scheme)) return "file:(removed)";
+  value = value.replace(USERINFO, "$1");
+  if (name === "srcset" || name === "imagesrcset") return value.replace(/[?#]\S*/g, "");
   if (URL_ATTRS.has(name)) return cutUrl(value);
   if (name === "style") return value.replace(CSS_URL, cssUrl);
   if (name === "class") {

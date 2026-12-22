@@ -1591,7 +1591,26 @@ Create `tests/fixtures/pick-attr-cases.json`:
  ["style", "background:url(/a.png?sig=SECRET) no-repeat", "background:url(/a.png) no-repeat"],
  ["style", "background:URL( \"/a(1).png?sig=SECRET\" )", "background:URL( \"/a(1).png\" )"],
  ["style", "mask:url('/m.svg?k=SECRET#frag'),url(#grad)", "mask:url('/m.svg'),url(#grad)"],
- ["style", "width:2px;color:red", "width:2px;color:red"]
+ ["style", "width:2px;color:red", "width:2px;color:red"],
+ ["href", "https://user:pa55@x.test/a", "https://x.test/a"],
+ ["href", "//user:pa55@x.test/a?t=SECRET", "//x.test/a"],
+ ["href", "https:\\\\user@x.test\\a", "https:\\\\x.test\\a"],
+ ["href", "mailto:name@x.test", "mailto:name@x.test"],
+ ["src", "/i/logo@2x.png", "/i/logo@2x.png"],
+ ["title", "see https://user:pa55@x.test/ now", "see https://x.test/ now"],
+ ["style", "background:url(https://user:pa55@x.test/a.png)", "background:url(https://x.test/a.png)"],
+ ["src", "file:///Users/x/secret.png", "file:(removed)"],
+ ["href", " FILE:\\\\host\\share", "file:(removed)"],
+ ["srcset", "/a.png 1x, file:///b.png 2x", "file:(removed)"],
+ ["style", "background:url(file:///etc/hosts)", "file:(removed)"],
+ ["alt", "Profile: photo", "Profile: photo"],
+ ["cite", "https://x.test/q?t=SECRET", "https://x.test/q"],
+ ["background", "/bg.png?k=SECRET", "/bg.png"],
+ ["imagesrcset", "https://user:pa55@x.test/a.png?k=SECRET 1x, /b.png?k=SECRET 2x", "https://x.test/a.png 1x, /b.png 2x"],
+ ["href", "\u200bjavascript:alert(1)", null],
+ ["href", "java\tscript:alert(1)", null],
+ ["href", "\u202ahttps://x.test/?t=SECRET", "https://x.test/"],
+ ["data-state", "o\u200bpen", "open"]
 ]
 ```
 
@@ -2172,8 +2191,11 @@ VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'l
 #: Значення форм і стан вибору — те, що людина НАБРАЛА, а не те, як елемент виглядає; решта — службове.
 DROP_ATTRS = frozenset({'value', 'srcdoc', 'nonce', 'integrity', 'checked', 'selected', 'ping'})
 _DATA = re.compile(r'(^|[\s("\'=,])data:', re.I)        # вбудований ресурс: значення цілком міняється на позначку
+_FILE = re.compile(r'(^|[\s("\'=,])file:(?=[/\\])', re.I)   # шлях на машині: так само
+#: `логін:пароль@` перед хостом адреси.
+_USERINFO = re.compile(r'((?:^|[\s("\'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})[^/\\?#\s"\'()]*@', re.I)
 #: Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`).
-URL_ATTRS = frozenset({'href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href'})
+URL_ATTRS = frozenset({'href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href', 'cite', 'background', 'imagesrcset'})
 _PLAIN = re.compile(r'[A-Za-z0-9_-]{1,32}')              # значення `data-*` лишається лише таким; інакше імʼя без значення
 #: Гачки тестів — імена вузлів, а не дані: довші й з крапкою чи двокрапкою.
 TEST_HOOKS = frozenset({'data-testid', 'data-test', 'data-qa', 'data-cy'})
@@ -2214,13 +2236,20 @@ def _css_url(m):
 
 def attr_value(name, value):
     """Одне правило для атрибута (те саме — `attrValue` у `app/pick-snapshot.js`; рівність пінить спільна фікстура). → значення чи `None` (атрибут геть)."""
-    if not _NAME.match(name) or name in DROP_ATTRS or name.startswith('on') or re.match(r'\s*(javascript|vbscript):', value, re.I):
+    if not _NAME.match(name) or name in DROP_ATTRS or name.startswith('on'):
+        return None
+    value = _text(value, len(value) + 1)                 # СПЕРШУ очистити: невидимий знак попереду сховав би схему від правил нижче
+    scheme = re.sub(r'[\t\n\r]', '', value)               # браузер переноси й табуляції в адресі пропускає
+    if re.match(r'\s*(javascript|vbscript):', scheme, re.I):
         return None
     if name.startswith('data-'):
         return value if (_HOOK if name in TEST_HOOKS else _PLAIN).fullmatch(value) else ''
     if _DATA.search(value):
         return 'data:(removed)'
-    if name == 'srcset':
+    if _FILE.search(scheme):
+        return 'file:(removed)'
+    value = _USERINFO.sub(r'\1', value)
+    if name in ('srcset', 'imagesrcset'):
         return re.sub(r'[?#]\S*', '', value)
     if name in URL_ATTRS:
         return cut_url(value)
@@ -2955,8 +2984,11 @@ const DROP_TAGS = new Set(["script", "style", "template", "noscript", "iframe", 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const DROP_ATTRS = new Set(["value", "srcdoc", "nonce", "integrity", "checked", "selected", "ping"]);
 const DATA = /(^|[\s("'=,])data:/i;
+const FILE = /(^|[\s("'=,])file:(?=[/\\])/i;                              // шлях на машині: так само
+/** `логін:пароль@` перед хостом адреси. */
+const USERINFO = /((?:^|[\s("'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})[^/\\?#\s"'()]*@/gi;
 /** Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`). */
-const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "srcset", "xlink:href"]);
+const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "srcset", "xlink:href", "cite", "background", "imagesrcset"]);
 const PLAIN = /^[A-Za-z0-9_-]{1,32}$/;                                     // значення `data-*` лишається лише таким; інакше імʼя без значення
 /** Гачки тестів — імена вузлів, а не дані: довші й з крапкою чи двокрапкою. */
 const TEST_HOOKS = new Set(["data-testid", "data-test", "data-qa", "data-cy"]);
@@ -3005,10 +3037,15 @@ const cssUrl = (all, open, inner) => { const q = inner[0] === '"' || inner[0] ==
 
 /** Одне правило для атрибута (те саме — `attr_value` у `agent_context.py`; рівність пінить спільна фікстура). → значення чи `null` (атрибут геть). */
 export function attrValue(name, value) {
-  if (!NAME.test(name) || DROP_ATTRS.has(name) || name.startsWith("on") || /^\s*(javascript|vbscript):/i.test(value)) return null;
+  if (!NAME.test(name) || DROP_ATTRS.has(name) || name.startsWith("on")) return null;
+  value = clean(value);                                              // СПЕРШУ очистити: невидимий знак попереду сховав би схему від правил нижче
+  const scheme = value.replace(/[\t\n\r]/g, "");                        // браузер переноси й табуляції в адресі пропускає
+  if (/^\s*(javascript|vbscript):/i.test(scheme)) return null;
   if (name.startsWith("data-")) return (TEST_HOOKS.has(name) ? HOOK : PLAIN).test(value) ? value : "";
   if (DATA.test(value)) return "data:(removed)";
-  if (name === "srcset") return value.replace(/[?#]\S*/g, "");
+  if (FILE.test(scheme)) return "file:(removed)";
+  value = value.replace(USERINFO, "$1");
+  if (name === "srcset" || name === "imagesrcset") return value.replace(/[?#]\S*/g, "");
   if (URL_ATTRS.has(name)) return cutUrl(value);
   if (name === "style") return value.replace(CSS_URL, cssUrl);
   if (name === "class") {

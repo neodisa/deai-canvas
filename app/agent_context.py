@@ -23,8 +23,11 @@ VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'l
 #: Значення форм і стан вибору — те, що людина НАБРАЛА, а не те, як елемент виглядає; решта — службове.
 DROP_ATTRS = frozenset({'value', 'srcdoc', 'nonce', 'integrity', 'checked', 'selected', 'ping'})
 _DATA = re.compile(r'(^|[\s("\'=,])data:', re.I)        # вбудований ресурс: значення цілком міняється на позначку
+_FILE = re.compile(r'(^|[\s("\'=,])file:(?=[/\\])', re.I)   # шлях на машині: так само
+#: `логін:пароль@` перед хостом адреси.
+_USERINFO = re.compile(r'((?:^|[\s("\'=,])(?:[a-z][a-z0-9+.-]*:)?[/\\]{2})[^/\\?#\s"\'()]*@', re.I)
 #: Адреси: запит і фрагмент часто несуть токени. Фрагмент лишається, лише коли все значення — фрагмент (`#pricing`).
-URL_ATTRS = frozenset({'href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href'})
+URL_ATTRS = frozenset({'href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href', 'cite', 'background', 'imagesrcset'})
 _PLAIN = re.compile(r'[A-Za-z0-9_-]{1,32}')              # значення `data-*` лишається лише таким; інакше імʼя без значення
 #: Гачки тестів — імена вузлів, а не дані: довші й з крапкою чи двокрапкою.
 TEST_HOOKS = frozenset({'data-testid', 'data-test', 'data-qa', 'data-cy'})
@@ -65,13 +68,20 @@ def _css_url(m):
 
 def attr_value(name, value):
     """Одне правило для атрибута (те саме — `attrValue` у `app/pick-snapshot.js`; рівність пінить спільна фікстура). → значення чи `None` (атрибут геть)."""
-    if not _NAME.match(name) or name in DROP_ATTRS or name.startswith('on') or re.match(r'\s*(javascript|vbscript):', value, re.I):
+    if not _NAME.match(name) or name in DROP_ATTRS or name.startswith('on'):
+        return None
+    value = _text(value, len(value) + 1)                 # СПЕРШУ очистити: невидимий знак попереду сховав би схему від правил нижче
+    scheme = re.sub(r'[\t\n\r]', '', value)               # браузер переноси й табуляції в адресі пропускає
+    if re.match(r'\s*(javascript|vbscript):', scheme, re.I):
         return None
     if name.startswith('data-'):
         return value if (_HOOK if name in TEST_HOOKS else _PLAIN).fullmatch(value) else ''
     if _DATA.search(value):
         return 'data:(removed)'
-    if name == 'srcset':
+    if _FILE.search(scheme):
+        return 'file:(removed)'
+    value = _USERINFO.sub(r'\1', value)
+    if name in ('srcset', 'imagesrcset'):
         return re.sub(r'[?#]\S*', '', value)
     if name in URL_ATTRS:
         return cut_url(value)
