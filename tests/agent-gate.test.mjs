@@ -84,6 +84,7 @@ for (const [name, spec] of Object.entries(CASES)) {
       const other = newChat();
       applyEvent(other, { type: "user", text: "B", pins: [] });
       applyEvent(other, perm);
+      applyEvent(other, { type: "config", mode: "auto", held: {}, pending: {} });
       let closed = 0;
       Object.assign(ctl.state, { chatId: "c2", chat: other, error: null, sendError: null, stop: () => { closed += 1; } });
       const rows = JSON.stringify(other.rows), before = gets.filter((p) => p === "chats").length;
