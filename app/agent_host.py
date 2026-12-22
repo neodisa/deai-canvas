@@ -141,6 +141,7 @@ class CanvasHost:
             instructions = bool(agents_md.status(entry['path'], version='0')['own'].strip())
         except (OSError, ValueError):      # симлінк, не файл, права: «не знаємо», а не «нема» й не збій чипа
             instructions = 'unknown'
+        read = 0 if instructions == 'unknown' else context_scan.file_bytes(notes)      # за посиланням не ходимо, навіть за розміром
         return {'has': True,
                 'instructions': instructions,
                 'folders': [{'name': os.path.basename(f['path']), 'state': 'timeout' if f.get('stale') else f['state'], 'claudeMd': bool(f['claudeMd']),
@@ -148,7 +149,7 @@ class CanvasHost:
                 'skills': [{'name': s['name'], 'found': s['found']} for s in snap['skills']],
                 'pipeline': {'name': snap['pipeline']['name'], 'found': snap['pipeline']['found']} if snap['pipeline'] else None,
                 'cut': cut,
-                'tokens': loaded + (len(block.encode('utf-8')) + context_scan.file_bytes(notes)) // context_scan.BYTES_PER_TOKEN,
+                'tokens': loaded + (len(block.encode('utf-8')) + read) // context_scan.BYTES_PER_TOKEN,
                 'sent': {'at': sent['at'], 'changed': sent['rev'] != ctx['rev']} if sent else None}
 
     def hooks_off(self, space):

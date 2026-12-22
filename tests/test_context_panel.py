@@ -116,7 +116,11 @@ class Panel(Case):
         os.symlink(os.path.join(self.root, 'CLAUDE.md'), notes)
         d = self.panel(self.host(self.context()))
         self.assertEqual((d['has'], d['instructions'], len(d['folders'])), (True, 'unknown', 2))
+        with open(os.path.join(self.root, 'CLAUDE.md'), 'w') as f:
+            f.write('x' * 40000)
+        big = self.panel(self.host(self.context()))['tokens']
         os.remove(notes)
+        self.assertEqual(self.panel(self.host(self.context()))['tokens'], big, 'посилання не читається, отже й не важить')
         os.mkdir(notes)
         self.assertEqual(self.panel(self.host(self.context()))['instructions'], 'unknown')
 
