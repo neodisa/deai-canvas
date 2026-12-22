@@ -4479,11 +4479,24 @@ function cmtViewSwitch() {
  *  не лишаємо — панель показує «завантажується/недоступно». `sel`: ще й скинути вибір/редагування/чернетку (id належать
  *  старому документу чи каналу). У «Огляді» `cmtSnap` — полотна, його не чіпаємо. */
 function dropFrameCmt({ sel = false } = {}) {
+  frameAimOff();
   frameCmtReady = false;
   if (cmtSurface() === 'frame') { cmtSnap = null; cmtTeamDown = null; }
   if (sel) { cmtSel = null; cmtEditing = null; cmtDraft = null; cmtDelAsk = null; cmtReplyReset(); cmtFresh.clear(); cmtPrevIds = null; pinNews = new Set(); dropNotice('cmt-news'); }
   paintComments();
 }
+/** Документ рамки йде (нова адреса, «Оновити», посилання в макеті): приціл жив у його шарі, новий його не успадковує. Знімаємо ОДРАЗУ, а не на `ready` нового
+ *  шару — інакше кнопка показує приціл над новою сторінкою, клік по якій нічого не відкриває. Запит, що чекає шар, лишається. */
+function frameAimOff() {
+  if (!cmtAim || cmtSurface() !== 'frame') return;
+  try { const L = frame.contentWindow?.CommentLayer; if (L?.commentMode) L.setCommentMode(false); } catch (e) { /* чужий документ */ }
+  cmtAim = false; cmtAimAud = null; cmtTool = null;
+  if (aimReq?.taken) aimReqSet(null);
+  paintCmtAdd();
+  paintIsland();
+}
+/** `pagehide` документа з коментатором: єдиний знак для переходів, що йдуть повз `render()`. */
+function frameCmtGone() { if (cmtSurface() === 'frame') dropFrameCmt(); }
 /** Відкритий модальний шар оболонки (палітра/довідка, будь-який діалог `askForm`): клавіші C/H тоді не наші. */
 /* Питання чи форма канваса відкриті: модальна картка (`.cv-ask-scrim`) АБО поповер біля кнопки (`.cv-ask-pop`, етап В).
    Поповер не затемнює макет, але клавіатура йому належить так само: нічого глобального під ним не реагує. */
@@ -4497,7 +4510,7 @@ function onCommentsEvent(src, m) {
      скидання рамки не мусить повернути старих карток. Коментатор завжди шле `ready` до першого `change`. */
   if (src === 'frame' && !frameCmtReady && m.ev !== 'ready') return;
   if (m.ev === 'ready') {
-    if (src === 'frame') frameCmtReady = true;
+    if (src === 'frame') { frameCmtReady = true; try { frame.contentWindow.addEventListener('pagehide', frameCmtGone); } catch (e) { /* чужий документ */ } }
     const L = cmtLayer();
     if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
     aimReqOnReady();   // M-1: запит, що прийшов раніше за шар, виконується тепер (після того, як стан прицілу прочитано з шару)

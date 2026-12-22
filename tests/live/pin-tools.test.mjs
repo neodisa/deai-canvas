@@ -38,6 +38,23 @@ const MODE = (v) => `#bar [data-act="mode"][data-val="${v}"]`;
 const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.text);
 const SEED = (text = "Підписка") => ({ page: "holovna", target: "[data-testid=subscribe]", text });
 const COMPOSE = "[data-comment-layer] .compose";
+/** Відкрити «Макет» на сторінці `p` і дочекатися НОВОГО документа рамки з коментатором. Самого `_inited` мало: його має й старий документ (ще з «Флоу»), поки перехід за адресою
+ *  тягне задачу, — приціл, озброєний на ньому, зникає разом із ним, і клік по рамці нічого не відкриває (так і «блимали» тести форми). */
+async function openLayoutPage(page, p) {
+  await page.evaluate(() => { const w = document.getElementById("frame")?.contentWindow; if (w) w.__stale = true; });
+  await page.evaluate((x) => { location.hash = `#it=it1&p=${x}`; }, p);
+  await page.click(MODE("layout"));
+  await page.waitForFunction(() => { const w = document.getElementById("frame")?.contentWindow; return !!w && !w.__stale && !!w.CommentLayer?._inited; }, null, { timeout: 20000 });
+}
+/** Тримає скрипт коментатора: новий документ уже видно (розмітка намальована), а шару в ньому ще нема. */
+async function holdCommenter(page) {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route("**/comment-layer.min.js*", async (route) => { await gate; await route.continue(); });
+  return release;
+}
+/** Новий документ рамки на екрані (є вміст), але коментатор у ньому ще не піднявся. */
+const bareFrame = (page, has) => page.waitForFunction((q) => { const w = document.getElementById("frame")?.contentWindow; return !!w && !w.__stale && w.location.search.includes(q) && !!w.document.body?.children.length && !w.CommentLayer?._inited; }, has, { timeout: 20000 });
 
 const aim = (page) => page.evaluate(() => window.__dcCmtAim());
 const T = (page, key) => page.evaluate((k) => window.__dcT(k), key);
@@ -457,9 +474,7 @@ test("G і нова сторінка рамки «Макета» (команда
 
 test("відповідь агента на пін НЕ рахується на «Коментарях» (I-2): бейдж «нове» мовчить, відкриття «Коментарів» не «бачить» її; розгорнута картка в «Агенті» — бачить", async () => {
   const page = await openFlowWithTeam(FLOW, { seed: [SEED("Агентський пін")], mode: "none" });
-  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
-  await page.click(MODE("layout"));                                  // у «Макеті» локальні піни перечитує рамка на `focus` вікна (на полотні «Флоу» знімок не оновлюється)
-  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await openLayoutPage(page, "holovna");                                  // у «Макеті» локальні піни перечитує рамка на `focus` вікна (на полотні «Флоу» знімок не оновлюється)
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1, null, { timeout: 15000 });
   await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("dc-seen")));   // база «бачив» записана
   const rows = readLocalComments(page);
@@ -491,9 +506,7 @@ test("відповідь агента на пін НЕ рахується на �
 
 test("приціл не переходить у нову задачу: після зміни задачі шар «Макета» не озброєно; G → пін нової задачі `_aud: 'local'` (команда є: типово «Агент»), інструмента в шарі нема (`_pinAudNow` — null)", async () => {
   const page = await openFlowTwoTasksTeam(FLOW, FLOW, { mode: "none" });
-  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
-  await page.click(MODE("layout"));
-  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await openLayoutPage(page, "holovna");
   const tab = (id) => `#tabs [data-act="tab"][data-val="${id}"]`;
   const current = (id) => page.waitForFunction((sel) => !!document.querySelector(`${sel}[aria-current="page"]`), tab(id), { timeout: 15000 });
   await page.click('#tabs [data-act="home"]');                       // обидві задачі мусять бути вкладками
@@ -536,9 +549,7 @@ test("приціл не переходить у нову задачу: післ�
 
 test("М-1: простір без команди — режим коментатора, увімкнений самим шаром, лише озброює приціл: панель «Коментарі» не відкривається, пігулка натиснута; вимкнення шаром знімає приціл", async () => {
   const page = await openFlowSolo(FLOW, { mode: "none" });
-  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
-  await page.click(MODE("layout"));
-  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await openLayoutPage(page, "holovna");
   assert.equal(await teamEntryPresent(page), false, "без команди входу в список команди нема");
   await page.evaluate(() => document.getElementById("frame").contentWindow.CommentLayer.setCommentMode(true));   // шар сам вмикає режим (подія `mode` лише оновлює приціл)
   await waitAim(page, true);
@@ -556,9 +567,7 @@ test("М-1: простір без команди — режим коментат
 
 test("М-1 (охорона paintIsland): панель «Коментарі» відкрита, а простір втратив командний канал — панель закривається сама, приціл не озброєно, «Агент» не відкрився", async () => {
   const page = await openFlowWithTeam(FLOW, { mode: "none" });
-  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
-  await page.click(MODE("layout"));
-  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await openLayoutPage(page, "holovna");
   await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   assert.equal(await cmtShown(page), true, "передумова: «Коментарі» відкриті в просторі з командою");
@@ -583,9 +592,7 @@ test("М-1 (охорона paintIsland): панель «Коментарі» в�
 
 test("«Макет» (команда є): пігулка «Агент» при відкритих «Коментарях» — приціл, панель лишається; запізніле «режим» з рамки приціл не знімає й панелей не міняє", async () => {
   const page = await openFlowWithTeam(FLOW, { mode: "none" });
-  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
-  await page.click(MODE("layout"));
-  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await openLayoutPage(page, "holovna");
   await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   await armAim(page);
@@ -666,9 +673,7 @@ test("0.42: ⌥-клік у «Макеті» ставить пін без при
 test("0.42: Tab у полі форми міняє адресата (Shift+Tab назад): плейсхолдер і чернетка піна слідують; з «Коментарями» запис іде в командний канал", async () => {
   const page = await openFlowWithTeam(FLOW, { mode: "none" });
   resetComments(page);
-  await page.evaluate(() => { location.hash = "#it=it1&p=holovna"; });
-  await page.click(MODE("layout"));
-  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  await openLayoutPage(page, "holovna");
   await armKey(page);
   await clickOnFrame(page, 120, 120);
   const fr = page.locator("#frame").contentFrame();
@@ -691,6 +696,45 @@ test("0.42: Tab у полі форми міняє адресата (Shift+Tab н
   await page.keyboard.press("Enter");
   const c = await waitComment(page, /Команді через Tab/);
   assert.equal(readTeamComments(page).some((x) => x.id === c.id), true, "запис пішов у командний канал");
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("приціл не бреше, поки «Макет» вантажить нову сторінку: вимкнений одразу (а не коли прийде шар), після завантаження G і клік працюють", async () => {
+  const page = await openFlowWithTeam(FLOW, { mode: "none" });
+  await openLayoutPage(page, "holovna");
+  await armKey(page);
+  const release = await holdCommenter(page);
+  await page.evaluate(() => { document.getElementById("frame").contentWindow.__stale = true; location.hash = "#it=it1&p=poshuk"; });
+  await bareFrame(page, "page=poshuk");
+  assert.equal(await aim(page), false, "нова сторінка видна, шару ще нема: клік по ній нічого не відкрив би, тож приціл показаний вимкненим");
+  assert.equal(String(await aimOn(page)), "false");
+  release();
+  await page.waitForFunction(() => document.getElementById("frame")?.contentWindow?.CommentLayer?._inited, null, { timeout: 20000 });
+  assert.equal(await aim(page), false, "новий шар прицілу не успадковує");
+  await armKey(page);
+  await clickOnFrame(page, 120, 120);
+  await page.locator("#frame").contentFrame().locator(`${COMPOSE} textarea`).waitFor({ timeout: 8000 });
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("«Оновити» макет під прицілом: приціл вимкнений одразу; G під час завантаження чекає шар і спрацьовує на новому документі", async () => {
+  const page = await openFlowWithTeam(FLOW, { mode: "none" });
+  await openLayoutPage(page, "holovna");
+  await armKey(page);
+  const release = await holdCommenter(page);
+  await page.evaluate(() => { document.getElementById("frame").contentWindow.__stale = true; });
+  await page.click('[data-act="navreload"]');
+  await bareFrame(page, "page=holovna");
+  assert.equal(await aim(page), false, "приціл старого документа показаний вимкненим");
+  await armAim(page);                                                  // натискання під час завантаження: стає в чергу, а не озброює документ, якого вже нема
+  assert.ok(await page.evaluate(() => window.__dcAimPending()), "запит на приціл чекає шар");
+  release();
+  await waitAim(page, true);
+  assert.equal(await frameLayer(page), true, "приціл стоїть на НОВОМУ шарі");
+  await clickOnFrame(page, 120, 120);
+  await page.locator("#frame").contentFrame().locator(`${COMPOSE} textarea`).waitFor({ timeout: 8000 });
   assert.deepEqual(page.__errors, []);
   await page.close();
 });
