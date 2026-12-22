@@ -327,7 +327,9 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     const first = s.find.state === "done" && [...s.find.r.folders.map((_, i) => `f:${i}`), ...s.find.r.skills.map((_, i) => `s:${i}`)].find((key) => !held(s, key) && canTick(s, key));
     if (!waiting) return;
     if (first) focus(`#ctx-${first.replace(":", "")}`);
-    else focus(root()?.querySelector(sel("find-cancel")) ? sel("find-cancel") : sel("find"));   // «нічого» в порожньому контексті — без «Скасувати»
+    //: «Скасувати» — лише коли рядки на екрані; після збою це «Повторити», після «нічого» — «Шукати ще раз».
+    else focus(sel(s.find.state === "done" && [...s.find.r.folders.map((_, i) => `f:${i}`), ...s.find.r.skills.map((_, i) => `s:${i}`)].some((key) => !held(s, key))
+      ? "find-cancel" : "find"));
   }
   const findClose = (s) => {
     if (s.find?.busy) return;                           // додавання вже в дорозі

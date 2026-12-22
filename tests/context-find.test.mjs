@@ -573,3 +573,14 @@ test("фокус після пошуку — на першому рядку, я�
     assert.equal(h.focused.at(-1), want);
   }
 });
+
+test("після збою чи «нічого» фокус не йде на «Скасувати»: на «Повторити» чи «Шукати ще раз»", async () => {
+  for (const found of [{ ok: false, code: "find-timeout" }, { ...FOUND, folders: [], skills: [], pipeline: null }]) {
+    const h = harness();
+    h.data = { ...DATA, folders: [HELD_WEB] };
+    h.found = found;
+    await h.c.load();
+    await h.c.act("find");
+    assert.equal(h.focused.at(-1), S("find"));
+  }
+});

@@ -1023,6 +1023,18 @@ class SpaceContext(unittest.TestCase):
         self.assertEqual(json.loads(h.records('user')[-1]['msg'])['message']['content'], '/compact')
         self.assertEqual(h.spec.ctx, '')
 
+    def test_what_was_told_is_known_before_the_conversation_is_named(self):
+        """Повідомлення, надіслане в ту саму мить, як зʼявилась відмітка `named`, не повинно повторити контекст."""
+        h = self.make([None])
+        seen = []
+
+        class Fresh:
+            resumed = False
+            named = property(lambda s: bool(seen), lambda s, v: seen.append(h.spec.ctx))
+        h.chat._used = {'mode': 'manual', 'ctx': 'abc'}
+        h.chat._on_init({'permissionMode': 'default'}, Fresh())
+        self.assertEqual(seen, ['abc'])
+
     def test_the_room_for_the_block_is_what_the_rules_and_the_paths_leave(self):
         h = self.make([self.pack('/w/a', '/w/б')], 'handshake')
         with mock.patch.object(ar.context_launch, 'launch', side_effect=lambda found, room: room) as asked:

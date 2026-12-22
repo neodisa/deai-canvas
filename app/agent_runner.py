@@ -532,8 +532,8 @@ class Chat:
             # Свіжа розмова: контекст несе системний промпт, хай навіть хід зупинять до першого виводу. `init` приходить щоходу, а
             # промпт у розмови один — запамʼятовуємо його лише з першого, інакше сказане пізніше приміткою забулося б.
             if not stream.resumed and not stream.named:
-                stream.named = True
                 self.spec.ctx, self.spec.items = used.get('ctx') or '', used.get('items')
+                stream.named = True        # після сказаного: повідомлення, надіслане цієї миті, контексту не повторить
             self._want = {k: v for k, v in self._want.items() if v != used.get(k)}
         self._emit('config', dict(self._config_payload(), actual={'model': model, 'mode': obj.get('permissionMode')}))
         return True

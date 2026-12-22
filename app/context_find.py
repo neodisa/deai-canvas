@@ -38,6 +38,7 @@ COMMON = ('documents', 'desktop', 'downloads')
 #: СТАН («застарілий», «not used»): назване в тій самій частині.
 STATE = (r'deprecated|legacy|retired|archived|not used|no longer|isn[\'’]t used|aren[\'’]t used|not in use|forbidden|forbade|prohibit\w*|out of scope|'
          r'застаріл\w*|архівн\w*|в архіві|більше не|не використовуються|не використовується|заборон\w*|поза скоупом|'
+         r'outdated|obsolete|unmaintained|not maintained|not current|not for|неактуальн\w*|не актуальн\w*|не підтримується|не поддерживается|не для|'
          r'устарел\w*|архивн\w*|в архиве|больше не|не используются|не используется|запрещ\w*|запрет\w*|вне скоупа')
 #: ВІДМОВА («не», «never»): названа в тій самій частині; без назви сягає назад лише зі словом про вжиток.
 REFUSAL = (r'не|ні|ніколи|никогда|нельзя|not|no|never|isn[\'’]t|aren[\'’]t|don[\'’]?t|do not|does not|doesn[\'’]t|cannot|can[\'’]t|'
@@ -56,7 +57,7 @@ _word = lambda words: re.compile(rf'(?<![\w-])(?:{words})(?![\w-])', re.IGNORECA
 _STATE, _REFUSAL, _CONTRAST, _USE = map(_word, (STATE, REFUSAL, CONTRAST, USE))
 _EMPTY = _word(f'{STATE}|{REFUSAL}|{CONTRAST}|{USE}|{FILLER}')
 #: Слова, які не роблять із переліку назв речення: «Не деплой: теку old-site».
-_ASIDE = _word(rf'{FILLER}|folder|skill|теку|тека|папку|папка|скіл|скилл')
+_ASIDE = _word(rf'{FILLER}|folder|skill|repo|repository|теку|тека|папку|папка|скіл|скилл|репозиторій|репозиторий')
 _AND = _word(r'а також|а|і|й|та|и|или|або|and|or|nor|also')
 #: Межі частин речення.
 SPLIT = re.compile(r'(?<=[.;!?])\s+|,\s+|\s+[—–]\s+|:(?:\s+|$)|(?<=\s)(?=(?:але|но|but)\s)')
@@ -201,7 +202,7 @@ def _clauses(line, names, foreign):
                     reaching = True
                 #: «Never, under any circumstances, run …» — сама заборона перед комою: про те, що далі.
                 #: «old-kit – deprecated, web-kit – current»: сказане після тире — про назву перед ним.
-                if alone and i and last == i - 1 and cuts[i - 1][1].strip() in ('—', '–'):
+                if (alone or state) and i and last == i - 1 and cuts[i - 1][1].strip() in ('—', '–'):
                     bad[last] = 0
                 elif alone and kind in (',', ':') and i + 1 < len(cuts):
                     carry = carry or 'sentence'
