@@ -94,3 +94,15 @@ test("R2-7: Флоу, Огляд і Дім (там не коментарі, а �
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(src, /outside: agmAllowed\(\) && !!agm && agm\.state\.loaded && agm\.way\(\) === 'outside'/, "виклик передає `outside` лише для сторінки задачі зі способом «Зовні», коли чати прочитано");
 });
+
+test("M1: пакет тюнера не лічиться (агенту у вікні його не віддає жоден інструмент); з правкою флоу назва нейтральна, лише з коментарями — «коментарів»", () => {
+  const tuner = { source: "tuner", items: [PIN({ key: "tuner:pkg", id: "pkg", source: "tuner", type: "tuner" })] };
+  const only = summaryOfSources([tuner], [], null);
+  assert.equal(only.fresh, 0);
+  assert.equal(outsideModel({ sum: only, outside: true }).count, 0);
+  const flow = { source: "flow", items: [PIN({ key: "flow:fe1", id: "fe1", source: "flow", type: "flow" })] };
+  const mixed = summaryOfSources([{ source: "pin", items: [PIN({ id: "a" })] }, flow, tuner], [], null);
+  assert.deepEqual(outsideModel({ sum: mixed, outside: true }), { count: 2, key: "islCountWaiting" });
+  const team = summaryOfSources([{ source: "pin", items: [PIN({ id: "a" })] }, { source: "team", items: [PIN({ key: "team:b", id: "b", source: "team" })] }], [], null);
+  assert.deepEqual(outsideModel({ sum: team, outside: true }), { count: 2, key: "islCountOutside" });
+});

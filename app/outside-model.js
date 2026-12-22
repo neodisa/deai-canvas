@@ -6,7 +6,7 @@
  *
  * Правила. `inside` («Тут», `agm.way() === 'inside'`) — число, як було до B3a (`awaiting`, інакше `open`): «Тут» не змінюється для дизайнера, що «Зовні» не відкриває.
  * Інакше: число — коментарі агента, що ЧЕКАЮТЬ (`fresh`: відкриті, нікому не віддані); ті, що в роботі, ті, на які агент відповів, і ті, що в пачці, не лічаться;
- * нуль — торця нема; поки картка «агент у вашому вікні» чи панель відкриті (`open`) — торця теж нема: число видно в чипах картки чи в рядках панелі.
+ * пакет тюнера не лічиться й на картку не йде (агенту у вікні його не віддає жоден інструмент); «коментарів» у назві — лише коли всі пораховані є коментарями; нуль — торця нема; поки картка «агент у вашому вікні» чи панель відкриті (`open`) — торця теж нема: число видно в чипах картки чи в рядках панелі.
  */
 import { agentRows } from "./setup-model.js";
 
@@ -18,7 +18,7 @@ const num = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(0
  */
 export function outsideModel({ sum = {}, inside = false, outside = false, open = false } = {}) {
   if (inside) return { count: num(sum.awaiting) > 0 ? num(sum.awaiting) : num(sum.open), key: "islCountWaiting" };
-  return { count: open ? 0 : num(sum.fresh), key: outside ? "islCountOutside" : "islCountWaiting" };
+  return { count: open ? 0 : num(sum.fresh), key: outside && num(sum.freshOther) === 0 ? "islCountOutside" : "islCountWaiting" };
 }
 
 /* ───────── картка «агент у вашому вікні» (O5): що в ній показати. Розмітку будує `ownCardHTML` (`agent-views.js`). ───────── */
@@ -44,7 +44,7 @@ function connectedNames(hook, agents) {
 export function ownCardModel({ hook = null, agents = null, queue = [], place = "island", canIsland = false, busy = false } = {}) {
   const names = connectedNames(hook, agents);
   const connected = names.length > 0;
-  const items = (Array.isArray(queue) ? queue : []).filter((it) => it && (it.state === "working" || (it.state === "new" && it.inBatch !== true))).slice(0, OWN_ITEMS_MAX).map((it, i) => {
+  const items = (Array.isArray(queue) ? queue : []).filter((it) => it && it.source !== "tuner" && (it.state === "working" || (it.state === "new" && it.inBatch !== true))).slice(0, OWN_ITEMS_MAX).map((it, i) => {
     const n = it.source === "pin" && Number.isInteger(it.n) && it.n >= 1 ? it.n : null;
     return { key: oneLine(it.key) || `item-${i}`, label: oneLine(it.title) || (n ? `#${n}` : oneLine(it.where)) || "—", n, source: String(it.source ?? ""), working: it.state === "working" };
   });

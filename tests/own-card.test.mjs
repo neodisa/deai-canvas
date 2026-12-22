@@ -280,3 +280,8 @@ test("малювання картки: попередній слухач «Ск�
   way = true; paint();
   assert.equal(outEl.innerHTML, "<i>x</i>", "після повернення способу картка малюється знову");
 });
+
+test("M1: пакет тюнера на картку не йде", () => {
+  const q = [{ key: "tuner:pkg", source: "tuner", state: "new", title: "Правки тюнера" }, { key: "pin:a", source: "pin", n: 1, state: "new", title: "Пін" }];
+  assert.deepEqual(ownCardModel({ queue: q }).items.map((i) => i.key), ["pin:a"]);
+});

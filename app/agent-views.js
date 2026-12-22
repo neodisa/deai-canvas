@@ -194,7 +194,7 @@ export function slashMenuHTML({ items = [], active = 0, id = "agc-slash", label 
  * `agentRowHTML`, що в діалозі «Підключити агента до простору») і НІЯКОЇ фрази; унизу — що чекає й що в роботі: над острівцем чипи без «×», у панелі рядки «в роботі / чекає».
  * `m` — `ownCardModel`; сирих даних тут нема: назви елементів екрануються, дії кнопок — `data-agm-act` (місце) і `data-th="ag"` (підключення), їх веде `app.js`.
  */
-const OWN_ICON = Object.freeze({ team: "comment", flow: "flowedit", tuner: "sliders" });
+const OWN_ICON = Object.freeze({ team: "comment", flow: "flowedit" });
 export function ownCardHTML(m) {
   const connected = m.state === "connected";
   const dot = `<div class="agc-own__status"><span class="agc-own__dot" aria-hidden="true"></span><span>${esc(connected ? tr("agOwnConnected", m.name) : tr("agOwnMissing"))}</span></div>`;
