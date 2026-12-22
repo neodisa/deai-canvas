@@ -666,6 +666,12 @@ class Disconnect(Base):
         ac.disconnect(self.space, 'cursor', C)
         self.assertFalse(os.path.exists(self.p('.cursor/hooks.json')))   # лишився тільки `version: 1` — порожній для Cursor
 
+    def test_a_file_of_the_designer_that_gets_our_install_path_is_hidden_from_git(self):
+        self.git_init()
+        self.put('.mcp.json', '{"mcpServers": {"figma": {}}}')
+        ac.connect(self.space, 'claude', C)
+        self.assertIn('/.mcp.json', self.exclude_lines())
+
     def test_only_our_exclude_line_goes(self):
         self.git_init()
         with open(os.path.join(self.space, '.git', 'info', 'exclude'), 'a', encoding='utf-8') as fh:

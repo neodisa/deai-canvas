@@ -1,0 +1,289 @@
+"""Теки проєктів у `.claude/settings.local.json` простору (план D1): щоб агент у ВЛАСНОМУ вікні дизайнера читав їх без питань і не
+редагував. Пишемо лише свої елементи двох переліків — `permissions.allow` (`Read(//тека/**)`) і `permissions.deny` (`Edit(//тека/**)`) — і лише те, що
+записано за нами в реєстрі (`contextWritten`).
+
+Файл не переписується цілим: елементи вставляються й вирізаються прямо в тексті, тож усе чуже лишається байт у байт, а «додати, тоді
+прибрати» повертає файл таким, яким він був. Читання, перевірки й атомарний запис — ті самі, що в `agent_clients` і `claude_hook`.
+Спільний (відстежуваний git) файл, файл чужого репозиторію, не JSON, симлінк чи закритий від запису — не чіпаємо й кажемо про це.
+"""
+import json
+import os
+import sys
+import threading
+import time
+from json.decoder import scanstring
+
+import agent_clients
+import claude_hook
+import space_context as sc
+import spaces
+
+REL = claude_hook.FILE
+KEYS = ('allow', 'deny')
+_WS = ' \t\n\r'
+_LOCK = threading.Lock()
+#: Тека простору → чим скінчився останній запис файла, що НЕ вдався. Лише з памʼяттю про це читання каже «не записано»: файл, який
+#: просто ще не оновлений (теки не стало, правило прибрали руками), не є збоєм. Канвас після перезапуску дізнається це знову на старті.
+_FAILED = {}
+
+
+def deny_rule(folder):
+    """Заборона редагувати все в теці. `//` на початку — абсолютний шлях; `Write(//…)` Claude Code не звіряє ніколи."""
+    return f'Edit(/{folder}/**)'
+
+
+def read_rule(folder):
+    """Читати теку без питань. Саме правило, а не `additionalDirectories`: у робочій теці `acceptEdits` без питання виконує й `rm`,
+    `mv`, `cp`, тож тека проєкту не стає робочою ніколи."""
+    return f'Read(/{folder}/**)'
+
+
+def wanted(folders):
+    return {'allow': [read_rule(f) for f in folders], 'deny': [deny_rule(f) for f in folders]}
+
+
+def norm_record(v):
+    v = v if isinstance(v, dict) else {}
+    return {k: [x for x in v.get(k, []) if isinstance(x, str)] if isinstance(v.get(k), list) else [] for k in (*KEYS, 'made')}
+
+
+def _has(record):
+    return any(record.values())
+
+
+# ── текст JSON з межами значень ──────────────────────────────────────────────
+
+
+def _skip(s, i):
+    while s[i] in _WS:
+        i += 1
+    return i
+
+
+def _scan(s, i):
+    """Значення з позиції `i` перевіреного JSON → `(вид, початок, кінець, діти)`; дитина обʼєкта — `(ключ, початок, кінець, значення)`."""
+    i = _skip(s, i)
+    if s[i] not in '{[':
+        _value, end = json.JSONDecoder().raw_decode(s, i)
+        return ('value', i, end, [])
+    obj = s[i] == '{'
+    kids, j = [], _skip(s, i + 1)
+    while s[j] not in '}]':
+        start = j
+        if obj:
+            key, j = scanstring(s, j + 1)
+            j = _skip(s, _skip(s, j) + 1)              # за двокрапкою
+        node = _scan(s, j)
+        kids.append((key if obj else None, start, node[2], node))
+        j = _skip(s, node[2])
+        if s[j] == ',':
+            j = _skip(s, j + 1)
+    return ('object' if obj else 'array', i, j + 1, kids)
+
+
+def _find(text, path):
+    node = _scan(text, 0)
+    for key in path:
+        node = next(k[3] for k in node[3] if k[0] == key)
+    return node
+
+
+def _insert(text, path, piece):
+    """Дописати `piece` останнім у контейнер за `path`, з тим самим відступом, що в попереднього."""
+    _kind, start, _end, kids = _find(text, path)
+    if not kids:
+        return text[:start + 1] + piece + text[start + 1:]
+    _key, at, end, _node = kids[-1]
+    j = at
+    while text[j - 1] in _WS:
+        j -= 1
+    gap = text[j:at]
+    return text[:end] + ',' + (gap if '\n' in gap else ' ') + piece + text[end:]
+
+
+def _cut(text, path, index):
+    """Вирізати `index`-ту дитину контейнера разом із її комою."""
+    kids = _find(text, path)[3]
+    _key, start, end, _node = kids[index]
+    if index:
+        start = kids[index - 1][2]
+    elif len(kids) > 1:
+        end = kids[1][1]
+    return text[:start] + text[end:]
+
+
+def _cut_key(text, path, key):
+    return _cut(text, path, next(i for i, k in enumerate(_find(text, path)[3]) if k[0] == key))
+
+
+# ── чистий перепис ───────────────────────────────────────────────────────────
+
+
+def rewrite(raw, want, record):
+    """`(нові байти | None — файла не треба, новий запис «наше»)`. `raw` — байти файла чи `None`. Чуже не рухається; елемент, який у
+    переліку вже є не нашим записом, не стає нашим. Нечитне чи не та форма — `OSError`."""
+    record = norm_record(record)
+    if raw is None:
+        if not any(want.values()):
+            return None, {}
+        perms = {k: list(want[k]) for k in KEYS if want[k]}
+        return agent_clients._dump({'permissions': perms}), {**{k: list(want[k]) for k in KEYS}, 'made': ['file', 'permissions', *perms]}
+    doc = agent_clients._parse_json(raw, REL)
+    perms = doc.get('permissions', {})
+    if not isinstance(perms, dict) or any(not isinstance(perms.get(k, []), list) for k in KEYS):
+        raise OSError('settings.local.json: unexpected permissions')
+    text = raw.decode('utf-8')
+    made = set(record['made'])
+    present = set(perms)
+    ours = {}
+    for k in KEYS:
+        have = list(perms.get(k, []))
+        mine = [x for x in record[k] if x in have]
+        for x in mine:
+            if x not in want[k]:
+                i = len(have) - 1 - have[::-1].index(x)      # наше дописане в кінець: ранішу чужу копію не чіпаємо
+                text = _cut(text, ['permissions', k], i)
+                del have[i]
+        add = [x for x in want[k] if x not in have]
+        if add:
+            if not any(m[0] == 'permissions' for m in _find(text, [])[3]):
+                text = _insert(text, [], '"permissions": {}')
+                made.add('permissions')
+            if k not in present:
+                text = _insert(text, ['permissions'], f'"{k}": []')
+                made.add(k)
+            for x in add:
+                text = _insert(text, ['permissions', k], json.dumps(x, ensure_ascii=False))
+        ours[k] = [x for x in want[k] if x in mine or x in add]
+    now = json.loads(text)
+    for k in KEYS:                                          # переліки й `permissions`, які завели МИ і які спорожніли
+        if k in made and 'permissions' in now and now['permissions'].get(k) == []:
+            text = _cut_key(text, ['permissions'], k)
+            made.discard(k)
+    if 'permissions' in made and json.loads(text).get('permissions') == {}:
+        text = _cut_key(text, [], 'permissions')
+        made.discard('permissions')
+    if 'file' in made and not json.loads(text):
+        return None, {}
+    out = {**ours, 'made': sorted(made)}
+    return text.encode('utf-8'), out if _has(out) else {}
+
+
+# ── файл простору ────────────────────────────────────────────────────────────
+
+
+def sync(space_dir, folders, record, save, *, connected, dry=False):
+    """Привести наші елементи до `folders`. `connected` — Claude Code підключено: лише тоді щось ДОПИСУЄТЬСЯ; без цього наше може
+    тільки зменшуватись (теку прибрали з контексту — доступ забирається). `save(запис)` кладе «наше» в реєстр: ДО заміни файла —
+    разом старе й нове, щоб збій не лишив у файлі елементів, про які ми не памʼятаємо. → `ok`, `none`, `not-connected`, `shared`,
+    `elsewhere`, `unreadable`, `changed`, `unwritten` (запис не вдався: попередній доступ лишається; `dry` повторює це, доки
+    файл не став таким, як має), `left` (Claude Code не підключено, а наші правила у файлі лишились), `exposed` (записано, але git файл бачить)."""
+    record = norm_record(record)
+    if not folders and not _has(record):
+        return 'none'
+    if not connected and not _has(record) and not os.path.lexists(os.path.join(space_dir, *REL.split('/'))):
+        return 'not-connected'                                   # нема ні нашого, ні файла: казати нема про що
+    if agent_clients._too_broad(space_dir):
+        return 'unreadable'
+    with _LOCK:
+        if REL in agent_clients._tracked(space_dir, [REL]):
+            return 'shared'
+        if claude_hook._elsewhere(space_dir):
+            return 'elsewhere'
+        want = wanted(folders)
+        if not connected:
+            want = {k: [x for x in want[k] if x in record[k]] for k in KEYS}
+        try:
+            raw = agent_clients._read_raw(space_dir, REL)
+            data, new = rewrite(raw, want, record)
+            if dry:                                    # лише стан для Налаштувань: нічого не пишемо
+                if data != raw and space_dir in _FAILED:
+                    return _FAILED[space_dir]
+                if _has(record) and agent_clients.exposed(space_dir, REL):
+                    return 'exposed'
+                if not connected and any(record[k] for k in KEYS):
+                    return 'left'
+                return 'ok' if connected else 'not-connected'
+            if data != raw:
+                union = {k: sorted(set(record[k]) | set(norm_record(new)[k])) for k in record}
+                try:
+                    save(union)
+                    if data is None:
+                        agent_clients._remove(space_dir, REL, raw)
+                        agent_clients._unexclude(space_dir, REL)
+                    else:
+                        agent_clients._write(space_dir, REL, data, raw)
+                except (OSError, ValueError, spaces.SpacesError) as e:        # реєстр, який не записався, — той самий незаписаний файл
+                    try:
+                        save(record if _has(record) else {})
+                    except (OSError, ValueError, spaces.SpacesError):
+                        pass                                   # диск повний: лишається обʼєднання, воно нічого не забуває
+                    _FAILED[space_dir] = 'changed' if isinstance(e, ValueError) else 'unwritten'
+                    return _FAILED[space_dir]
+            try:
+                save(new)
+            except (OSError, ValueError, spaces.SpacesError):
+                pass                                           # файл уже такий, як має: запис лишається обʼєднанням і нічого не забуває
+            _FAILED.pop(space_dir, None)                       # файл такий, як має бути
+            if _has(new) and agent_clients.exposed(space_dir, REL):
+                agent_clients._exclude(space_dir, REL)        # абсолютні шляхи, і в наявному файлі дизайнера: `git add -A` не сміє їх забрати
+                if agent_clients.exposed(space_dir, REL):
+                    return 'exposed'
+        except ValueError:
+            return 'changed'
+        except (OSError, RecursionError):            # надто глибокий JSON — той самий зіпсований файл
+            return 'unreadable'
+    if not connected and any(norm_record(new)[k] for k in KEYS):
+        return 'left'
+    return 'ok' if connected else 'not-connected'
+
+
+def grantable(ctx, env, record, states=None):
+    """Теки контексту, які зараз можна віддати агентові. Та, що не відповіла вчасно, лишається, лише коли вже була віддана.
+    `states` — стани зі знімка цього ж запиту; без нього всі теки питаються разом і чекаються до однієї миті."""
+    if states is None:
+        until = time.monotonic() + sc.PROBE_S
+        probes = {p: sc.start(('state', p, env), lambda p=p: sc.folder_state(p, env), owner=env.space, path=p) for p in ctx['folders']}
+        states = {}
+        for p, h in probes.items():
+            try:
+                states[p] = sc.wait(h, until)
+            except (sc.Slow, OSError):
+                states[p] = 'timeout'
+    allowed = norm_record(record)['allow']
+    had = [p for p in ctx['folders'] if read_rule(p) in allowed]
+    return [p for p in ctx['folders'] if states.get(p, 'timeout') == 'ok' or (states.get(p, 'timeout') == 'timeout' and p in had)]
+
+
+def apply(sid, c, *, disconnect=False, dry=False, states=None):
+    """Синхронізувати файл простору `sid` з його контекстом (`c` — `agent_clients.ctx`). `disconnect` — прибрати все наше;
+    `dry` — лише сказати стан."""
+    sp = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None)
+    folder = sp.get('path') if sp else None
+    if not folder or spaces._is_implicit(sp) or not os.path.isdir(folder):
+        return 'none'
+    ctx, record = sc.norm(sp.get('context')), sp.get('contextWritten')
+    if not ctx['folders'] and not _has(norm_record(record)):
+        return 'none'
+    connected = not disconnect and agent_clients.status(folder, 'claude', c)['state'] in ('ok', 'old')
+    dirs = [] if disconnect else grantable(ctx, sc.env_for(sp), record, states)
+    return sync(folder, dirs, record, lambda r: spaces.set_context_written(sid, r), connected=connected, dry=dry)
+
+
+def sync_spaces(port, deai, *, log=None):
+    """Крок старту канваса: кожен простір із контекстом чи з нашими записами. Збій одного — рядок у журнал без шляхів."""
+    log = log or (lambda line: print(line, file=sys.stderr))
+    if not spaces.layer_on():
+        return
+    try:
+        reg = spaces.read_registry()
+    except Exception as e:  # noqa: BLE001
+        log(f'context: registry unreadable: {type(e).__name__}')
+        return
+    for sp in reg.get('spaces', []):
+        if 'context' not in sp and 'contextWritten' not in sp:
+            continue
+        try:
+            apply(sp['id'], agent_clients.ctx(port, deai, sp['id']))
+        except Exception as e:  # noqa: BLE001 — один простір не зупиняє решту
+            log(f'context: skipped {sp.get("id")!r}: {type(e).__name__}')

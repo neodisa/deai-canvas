@@ -599,6 +599,18 @@ def _exclude(space_dir, rel):
         pass
 
 
+def exposed(space_dir, rel):
+    """Чи може `git add -A` забрати файл: тека в репозиторії, а git його не ігнорує. Спитати не вдалося — `False`."""
+    if not _in_repo(space_dir):
+        return False
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        r = subprocess.run(['git', '-C', space_dir, 'check-ignore', '-q', '--', rel], capture_output=True, timeout=GIT_TIMEOUT, env=env, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 1
+
+
 def _unexclude(space_dir, rel):
     """Прибрати рядок файла, якого вже нема; решта байт у байт. Best-effort."""
     found = _exclude_file(space_dir)
@@ -827,7 +839,9 @@ def _connect_file(space_dir, f, rel, c):
             text = _toml_append(text, c)    # `_results` уже перевірив `tomllib`-ом і текст, і результат
         data = text.encode('utf-8')
     _write(space_dir, rel, data, raw, executable=f.executable)
-    if raw is None:
+    # Файл був і без нас, але тепер у ньому шлях установки Deai (домівка дизайнера): теж ховаємо, щоб `git add -A` його не забрав.
+    ours = (c.deai, json.dumps(c.deai, ensure_ascii=False)[1:-1])
+    if raw is None or any(x.encode('utf-8', 'surrogateescape') in data for x in ours):
         _exclude(space_dir, rel)
 
 
