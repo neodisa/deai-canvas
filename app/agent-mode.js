@@ -42,7 +42,7 @@ const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
   client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
-  contexts = createContextStore(), sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
+  contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
@@ -68,6 +68,9 @@ export function createAgentMode({
   const commandNow = () => isCommandText(st.text, st.openCmds);
   /** Вибрані на макеті елементи цієї задачі (B3b). */
   const contextNow = () => (key ? contexts.get(key) : []);
+  /* Запити, на які відповіли з цього вікна: перелік сервера ще може їх називати (опит, що вже був у дорозі), тут їх уже нема. */
+  const answered = new Set();
+  const askKey = (a) => `${a && a.chat}/${a && a.request}`;
   const titleOf = (chatId) => String(st.chats.find((c) => c && c.id === chatId)?.title || "");
   /** Запит іншої розмови ЦІЄЇ задачі (перший): чужі задачі й простори ведуть тост і бейдж оболонки. */
   const elsewhere = () => {
@@ -422,7 +425,9 @@ export function createAgentMode({
     /** Відкриті запити всієї машини (опит оболонки `GET asks`): з них — банер про іншу розмову цієї задачі. */
     setAsks(list) {
       const before = elsewhere()?.chat;
-      st.asks = arr(list);
+      const named = new Set(arr(list).map(askKey));
+      for (const k of answered) if (!named.has(k)) answered.delete(k);
+      st.asks = arr(list).filter((a) => !answered.has(askKey(a)));
       if (elsewhere()?.chat !== before) { changed(["composer"]); if (st.history) refreshHistory(); }
     },
     /** Хто в цій задачі чекає відповіді: спершу розмова на екрані, далі інша (для слова й кліку пілюлі). `null` — ніхто. */
@@ -542,19 +547,26 @@ export function createAgentMode({
         markAnswering(st.chat, card, data.request);
         changed(["chat"]);
       }
-      let failed = false;
+      let failed = false, done = false;
       try {
         await guard(async () => {
           try {
             await run(name, data, at);
+            done = true;
           } catch (e) {
             if (left() && e?.code !== "ui-token") return;          // запізніла відмова дії іншої розмови тутешнього не міняє
-            if (card && e && e.code === "not-found") return;     // запит уже закритий (друге вікно, власний подвійний клік): підсумок прийде подією
+            if (card && e && e.code === "not-found") { done = true; return; }     // запит уже закритий (друге вікно, власний подвійний клік): підсумок прийде подією
             failed = true;
             throw e;
           }
         });
       } finally { if (sends) st.sending = false; if (name === "way") st.waying = false; }
+      if (card && done) {                                        // рядок «чекає» і слово пілюлі — одразу, не через опит
+        const key = askKey({ chat: at.chat, request: data.request });
+        answered.add(key);
+        st.asks = st.asks.filter((a) => askKey(a) !== key);
+        try { onAnswered(); } catch { /* сповіщення не валить контролер */ }
+      }
       if (left() && !dead) { await reloadChats().catch(swallow); changed(st.history ? ["head", "chat", "composer"] : ["head", "composer"]); return; }   // лише перелік і шапка
       const sendFail = sends && failed && st.error ? st.error : null;
       if (sendFail) { st.sendError = sendFail; try { onSendError(sendFail); } catch { /* сповіщення не валить контролер */ } }   // збій відправки видно в композері й, коли композера нема на екрані, тостом (рішення викликача)

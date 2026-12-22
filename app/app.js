@@ -3652,6 +3652,7 @@ function agmEnsure() {
   agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, openPins: agmOpenPins, snapMark: () => cmtSnap,
     openedChats: agmOpened, onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => { if (!composerVisible()) toast(errorText(code)); },        // збій відправки: у примітці композера, а коли композера на екрані нема — тим самим реченням у тості
+    onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
     contexts: agmContextStore,
     drafts: agmDraftStore,
     onLostText: (text) => agmLostText(key, text) });                                    // задачу змінили, поки відправка йшла, і вона не вдалась

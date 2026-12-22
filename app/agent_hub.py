@@ -561,8 +561,10 @@ class Hub:
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
         chat_id = chat_id or self.current_chat(space, task) or self.new_chat(space, task)['id']
-        self._entry(space, task, chat_id)
+        e = self._entry(space, task, chat_id)
         with self._lock:
+            if e.deleting or self._entries.get(chat_id) is not e:      # розмову саме видаляють (чи вже видалили): під тим самим замком, що й черга
+                raise HubError('no-chat')
             self._current[(space, task)] = chat_id
             # Хід, який `_pump` уже віддав `_start`, для ІНШОГО чату запечатаний: у сховищі він ще `queued` (поки процес стартує), але зливати в нього
             # відправку з чату B не можна — її текст пішов би в процес чату A. `sealed` рахуємо й `store.queue` кличемо під ОДНИМ замком хаба, щоб

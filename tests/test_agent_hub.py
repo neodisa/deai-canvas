@@ -638,10 +638,11 @@ class Slots(Base):
         hub = self.make('turn_text')
         a = hub.new_chat('s', 't')['id']
         b = hub.new_chat('s', 't')['id']
-        hub._entry('s', 't', a).deleting = True
         held = []
         hub._spawn = lambda target, args, name: held.append((target, args))
         ta = hub.send('s', 't', 'TEXT-A', a)
+        owner = hub._entry('s', 't', a)
+        owner.deleting, owner.turn_id = True, None                       # видаляється після відправки: саму відправку в таку розмову сервер відхиляє (C1 R-3)
         tb = hub.send('s', 't', 'TEXT-B', b)
         self.assertNotEqual(tb['id'], ta['id'])
         self.assertEqual(tb['text'], 'TEXT-B')
@@ -2291,11 +2292,12 @@ class AfterReview(Base):
         self.assertTrue(wait_for(lambda: hub._entries[cid].deleting))
         self.host.pins = [pin('c-9')]
         hub.store(self.host.task_dir('s', 't')).add(['c-9'])
-        t2 = hub.send('s', 't', 'late', cid)                      # це пізня відправка в чат, що видаляється
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t2['id']) == 'failed'))
+        with self.assertRaises(agent_hub.HubError) as refused:
+            hub.send('s', 't', 'late', cid)                       # пізня відправка в чат, що видаляється, відхиляється (C1 R-3): текст лишається в композері
+        self.assertEqual(refused.exception.code, 'no-chat')
+        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-9'], 'пін лишився в пачці')
         self.assertEqual([m for m in self.log_lines() if m['kind'] == 'argv'], [], 'процес мертвого чату не стартував')
-        self.assertTrue(wait_for(lambda: hub.busy() == 0))
-        self.assertIsNone(hub._entries[cid].turn_id, 'чату, що видаляється, хід не призначено')
+        self.assertEqual(hub.busy(), 0)
         gate.set()
         th.join(10)
 
