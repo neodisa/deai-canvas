@@ -3771,13 +3771,14 @@ function agmChatShown(el, was) {
 }
 /* Картки запитів у чаті: клік проходить той самий `clickGuard`, що й над острівцем. Відповідь чи зміна набору пересуває картки під нерухомим курсором, і другий клік подвійного
    дозволив би команду, якої дизайнер не читав: після кліку й після зміни набору жодна картка `GUARD_MS` не відповідає. */
-let agmCards = { scope: '', ids: [], prints: new Map(), until: 0 };
+let agmCards = { scope: '', open: 0, order: [], prints: new Map(), until: 0 };
 const agmScope = () => scopeOf({ task: currentTaskId, chat: agm.state.chatId });
 function agmStampCards(at) {
-  const rows = openAsks(agm.state.chat), ids = rows.map(idOf), scope = agmScope(), was = agmCards, same = scope === was.scope;
-  const until = same && !was.ids.length ? was.until      // перша картка на чистому місці нікого не зсунула
-    : holdAfter({ prev: same ? was.ids : [], ids, at, until: was.until, changed: changedIds(was.prints, rows) });
-  agmCards = { scope, ids, prints: printsOf(rows), until };
+  const rows = openAsks(agm.state.chat), scope = agmScope(), was = agmCards, same = scope === was.scope;
+  const order = agm.state.chat.rows.filter((r) => r.kind === 'permission' || r.kind === 'ask').map(idOf);      // з відповідженими: пізній підсумок теж міняє місця
+  const until = same && !was.open ? was.until      // перша картка на чистому місці нікого не зсунула
+    : holdAfter({ prev: same ? was.order : [], ids: order, at, until: was.until, changed: changedIds(was.prints, rows) });
+  agmCards = { scope, open: rows.length, order, prints: printsOf(rows), until };
 }
 function agmCardOk(el, at) {
   const { agmAct: act, request } = el.dataset, key = `${act === 'perm' ? 'permission' : 'ask'}:${request}`, row = agm.state.chat.byId.get(key);
@@ -3790,7 +3791,7 @@ let agmPainted = null;       // розмова, намальована оста�
 function agmPaintChat() {
   const el = agentHost.querySelector('[data-agm="chat"]');
   if (!el || !agm) return;
-  if (agm.state.chat === agmPainted && agm.state.chat.gap && !agm.state.chat.rows.length) return;   // `reset`: аркуш чистий, повтор іде слідом; старе лишається, і місце читача теж
+  if (agm.state.chat === agmPainted && agm.state.chat.gap && !agm.state.chat.rows.length && !agm.bodyHTML()) return;   // `reset`: аркуш чистий, повтор іде слідом; старе лишається, і місце читача теж
   const opened = [...el.querySelectorAll('details')].map((d) => d.open);
   const picked = snapshotAsks(el);
   const near = agm.state.chat !== agmPainted || agmAtEnd(el);
@@ -4325,7 +4326,7 @@ const agmOnClick = (host) => (e) => {
   if (!el || !agm || !host.contains(el)) return;
   if (host === agentHost && composerEl.contains(el)) return;
   if (el.closest('.ds-menu')) return;   // пункти меню веде `attachMenu` (`onSelect`): клік мишею й Enter/Space йдуть одним шляхом, делегований клік їх не дублює
-  if (CARD_ACTS.has(el.dataset.agmAct) && !agmCardOk(el, Date.now())) return;
+  if (CARD_ACTS.has(el.dataset.agmAct) && (e.detail > 1 || !agmCardOk(el, Date.now()))) return;      // `detail` 2+ — подвійний клік: у системі він буває й довшим за утримання
   agmDispatch(el);
 };
 agentHost.addEventListener('click', agmOnClick(agentHost));
