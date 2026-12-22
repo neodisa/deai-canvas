@@ -45,9 +45,12 @@ def cap_prompt(text, limit=APPEND_PROMPT_MAX):
     return cut + mark
 
 
-def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks_off=True, auto_compact=True, append_prompt=None):
+def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks_off=True, auto_compact=True, append_prompt=None,
+                allow=(), deny=()):
     """Прапори `claude` після імені програми. Режим, модель і рівень міркування — прапори КОЖНОГО запуску (спека A2): чат не покладається
-    на режим CLI за замовчуванням. Значення перевіряються: рядок, що починається з `-`, не став би прапором."""
+    на режим CLI за замовчуванням. Значення перевіряються: рядок, що починається з `-`, не став би прапором.
+
+    Контекст простору (D2): `allow` — правила читання тек проєктів, `deny` — правила «не редагувати». Робочими ці теки не стають."""
     # `--system-prompt-snapshot` (типово ввімкнений у claude 2.1.336) запамʼятовує системний промпт разом з `--append-system-prompt` на першому запиті
     # розмови й повторює його при кожному наступному запиті й `--resume`, хоч би наступний запуск передав інший текст: доданий текст фіксований
     # на розмову. Прапор не передаємо (старіший CLI відхилив би невідому опцію).
@@ -76,6 +79,9 @@ def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks
         off['disableAllHooks'] = True
     if not auto_compact:
         off['autoCompactEnabled'] = False
+    rules = {k: list(v) for k, v in (('allow', allow), ('deny', deny)) if v}
+    if rules:
+        off['permissions'] = rules
     if off:
         flags += ['--settings', json.dumps(off, separators=(',', ':'))]
     if append_prompt:
