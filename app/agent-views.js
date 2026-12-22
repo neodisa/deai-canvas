@@ -121,14 +121,15 @@ export function statusHTML({ tab = "chat", counts = {} } = {}) {
   });
 }
 
-/** Показане значення налаштування: відкладене під час ходу (`held`) → чекає наступного запуску (`pending`) → застосоване; позначка «з наступного ходу», коли воно не застосоване. */
+/** Показане значення налаштування: відкладене під час ходу (`held`) → чекає наступного запуску (`pending`) → застосоване. Позначка «з наступного ходу» —
+ *  лише для `held`: у спокої вибране й так діє з першого ж повідомлення. */
 function shownOf(config, key) {
   const cfg = config || {};
   const held = cfg.held && typeof cfg.held === "object" ? cfg.held[key] : null;
   const pend = cfg.pending && typeof cfg.pending === "object" ? cfg.pending[key] : null;
   const cur = cfg[key] ?? null;
   const value = held ?? pend ?? cur;
-  return { value, later: held != null || (pend != null && pend !== cur) };
+  return { value, later: held != null };
 }
 /** Назва моделі з таблиці: значення (`sonnet`) чи повне id з потоку (`claude-sonnet-5-5` містить `sonnet`); чужа модель — `null` (покажемо коротким рядком). */
 const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;

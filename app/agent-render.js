@@ -1,64 +1,111 @@
-// Мінімальний власний рендерер тексту агента (спека, рішення 11): абзаци, списки, рядковий і блоковий код, посилання ЛИШЕ текстом.
+// Мінімальний власний рендерер тексту агента (спека, рішення 11): абзаци, заголовки жирним рядком, вкладені списки, таблиці, жирне й курсив,
+// рядковий і блоковий код, посилання ЛИШЕ текстом. Правила — як у Markdown, яким пише `claude`: список може йти одразу за рядком тексту.
 // Вихід агента — ненадійний текст: УСЕ екрануємо до розмітки, жодного HTML із вхідного тексту, жодного `<a>`, жодних `href`/`src`.
-// Бібліотек Markdown нема (етап A). Чистий модуль: ні DOM, ні мережі.
+// Бібліотек Markdown нема. Чистий модуль: ні DOM, ні мережі.
 import { esc } from "./esc.js";
 
-const FENCE = /^```[^\n`]*\n([\s\S]*?)\n?```$/;
+const DEEP = 6;                       // глибші списки лишаються на цьому рівні: панель вузька
+const FENCE = /^\s*(`{3,})[^`]*$/, HR = /^ {0,3}-{3,}\s*$/, HEAD = /^ {0,3}#{1,6}\s+(\S.*)$/, ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(\S.*)$/;
+const DELIM = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
-/** Рядкова розмітка вже ЕКРАНОВАНОГО тексту: `код` і посилання `[підпис](адреса)` як «підпис (адреса)» простим текстом. */
+/** Рядковий код ховаємо за службові знаки (у вхідному тексті їх стираємо): решта розмітки його не бачить і може стояти довкола. */
+function hideCode(raw) {
+  const src = raw.replace(/[\uE000\uE001]/g, ""), runs = [...src.matchAll(/`+/g)], codes = [];
+  let out = "", at = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const len = runs[i][0].length;
+    let j = i + 1;
+    while (j < runs.length && runs[j][0].length !== len) j++;
+    if (j === runs.length) continue;                                // пари нема: бектіки лишаються текстом
+    out += `${src.slice(at, runs[i].index)}\uE000${codes.length}\uE001`;
+    codes.push(`<code class="agc-code">${esc(src.slice(runs[i].index + len, runs[j].index))}</code>`);
+    at = runs[j].index + len;
+    i = j;
+  }
+  return { text: out + src.slice(at), show: (html) => html.replace(/\uE000(\d+)\uE001/g, (_m, n) => codes[n]) };
+}
+
+/** Посилання `[підпис](адреса)` — «підпис (адреса)» простим текстом; `**жирне**` і `*курсив*` — лише впритул до слова. Вхід екрануємо ТУТ, до розмітки. */
+function marks(raw) {
+  return esc(raw)
+    .replace(/\[([^\]\n]{1,200})\]\(([^)\s]{1,500})\)/g, (_m, label, url) => `${label} (${url})`)
+    .replace(/\*\*(?=\S)([^\n]{0,400}?\S)\*\*(?!\*)/g, (m, t) => (/^\*+$/.test(t) ? m : `<strong>${t}</strong>`))
+    .replace(/(^|[^\p{L}\p{N}*])\*(?=[^\s*])([^\n*<]{0,300}?[^\s*<])\*(?![\p{L}\p{N}*])/gu, "$1<em>$2</em>");
+}
+
 function inline(raw) {
-  let out = "";
-  let i = 0;
-  while (i < raw.length) {
-    const tick = raw.indexOf("`", i);
-    if (tick < 0) { out += links(raw.slice(i)); break; }
-    const end = raw.indexOf("`", tick + 1);
-    if (end < 0) { out += links(raw.slice(i)); break; }
-    out += links(raw.slice(i, tick)) + `<code class="agc-code">${esc(raw.slice(tick + 1, end))}</code>`;
-    i = end + 1;
-  }
-  return out;
+  const { text, show } = hideCode(raw);
+  return show(marks(text));
 }
 
-function links(raw) {
-  return esc(raw).replace(/\[([^\]\n]{1,200})\]\(([^)\s]{1,500})\)/g, (_m, label, url) => `${label} (${url})`);
+const cells = (text) => text.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+const cols = (line) => cells(hideCode(line).text).length;
+
+function row(line, n, tag) {
+  const { text, show } = hideCode(line);
+  const all = cells(text);
+  const fit = all.length > n ? [...all.slice(0, n - 1), all.slice(n - 1).join(" | ")] : all.concat(Array(n - all.length).fill(""));
+  return `<tr>${fit.map((c) => `<${tag}>${show(marks(c))}</${tag}>`).join("")}</tr>`;
 }
 
-/** Текст агента → безпечний HTML. Абзаци розділені порожнім рядком; рядки з `- `, `* ` чи `1. ` — список; блок ``` — код. */
+const listHTML = (l) => `<${l.tag} class="agc-list"${l.start > 1 ? ` start="${l.start}"` : ""}>${l.items.map((parts) =>
+  `<li>${parts.map((p) => (Array.isArray(p) ? p.map(inline).join("<br>") : listHTML(p))).join("")}</li>`).join("")}</${l.tag}>`;
+const widthOf = (space) => space.replace(/\t/g, "    ").length;
+
+/** Текст агента → безпечний HTML. Рядок за рядком: блок коду (і незакритий теж: відповідь ще друкується), риска, заголовок, таблиця, список, абзац. */
 export function renderText(text) {
-  const src = String(text ?? "").replace(/\r\n?/g, "\n").trim();
-  if (!src) return "";
-  // блоки коду вирізаємо першими: їхній вміст не розбирається далі
-  const parts = [];
-  let rest = src;
-  for (;;) {
-    const open = rest.indexOf("```");
-    if (open < 0) { parts.push({ t: "md", s: rest }); break; }
-    const close = rest.indexOf("```", open + 3);
-    if (close < 0) { parts.push({ t: "md", s: rest }); break; }
-    if (open > 0) parts.push({ t: "md", s: rest.slice(0, open) });
-    parts.push({ t: "code", s: rest.slice(open, close + 3) });
-    rest = rest.slice(close + 3);
-    if (!rest.trim()) break;
-  }
-  return parts.map((p) => (p.t === "code" ? codeBlock(p.s) : paragraphs(p.s))).join("");
-}
-
-function codeBlock(block) {
-  const m = FENCE.exec(block);
-  return `<pre class="agc-pre"><code>${esc(m ? m[1] : block.replace(/^```|```$/g, ""))}</code></pre>`;
-}
-
-function paragraphs(md) {
-  return md.split(/\n{2,}/).map((chunk) => {
-    const lines = chunk.split("\n").filter((l) => l.trim() !== "");
-    if (!lines.length) return "";
-    const bullet = lines.every((l) => /^\s*[-*]\s+\S/.test(l));
-    const numbered = lines.every((l) => /^\s*\d+[.)]\s+\S/.test(l));
-    if (bullet || numbered) {
-      const tag = bullet ? "ul" : "ol";
-      return `<${tag} class="agc-list">` + lines.map((l) => `<li>${inline(l.replace(/^\s*(?:[-*]|\d+[.)])\s+/, ""))}</li>`).join("") + `</${tag}>`;
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").trim().split("\n");
+  let out = "", para = [], lists = [], gap = false;                 // `lists` — відкриті списки від зовнішнього до найглибшого
+  const flush = () => {
+    if (para.length) out += `<p class="agc-p">${para.map(inline).join("<br>")}</p>`;
+    if (lists.length) out += listHTML(lists[0]);
+    para = []; lists = [];
+  };
+  const item = () => lists.at(-1).items.at(-1);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) { gap = true; if (!lists.length) flush(); continue; }
+    const far = gap;
+    gap = false;
+    let m;
+    if ((m = FENCE.exec(line))) {
+      flush();
+      const code = [];
+      for (i++; i < lines.length && lines[i].trim() !== m[1]; i++) code.push(lines[i]);
+      out += `<pre class="agc-pre"><code>${esc(code.join("\n"))}</code></pre>`;
+      continue;
     }
-    return `<p class="agc-p">${lines.map(inline).join("<br>")}</p>`;
-  }).join("");
+    if (HR.test(line)) { flush(); out += '<hr class="agc-hr">'; continue; }
+    if ((m = HEAD.exec(line))) { flush(); out += `<p class="agc-p agc-h">${inline(m[1].trimEnd().replace(/\s#+$/, ""))}</p>`; continue; }
+    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("|") && DELIM.test(lines[i + 1]) && cols(line) === cells(lines[i + 1]).length) {
+      flush();
+      const n = cols(line), body = [];
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) body.push(row(lines[i], n, "td"));
+      i--;
+      out += `<div class="agc-tbl"><table><thead>${row(line, n, "th")}</thead>${body.length ? `<tbody>${body.join("")}</tbody>` : ""}</table></div>`;
+      continue;
+    }
+    m = ITEM.exec(line);
+    if (m && !lists.length && para.length && /\d/.test(m[2]) && parseInt(m[2], 10) !== 1) m = null;     // «2026. Далі» посеред абзацу — не список
+    if (m) {
+      const indent = widthOf(m[1]), num = parseInt(m[2], 10), tag = Number.isNaN(num) ? "ul" : "ol", next = { tag, start: num || 1, indent, items: [[[m[3]]]] };
+      if (!lists.length) { flush(); lists = [next]; continue; }
+      if (indent >= lists.at(-1).indent + 2 && lists.length < DEEP) { item().push(next); lists.push(next); continue; }
+      while (lists.length > 1 && indent < lists.at(-1).indent && indent < lists.at(-2).indent + 2) lists.pop();
+      if (lists.at(-1).tag === tag) { lists.at(-1).items.push([[m[3]]]); continue; }
+      if (lists.length === 1) { flush(); lists = [next]; continue; }
+      lists.pop();
+      item().push(next);
+      lists.push(next);
+      continue;
+    }
+    if (lists.length && (!far || /^\s{2,}/.test(line))) {           // продовження пункту: без порожнього рядка або з відступом
+      if (Array.isArray(item().at(-1))) item().at(-1).push(line.trim()); else item().push([line.trim()]);
+      continue;
+    }
+    if (lists.length) flush();
+    para.push(line.trim());
+  }
+  flush();
+  return out;
 }
