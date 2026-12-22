@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status of the checks: pending.** The static form is complete. Every block of this plan was applied, task by task, to a fresh export of the base (`b869253d` with plans B2a and B2b applied; the code of B2a and B2b is built by their own plans, this plan needs only their text, see Task 0) and every red and green number below was measured on that tree. After fix rounds 1 and 2 (the base of round 2: B2a `c95fb7b1` (after its CHECK GO) and B2b round 5b `2a90e3b8`) the plan was re-applied to a fresh export, the whole node suite and the unit mutation rows were run on it (numbers in the controller's report); nothing was run in a browser, the live rows were not run, and the real agent was never started. Before the work starts: Task 0, then the gate at the end of Task 8 (the live file, the hand checks and the reviewer's verdict on Task 3).
+> **Status of the checks: done (CHECK GO, 22.12.2026), base `e2d5a732`.** The plan applies to a fresh export of the base (15 new files, 143 edits, 0 bad anchors). Node suite 5193 of 5193 (base 5125); commenter 42 of 42; Python 7508 tests with 6 failures that the base has too and 3 skipped. Mutation table: 156 rows, 146 unit and 10 live, all killed (each live row against a file green on the unchanged tree). Older tables: the bad anchors are exactly the ones Appendix B lists. Live suite, compared by test name with the base's run: every new failing name was re-run; the stale older tests are re-aimed in Tasks 2 and 4, the rest fail on the base too. Three runs in a row are green for `agent-outside`, `agent-sources`, `agent-interaction`, `flow-edits` and `island-wave4`; `pin-tools` (test 22: the comment form does not open after a click on the frame) and `agent-island-composer` (test 16) still fail now and then, as they do on the base. The real agent was never started. Before the work starts: Task 0; after it: the hand checks and the reviewer's verdict on Task 3 at the gate (Task 8).
 
 **Goal:** Finish the «Зовні» half of the island. A designer whose agent lives in its own window sees, on the pill, how many open agent comments wait for it and nobody has taken (and «Працює…» when one is in work); opens a card «агент у вашому вікні» above the island or at the bottom of the panel, with the sentence to say to the agent and a «Скопіювати» button (or, when no agent is connected, the agent rows with «Підключити»); sees in the composer, in both places, which plan limit is near or reached and when it resets; types «/» in the field and picks a command from a menu without anything being sent. Three small things ride along: the MCP tool `show` says what each field expects (F-owner-1), the island's top section has one width token that never goes under the right panel (C15), and three icons are drawn (`pick`, and the two ways of the panel).
 
@@ -57,7 +57,7 @@
 - **«Island is open» is reused for the card.** The card above the island sets the same `islandCmpOpen` flag as the composer, so the pill is pressed, Esc and `agentAt()` work as they do. The composer is not built for «Зовні» (`agm.canCompose()` is false there); `paintIslandTop` chooses the node by the way.
 - **The `usage` event now repaints the composer** (it did nothing before). It carries `rate`, and the limit line lives in the composer's note slot. Only the composer part is repainted, never the chat, so an unanswered question card is not erased.
 - **The «/» menu is never empty, and it has short descriptions.** The server's `commands` event used to come only with the first `init` (on the first turn) and carried `{name, description: ''}`. Now the answer of the `chats` GET carries the allowed list (a fresh task has no chat, no stream and no ring before its first send, so nothing else can reach the first «/»), the client seeds the empty list of its chat from it, and the hub also emits it once when a chat is opened (for later attaches: `Hub.open_chat` and `Hub._open`, through `Normaliser.tell_commands`, AFTER `_replay`: a ring that has an event is not replayed, so an earlier event would drop the saved history; a new chat emits no `config` before its first send, so `config` is not the trigger), all from the one source `COMMANDS_ALLOWED`, and each name carries a hint key from `COMMAND_HINTS` (`shrink`, `auto`, `usage`); the real `init` replaces the list with the intersection and the opening list is not repeated. The web maps a hint key to a short uk/en description (`agSlashDShrink`, `agSlashDAuto`, `agSlashDUsage`) and never writes a command name itself (the stage A scope guard stays as it is). An unknown name shows the name only. Skills are not offered (they need a check with the real agent first; open point 4).
-- **Older tests that are changed (named, never silently):** `tests/ds-tokens.test.mjs` (the two new tokens in the expected list), `tests/ds-island-top.test.mjs` (the CSS pin is the token, no longer `560px`), `tests/agent-island-wiring.test.mjs` (the count expression and its key, the place offer, the node chosen by the way, the two guards that now allow «Зовні», and the pin of the section's Esc listener, which now begins with the prevented-event guard), `tests/agent-chat-model.test.mjs` (`usage` repaints the composer; the stored commands carry `hint`) and `tests/agent-mode.test.mjs` (`usage` repaints the composer, by name in each), `tests/test_agent_events.py` (the `init` test expects the hint keys), `tests/test_agent_hub.py` (three `Persistence` tests that listed the events of an opened chat now expect the opening `commands` event after the replayed ones: `test_a_chat_without_a_session_gets_no_history_marker_after_a_restart`, `test_a_journal_that_ends_inside_a_turn_is_closed_when_it_is_replayed_and_the_next_replay_agrees`, `test_a_journal_whose_last_turn_ended_or_that_has_no_turn_gets_nothing_added`).
+- **Older tests that are changed (named, never silently):** `tests/ds-tokens.test.mjs` (the two new tokens in the expected list), `tests/ds-island-top.test.mjs` (the CSS pin is the token, no longer `560px`), `tests/agent-island-wiring.test.mjs` (the count expression and its key, the place offer, the node chosen by the way, the two guards that now allow «Зовні», and the pin of the section's Esc listener, which now begins with the prevented-event guard), `tests/agent-chat-model.test.mjs` (`usage` repaints the composer; the stored commands carry `hint`) and `tests/agent-mode.test.mjs` (`usage` repaints the composer, by name in each), `tests/test_agent_events.py` (the `init` test expects the hint keys), `tests/test_agent_hub.py` (three `Persistence` tests that listed the events of an opened chat now expect the opening `commands` event after the replayed ones: `test_a_chat_without_a_session_gets_no_history_marker_after_a_restart`, `test_a_journal_that_ends_inside_a_turn_is_closed_when_it_is_replayed_and_the_next_replay_agrees`, `test_a_journal_whose_last_turn_ended_or_that_has_no_turn_gets_nothing_added`), and six live files: `tests/live/agent-sources.test.mjs` (test 3: an answered pin shows «Чекає» and no number in «Зовні»; `pillClick` sets the panel place, for tests 1, 4, 7, 10), `tests/live/agent-interaction.test.mjs` (the 0.42 and B2a tests set the panel place before the pill) and `tests/live/agent-island-composer.test.mjs` (test 2 pinned «Зовні» = panel, B2a's rule; it now pins the saved place for the card, both ways), `tests/live/flow-edits.test.mjs` (its page helper sets the panel place: its tests check the panel; step 7 reads «Чекає» and no number for an edit with a question), `tests/live/pin-tools.test.mjs` («the agent is not open» looks at both places; the three places that open the panel from the pill set the panel place) and `tests/live/island-wave4.test.mjs` (an edit with a question: «Чекає», no number; the aim opens neither place).
 - **Fixtures.** `tests/fixtures/mcp-tools-list.json` is regenerated by one command (Task 3). The golden events of the fake claude are not touched. `tests/fixtures/claude/fake_claude.py` and `scenarios.py` get an optional `resets` seconds on the `rate` op and two scenarios (`rate_warn`, `rate_out`), because the old recorded time of the fake (`resetsAt` in the past) is correctly treated as «limit over» by the new line.
 - **The older mutation tables.** See Appendix B: the new code takes anchors away from older rows only where a test above was changed on purpose; the result of running each older table is written there.
 
@@ -85,17 +85,17 @@
 
 **Dedicated reviewer:** no. Nothing is changed in this task.
 
-- [ ] **Step 1: The base** (this plan was written against `b869253d` with the text of plans B2a and B2b applied and built; if the code of those plans is in, the blocks below still apply because they were checked against the plans' text)
+- [ ] **Step 1: The base** (the code of stages B1, B2a and B2b is in the tree: the base of this plan is `e2d5a732`, the end of B2b with its fix round; no plan of an earlier stage is applied here)
 
 ```bash
 git rev-parse --abbrev-ref HEAD
-git merge-base --is-ancestor b869253d HEAD && echo base-ok
+git merge-base --is-ancestor e2d5a732 HEAD && echo base-ok
 ls app/ds-composer.js app/agent-place.js app/composer-host.js app/island-agent.js app/ds-prompt.js app/first-run.js tests/live/_island-pill.mjs
 git status --short | head
 node --test tests/island*.test.mjs tests/ds-*.test.mjs tests/agent-*.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)"
 ```
 
-Expected: the stage B branch; `base-ok`; the seven files listed; empty status for this plan's paths; `# fail 0`. If anything is red, stop: this plan builds on a green tree.
+Expected: the stage B branch; `base-ok`; the seven files listed; empty status for this plan's paths; `# tests 972`, `# pass 972`, `# fail 0` (measured on `e2d5a732`). If anything is red, stop: this plan builds on a green tree.
 
 - [ ] **Step 2: The names this plan relies on, and that none of the new ones exists yet**
 
@@ -112,7 +112,7 @@ grep -n "dock-panel\|dock-island" bin/icons-set.mjs
 ls app/outside-model.js app/limit-note.js app/slash-menu.js tests/live/agent-outside.test.mjs 2>&1 | grep -c "No such file"
 ```
 
-Expected: one line each for the first five greps, six lines for `app.js`, one for `COMMANDS_ALLOWED`, three for the icons (the two defs and the names line), and the last command prints `4`.
+Expected (measured on `e2d5a732`): one line each for the first, second, fourth, fifth and sixth greps, two for the third (`promptHTML` and `attachPrompt`), six lines for `app.js`, two for `COMMANDS_ALLOWED` (the tuple and its one use), three for the icons (the two defs and the names line), and the last command prints `4`.
 
 - [ ] **Step 3: The mutation workspace** (outside the repo; its path is derived, so every block that uses it starts with the same `MUT=` line)
 
@@ -128,7 +128,7 @@ MUT="${TMPDIR:-/tmp}/deai-island-b3a-mut"
 awk '/^## Appendix A/{a=1} a&&/^````python/{p=1;next} p&&/^````$/{exit} p{print}' docs/superpowers/plans/2026-12-20-agent-mode-b3a-outside-limit-slash.md > "$MUT/b3a-mutate.py"
 ```
 
-The older tables (A3, A4, A5, B1, B2a, B2b, the aim fix, LT-1) are kept by the controller outside the repository; Appendix B says how they are run after this plan.
+The older tables are not in this plan: A3, A4, A5, B1, B2a and B2b are extracted from the plan files of those stages (their first python block, the method of Appendix A); A1, A2, the aim fix, LT-1, the B2a fix table and the B2b fix table are kept by the controller outside the repository. Appendix B says how they are run after this plan.
 
 - [ ] **Step 4: The port band is free**
 
@@ -241,7 +241,7 @@ test("токен не загубився з вітрини й охоронця �
 node --test tests/island-width.test.mjs tests/ds-tokens.test.mjs tests/ds-island-top.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 44, pass 38, fail 6. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on `e2d5a732` with the earlier tasks applied and only this task's Step 1): node: tests 44, pass 38, fail 6. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (0 new files, 4 edits)
 
@@ -356,7 +356,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - `islCountWaiting` keeps its old text («чекають: N», «N waiting»): «Тут» is byte for byte. The new key `islCountOutside` has the plural forms in both languages («1 коментар чекає», «2 коментарі чекають», «5 коментарів чекають»; «1 comment waiting», «2 comments waiting») and is used only when the count comes from the non-inside branch; `islandAgentModel` takes `countKey` (default `islCountWaiting`; an unknown key falls back to it).
 - Changed test, on purpose: `agent-island-wiring` pinned `count: sum.awaiting > 0 ? sum.awaiting : sum.open`; it now pins `count: out.count` and the key.
 
-- [ ] **Step 1: The red tests** (write them first; 2 new files, 1 edit of older tests)
+- [ ] **Step 1: The red tests** (write them first; 2 new files, 1 edit of older tests, and 3 edits of older live tests)
 
 A stub of the new module, so that the red run fails on assertions and not on "module not found" (Step 3 overwrites it with the real file):
 
@@ -486,13 +486,68 @@ test("R2-7: Флоу, Огляд і Дім (там не коментарі, а �
 });
 ```
 
+Older live tests re-aimed (not part of the red run below; they run at the gate, Task 8 Step 3). `agent-sources` test 3 pinned the old count: a pin the agent has answered is now waiting for the designer, not for the agent, so «Зовні» shows no number (spec, «Зовні» rule 2). The test still proves that the answer reaches the pill before the panel opens: the pill says «Чекає» (`data-state="waiting"`).
+
+**Edit 125: `tests/live/agent-sources.test.mjs`**
+
+Find (exactly once):
+
+```
+  await page.waitForSelector("#flow-root .fv-node");
+  await page.waitForSelector(`${PILL} .ds-island__tally`);
+  assert.equal((await page.locator(`${PILL} .ds-island__tally`).textContent()).trim(), "1");
+  await pillClick(page);
+  const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
+```
+
+Replace with:
+
+```
+  await page.waitForSelector("#flow-root .fv-node");
+  await page.waitForSelector('#hud .ds-island[data-state="waiting"]');                    // «Чекає»: відповідь агента помітна на пігулці ще до відкриття панелі
+  assert.equal(await page.locator(`${PILL} .ds-island__tally`).count(), 0, "пін з відповіддю чекає дизайнера, а не агента: у «Зовні» числа нема (B3a)");
+  await pillClick(page);
+  const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
+```
+
+The same rule in two more older live tests: a flow edit with a question also waits for the designer, so «Зовні» shows no number. Both still check that the pill says «Чекає».
+
+**Edit 133: `tests/live/flow-edits.test.mjs`**
+
+Find (exactly once):
+
+```
+      assert.equal(await page.locator(tally).textContent(), "1", "пілюля: очікує відповіді");
+```
+
+Replace with:
+
+```
+      assert.equal(await page.locator('#hud .ds-island[data-state="waiting"]').count(), 1, "пілюля: «Чекає» — очікує відповіді");
+      assert.equal(await page.locator(tally).count(), 0, "правка з питанням чекає власника, а не агента: у «Зовні» числа нема (B3a)");
+```
+
+**Edit 134: `tests/live/island-wave4.test.mjs`**
+
+Find (exactly once):
+
+```
+      assert.equal((await page.locator('#hud [data-island="agent"] .ds-island__tally').textContent()).trim(), "1");
+```
+
+Replace with:
+
+```
+      assert.equal(await page.locator('#hud [data-island="agent"] .ds-island__tally').count(), 0, "правка з питанням чекає власника, а не агента: у «Зовні» числа нема (B3a)");
+```
+
 - [ ] **Step 2: Run them: red**
 
 ```bash
 node --test tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 35, pass 25, fail 10. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on `e2d5a732` with the earlier tasks applied and only this task's Step 1): node: tests 38, pass 28, fail 10. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (1 new file, 8 edits)
 
@@ -670,7 +725,7 @@ export function outsideModel({ sum = {}, inside = false, outside = false, open =
 node --test tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs tests/flow-edits-view.test.mjs tests/island-agent.test.mjs tests/i18n.test.mjs tests/i18n-keys.test.mjs tests/ds-island.test.mjs
 ```
 
-Expected (measured with the whole task applied): node: tests 182, pass 182, fail 0; the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 186, pass 186, fail 0; the other files of the command: `# fail 0`.
 
 - [ ] **Step 5: Mutation rows of this task (20) and commit**
 
@@ -682,8 +737,8 @@ python3 -B "$MUT/b3a-mutate.py" out-sum-fresh-counts-all out-sum-fresh-counts-ba
 Expected: every row `killed`, none `SURVIVED`.
 
 ```bash
-git add -- app/app.js app/flow-edits-view.js app/i18n.js app/island-agent.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/outside-model.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "B3a task 2: the count of the pill in the outside way, one pure model" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/app.js app/flow-edits-view.js app/i18n.js app/island-agent.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/outside-model.test.mjs
+git add -- app/app.js app/flow-edits-view.js app/i18n.js app/island-agent.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/outside-model.test.mjs tests/live/agent-sources.test.mjs tests/live/flow-edits.test.mjs tests/live/island-wave4.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "B3a task 2: the count of the pill in the outside way, one pure model" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/app.js app/flow-edits-view.js app/i18n.js app/island-agent.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/outside-model.test.mjs tests/live/agent-sources.test.mjs tests/live/flow-edits.test.mjs tests/live/island-wave4.test.mjs
 ```
 
 
@@ -864,7 +919,7 @@ env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m uni
 node --test tests/own-prompt.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): python: 53 tests, FAILED (failures=25, errors=6) / node: tests 4, pass 1, fail 3. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on `e2d5a732` with the earlier tasks applied and only this task's Step 1): python: 53 tests, FAILED (failures=25, errors=6) / node: tests 4, pass 1, fail 3. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (0 new files, 22 edits)
 
@@ -1443,7 +1498,7 @@ env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m uni
 node --test tests/own-prompt.test.mjs tests/i18n.test.mjs tests/i18n-keys.test.mjs
 ```
 
-Expected (measured with the whole task applied): python: 76 tests, OK / node: tests 16, pass 16, fail 0; the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): python: 76 tests, OK / node: tests 17, pass 17, fail 0; the other files of the command: `# fail 0`.
 
 - [ ] **Step 5: Mutation rows of this task (18) and commit**
 
@@ -1478,9 +1533,11 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 - The dot rule: the green «in work» dot is drawn only on an item with a pin number (the chip's bubble); a flow edit in work has no dot in the chips and says «в роботі» in the panel rows.
 - The controller's surface: `tests/agm-surface.test.mjs` checks that every method `app.js` calls on `agm` exists on the controller (a call to a method the controller does not have is a TypeError on the first paint, and no test with fakes can see it).
 - The card's node and state are declared next to `hookSt` (before the first `paintIslandAgent`), not next to the card's code, so a `let` is never read before its line.
-- Changed tests, on purpose: `agent-island-wiring` (four pins: the place offer, the node chosen in `paintIslandTop`, the fall back in `openIslandComposer`, the guard in `agmPaintParts`) and `outside-model` (the import line).
+- Changed tests, on purpose: `agent-island-wiring` (four pins: the place offer, the node chosen in `paintIslandTop`, the fall back in `openIslandComposer`, the guard in `agmPaintParts`), `outside-model` (the import line), and the live tests `agent-sources`, `agent-interaction`, `agent-island-composer` (see Step 1).
 
-- [ ] **Step 1: The red tests** (write them first; 2 new files, 6 edits of older tests)
+**Views and the saved place «над острівцем» (measured on the applied tree, the same in «Тут» and «Зовні»).** (1) Open in «Макет» (composer in «Тут», card in «Зовні», above the island), then «Флоу», «Огляд», «Макет»: the section closes on leaving «Макет», the pill is not pressed, nothing opens by itself in any view, and the section does not come back on return; the next click on the pill opens it again. (2) In «Флоу» and «Огляд» the pill opens the panel; the saved place stays «island». (3) ⌘K «Панель агента» in «Макет» opens what the pill opens (composer or card above the island), and the second time closes it. There is no difference between the two ways to fix.
+
+- [ ] **Step 1: The red tests** (write them first; 2 new files, 6 edits of older tests, and 16 edits of older live tests)
 
 **Edit 41: `tests/agent-island-wiring.test.mjs`**
 
@@ -1795,13 +1852,293 @@ test("R2-6: відповідь дії «Підключити» скасовує 
 });
 ```
 
+Older live tests re-aimed (not part of the red run below; they run at the gate, Task 8 Step 3). «Зовні» now opens where the agent was last opened (spec, «Зовні» rule 4), by default above the island; it used to force the panel. The tests that check the PANEL set the place to the panel explicitly before the pill (`agent-sources` `pillClick`: tests 1, 4, 7, 10; `agent-interaction` 0.42 and B2a); `agent-island-composer` 2 pinned the old rule itself and now pins the new one for both saved places (above the island: the card, no composer; panel: the card in the panel; the saved place is never overwritten).
+
+**Edit 126: `tests/live/agent-sources.test.mjs`**
+
+Find (exactly once):
+
+```
+const pillClick = async (page) => { await page.click(PILL); await agentUp(page); };
+```
+
+Replace with:
+
+```
+/** Тут перевіряється ПАНЕЛЬ: у «Зовні» пілюля відкриває картку там, де агента відкривали востаннє (без вибору — над острівцем), тож місце задаємо явно. */
+const pillClick = async (page) => { await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel")); await page.click(PILL); await agentUp(page); };
+```
+
+**Edit 127: `tests/live/agent-interaction.test.mjs`**
+
+Find (exactly once):
+
+```
+  /* «Агент»: картка pin:<id> агентського, командного нема. */
+  await page.locator(COUNTER).click();
+```
+
+Replace with:
+
+```
+  /* «Агент»: картка pin:<id> агентського, командного нема. */
+  await seedPanelPlaceNow(page);                   // «Зовні» відкриває картку там, де агента відкривали востаннє; тут перевіряється панель
+  await page.locator(COUNTER).click();
+```
+
+**Edit 128: `tests/live/agent-interaction.test.mjs`**
+
+Find (exactly once):
+
+```
+  /* Пілюля відкриває й закриває агента (місце — панель, засіяне набором), приціл не чіпає. */
+  await pill.click();
+```
+
+Replace with:
+
+```
+  /* Пілюля відкриває й закриває агента (місце — панель, задане явно), приціл не чіпає. */
+  await seedPanelPlaceNow(page);
+  await pill.click();
+```
+
+**Edit 129: `tests/live/agent-interaction.test.mjs`**
+
+Find (exactly once):
+
+```
+async function openSolo() {
+```
+
+Replace with:
+
+```
+/** Місце агента — панель, явно: сторінка вже відкрита, а без вибору «Зовні» ставить картку над острівцем (B3a). */
+const seedPanelPlaceNow = (page) => page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
+async function openSolo() {
+```
+
+**Edit 130: `tests/live/agent-island-composer.test.mjs`**
+
+Find (exactly once):
+
+```
+ *   2 не «Тут» (спосіб «Зовні») — панель, а не композер; місце в сховищі не затерте
+```
+
+Replace with:
+
+```
+ *   2 не «Тут» (спосіб «Зовні») — замість композера картка «агент у вашому вікні» там, де агента відкривали востаннє; місце в сховищі не затерте
+```
+
+**Edit 131: `tests/live/agent-island-composer.test.mjs`**
+
+Find (exactly once):
+
+```
+test("2: спосіб «Зовні» — панель, а не композер; збережене місце «над острівцем» не затерте", async (t) => {
+```
+
+Replace with:
+
+```
+test("2: спосіб «Зовні» — картка там, де агента відкривали востаннє (над острівцем чи в панелі), а не композер; збережене місце не затерте", async (t) => {
+```
+
+**Edit 132: `tests/live/agent-island-composer.test.mjs`**
+
+Find (exactly once):
+
+```
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(`${P}:not([hidden])`);
+  assert.equal(await page.locator(TOP).count(), 0, "«Зовні» композера над острівцем не має");
+  assert.equal(await placeOf(page), "island", "примусова панель вибір не затирає");
+});
+```
+
+Replace with:
+
+```
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(`${TOP} .agc-own`, { timeout: 10000 });
+  assert.equal(await page.locator('[data-agm="composer"]').count(), 0, "«Зовні» композера не має ніде");
+  assert.equal(await page.locator(".agc-own").count(), 1, "картка одна");
+  assert.equal(await panelShown(page), false, "збережене «над острівцем»: панель не відкривається");
+  assert.equal(await pillPressed(page), "true");
+  assert.equal(await placeOf(page), "island", "вибір не затерто");
+  await page.locator(COUNTER).click();                             // закрити картку
+  await page.waitForSelector(TOP, { state: "detached", timeout: 5000 });
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(`${P}:not([hidden]) .agc-own[data-place="panel"]`, { timeout: 10000 });
+  assert.equal(await page.locator(TOP).count(), 0, "збережене «панель»: над острівцем нічого");
+  assert.equal(await page.locator('[data-agm="composer"]').count(), 0, "«Зовні» композера не має ніде");
+  assert.equal(await placeOf(page), "panel", "вибір не затерто");
+  assert.deepEqual(page.__errors, []);
+});
+```
+
+Found by the whole live run: more older live tests opened the panel from the pill, or said «the agent is not open» by looking at the panel only. A test that checks the PANEL sets the place to the panel; a guard «nothing opened» now looks at both places. The guard of the views themselves for the saved place «island» is live test 8 of Task 8.
+
+**Edit 135: `tests/live/agent-interaction.test.mjs`**
+
+Find (exactly once):
+
+```
+const agentShown = (page) => page.locator("#agent-panel").isVisible();
+```
+
+Replace with:
+
+```
+/** «Агент» відкритий у будь-якому з двох місць: панель чи секція над острівцем (B3a: «Зовні» теж ставить картку над острівцем). */
+const agentShown = async (page) => (await page.locator("#agent-panel").isVisible()) || (await page.locator("#hud .ds-island__top").count()) > 0;
+```
+
+**Edit 136: `tests/live/agent-sources.test.mjs`**
+
+Find (exactly once):
+
+```
+  assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель «Агент» не відкриває");
+```
+
+Replace with:
+
+```
+  assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель «Агент» не відкриває");
+  assert.equal(await page.locator("#hud .ds-island__top").count(), 0, "і секції над острівцем не відкриває");
+```
+
+**Edit 137: `tests/live/pin-tools.test.mjs`**
+
+Find (exactly once):
+
+```
+const agentShown = (page) => page.locator("#agent-panel").isVisible();
+```
+
+Replace with:
+
+```
+/** «Агент» відкритий у будь-якому з двох місць: панель чи секція над острівцем (B3a: «Зовні» теж ставить картку над острівцем). */
+const agentShown = async (page) => (await page.locator("#agent-panel").isVisible()) || (await page.locator("#hud .ds-island__top").count()) > 0;
+/** Далі перевіряється ПАНЕЛЬ: «Зовні» відкриває картку там, де агента відкривали востаннє (без вибору — над острівцем), тож місце задаємо явно. */
+const seedPanelPlaceNow = (page) => page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
+```
+
+**Edit 138: `tests/live/pin-tools.test.mjs`**
+
+Find (exactly once):
+
+```
+  assert.equal(await agentShown(page), false, "пін панелей не відкриває");
+  await page.locator(COUNTER).click();
+```
+
+Replace with:
+
+```
+  assert.equal(await agentShown(page), false, "пін панелей не відкриває");
+  await seedPanelPlaceNow(page);
+  await page.locator(COUNTER).click();
+```
+
+**Edit 139: `tests/live/pin-tools.test.mjs`**
+
+Find (exactly once):
+
+```
+  await page.click('#hud [data-act="agent"]');
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Агента»
+```
+
+Replace with:
+
+```
+  await seedPanelPlaceNow(page);
+  await page.click('#hud [data-act="agent"]');
+  await page.waitForSelector("#agent-panel:not([hidden])");
+  assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Агента»
+```
+
+**Edit 140: `tests/live/pin-tools.test.mjs`**
+
+Find (exactly once):
+
+```
+  assert.equal(await page.locator(COUNTER).getAttribute("data-act"), "agent");
+  await page.locator(COUNTER).click();
+  await page.waitForSelector("#agent-panel:not([hidden])");
+```
+
+Replace with:
+
+```
+  assert.equal(await page.locator(COUNTER).getAttribute("data-act"), "agent");
+  await seedPanelPlaceNow(page);
+  await page.locator(COUNTER).click();
+  await page.waitForSelector("#agent-panel:not([hidden])");
+```
+
+**Edit 141: `tests/live/flow-edits.test.mjs`**
+
+Find (exactly once):
+
+```
+import { openTeamComments, startServerWithTeamChannel, teamCommentsEntryEnabled } from "./_comments-entry.mjs";
+```
+
+Replace with:
+
+```
+import { openTeamComments, startServerWithTeamChannel, teamCommentsEntryEnabled } from "./_comments-entry.mjs";
+import { seedPanelPlace } from "./_island-pill.mjs";
+```
+
+**Edit 142: `tests/live/flow-edits.test.mjs`**
+
+Find (exactly once):
+
+```
+  const page = await browser.newPage({ viewport });
+  await page.goto(`${team ? await teamBase() : base}/app/`);
+```
+
+Replace with:
+
+```
+  const page = await browser.newPage({ viewport });
+  await seedPanelPlace(page);                      // тести цього помічника перевіряють ПАНЕЛЬ: «Зовні» інакше ставить картку над острівцем (B3a)
+  await page.goto(`${team ? await teamBase() : base}/app/`);
+```
+
+**Edit 143: `tests/live/island-wave4.test.mjs`**
+
+Find (exactly once):
+
+```
+    assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель агента не відкриває");
+```
+
+Replace with:
+
+```
+    assert.equal(await page.locator("#agent-panel").evaluate((e) => e.hidden), true, "приціл панель агента не відкриває");
+    assert.equal(await page.locator("#hud .ds-island__top").count(), 0, "і секції над острівцем не відкриває");
+```
+
 - [ ] **Step 2: Run them: red**
 
 ```bash
 node --test tests/own-card.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 38, pass 31, fail 7. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on `e2d5a732` with the earlier tasks applied and only this task's Step 1): node: tests 41, pass 34, fail 7. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (0 new files, 22 edits)
 
@@ -2374,7 +2711,7 @@ export function ownCardModel({ hook = null, agents = null, queue = [], place = "
 node --test tests/own-card.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode-css.test.mjs tests/agent-mode-drop.test.mjs tests/agent-views.test.mjs tests/ds-tag.test.mjs tests/i18n.test.mjs tests/i18n-keys.test.mjs tests/ds-vocab.test.mjs tests/ds-ratchet.test.mjs
 ```
 
-Expected (measured with the whole task applied): node: tests 150, pass 150, fail 0; the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 154, pass 154, fail 0; the other files of the command: `# fail 0`.
 
 - [ ] **Step 5: Mutation rows of this task (33) and commit**
 
@@ -2386,8 +2723,8 @@ python3 -B "$MUT/b3a-mutate.py" own-connected-by-anything own-connected-when-unk
 Expected: every row `killed`, none `SURVIVED`.
 
 ```bash
-git add -- app/agent-mode.css app/agent-views.js app/app.js app/ds-tag.js app/i18n.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/own-card.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "B3a task 4: the card agent in your window" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-mode.css app/agent-views.js app/app.js app/ds-tag.js app/i18n.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/own-card.test.mjs
+git add -- app/agent-mode.css app/agent-views.js app/app.js app/ds-tag.js app/i18n.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/own-card.test.mjs tests/live/agent-sources.test.mjs tests/live/agent-interaction.test.mjs tests/live/agent-island-composer.test.mjs tests/live/flow-edits.test.mjs tests/live/island-wave4.test.mjs tests/live/pin-tools.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "B3a task 4: the card agent in your window" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- app/agent-mode.css app/agent-views.js app/app.js app/ds-tag.js app/i18n.js app/outside-model.js tests/agent-island-wiring.test.mjs tests/agm-surface.test.mjs tests/outside-model.test.mjs tests/own-card.test.mjs tests/live/agent-sources.test.mjs tests/live/agent-interaction.test.mjs tests/live/agent-island-composer.test.mjs tests/live/flow-edits.test.mjs tests/live/island-wave4.test.mjs tests/live/pin-tools.test.mjs
 ```
 
 
@@ -2591,7 +2928,7 @@ test("подія `usage` дійшла до примітки: чат зберіг
 node --test tests/limit-note.test.mjs tests/agent-chat-model.test.mjs tests/agent-mode.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 145, pass 136, fail 9. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on `e2d5a732` with the earlier tasks applied and only this task's Step 1): node: tests 147, pass 138, fail 9. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (1 new file, 9 edits)
 
@@ -2808,13 +3145,13 @@ export function limitNote({ rate = null, now = Date.now(), t } = {}) {
 node --test tests/limit-note.test.mjs tests/agent-chat-model.test.mjs tests/agent-mode.test.mjs tests/agent-views.test.mjs tests/i18n.test.mjs tests/i18n-keys.test.mjs tests/agent-stage-a-scope.test.mjs
 ```
 
-Expected (measured with the whole task applied): node: tests 223, pass 223, fail 0; the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 226, pass 226, fail 0; the other files of the command: `# fail 0`.
 
-- [ ] **Step 5: Mutation rows of this task (18) and commit**
+- [ ] **Step 5: Mutation rows of this task (19) and commit**
 
 ```bash
 MUT="${TMPDIR:-/tmp}/deai-island-b3a-mut"
-python3 -B "$MUT/b3a-mutate.py" lim-allowed-shows lim-warning-loud lim-exceeded-ignored lim-stale-reset-kept lim-today-always lim-type-week-lost lim-no-pad lim-month-off-by-one lim-merged-no-alert lim-ms-as-seconds lim-percent lim-uk-wording lim-note-dropped lim-limit-error-doubles lim-error-loses-alert lim-quiet-alerts lim-usage-not-repainted lim-rate-not-passed
+python3 -B "$MUT/b3a-mutate.py" lim-allowed-shows lim-warning-loud lim-exceeded-ignored lim-stale-reset-kept lim-today-always lim-type-week-lost lim-no-pad lim-month-off-by-one lim-merged-no-alert lim-ms-as-seconds lim-percent lim-uk-wording lim-note-dropped lim-limit-error-doubles lim-error-loses-alert lim-quiet-alerts lim-usage-not-repainted lim-rate-not-passed lim-send-disabled-by-limit
 ```
 
 Expected: every row `killed`, none `SURVIVED`.
@@ -3355,7 +3692,7 @@ node --test tests/slash-menu.test.mjs tests/agent-chat-model.test.mjs tests/agen
 env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_hub tests.test_agent_routes
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 165, pass 160, fail 5 / python: 284 tests, FAILED (failures=7, errors=4). The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on `e2d5a732` with the earlier tasks applied and only this task's Step 1): node: tests 170, pass 165, fail 5 / python: 284 tests, FAILED (failures=7, errors=4). The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (1 new file, 22 edits)
 
@@ -3496,17 +3833,17 @@ Replace with:
 Find (exactly once):
 
 ```
-    st.chats = arr(c.chats);
     st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+    st.batch.last = lastOf(b);
 ```
 
 Replace with:
 
 ```
-    st.chats = arr(c.chats);
+    st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
+    st.batch.last = lastOf(b);
     st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема
     seedOpening();
-    st.batch = { pending: arr(b.pending), turns: arr(b.turns), external: b.external === true, edited: arr(b.edited) };
 ```
 
 **Edit 103: `app/agent-mode.js`**
@@ -3901,7 +4238,7 @@ node --test tests/slash-menu.test.mjs tests/agent-chat-model.test.mjs tests/agen
 env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_agent_events tests.test_agent_hub tests.test_agent_journal tests.test_agent_runner tests.test_agent_routes tests.test_serve
 ```
 
-Expected (measured with the whole task applied): node: tests 258, pass 258, fail 0 / python: 937 tests, OK (skipped=1); the other files of the command: `# fail 0`.
+Expected (measured with the whole task applied): node: tests 263, pass 263, fail 0 / python: 937 tests, OK (skipped=1); the other files of the command: `# fail 0`.
 
 - [ ] **Step 5: Mutation rows of this task (43) and commit**
 
@@ -3972,7 +4309,7 @@ test("перемикач способу в панелі: «Тут» — `wayin`,
 node --test tests/b3a-icons.test.mjs
 ```
 
-Expected (measured on the base with only Step 1 applied): node: tests 3, pass 0, fail 3. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
+Expected (measured on `e2d5a732` with the earlier tasks applied and only this task's Step 1): node: tests 3, pass 0, fail 3. The failures are the new behaviour missing (a module, a key, a pin that does not match yet), not a typo.
 
 - [ ] **Step 3: The code** (0 new files, 5 edits)
 
@@ -4115,10 +4452,10 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 **What the designer gets.** Nothing new; this task proves the browser-only parts of Tasks 1, 4, 5 and 6 and fixes the hand checks.
 
 **Design.**
-- One live file, `tests/live/agent-outside.test.mjs`, eight tests, each with its own port band (49100, 49200, 49300, 49400, 49600 for the limit tests, 49800 for the slash tests), run one file at a time (`--test-concurrency=1`, the env import of the live tests), against the fake `claude`. Every test that clicks the card or the menu watches every POST to the agent routes and asserts none happened; test 2 also asserts that no browser dialog opened.
+- One live file, `tests/live/agent-outside.test.mjs`, nine tests, each with its own port band (49100, 49200, 49300, 49400, 49700 for the views test, 49600 for the limit tests, 49800 for the slash tests), run one file at a time (`--test-concurrency=1`, the env import of the live tests), against the fake `claude`. Every test that clicks the card or the menu watches every POST to the agent routes and asserts none happened; test 2 also asserts that no browser dialog opened.
 - The fake gets `resets` (seconds from now) on its `rate` op and two scenarios `rate_warn` and `rate_out`, because the recorded `resetsAt` of the fake is in the past and the line correctly shows nothing for it.
-- The live tests: 1 «Зовні» not connected (card above the island with rows, no prompt, no field; the focus is on the card's first button; the place moves and the focus is on the place button of the new host; one node); 2 connect from the card, the prompt, the copy without a dialog, nothing sent; 3 Esc from the card closes it, the pill is not pressed and holds the focus; 4 the width with a real right panel (the card is opened first, then the inspector; both visible): at 1024 px the section is not under it and not narrower than 320 px, at 760 px it is exactly 320 px and every button of the section is visible (no `Escape`, no swallowed error); 5 the limit line (near: `^Ліміт плану майже вичерпано`; reached: `^Ліміт плану вичерпано` and not «майже»; above the island and in the panel; no percent; the send button is enabled with the line shown); 6 the «/» menu (list without the skill name, with descriptions, no role on the field, keys, Esc closes the menu and the section stays open for 1.5 s of polling, mouse, nothing sent); 6б the three names are offered on a fresh task with no send, no `chat` POST and no stream request (the proof of the `chats` answer and the client seed); 7 the self-check of the send watcher: one deliberate composer send that `watchSends` must see (the watcher matches the acting routes `/api/agent/send|queue|batch|cancel|answer|permission|config` (`chat` and `way` are not sends; the helpers `chooseInsideTop` and `chooseOutside` post only `way`); before this check every «nothing is sent» assertion of tests 1, 2 and 6 was dead).
-- Live mutation rows (G-1, Appendix A, prefix `lv`): one or two per test, each removes a fragment only its test guards (the card's place offer, the copy path, the card's Esc, the panel clamp, the limit line's `rejected`, the slash menu's Esc stop and its pick that sends, the opening list). They are run one at a time at the gate; they are not run here.
+- The live tests: 1 «Зовні» not connected (card above the island with rows, no prompt, no field; the focus is on the card's first button; the place moves and the focus is on the place button of the new host; one node); 2 connect from the card, the prompt, the copy without a dialog, nothing sent; 3 Esc from the card closes it, the pill is not pressed and holds the focus; 4 the width with a real right panel (the card is opened first, then the inspector; both visible): at 1024 px the section is not under it and not narrower than 320 px, at 760 px it is exactly 320 px and every button of the section is visible (no `Escape`, no swallowed error); 5 the limit line (near: `^Ліміт плану майже вичерпано`; reached: `^Ліміт плану вичерпано` and not «майже»; above the island and in the panel; no percent; the send button is enabled with the line shown); 6 the «/» menu (list without the skill name, with descriptions, no role on the field, keys, Esc closes the menu and the section stays open for 1.5 s of polling, mouse, nothing sent); 6б the three names are offered on a fresh task with no send, no `chat` POST and no stream request (the proof of the `chats` answer and the client seed); 7 the self-check of the send watcher: one deliberate composer send that `watchSends` must see (the watcher matches the acting routes `/api/agent/send|queue|batch|cancel|answer|permission|config` (`chat` and `way` are not sends; the helpers `chooseInsideTop` and `chooseOutside` post only `way`); before this check every «nothing is sent» assertion of tests 1, 2 and 6 was dead); 8 the island place in «Зовні» across the views: «Флоу» and «Огляд» close the section and do not open the panel by themselves, the pill there opens the panel, the saved place is not overwritten, the section does not come back on return, ⌘K «Панель агента» opens the card above the island in «Макет».
+- Live mutation rows (G-1, Appendix A, prefix `lv`): one or two per test, each removes a fragment only its test guards (the card's place offer, the copy path, the card's Esc, the panel clamp, the limit line's `rejected`, the slash menu's Esc stop and its pick that sends, the opening list, the saved place surviving a pill click in «Флоу»). They are run one at a time at the gate. The closing of the section on a view switch and the card staying out of the «Флоу» and «Огляд» panel each have two guards, so removing one alone shows nothing and they have no row of their own; test 8 checks the behaviour; they are not run here.
 - Known soft spots, to read at the gate and fix by the tests, not by loosening them: test 4 opens the card FIRST and the inspector after it (the card's open calls `closeAgentRivals` and so closes the inspector; the inspector's open does not close the card) and asserts that both are visible; test 6's first block depends on `init_start` only for the descriptions, the names come from the opening list.
 
 - [ ] **Step 1: Write the live file and the fake's change** (the file is new; the fixtures are edits)
@@ -4193,26 +4530,30 @@ Create `tests/live/agent-outside.test.mjs`:
  *   5 ліміт плану: після ходу з `allowed_warning` примітка композера (панель і острівець) каже вікно й час, без відсотка; з `rejected` — «вичерпано»; відправка не вимкнена
  *   6 меню «/»: «/» у полі — перелік дозволених команд (без `some-skill`) з описами; ↑ ↓ Enter кладуть `/назва ` і нічого не шлють; Esc закриває спершу меню (секція ЛИШАЄТЬСЯ відкритою за час її переходу), потім секцію; миша вибирає; ті самі три команди є ДО першого ходу (сценарій із типовим `init` на ході)
  *   6б ті самі три команди є ДО першого ходу, з описами, без створеного чату й без потоку (перелік іде у відповіді `chats`)
+ *   8 «Зовні» з місцем «над острівцем» і види: «Флоу» й «Огляд» секцію закривають, пілюля там відкриває панель без картки, місце не переписане; ⌘K «Панель агента» в «Макеті» відкриває картку над острівцем
  *   7 самоперевірка сторожа відправок: навмисне відправлення він бачить
  * Файл закінчується `guardRealDeai`: справжній `~/.deai` не зачеплено.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { COUNTER, P, boot as bootKit } from "./_agent-kit.mjs";
+import { COUNTER, MODE, P, boot as bootKit } from "./_agent-kit.mjs";
 
 const CARD_PORT_BASE = 49100;
 const CONNECT_PORT_BASE = 49200;
 const ESC_PORT_BASE = 49300;
 const WIDTH_PORT_BASE = 49400;
+const VIEWS_PORT_BASE = 49700;
 const LIMIT_PORT_BASE = 49600;
 const SLASH_PORT_BASE = 49800;
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser.close(); });
-const boot = (t, port, scenario) => bootKit(browser, t, port, scenario, ["t1"], {}, { place: null });
+const boot = (t, port, scenario) => bootKit(browser, t, port, scenario, ["t1"], {});   // місце агента — як у стенда (панель): пілюля відкриває панель, де обирають спосіб; `dc-agent-place` тести виставляють самі
 
 const TOP = "#hud .ds-island__top";
 const CARD_TOP = `${TOP} .agc-own`;
@@ -4245,7 +4586,8 @@ async function chooseInsideTop(page) {
 }
 
 test("1: «Зовні» без підключення — картка над острівцем з рядками агентів, без фрази й поля; місце міняється, вузол один", async (t) => {
-  const { page } = await boot(t, CARD_PORT_BASE, "handshake");
+  const { page, server } = await boot(t, CARD_PORT_BASE, "handshake");
+  mkdirSync(path.join(server.home, ".claude"), { recursive: true });   // агент «знайдений» (є тека клієнта в домівці): картка показує рядок «Підключити»
   const sends = watchSends(page);
   await chooseOutside(page);
   await page.evaluate(() => localStorage.setItem("dc-agent-place", "island"));
@@ -4259,7 +4601,7 @@ test("1: «Зовні» без підключення — картка над о
   await page.locator('[data-agm-act="place"][data-place="panel"]').click();
   await page.waitForSelector(`${P}:not([hidden]) .agc-own[data-place="panel"]`);
   await page.waitForFunction(() => document.activeElement?.matches?.('#agent-panel .agc-own [data-agm-act="place"]'), null, { timeout: 5000 });   // після переїзду фокус — на кнопці місця в новому місці
-  assert.equal(await page.locator(TOP).count(), 0, "над острівцем картки вже нема");
+  await page.waitForSelector(TOP, { state: "detached", timeout: 5000 });   // секція над острівцем закривається своїм переходом: картки там вже нема
   await page.locator(`${P} [data-agm-act="place"][data-place="island"]`).click();
   await page.waitForSelector(CARD_TOP);
   assert.equal(await page.locator(".agc-own").count(), 1, "картка одна на сторінці");
@@ -4267,7 +4609,8 @@ test("1: «Зовні» без підключення — картка над о
 });
 
 test("2: «Підключити» — «Підключено» і фраза; «Скопіювати» без діалогів; нічого не відправлено", async (t) => {
-  const { page } = await boot(t, CONNECT_PORT_BASE, "handshake");
+  const { page, server } = await boot(t, CONNECT_PORT_BASE, "handshake");
+  mkdirSync(path.join(server.home, ".claude"), { recursive: true });   // агент «знайдений»: без цього в картці нема рядка «Підключити»
   const sends = watchSends(page), dialogs = watchDialogs(page);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
   await chooseOutside(page);
@@ -4420,6 +4763,54 @@ test("7: самоперевірка сторожа відправок: одне 
   assert.ok(sends.length >= 1, "сторож, що не бачить справжньої відправки, не доводить нічого в тестах 1, 2, 6");
 });
 
+test("8: «Зовні» з місцем «над острівцем» і види: «Флоу» й «Огляд» секцію закривають і відкривають панель, збережене місце не чіпають; ⌘K «Панель агента» в «Макеті» відкриває картку над острівцем", async (t) => {
+  const { page } = await boot(t, VIEWS_PORT_BASE, "handshake");
+  const sends = watchSends(page);
+  await chooseOutside(page);
+  await page.evaluate(() => localStorage.setItem("dc-agent-place", "island"));
+  const state = () => page.evaluate(() => ({
+    top: !!document.querySelector("#hud .ds-island__top"),
+    panel: !document.getElementById("agent-panel").hidden,
+    pressed: document.querySelector('#hud [data-island="agent"][data-act="agent"]').getAttribute("aria-pressed"),
+    place: localStorage.getItem("dc-agent-place"),
+  }));
+  const closed = { top: false, panel: false, pressed: "false", place: "island" };
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(CARD_TOP);
+  for (const view of ["flow", "overview", "layout"]) {   // коло без жодного кліку по пілюлі: панель тут не ховає забутий прапорець відкритої секції
+    await page.locator(MODE(view)).click();
+    await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`);
+    if (view !== "layout") await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
+  }
+  await page.waitForTimeout(600);   // секція, що повернулась би сама, встигає намалюватись
+  assert.deepEqual(await state(), closed, "коло видів: картка сама не повертається");
+  await page.locator(COUNTER).click();
+  await page.waitForSelector(CARD_TOP);
+  for (const view of ["flow", "overview"]) {
+    await page.locator(MODE(view)).click();
+    await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`);   // перехід видів асинхронний: без цього наступна дія йде ще в попередньому виді
+    await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
+    assert.deepEqual(await state(), closed, `${view}: секція закрилась, панель сама не відкрилась, місце те саме`);
+    await page.locator(COUNTER).click();
+    await page.waitForSelector(`${P}:not([hidden])`);
+    assert.equal(await page.locator(".agc-own").count(), 0, `${view}: картки нема, лише панель (C9)`);
+    assert.deepEqual(await state(), { top: false, panel: true, pressed: "true", place: "island" }, `${view}: пілюля відкриває панель, місце не переписане`);
+    await page.locator(COUNTER).click();
+    await page.waitForSelector(P, { state: "hidden" });
+  }
+  await page.locator(MODE("layout")).click();
+  await page.waitForSelector(`${MODE("layout")}[aria-pressed="true"]`);
+  assert.deepEqual(await state(), closed, "назад у «Макеті»: секція сама не повертається");
+  await page.keyboard.press("Control+k");
+  await page.locator("#palq").waitFor({ state: "visible" });
+  await page.fill("#palq", "Панель агента");
+  await page.waitForFunction(() => document.querySelectorAll(".pal-it").length >= 1);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(CARD_TOP);
+  assert.deepEqual(await state(), { top: true, panel: false, pressed: "true", place: "island" });
+  assert.deepEqual(sends, []);
+});
+
 guardRealDeai();
 ```
 
@@ -4431,15 +4822,16 @@ env -u DEAI_HOME HOME="$(mktemp -d)" PYTHONDONTWRITEBYTECODE=1 python3 -B -m uni
 node --test tests/live-ports.test.mjs 2>&1 | grep -E "^# (pass|fail)"
 ```
 
-Expected: no output from `--check`; `OK` (37 tests; the file takes about 100 seconds); `# fail 0`.
+Expected: no output from `--check`; `OK` (37 tests; the file takes about 10 seconds); `# fail 0`.
 
 - [ ] **Step 3: The live file, at the gate** (one file at a time; never together with another live file)
 
 ```bash
 node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/agent-outside.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"
+for f in agent-sources agent-interaction agent-island-composer pin-tools flow-edits island-wave4; do node --test --test-concurrency=1 --import ./tests/live/_env.mjs tests/live/$f.test.mjs 2>&1 | grep -E "^# (tests|pass|fail)|^not ok"; done
 ```
 
-Expected: `# tests 8`, `# fail 0`. A failure that reads like a missing selector is a finding about the file; do not loosen an assertion to pass.
+Expected: `# tests 10` (the nine tests and the closing `guardRealDeai` check), `# pass 10`, `# fail 0`; the file takes about a minute. The six older files (one at a time): `agent-sources` 11/11, `agent-interaction` 11/11, `agent-island-composer` 17/17, `pin-tools` 22/22, `flow-edits` 81/81, `island-wave4` 14/14 (`pin-tools` has known load flakes: it is a regression only if the same test fails three times in a row) (its test 16, and test 1 of `agent-sources`, fail now and then on the base too; test 1 of `agent-island-composer` can time out on a loaded machine: run it again alone). A failure that reads like a missing selector is a finding about the file; do not loosen an assertion to pass.
 
 - [ ] **Step 4: Commit**
 
@@ -4472,12 +4864,14 @@ Moved to B3b, not done here: the **pick element** tool itself (the icon `pick` i
 6. **The `commands` event and a chat that has not started: closed.** The first draft accepted an empty menu before the first turn. *Decided (fix round 1):* the menu is never empty for a chat that has the agent: the server sends the allowed list when the chat opens (Task 6, server half, reviewer), and the real `init` replaces it. *Decided (fix round 3):* the hub event alone never reaches a brand-new task (no chat, no stream, no ring before the first send), so the `chats` GET answer carries the list and the client seeds from it. Left over: a space with no agent way chosen has no menu, because it has no composer.
 7. **The reset time passing.** The line hides when the reset time has passed, but only at the next composer repaint (no timer). *Recommend:* accept; the next event or keystroke repaints.
 8. **Reuse of `islandCmpOpen` for the card.** The card above the island sets the composer's flag so the pill, Esc and the place logic work unchanged. *Recommend:* keep; a separate flag would copy every place that reads it.
-9. **Port bands.** 49100 to 49400, 49600 (limit tests) and 49800 (slash tests) are free on the base (49000 and 49500 are taken; the 49700 of the first draft is not used). B2b took 48000 to 48900. *Recommend:* run `tests/live-ports.test.mjs` after B2b and B3a are both in.
+9. **Port bands.** 49100 to 49400, 49700 (views test), 49600 (limit tests) and 49800 (slash tests) are free on the base (49000 and 49500 are taken). B2b took 48000 to 48900. *Recommend:* run `tests/live-ports.test.mjs` after B2b and B3a are both in.
 10. **The fake's recorded rate time.** The recorded `resetsAt` is in the past, which the new line treats as «limit over». *Recommend:* keep the new `resets` option as the way to make a future time; do not change the recorded value (other tests pin it).
 11. **The count when the card is open.** The model returns `0` while the card or the panel is open (the end-cap folds, the state word stays). This is the rule O6 as written; it also means a designer who opens the card sees the number disappear from the pill and appear on the card as chips. *Recommend:* keep.
 12. **Declined, with the reason: the card's «Підключити» without the dialog's «Які файли пише Deai».** The card calls the same route as the Settings button, which writes the same files without that dialog; an extra caption on the card is exactly what the owner rejects. Kept as built.
 13. **The overlap below about 930 px (consequence of 1).** With a right panel open the section keeps `--ds-w-top-min` (320 px) and so overlaps the panel when the window is narrower than about 930 px (window − 2 × 308 px − gap < 320). The buttons stay visible and inside the window; live test 4 checks it. *Recommend:* accept; a narrower floor would make the composer unusable.
 14. **Declined, with the reason: `new_chat` does not tell the list.** The round-3 review asked for it. It is not needed (the `chats` answer and the client seed serve the first «/»; `open_chat` and `_open` tell it on every attach) and it is harmful: a ring that holds an event is not replayed, so an event put at creation drops the journal of any chat whose history is written before it is opened. Four existing hub tests do exactly that and failed on it.
+15. **The name of the menu item.** ⌘K says «Панель агента», but with the saved place «над острівцем» it opens the card or the composer above the island (in «Тут» since B2a, in «Зовні» now). *Recommend:* call the item «Агент».
+16. **Waiting pins on the card above the island.** In «Зовні» a pin the agent has answered is not counted and is not listed on the card; the pill says «Чекає» and the pin is in the list behind «У панель». This follows the spec («Зовні» rule 2). *Recommend:* accept for B3a; if the owner misses it, the card gets a chip for waiting items.
 
 ## Self-review
 
@@ -4488,7 +4882,7 @@ Moved to B3b, not done here: the **pick element** tool itself (the icon `pick` i
 
 ## Appendix A: The mutation script (outside the repo: `$MUT/b3a-mutate.py`)
 
-One fragment of one file is replaced, one named test file is run, and the row must be red. The anchors are checked first (`--anchors`, no test runs), then the unit rows (`unit`) or the named ones. Run from the root of the tree with the plan applied. The rows with the prefix `lv` run the live file and are run one at a time at the gate (the rows are 154 in all, 9 of them live). The unit rows are the others.
+One fragment of one file is replaced, one named test file is run, and the row must be red. The anchors are checked first (`--anchors`, no test runs), then the unit rows (`unit`) or the named ones. Run from the root of the tree with the plan applied. The rows with the prefix `lv` run the live file and are run one at a time at the gate (the rows are 156 in all, 10 of them live). The unit rows are the others.
 
 ````python
 """Мутаційний прогін плану B3a (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану B3a). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -4608,6 +5002,7 @@ _ROWS = [
     ('lim-quiet-alerts', 'app/agent-views.js', 'composerNoteHTML({ text: limit.text, tone: limit.tone })', 'composerNoteHTML({ text: limit.text, tone: limit.tone, alert: true })', U('limit-note')),
     ('lim-usage-not-repainted', 'app/agent-chat-model.js', '"history", "user", "usage"]);', '"history", "user"]);', U('limit-note')),
     ('lim-rate-not-passed', 'app/agent-mode.js', 'rate: st.chat.usage ? st.chat.usage.rate : null', 'rate: null', U('limit-note')),
+    ('lim-send-disabled-by-limit', 'app/agent-views.js', "? buttonHTML({ label: String(n), icon: m.icon, kind: m.kind, size: \"sm\", disabled: m.disabled,", "? buttonHTML({ label: String(n), icon: m.icon, kind: m.kind, size: \"sm\", disabled: m.disabled || !!(rate && rate.status === \"rejected\"),", U('limit-note')),
     # ---- Task 6: the "/" menu
     ('cmd-init-not-marked', 'app/agent_events.py', "            cmds = _commands(o.get('slash_commands') or [])\n            self._cmds_told = True\n", "            cmds = _commands(o.get('slash_commands') or [])\n", P('test_agent_events')),
     ('cmd-hint-dropped', 'app/agent_events.py', "{'name': n, 'description': '', 'hint': COMMAND_HINTS[n]}", "{'name': n, 'description': ''}", P('test_agent_events')),
@@ -4667,10 +5062,11 @@ _ROWS = [
     ('own-focus-agent-opener-dropped', 'app/app.js', "  agentOpen = true;\n  if (!wasOpen && outWay()) outFocusSel = outMove ? '[data-agm-act=\"place\"]' : 'button';", "  agentOpen = true;\n  if (!wasOpen && outWay()) outFocusSel = null;", U('own-card')),
     ('own-focus-reopen-steals', 'app/app.js', "if (!wasOpen && outWay()) outFocusSel", "if (outWay()) outFocusSel", U('own-card')),
     ('cmd-route-no-commands', 'app/agent_routes.py', ", 'commands': agent_events.opening_commands()}", "}", P('test_agent_routes')),
-    ('cmd-seed-in-load-dropped', 'app/agent-mode.js', "    seedOpening();\n    st.batch =", "    st.batch =", U('agent-mode')),
+    ('cmd-seed-in-load-dropped', 'app/agent-mode.js', "    seedOpening();\n    st.loaded = true;", "    st.loaded = true;", U('agent-mode')),
     ('cmd-seed-after-new-chat-dropped', 'app/agent-mode.js', "st.chat = newChat(); seedOpening();\n      if (fresh)", "st.chat = newChat();\n      if (fresh)", U('agent-mode')),
     ('cmd-seed-after-reset-dropped', 'app/agent-mode.js', "      if (ev.type === \"reset\") seedOpening();", "", U('agent-mode')),
-    ('lv6b-no-opening-list', 'app/agent-mode.js', "    st.chats = arr(c.chats);\n    st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема\n    seedOpening();\n    st.batch =", "    st.chats = arr(c.chats);\n    st.batch =", L('agent-outside', '6б:')),
+    ('lv6b-no-opening-list', 'app/agent-mode.js', "    st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема\n    seedOpening();\n    st.loaded = true;", "    st.loaded = true;", L('agent-outside', '6б:')),
+    ('lv8-view-pill-rewrites-place', 'app/app.js', "if (agentPlaceNow() === 'island') openIslandComposer(); else openAgent(); }", "if (agentPlaceNow() === 'island') openIslandComposer(); else { writePlace(localStorage, 'panel'); openAgent(); } }", L('agent-outside', '8:')),
     ('lv7-watcher-dead', 'tests/live/agent-outside.test.mjs', '/\\/api\\/agent\\/(send|queue|batch|cancel|answer|permission|config)\\b/.test(r.url())', '/\\/api\\/agent-never\\b/.test(r.url())', L('agent-outside', '7:')),
     ('cmd-seed-ignores-real-flag', 'app/agent-mode.js', " && !st.realCmds.has(st.chatId)) applyEvent", ") applyEvent", U('agent-mode')),
     ('cmd-real-init-not-flagged', 'app/agent-mode.js', "ev.opening !== true) st.realCmds.add(st.chatId);", "ev.opening !== true) st.realCmds.add(null);", U('agent-mode')),
@@ -4800,9 +5196,9 @@ python3 -B "$MUT/b3a-mutate.py" --anchors
 python3 -B "$MUT/b3a-mutate.py" unit
 ```
 
-Expected: `rows: 154, bad anchors: 0`; then every unit row `killed`, `not killed: 0`, `orphans: 0` (154 − 9 = 145 unit rows). The live rows are run at the gate, one at a time, by name: `python3 -B "$MUT/b3a-mutate.py" lv1-place-not-offered` and so on.
+Expected: `rows: 156, bad anchors: 0`; then every unit row `killed`, `not killed: 0`, `orphans: 0` (156 − 10 = 146 unit rows). The live rows are run at the gate, one at a time, by name: `python3 -B "$MUT/b3a-mutate.py" lv1-place-not-offered` and so on.
 
-**The older tables.** Anchor-check EVERY table on the applied tree each time (A1, A2, A3, A4, A5, the aim table, B1, B2a, B2b, LT-1); the rows that report a bad anchor must be exactly the rows listed below (and `entry-module-no-click` of LT-1, which is bad on the base without this plan). The tables of A3, A4, A5, B1, B2a, B2b, the aim fix and LT-1 are kept by the controller outside the repository. This plan was applied to a fresh export of the base with B2a and B2b, and every table was anchor-checked on it; sixteen unit rows lost their anchor (two of B1, ten of B2a, one of A3, three of A2: this plan is the first of stage B to edit the server files that the A1 and A2 tables guard); a twelfth, `live-error-note-not-painted`, is a live row and is repointed the same way. They are repointed below, not deleted: the repointed rows were run and are all `killed`. A3 (306 rows), A5 (236), B2b (216), the aim fix (101) and A4 (158) have `bad anchors: 0`. LT-1 shows its one bad anchor (`entry-module-no-click`) on the base too, before this plan; B2b repoints it. No older row became redundant: the unit rows of A3, A4, B1 and B2a that run the tests this plan changed (190 rows) were run on the applied tree and all are `killed`, apart from the nine below, which were `BAD-ANCHOR`.
+**The older tables.** Anchor-check EVERY table on the applied tree each time (A1, A2, A3, A4, A5, the aim table, B1, B2a, B2b, LT-1, the B2a fix table, the B2b fix table); the rows that report a bad anchor must be exactly the rows listed below. The tables of A3, A4, A5, B1, B2a and B2b are the first python block of the plan files of those stages (their text is in the tree: A3 306 rows, A4 158, A5 236, B1 285, B2a 211, B2b 228); A1 (392 rows), A2 (506), the aim fix (100), LT-1 (15), the B2a fix table (17) and the B2b fix table (130, the review fixes of the B2b code) are kept by the controller outside the repository. This plan was applied to a fresh export of `e2d5a732`, and every table was anchor-checked on it; sixteen unit rows lost their anchor (two of B1, ten of B2a, one of A3, three of A2: this plan is the first of stage B to edit the server files that the A1 and A2 tables guard), and a seventeenth, `live-error-note-not-painted`, is a live row repointed the same way. They are repointed below, not deleted: the repointed rows were run and are all `killed` (the live one with the live file of B2a). Every other row anchors exactly once (A3 305 of 306 rows, B1 283 of 285, B2a 200 of 211, A2 503 of 506; A4, A5, B2b, A1, the aim fix, LT-1 and the two fix tables have `bad anchors: 0`; LT-1's `entry-module-no-click` was bad before B2b, which repointed it). No older row became redundant: at CHECK GO every unit row of A3 (275), A4 (113), A5 (217), B1 (249), B2a (189), B2b (221), the aim fix (90), the B2a fix table (12) and the B2b fix table (97), the rows of A1 (35) and A2 (324) that guard the Python files this plan touches (`mcp_tools.py`, `agent_events.py`, `agent_hub.py`, `agent_routes.py`, the fake `claude`), and the sixteen repointed unit rows were run on the applied tree and are all `killed`; every live row of those tables (A3 30, A4 45, A5 19, B1 34, B2a 11, B2b 7, the aim fix 10, LT-1 15, the B2a fix table 5, the B2b fix table 33) and the nine live rows of this plan, one at a time, are all `killed`.
 
 | Table | Row | Old fragment (now gone) | New fragment |
 |---|---|---|---|
@@ -4823,5 +5219,5 @@ Expected: `rows: 154, bad anchors: 0`; then every unit row `killed`, `not killed
 | B2a | `top-before-agent` | `paintIslandTop();` as the last call of `paintIslandAgent` | `paintIslandTop();` followed by `outFocusNow();` → the `paintIslandTop();` line removed |
 | B2a | `live-error-note-not-painted` (live, not run here) | `note: error ? composerNoteHTML({ text: errorText(error), tone: "warn", alert: true }) : "",` | `note: noteHTML(error, limitNote({ rate, now, t: tr })),` → `note: "",` (live test 11 of `agent-island-composer`) |
 
-Older tests changed by this plan, as named in the tasks: `ds-tokens`, `ds-island-top`, `agent-island-wiring`, `agent-chat-model`, `agent-mode`, `test_agent_events` (and `outside-model`, the file this plan creates). None is deleted; each now pins the new text in place of the old one, so each still fails when the behaviour it guards is removed (the repointed rows above show it).
+Older tests changed by this plan, as named in the tasks: `ds-tokens`, `ds-island-top`, `agent-island-wiring`, `agent-chat-model`, `agent-mode`, `test_agent_events`, `test_agent_hub`, and the live files `agent-sources`, `agent-interaction`, `agent-island-composer` (and `outside-model`, the file this plan creates). None is deleted; each now pins the new text in place of the old one, so each still fails when the behaviour it guards is removed (the repointed rows above show it).
 
