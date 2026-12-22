@@ -19,7 +19,6 @@
  */
 import "./_env.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { userInfo } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -27,7 +26,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 
 import { startMemo } from "./_memo.mjs";
-import { freePort } from "./_port.mjs";
+import { staticServer } from "./_static-dir.mjs";
 import { startServer } from "./fixture.mjs";
 import { t45Task } from "./_t45-fixture.mjs";
 import { VIEW, postJson, sleep, stop } from "./_spaces-kit.mjs";
@@ -41,7 +40,6 @@ import { teamEntryPresent, toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_co
 /* Власна смуга портів файла (назви `*PORT_BASE` бачить `tests/live-ports.test.mjs`): головний сервер 61100, команда +100 (61200), «solo» +400 (61500) — це дає `_flow-fixture.mjs`; превʼю — 61700 (сервер) і 61800 (статика). */
 const PORT_BASE = 61100;
 const PREVIEW_PORT_BASE = 61700;
-const STATIC_PORT_BASE = 61800;
 
 const FLOW = { version: 3, flows: [{ id: "f", title: "Новини", nodes: [
   { id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "a", page: "holovna", pos: { col: 1, row: 0 } },
@@ -403,11 +401,8 @@ test("0.42: опубліковане превʼю: у формі нема пер
   const body = await res.json();
   assert.equal(res.status, 200, `POST /api/publish: ${JSON.stringify(body)}`);
   const out = path.join(server.home, "deai-published", SPACE, TASK);
-  const port = await freePort(STATIC_PORT_BASE);
-  const stat = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "-d", out], { stdio: "ignore" });
+  const { child: stat, base } = await staticServer(out);
   t.after(() => stat.kill());
-  const base = `http://127.0.0.1:${port}`;
-  await until(async () => { try { return (await fetch(`${base}/manifest.json`)).ok; } catch { return false; } }, "статичний сервер превʼю");
 
   const browser = await chromium.launch();
   t.after(() => browser.close());

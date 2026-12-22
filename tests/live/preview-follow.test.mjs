@@ -12,7 +12,6 @@
  */
 import "./_env.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import path from "node:path";
@@ -25,6 +24,7 @@ import { startMemo } from "./_memo.mjs";
 import { ANCHOR, t45Task } from "./_t45-fixture.mjs";
 import { VIEW, guardRealDeai, postJson, sleep, stop } from "./_spaces-kit.mjs";
 import { startServer } from "./fixture.mjs";
+import { staticServer } from "./_static-dir.mjs";
 
 const PORT_BASE = 45000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -62,18 +62,6 @@ async function until(fn, what, ms = 15000) {
     await sleep(100);
   }
   return assert.fail(`не дочекались: ${what} (останнє значення: ${JSON.stringify(last)})`);
-}
-
-/** Статика на вільному порту — так само, як `publish/` лежить у Vercel. */
-async function staticServer(root, port) {
-  const child = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "-d", root], { stdio: "ignore" });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 60; i += 1) {
-    try { if ((await fetch(`${base}/manifest.json`)).ok) return { child, base }; } catch { /* ще не піднявся */ }
-    await sleep(250);
-  }
-  child.kill();
-  throw new Error("статичний сервер превʼю не піднявся");
 }
 
 let browser;
@@ -118,7 +106,7 @@ async function boot(t, { enable = true, port = 0 } = {}) {
   link("holovna", '<a id="to-poshuk" style="color:#fff" href="../poshuk/index.html">до пошуку</a> '
     + '<a id="to-missing" style="color:#fff" href="../missing/index.html">до нікуди</a>');
   link("poshuk", '<a id="to-holovna" style="color:#fff" href="../holovna/index.html">назад</a>');
-  const stat = await staticServer(out, PORT_BASE + port + 200);
+  const stat = await staticServer(out);
   t.after(() => stat.child.kill());
   return { ...server, memo, out, base: stat.base, task };
 }

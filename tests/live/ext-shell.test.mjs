@@ -54,7 +54,6 @@
 import assert from "node:assert/strict";
 import test, { after, before, describe } from "node:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 
@@ -63,6 +62,7 @@ import { chromium } from "playwright";
 import { HEAD } from "../../app/canvas-geom.js";
 import { runShoot } from "../../bin/shoot.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
+import { staticServer } from "./_static-dir.mjs";
 
 /* Свій `portBase`: `node --test` крутить файли паралельно, і спільна база з
    іншими живими наборами (canvas=8890, viewport=9090, autoshoot=9190,
@@ -125,22 +125,6 @@ function secondIteration(dir) {
   }));
 }
 
-/** Статика на вільному порту — так само, як `publish/` лежить у Vercel. */
-async function staticServer(root, port) {
-  const child = spawn("python3", ["-m", "http.server", String(port),
-    "--bind", "127.0.0.1", "-d", root], { stdio: "ignore" });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 60; i += 1) {
-    try {
-      const res = await fetch(`${base}/manifest.json`);
-      if (res.ok) return { child, base };
-    } catch {}
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  child.kill();
-  throw new Error("статичний сервер превʼю не піднявся");
-}
-
 describe("зовнішня оболонка на зібраному publish/", () => {
   let tool;
   let statics;
@@ -158,7 +142,7 @@ describe("зовнішня оболонка на зібраному publish/", (
     });
     const built = await res.json();
     assert.ok(built.ok, `публікація не зібралась: ${JSON.stringify(built)}`);
-    statics = await staticServer(built.dir, PORT_BASE + 500);
+    statics = await staticServer(built.dir);
     base = statics.base;
     browser = await chromium.launch();
   });
@@ -730,7 +714,7 @@ describe("«Огляд» на зібраному publish/ з кадрами", ()
     });
     const built = await res.json();
     assert.ok(built.ok, `публікація не зібралась: ${JSON.stringify(built)}`);
-    statics = await staticServer(built.dir, SHOT_PORT_BASE + 500);
+    statics = await staticServer(built.dir);
     base = statics.base;
     man = await (await fetch(`${base}/manifest.json`)).json();
     /* Сторінки ПЕРШОЇ ітерації — саме її кадри знято, і саме в неї заходить
@@ -1059,7 +1043,7 @@ describe("довга назва задачі не вилазить із крош
     });
     const built = await res.json();
     assert.ok(built.ok, `публікація не зібралась: ${JSON.stringify(built)}`);
-    statics = await staticServer(built.dir, CRUMB_PORT_BASE + 500);
+    statics = await staticServer(built.dir);
     base = statics.base;
     browser = await chromium.launch();
   });
@@ -1177,7 +1161,7 @@ describe("назва задачі звичайної довжини не обр�
     });
     const built = await res.json();
     assert.ok(built.ok, `публікація не зібралась: ${JSON.stringify(built)}`);
-    statics = await staticServer(built.dir, TITLE_PORT_BASE + 500);
+    statics = await staticServer(built.dir);
     base = statics.base;
     browser = await chromium.launch();
   });
