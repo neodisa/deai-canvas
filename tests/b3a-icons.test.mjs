@@ -20,8 +20,8 @@ test("`pick`: рамка розімкнена навколо вказівник�
 });
 test("перемикач способу в панелі: «Тут» — `wayin`, «Зовні» — `wayout`; старі `agent` і `ext` лишаються іменами для інших місць", () => {
   const h = waysHTML({ way: "inside" });
-  assert.match(h, /#i-wayin/);
-  assert.match(h, /#i-wayout/);
+  const icons = [...h.matchAll(/<button[^>]*data-value="(\w+)"[\s\S]*?<\/button>/g)].map((m) => [m[1], /#i-(\w+)/.exec(m[0])?.[1]]);
+  assert.deepEqual(icons, [["inside", "wayin"], ["outside", "wayout"]], "кожен спосіб — зі своїм значком");
   assert.doesNotMatch(h, /#i-agent"|#i-ext"/);
   assert.ok(ICONS.agent && ICONS.ext);
 });

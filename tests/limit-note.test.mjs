@@ -39,6 +39,8 @@ test("невідомий тип — «Ліміт плану»; без часу �
   assert.equal(note({ status: "rejected", type: "five_hour" }).text, "Ліміт плану вичерпано");
   assert.equal(note({ status: "rejected", resetsAt: "soon", type: "five_hour" }).text, "Ліміт плану вичерпано");
   assert.equal(note({ status: "rejected", resetsAt: at(20, 9, 59), type: "five_hour" }), null);
+  assert.equal(note({ status: "rejected", resetsAt: NOW / 1000, type: "five_hour" }), null, "сама мить скидання: ліміт уже знято");
+  assert.ok(note({ status: "rejected", resetsAt: NOW / 1000 + 1, type: "five_hour" }), "за секунду до неї — ще стоїть");
   for (const r of [{ status: "allowed_warning", resetsAt: at(20, 14), type: "five_hour", utilization: 0.93 }, { status: "rejected", resetsAt: at(20, 14), type: "seven_day" }])
     for (const l of ["uk", "en"]) assert.doesNotMatch(note(r, l).text, /%|\d+\s?відсотк|percent/i);
   assert.equal(limitNote({ rate: { status: "rejected" }, now: NOW }), null, "без перекладача — нічого");
@@ -70,6 +72,7 @@ test("композер: збій «ліміт» + вичерпаний лімі�
   const quiet = parts({ error: "limit", rate: NEAR }).note;
   assert.match(quiet, /role="alert"/);
   assert.match(quiet, /майже вичерпано/, "тихий рядок не заступає збій: обидва");
+  assert.equal((quiet.match(/ds-composer__note/g) || []).length, 2, "збій відправки й тихий рядок — два рядки");
   const plain = parts({ error: "limit", rate: null }).note;
   assert.match(plain, /role="alert"/);
   assert.doesNotMatch(plain, /скидання/, "без відомостей про ліміт — лише текст збою");
