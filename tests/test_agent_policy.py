@@ -65,6 +65,19 @@ class ContextFolders(unittest.TestCase):
                           ('Read', {'file_path': os.path.join(self.proj, 'a'), 'path': self.other})):
             self.assertEqual(self.decide(name, inp)['route'], 'card', (name, inp))
 
+    def test_a_brace_that_leads_out_of_the_folder_is_never_auto(self):
+        out = ('{/etc,x}/*', '{x,~}/*', '{a,{b,/etc}}/*', '{a, /etc}', 'x/{.,}./y', '{..,x}/*', '{,x}/etc/*', '{a,b}{c,~/d}',
+               '{/etc', '{a,' * 40 + 'b' + '}' * 40, '{a,b}' * 8)
+        for name, key in (('Glob', 'pattern'), ('Grep', 'glob')):
+            for pat in out:
+                inp = {'pattern': 'x', 'path': self.proj, key: pat}
+                self.assertEqual(self.decide(name, inp)['route'], 'card', (name, pat))
+                got = ap.decide({'tool_name': name, 'input': dict(inp, path=self.task), 'tool_use_id': 't'}, task_dir=self.task, always=(name,))
+                self.assertEqual(got['route'], 'card', ('«Завжди»', name, pat))
+            for pat in ('*.{css,js}', 'src/{a,b}/**/*.{ts,tsx}', '{a,b}/*'):
+                self.assertEqual(self.decide(name, {'pattern': 'x', 'path': self.proj, key: pat})['route'], 'auto', (name, pat))
+        self.assertEqual(self.decide('Grep', {'pattern': '{/etc,x} \\.\\.', 'path': self.proj})['route'], 'auto', 'регулярка по вмісту — не шлях')
+
     def test_a_folder_that_is_only_held_refuses_edits_and_still_asks_to_read(self):
         held = lambda name: ap.decide({'tool_name': name, 'input': {'file_path': os.path.join(self.proj, 'a')}, 'tool_use_id': 't'},
                                       task_dir=self.task, readonly=(self.proj,))['route']
@@ -86,6 +99,29 @@ class ContextFolders(unittest.TestCase):
             held = ap.decide({'tool_name': 'Edit', 'input': {'file_path': silent + '/a'}, 'tool_use_id': 't'}, task_dir=self.task, readonly=(silent,))
         self.assertLess(time.monotonic() - started, 2)
         self.assertEqual((got['route'], held['route']), ('card', 'deny'))
+
+    def test_a_request_about_a_file_in_a_held_folder_never_reaches_its_disk(self):
+        import time
+        from unittest import mock
+        silent = '/nonexistent/net/lib'
+
+        def slow(real):
+            def call(p, *a, **k):
+                if str(p).startswith(silent):
+                    time.sleep(3)
+                return real(p, *a, **k)
+            return call
+        ask = lambda name, path, **kw: ap.decide({'tool_name': name, 'input': {'file_path': path}, 'tool_use_id': 't'}, task_dir=self.task,
+                                                 readonly=(silent, self.proj), readable=(self.proj,), **kw)
+        started = time.monotonic()
+        with mock.patch.object(os.path, 'realpath', slow(os.path.realpath)), mock.patch.object(os, 'stat', slow(os.stat)), \
+                mock.patch.object(os, 'lstat', slow(os.lstat)):
+            edits = [ask(name, path) for name in ('Write', 'Edit') for path in (silent + '/a', '/' + silent + '/x/../a')]
+            reads = [ask('Read', silent + '/a'), ask('Read', silent + '/a', always=('Read',)), ask('Write', silent + '/../lib/a', always=('Write',))]
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual({d['route'] for d in edits}, {'deny'})
+        self.assertEqual([d['route'] for d in reads], ['card', 'card', 'deny'])
+        self.assertEqual((reads[0]['card']['outside'], reads[0]['card']['target']), (True, silent + '/a'))
 
     def test_shell_commands_ask_as_always(self):
         self.assertEqual(self.decide('Bash', {'command': f'rm "{self.proj}/a"'})['route'], 'card')

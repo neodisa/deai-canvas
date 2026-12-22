@@ -92,6 +92,9 @@ def resolve_path(path, task_dir):
 
 PATH_KEYS = ('file_path', 'notebook_path', 'path')
 PATTERN_TOOLS = frozenset({'Glob'})      # у `Grep` `pattern` — регулярка по ВМІСТУ, а не місце: місце в `path`
+GLOB_KEYS = {'Glob': 'pattern', 'Grep': 'glob'}      # де в інструмента лежить glob
+BRACE_RE = re.compile(r'\{([^{}]*)\}')
+BRACE_MAX = 64                          # більше варіантів не розкриваємо: такий glob питає людину
 
 
 def _paths(req):
@@ -100,18 +103,37 @@ def _paths(req):
     return out
 
 
+def _leaves(glob):
+    """Чи може glob вести за межі теки, від якої його читають: абсолютний, з `~`, з `..`, чи такий якийсь його варіант у `{a,b}` —
+    хоч би як сам інструмент їх розкривав."""
+    up = lambda v: '..' in re.split(r'[\\/]', v)          # саме сегмент: `a..b` — звичайне імʼя
+    if up(glob) or glob.startswith(('/', '~')) or re.search(r'[{,]\s*[/~]', glob):
+        return True
+    todo, done = [glob], []
+    while todo:                                        # `{,x}/etc` стає `/etc` лише після розкриття
+        v = todo.pop()
+        m = BRACE_RE.search(v)
+        if m:
+            todo += [v[:m.start()] + a + v[m.end():] for a in m[1].split(',')]
+        else:
+            done.append(v)
+        if len(todo) + len(done) > BRACE_MAX:
+            return True
+    return any(up(v) or v.startswith(('/', '~')) for v in done)
+
+
 def _odd_outside(req):
-    """Значення, яке не вдається звести до шляху в задачі: шлях не рядком, або `pattern` у `Glob` (абсолютний, з `~` чи з сегментом `..`).
+    """Значення, яке не вдається звести до шляху в задачі: шлях не рядком, або glob, що може вести деінде (`_leaves`).
     Повертає те, що показати на картці, або `None`."""
     inp = req['input']
     for k in PATH_KEYS:
         v = inp.get(k)
         if v and not isinstance(v, str):
             return str(v)
-    pat = inp.get('pattern')
-    if req['tool_name'] in PATTERN_TOOLS and isinstance(pat, str) and pat \
-            and (os.path.isabs(pat) or pat.startswith('~') or '..' in re.split(r'[\\/]', pat)):
-        return pat
+    key = GLOB_KEYS.get(req['tool_name'])
+    glob = inp.get(key) if key else None
+    if glob and (not isinstance(glob, str) or _leaves(glob)):
+        return str(glob)
     return None
 
 
@@ -123,13 +145,26 @@ def _real(path):
         return path
 
 
-def _outside_paths(req, task_dir):
-    return [p for p in _paths(req) if not inside(resolve_path(p, task_dir), task_dir)]
+def _text_path(path, task_dir):
+    """Абсолютний шлях виклику лише за текстом: диска не торкається."""
+    p = os.path.normpath(resolve_path(path, task_dir))
+    return '/' + p.lstrip('/') if p.startswith('//') else p
 
 
-def is_outside(req, task_dir):
-    """Хоч один шлях виклику лежить поза задачею (або не зводиться до шляху: див. `_odd_outside`)."""
-    return bool(_outside_paths(req, task_dir)) or _odd_outside(req) is not None
+def _lies_in(path, task_dir, dirs):
+    """Чи лежить шлях за ТЕКСТОМ в одній з тек `dirs` і не в задачі. Так питають про теки контексту, чий диск міг замовкнути."""
+    p = _text_path(path, task_dir)
+    return not spaces._under(p, os.path.normpath(task_dir)) and any(spaces._under(p, d) for d in dirs)
+
+
+def _outside_paths(req, task_dir, silent=()):
+    return [p for p in _paths(req) if _lies_in(p, task_dir, silent) or not inside(resolve_path(p, task_dir), task_dir)]
+
+
+def is_outside(req, task_dir, silent=()):
+    """Хоч один шлях виклику лежить поза задачею (або не зводиться до шляху: див. `_odd_outside`). `silent` — теки, диск яких не
+    питаємо: шлях у них поза задачею за самим текстом."""
+    return bool(_outside_paths(req, task_dir, silent)) or _odd_outside(req) is not None
 
 
 def _other_text(name, inp):
@@ -145,7 +180,7 @@ def _other_text(name, inp):
     return f'{name} {body}', clean_text(body, TEXT_MAX), len(body)
 
 
-def describe(req, task_dir):
+def describe(req, task_dir, silent=()):
     """Картка дозволу: що (`edit|run|open|read|other`), ціль (відносний шлях, команда, адреса чи назва), поза задачею, повний текст."""
     name, inp = req['tool_name'], req['input']
     server, tool = tool_parts(name)
@@ -153,10 +188,12 @@ def describe(req, task_dir):
             else 'open' if name in OPEN_TOOLS else 'other')
     paths, outside, raw_len = _paths(req), False, 0
     if what in ('edit', 'read'):
-        outs, odd = _outside_paths(req, task_dir), _odd_outside(req)
+        outs, odd = _outside_paths(req, task_dir, silent), _odd_outside(req)
         outside = bool(outs) or odd is not None
     if what in ('edit', 'read') and (paths or outside):
-        if outs:
+        if outs and _lies_in(outs[0], task_dir, silent):
+            target = _text_path(outs[0], task_dir)              # диск цієї теки не питаємо й заради картки
+        elif outs:
             target = _real(resolve_path(outs[0], task_dir))     # справжній шлях першого виходу за межі, не сирий рядок
         elif outside:
             target = odd
@@ -189,6 +226,13 @@ def _context_call(req, task_dir, readonly, readable):
     dirs = readonly if name in EDIT_TOOLS else readable
     if not dirs or not paths or name not in EDIT_TOOLS | READ_TOOLS:
         return None
+    #: Спершу за текстом, до будь-якого `realpath`: правка в теці, яку тримаємо, — відмова одразу, а читання з теки, яку тільки
+    #: тримаємо (вона мовчить чи зникла), — картка. Диск такої теки не питаємо.
+    if name in EDIT_TOOLS:
+        if any(_lies_in(p, task_dir, readonly) for p in paths):
+            return 'edit'
+    elif any(_lies_in(p, task_dir, [d for d in readonly if d not in readable]) for p in paths):      # теки лише під забороною
+        return None
     #: Диск питаємо лише про теки, які читаються (вони відповіли). Ту, яку тільки тримаємо від правок, диск якої міг замовкнути,
     #: порівнюємо за текстом шляху: інакше відповідь про файл власної задачі чекала б чужий диск.
     near = lambda real, d: space_context.inside(real, d) if d in readable else spaces._under(real, d)
@@ -205,6 +249,7 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=()):
     «Завжди»). `readable` — ті з них, які зараз можна читати без питань: читання лише з них — `auto`. Решта: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
     (лише для виклику в межах задачі); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
     always = frozenset(always or ())          # рядок не має стати перевіркою підрядка
+    silent = tuple(d for d in readonly if d not in readable)
     name = req['tool_name']
     if name == QUESTION_TOOL:
         return {'route': 'question', 'ask': parse_ask(req['input'])}
@@ -216,9 +261,9 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=()):
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS:
         return {'route': 'auto', 'why': 'deai'}
-    if name in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir):
+    if name in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
         return {'route': 'auto', 'why': 'always'}
-    return {'route': 'card', 'card': describe(req, task_dir)}
+    return {'route': 'card', 'card': describe(req, task_dir, silent)}
 
 
 # ---------- відповіді мосту: рівно ОДИН текстовий блок MCP, без `structuredContent` ----------
