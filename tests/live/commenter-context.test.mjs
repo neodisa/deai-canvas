@@ -199,7 +199,8 @@ test("хост: where за тегом версії; піни інших стор
 
 test("спалах піна не ховає елемент із доведеною вхідною анімацією і не запускає її знову", async () => {
   const page = await boot({ withHost: true, version: "1/holovna", seed: HOST_SEED });
-  await page.addStyleTag({ content: "#q{opacity:0;box-shadow:0 0 0 2px rgb(0,0,255);animation:enter .2s forwards}@keyframes enter{to{opacity:1}}" });
+  /* `:where` — специфічність 0, як у звичайного класу сторінки нижче за клас: з `#q` колишній клас спалаху програвав би, і вади не було б. */
+  await page.addStyleTag({ content: ":where(#q){opacity:0;box-shadow:0 0 0 2px rgb(0,0,255);animation:enter .2s forwards}@keyframes enter{to{opacity:1}}" });
   await page.waitForFunction(() => getComputedStyle(document.querySelector("#q")).opacity === "1");
   const look = () => page.evaluate(() => {
     const el = document.querySelector("#q"), cs = getComputedStyle(el), own = el.getAnimations().filter((a) => a.animationName === "enter");
