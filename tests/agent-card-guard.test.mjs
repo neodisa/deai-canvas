@@ -29,9 +29,9 @@ test("дві відкриті картки: клік відповів на др�
   assert.equal(s.click("b", 30000), true);
   assert.equal(s.click("a", 30080), false, "другий клік подвійного, ще до перемальовки");
   markAnswering(s.chat, "permission", "b"); s.stamp(30100);
-  assert.equal(s.click("a", 30100 + GUARD_MS - 1), false, "набір змінився — утримання від перемальовки");
+  assert.equal(s.click("a", 30000 + GUARD_MS - 1), false, "відповідь у дорозі нічого не зсунула: утримання йде від кліку");
   assert.equal(s.click("b", 40000), false, "відповідь уже в дорозі");
-  assert.equal(s.click("a", 30100 + GUARD_MS), true);
+  assert.equal(s.click("a", 30000 + GUARD_MS), true);
 });
 
 test("перша картка на чистому місці приймає клік одразу; нова поряд із відкритою зсуває її — утримання", () => {
@@ -49,6 +49,30 @@ test("наступна картка того самого ходу стає на
   applyEvent(s.chat, { type: "permission.done", request: "a", outcome: "allow_once" }); s.stamp(11020);
   s.card("b"); s.stamp(11100);
   assert.equal(s.click("b", 11000 + GUARD_MS - 1), false); assert.equal(s.click("b", 11000 + GUARD_MS), true);
+});
+
+test("підсумок прийшов пізно: відповіджена картка стає вище, відкрита з'їжджає — утримання, хоч набір відкритих той самий", () => {
+  const s = shell();
+  s.stamp(0); s.card("a"); s.card("b"); s.stamp(10000);
+  assert.equal(s.click("b", 20000), true); markAnswering(s.chat, "permission", "b"); s.stamp(20010);
+  applyEvent(s.chat, { type: "permission.done", request: "b", outcome: "allow_once" }); s.stamp(23000);
+  assert.equal(s.click("a", 23100), false); assert.equal(s.click("a", 23000 + GUARD_MS), true);
+  for (let k = 0; k < 50; k++) { applyEvent(s.chat, { type: "text", id: "m", text: "x" }); s.stamp(24000 + k * 100); }
+  const t = shell(); t.stamp(0); t.card("a"); t.stamp(10000);
+  for (let k = 0; k < 50; k++) { applyEvent(t.chat, { type: "text", id: "m", text: "x" }); t.stamp(10100 + k * 100); }
+  assert.equal(t.click("a", 15100), true, "текст, що друкується, утримання не продовжує");
+});
+
+test("повільний подвійний клік системи — теж подвійний: другий клік на картку не діє", () => {
+  const go = (act, detail) => {
+    let sent = 0;
+    const el = { dataset: { agmAct: act }, closest: () => null }, host = { contains: () => true };
+    const click = new Function("agm", "agentHost", "composerEl", "agmCardOk", "agmDispatch", `${part("const CARD_ACTS = ", ";\n")} ${part("const agmOnClick = (host) => (e) => {", "\n};\n")} return agmOnClick;`)({}, null, null, () => true, () => { sent += 1; });
+    click(host)({ target: { closest: () => el }, detail });
+    return sent;
+  };
+  assert.equal(go("perm", 1), 1); assert.equal(go("perm", 0), 1, "клавіатура"); assert.equal(go("perm", 2), 0); assert.equal(go("ask-accept", 3), 0);
+  assert.equal(go("send", 2), 1, "решта дій подвійного не боїться");
 });
 
 test("інша розмова чи задача під курсором: намальоване не відповідає, а свіжо намальоване має своє утримання", () => {
@@ -77,7 +101,7 @@ test("«Відповісти» без вибору показує помилку
 
 test("проводка: клік у чаті проходить охорону лише для дій карток; перемальовка ставить мітку", () => {
   const click = part("const agmOnClick = (host) => (e) => {", "\n};\n");
-  assert.match(click, /if \(CARD_ACTS\.has\(el\.dataset\.agmAct\) && !agmCardOk\(el, Date\.now\(\)\)\) return;\s*agmDispatch\(el\);/);
+  assert.match(click, /if \(CARD_ACTS\.has\(el\.dataset\.agmAct\) && \(e\.detail > 1 \|\| !agmCardOk\(el, Date\.now\(\)\)\)\) return;[^\n]*\n\s*agmDispatch\(el\);/);
   assert.match(SRC, /const CARD_ACTS = new Set\(\['perm', 'ask-accept', 'ask-decline'\]\);/);
   assert.match(fn("agmPaintChat"), /agmStampCards\(Date\.now\(\)\);/);
   assert.match(fn("agmPaintChat"), /if \(isHist\) \{[\s\S]*?agmCards = \{ \.\.\.agmCards, scope: '' \};[\s\S]*?\} else \{/, "перелік: картка з-під рядка має своє утримання");
@@ -91,11 +115,12 @@ test("подвійний клік по рядку переліку: картка
 });
 
 test("порожній аркуш після `reset` тієї самої розмови не малюється: повтор іде слідом, а місце читача губилось би", () => {
-  const paint = (state, agmPainted, listed = false) => new Function("agentHost", "agm", "agmPainted", `${fn("agmPaintChat").replace("const opened", "return 'painted'; const opened")} return agmPaintChat();`)({ querySelector: () => ({ querySelector: () => (listed ? {} : null) }) }, { state, historyOpen: () => !!state.history }, agmPainted);
+  const paint = (state, agmPainted, body = "", listed = false) => new Function("agentHost", "agm", "agmPainted", `${fn("agmPaintChat").replace("const opened", "return 'painted'; const opened")} return agmPaintChat();`)({ querySelector: () => ({ querySelector: () => (listed ? {} : null) }) }, { state, bodyHTML: () => body }, agmPainted);
   const chat = newChat(); applyEvent(chat, { type: "text", id: "m", text: "a" }); applyEvent(chat, { type: "reset" });
   assert.equal(paint({ chat }, chat), undefined, "старе лишається на екрані");
-  assert.equal(paint({ chat, history: true }, chat), "painted", "просять перелік — він малюється");
-  assert.equal(paint({ chat }, chat, true), "painted", "на екрані перелік, а просять чат");
+  assert.equal(paint({ chat }, chat, "<div>Агент зупинився</div>"), "painted", "аркуш чистий, а сказати є що: картка збою, рядок помилки, середовище");
+  assert.equal(paint({ chat }, chat, '<div class="agc-hist"></div>'), "painted", "просять перелік — він малюється");
+  assert.equal(paint({ chat }, chat, "", true), "painted", "на екрані перелік, а просять чат");
   assert.equal(paint({ chat }, null), "painted", "інша розмова: старого на екрані нема чого тримати");
   applyEvent(chat, { type: "text", id: "m", text: "a" }); assert.equal(paint({ chat }, chat), "painted");
   assert.equal(paint({ chat: newChat() }, null), "painted");
