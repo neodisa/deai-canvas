@@ -400,7 +400,7 @@ test("c: static-publish → /published/<простір>/<задача>/ — пр
 
   /* Що лягло на диск: шар і ЛИШЕ файли адаптера, збірка модуля (`build: module`), приватного токена ніде. */
   const out = path.join(home, "deai-published", SPACE, TASK);
-  assert.deepEqual(readdirSync(path.join(out, "comment-layer")).sort(), ["adapter.js", "comment-layer.min.js"],
+  assert.deepEqual(readdirSync(path.join(out, "comment-layer")).sort(), ["adapter.js", "comment-layer.min.js", "html2canvas.LICENSE.txt", "html2canvas.min.js"],
     "у comment-layer/ не те, що оголошено в `client` + шар ядра");
   assert.equal(JSON.parse(readFileSync(path.join(out, "manifest.json"), "utf8")).build, "module", "збірка не позначена як модульна");
   const inner = readFileSync(path.join(out, "it1", "holovna", "index.html"), "utf8");
