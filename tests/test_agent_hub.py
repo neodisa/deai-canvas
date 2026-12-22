@@ -367,14 +367,14 @@ class ContextView(Base):
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
         cid = hub.current_chat('s', 't')
-        told, blk = hub.index.get(cid)['ctx'], hub.index.get(cid)['blk']
+        told, items = hub.index.get(cid)['ctx'], hub.index.get(cid)['items']
         hub.shutdown()
         hub2 = agent_hub.Hub(home=self.home, runtime=hub.runtime, host=self.host, index=agent_store.ChatIndex(self.home),
                              defaults=hub.defaults, tick_s=3600, canvas_port=lambda: self.bridge.port)
         self.addCleanup(hub2.shutdown)
         hub2.open_chat('s', 't', cid)
         self.assertTrue(wait_for(lambda: hub2._entries[cid].chat is not None and hub2._entries[cid].chat.state == 'idle'))
-        self.assertEqual((hub2._entries[cid].chat.spec.ctx, hub2._entries[cid].chat.spec.blk), (told, blk))
+        self.assertEqual((hub2._entries[cid].chat.spec.ctx, hub2._entries[cid].chat.spec.items), (told, items))
 
 
 class Persistence(Base):

@@ -219,12 +219,28 @@ class Pack(unittest.TestCase):
         with self.silent(self.plain):
             quiet = cl.launch(cl.pack(entry, timeout=0.2), 5000)
         after = cl.launch(cl.pack(entry), 5000)
-        self.assertEqual([(x['blk'], x['sure']) for x in (quiet, after)], [(before['blk'], True)] * 2)
+        self.assertEqual([x['items'] for x in (quiet, after)], [before['items']] * 2)
 
-    def test_what_was_never_known_is_not_a_state_to_tell(self):
+    def test_what_was_never_known_says_nothing_about_itself(self):
         with self.silent(self.plain):
             got = cl.launch(cl.pack(self.entry(self.plain), timeout=0.2), 5000)
-        self.assertFalse(got['sure'])
+        self.assertEqual(list(got['items'].values()), [None])
+
+    def test_an_item_cut_for_want_of_room_is_news_when_it_fits_and_not_when_it_falls_out(self):
+        other = os.path.join(self.root, 'work', 'o' * 200)
+        os.makedirs(other)
+        found = cl.pack(self.entry(self.plain, other))
+        whole = cl.launch(found, 10 ** 6)
+        tight = cl.launch(found, len(whole['block'].encode()) - 100)
+        self.assertEqual(sorted(v is None for v in tight['items'].values()), [False, True])
+        told, news = cl.merge(tight['items'], None)
+        self.assertEqual((len(told), news), (1, False))
+        told, news = cl.merge(whole['items'], told)
+        self.assertEqual((len(told), news), (2, True), 'тепер вмістилась — новина')
+        self.assertEqual(cl.merge(tight['items'], told), (told, False), 'лише випала — не новина')
+
+    def test_what_was_told_about_an_item_no_longer_chosen_is_forgotten(self):
+        self.assertEqual(cl.merge({'a' * 16: '1' * 16}, {'b' * 16: '2' * 16}), ({'a' * 16: '1' * 16}, True))
 
     def test_a_folder_known_from_before_is_readable_but_did_not_answer(self):
         cl.pack(self.entry(self.plain))

@@ -11,6 +11,7 @@ import uuid
 
 import agent_policy
 import agent_stream
+import space_context
 from atomic_io import atomic_write_json
 
 PROVIDERS = ('claude',)
@@ -25,6 +26,14 @@ _LOCK = threading.Lock()              # один на всі екземпляр�
 
 def _mode_ok(m):
     return isinstance(m, str) and m in agent_policy.MODE_VALUES        # нехешований режим (`[]`, `{}`) — не збій, а відмова
+
+
+ITEMS_MAX = space_context.FOLDERS_MAX + space_context.SKILLS_MAX + 1      # теки, скіли й пайплайн
+
+
+def _items_ok(v):
+    """Сказане про пункти контексту: `{підпис пункту: підпис сказаного}`. Щось не так — відкидається все разом."""
+    return isinstance(v, dict) and len(v) <= ITEMS_MAX and all(_ctx_ok(x) for pair in v.items() for x in pair)
 
 
 def _ctx_ok(v):
@@ -121,7 +130,7 @@ class ChatIndex:
                 'preview': agent_policy.clean_text(r['preview'], PREVIEW_MAX) if isinstance(r.get('preview'), str) else '',
                 'model': r['model'] if _value_ok(r.get('model')) else None, 'effort': r['effort'] if _value_ok(r.get('effort')) else None,
                 'mode': r['mode'] if _mode_ok(r.get('mode')) else agent_policy.DEFAULT_MODE, 'autoCompact': 'off' if r.get('autoCompact') == 'off' else 'on',
-                'always': clean_always(r.get('always')), **{k: r[k] for k in ('ctx', 'blk') if _ctx_ok(r.get(k))}}
+                'always': clean_always(r.get('always')), **({'ctx': r['ctx']} if _ctx_ok(r.get('ctx')) else {}), **({'items': r['items']} if _items_ok(r.get('items')) else {})}
 
     def _save(self, rows):
         d = os.path.dirname(self.path)
@@ -167,8 +176,8 @@ class ChatIndex:
                     v = agent_policy.clean_text(str(v or '').strip().splitlines()[0] if str(v or '').strip() else '', TITLE_MAX)
                 elif k == 'always':
                     v = clean_always(v)
-                elif k in ('ctx', 'blk'):
-                    if not _ctx_ok(v):
+                elif k in ('ctx', 'items'):
+                    if not (_ctx_ok if k == 'ctx' else _items_ok)(v):
                         row.pop(k, None)      # нічого не сказано: поля нема
                         continue
                 elif k == 'mode':

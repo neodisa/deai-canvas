@@ -26,13 +26,17 @@ NOTE_NOW = 'This is the space context as it is now. It replaces the description 
 NOTE_NONE = 'This is the space context as it is now: none of the chosen skills can be found on this computer.'
 
 
-def fit(snap, room):
-    """`(блок не довший за `room` БАЙТІВ, чого не вмістилось)` — аргумент процесу міряється байтами, `render` — знаками."""
+def fit(snap, room, shown=None):
+    """`(блок не довший за `room` БАЙТІВ, чого не вмістилось)` — аргумент процесу міряється байтами, `render` — знаками.
+    `shown` — див. `context_block.render`: про що сказав саме той блок, який повернуто."""
     limit = min(context_block.BLOCK_MAX, room)
     while limit > 0:
-        text, cut = context_block.render(snap, limit)
+        said = set()
+        text, cut = context_block.render(snap, limit, said)
         over = len(text.encode('utf-8', 'surrogateescape')) - room
         if over <= 0:
+            if shown is not None:
+                shown.update(said)
             return text, cut
         limit -= over
     return '', context_block.render(snap, 0)[1]
@@ -102,25 +106,51 @@ def signature(allow, deny, snap):
     return hashlib.sha256(body.encode('ascii')).hexdigest()[:16]
 
 
-def block_hash(block):
-    """Підпис тексту блоку, який розмові сказано: за ним видно подробицю, заради якої процес не перезапускають."""
-    return hashlib.sha256(block.encode('utf-8', 'surrogatepass')).hexdigest()[:16]
+def _hash(text):
+    return hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()[:16]
+
+
+#: «Блок про це нічого не каже, і це відомо»: нема такого скіла, тека не годиться.
+_GONE = _hash('')
+
+
+def _items(snap, shown):
+    """`{пункт: підпис того, що блок про нього сказав}` — тека, скіл, пайплайн; пункт і сказане — підписами, шляхів тут нема.
+    `None` — сказати нема чого: ще не відповів або не вмістився. Тоді розмові лишається те, що їй казали раніше."""
+    def item(key, known, there, said):
+        value = None
+        if known:
+            value = _GONE if not there else _hash(said()) if key in shown else None
+        return _hash(json.dumps(key)), value
+    rows = [item(('f', f['path']), f['state'] != 'timeout', f['state'] == 'ok', lambda f=f: context_block._folder_line(f))
+            for f in snap['folders']]
+    rows += [item(('s', s['from'], s['name']), s['found'] is not None, s['found'], lambda s=s: json.dumps([s['name'], s['file']]))
+             for s in snap['skills']]
+    pipe = snap['pipeline']
+    if pipe:
+        rows.append(item(('p',), pipe['found'] is not None, pipe['found'], lambda: json.dumps([pipe['name'], pipe['file']])))
+    return dict(rows)
+
+
+def merge(items, told):
+    """`(що тепер сказано, чи є новина)`. `items` — з `launch`, `told` — збережене раніше чи `None` (не записували: теперішнє
+    приймаємо мовчки). Порівнюються лише пункти, про які зараз є що сказати; решта лишається, як казали; невибране забуто."""
+    now = {k: v if v is not None else told[k] for k, v in items.items() if v is not None or (told and k in told)}
+    news = told is not None and any(v is not None and told.get(k) != v for k, v in items.items())
+    return now, news
 
 
 def launch(found, room):
-    """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, answered, held, allow, deny, block, cut, sig, blk,
-    sure}`. `sure` — про кожну теку й скіл є відомості (свіжі чи памʼятані); «ще не відповіло» — не стан, про який кажуть."""
-    block, cut = fit(found['snap'], room)
+    """З пакунка й місця під блок (байтів) — те, що прикладає запуск: `{folders, answered, held, allow, deny, block, cut, sig,
+    items}`. `items` — що блок каже про кожен пункт (див. `_items`): за ним видно подробицю, заради якої процес не перезапускають."""
+    snap, shown = found['snap'], set()
+    block, cut = fit(snap, room, shown)
     out = {k: found[k] for k in ('folders', 'answered', 'held', 'allow', 'deny')}
-    snap = found['snap']
-    sure = all(f['state'] != 'timeout' for f in snap['folders']) and all(s['found'] is not None for s in snap['skills'])
-    return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], snap), blk=block_hash(block), sure=sure)
+    return dict(out, block=block, cut=cut, sig=signature(found['allow'], found['deny'], snap), items=_items(snap, shown))
 
 
-def detail_note(block, blk, told):
-    """Примітка розмові, якій казали блок `told`, а тепер `blk` (підпис вибору й правил той самий); нема чого — `''`."""
-    if not told or blk == told:
-        return ''
+def detail_note(block):
+    """Примітка розмові про подробицю, що змінилась (підпис вибору й правил той самий)."""
     return f'{NOTE_NOW}\n{block}' if block else NOTE_NONE
 
 

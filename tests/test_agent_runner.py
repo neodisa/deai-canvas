@@ -843,30 +843,78 @@ class SpaceContext(unittest.TestCase):
         box = [self.detailed('/w/a')]
         h = self.make(box)
         self.turn(h)
-        was = (h.spec.ctx, h.spec.blk)
+        was = (h.spec.ctx, h.spec.items)
         box[0] = self.detailed('/w/a', md='CLAUDE.md')
         h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, {'turns': [[{'op': 'crash'}]]}), h.log)
         h.chat._stop_process()                       # наступний хід — новий процес
         h.go('lost')
         self.assertTrue(wait_for(lambda: len(h.of('turn_end')) == 2, 10))
-        self.assertEqual((h.spec.ctx, h.spec.blk), was)
+        self.assertEqual((h.spec.ctx, h.spec.items), was)
         h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
         h.chat._stop_process()
         h.chat.open()                                # після збою чат у помилці
         self.turn(h, 'again')
         self.assertTrue(self.now(self.said(h)[0]))
-        self.assertNotEqual(h.spec.blk, was[1])
+        self.assertNotEqual(h.spec.items, was[1])
 
     def test_what_is_not_known_now_sends_nothing_and_coming_back_as_it_was_sends_nothing(self):
         skill = {'name': 'r', 'from': '/w/a', 'found': True, 'file': '/w/a/r/SKILL.md'}
         box = [self.detailed('/w/a', skills=[skill])]
         h = self.make(box)
         self.turn(h)
-        told = h.spec.blk
+        told = h.spec.items
         for found in (dict(skill, found=None, file=None), skill):
             box[0] = self.detailed('/w/a', skills=[found])
             self.turn(h, 'next')
-            self.assertEqual((self.said(h), h.spec.blk), (['next'], told))
+            self.assertEqual((self.said(h), h.spec.items), (['next'], told))
+
+    def mixed(self, a_md=None, b_state='timeout', b_md=None, extra=None):
+        """Тека `a` і тека `b`, яка з самого початку не відповідає (чи вже відповіла)."""
+        got = self.detailed('/w/a', md=a_md)
+        got['snap']['folders'].append({'path': '/w/b', 'state': b_state, 'claudeMd': b_md})
+        if extra:
+            got['snap']['skills'] = list(extra)
+        return got
+
+    def test_an_item_that_never_answered_does_not_block_the_news_about_the_others(self):
+        box = [self.mixed()]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.mixed(a_md='CLAUDE.md')
+        self.turn(h, 'two')
+        self.assertTrue(self.now(self.said(h)[0]))
+        self.turn(h, 'three')
+        self.assertEqual(self.said(h), ['three'])
+        box[0] = self.mixed(a_md='CLAUDE.md', b_state='ok')           # відповіла вперше — це новина, один раз
+        box[0]['snap']['folders'][1]['state'] = 'ok'
+        self.turn(h, 'four')
+        self.assertIn('"/w/b"', self.said(h)[0])
+        for state, n in (('timeout', 'five'), ('ok', 'six')):
+            box[0] = self.mixed(a_md='CLAUDE.md', b_state=state)
+            self.turn(h, n)
+            self.assertEqual(self.said(h), [n], 'тека, що мовкне й вертається такою самою, нічого не шле')
+        self.assertEqual(len(h.argvs()), 1)
+
+    def test_a_record_without_the_items_adopts_what_is_there_now_without_a_word(self):
+        box = [self.detailed('/w/a', md='CLAUDE.md')]
+        first = self.make(box)
+        self.turn(first)
+        spec = ar.ChatSpec(chat_id='a-00000000000d', space='s1', task='t1', task_dir='', session_id=SID, ctx=first.spec.ctx)
+        h = self.make(box, spec=spec)
+        self.turn(h)
+        self.assertEqual((self.said(h), h.spec.items), (['go'], first.spec.items))
+
+    def test_a_process_opened_before_its_first_turn_is_taken_to_have_heard_its_own_prompt(self):
+        box = [self.detailed('/w/a')]
+        h = self.make(box)
+        self.assertTrue(wait_for(lambda: h.argvs(), 10))
+        box[0] = self.detailed('/w/a', md='CLAUDE.md')
+        self.turn(h, 'one')
+        self.assertEqual(self.said(h), ['one'], 'процес ще без `init`: порівнювати нема з чим сказаним')
+        self.turn(h, 'two')
+        note, text = self.said(h)
+        self.assertTrue(self.now(note) and '(CLAUDE.md)' in note, note[:120])
+        self.assertEqual(len(h.argvs()), 1)
 
     def test_a_detail_that_leaves_nothing_to_name_is_said_without_calling_it_removed(self):
         skill = {'name': 'r', 'from': 'user', 'found': True, 'file': '/u/r/SKILL.md'}

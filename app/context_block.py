@@ -93,8 +93,9 @@ def _folder_line(f):
     return f'  - {quote(f["path"])} ({there})' if there else f'  - {quote(f["path"])}'
 
 
-def render(snap, limit=BLOCK_MAX):
-    """`(текст блоку, {folders, skills})` — другим, скільки чого не вмістилось у `limit` знаків. Нема що сказати — `''`."""
+def render(snap, limit=BLOCK_MAX, said=None):
+    """`(текст блоку, {folders, skills})` — другим, скільки чого не вмістилось у `limit` знаків. Нема що сказати — `''`.
+    `said` (множина) — сюди лягає, про що блок справді сказав: `('f', тека)`, `('s', звідки, імʼя)`, `('p',)`."""
     folders = [_folder_line(f) for f in snap['folders'] if f['state'] == 'ok']
     skills = [s for s in snap['skills'] if s['found']]
     slow_folders = [f'  - {quote(f["path"])}' for f in snap['folders'] if f['state'] == 'timeout']
@@ -118,11 +119,18 @@ def render(snap, limit=BLOCK_MAX):
     shown = len(slow) - lost
     left = room - _size(slow_lines)
     folder_lines, cut['folders'] = _fit(FOLDERS, folders, left - min(need_skills, left // 2))
+    folders_said = len(folders) - cut['folders']
     skill_lines, cut['skills'] = _fit_skills(skills, room - _size(slow_lines) - _size(folder_lines))
+    skills_said = len(skills) - cut['skills']
     cut['folders'] += max(0, len(slow_folders) - shown)
     cut['skills'] += min(len(slow_skills), lost)
     text = '\n'.join([*head, *slow_lines, *skill_lines, *folder_lines, ORDER])
     if len(text) > limit:
         cut = {'folders': len(folders) + len(slow_folders), 'skills': len(skills) + len(slow_skills)}
         return SHORT if len(SHORT) <= limit else '', cut
+    if said is not None:
+        said.update(('f', f['path']) for f in [f for f in snap['folders'] if f['state'] == 'ok'][:folders_said])
+        said.update(('s', s['from'], s['name']) for s in skills[:skills_said])
+        if pipe and pipe['found']:
+            said.add(('p',))
     return text, cut

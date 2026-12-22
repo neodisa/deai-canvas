@@ -225,7 +225,7 @@ class Hub:
             row = self.index.get(e.id) or e.row
             spec = agent_runner.ChatSpec(chat_id=e.id, space=e.space, task=e.task, task_dir=e.task_dir, session_id=row.get('sessionId'),
                                          mode=row.get('mode') or agent_policy.DEFAULT_MODE, model=row.get('model'), effort=row.get('effort'),
-                                         autoCompact=row.get('autoCompact') or 'on', always=tuple(row.get('always') or ()), ctx=row.get('ctx') or '', blk=row.get('blk') or '')
+                                         autoCompact=row.get('autoCompact') or 'on', always=tuple(row.get('always') or ()), ctx=row.get('ctx') or '', items=row.get('items'))
             extra = {k: v for k, v in (('interrupt_wait_s', self.interrupt_wait_s), ('bridge_script', self.bridge_script)) if v is not None}
             deps = agent_runner.Deps(home=self.home, launch_argv=self.runtime.launch_argv, claude_path=self.runtime.claude_path,
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task),
@@ -456,11 +456,13 @@ class Hub:
         if sess and e.row.get('sessionId') != sess:
             e.row['sessionId'] = sess
             self.index.update(e.id, sessionId=sess)
-        for k in ('ctx', 'blk'):              # що розмові сказано: підпис вибору й правил і підпис тексту блоку
-            v = getattr(e.chat.spec, k)
-            if v != (e.row.get(k) or ''):
-                e.row[k] = v
-                self.index.update(e.id, **{k: v})
+        spec = e.chat.spec                    # що розмові сказано: підпис вибору й правил і сказане про кожен пункт
+        if spec.ctx != (e.row.get('ctx') or ''):
+            e.row['ctx'] = spec.ctx
+            self.index.update(e.id, ctx=spec.ctx)
+        if spec.items != e.row.get('items'):
+            e.row['items'] = spec.items
+            self.index.update(e.id, items=spec.items)
         always = e.chat.always()
         if always != sorted(e.row.get('always') or []):
             e.row['always'] = always

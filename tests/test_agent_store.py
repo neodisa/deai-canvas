@@ -121,18 +121,23 @@ class Index(Base):
             ix.update(a['id'], ctx='0123456789abcdef')
             self.assertNotIn('ctx', ix.update(a['id'], ctx=bad), bad)
 
-    def test_the_hash_of_the_told_block_is_kept_like_the_told_signature(self):
+    def test_what_was_told_about_each_item_is_kept_whole_or_not_at_all(self):
         ix = st.ChatIndex(self.home)
         a = ix.create('s', 't', 'claude', mode='plan')
-        ix.update(a['id'], blk='0123456789abcdef')
-        self.assertEqual(st.ChatIndex(self.home).get(a['id'])['blk'], '0123456789abcdef')
-        self.assertNotIn('blk', ix.update(a['id'], blk=''))
-        with open(ix.path, encoding='utf-8') as f:
-            raw = json.load(f)
-        raw['chats'][0]['blk'] = 'x' * 16
-        with open(ix.path, 'w', encoding='utf-8') as f:
-            json.dump(raw, f)
-        self.assertNotIn('blk', st.ChatIndex(self.home).get(a['id']))
+        key, value = '0123456789abcdef', 'fedcba9876543210'
+        for good in ({key: value}, {}, {f'{n:016x}': value for n in range(31)}):
+            ix.update(a['id'], items=good)
+            self.assertEqual(st.ChatIndex(self.home).get(a['id'])['items'], good)
+        self.assertNotIn('items', ix.update(a['id'], items=None))
+        for bad in ([key], 'x', {key: 'x'}, {'k': value}, {key: value, 'z' * 16: value}, {f'{n:016x}': value for n in range(32)}):
+            ix.update(a['id'], items={key: value})
+            with open(ix.path, encoding='utf-8') as f:
+                raw = json.load(f)
+            raw['chats'][0]['items'] = bad
+            with open(ix.path, 'w', encoding='utf-8') as f:
+                json.dump(raw, f)
+            self.assertNotIn('items', st.ChatIndex(self.home).get(a['id']), bad)
+            self.assertNotIn('items', ix.update(a['id'], items=bad), bad)
 
     def test_a_broken_ctx_written_into_the_index_by_hand_is_not_read(self):
         ix = st.ChatIndex(self.home)
