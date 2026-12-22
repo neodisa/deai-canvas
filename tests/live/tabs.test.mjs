@@ -169,11 +169,11 @@ test("6б: шість вкладок у вікні 420px — рядок прок
 test("7: острівець за екранами (DВ11, 0.42) — «Макет»: пілюля «Агент» (панель), «Коментарі», інспектор і баг; «Огляд»: те саме без інспектора; «Задачі»: лише баг", async (t) => {
   const { page, url } = await boot(t, PORT_BASE + 700);
   await frameReady(page);
-  assert.deepEqual(await islandActs(page), ["agent", "comments", "inspector", "feedback"], "«Макет»");
+  assert.deepEqual(await islandActs(page), ["agent", "cmtaim", "inspector", "feedback"], "«Макет»");
 
   await page.click('#bar [data-act="mode"][data-val="overview"]');
   await page.waitForFunction(() => [...document.querySelectorAll("#hud button[data-act]")].filter((e) => e.offsetParent !== null).length === 3);
-  assert.deepEqual(await islandActs(page), ["agent", "comments", "feedback"], "«Огляд»");
+  assert.deepEqual(await islandActs(page), ["agent", "cmtaim", "feedback"], "«Огляд»");
 
   await page.click('#tabs [data-act="home"]');
   await page.waitForSelector("#tasks-home .th-card");
