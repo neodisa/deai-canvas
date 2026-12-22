@@ -1,0 +1,49 @@
+/* Крихітний DOM для правил картинки ходу: рівно те, що вони читають. */
+export function el(tag, attrs = {}, ...kids) {
+  const node = {
+    tagName: tag.toUpperCase(), id: attrs.id || "", parentElement: null, children: [], attrs, style: attrs.style || {}, rect: attrs.rect || [0, 0, 0, 0],
+    text: kids.filter((k) => typeof k === "string").join(""),
+    get textContent() { return this.text + this.children.map((c) => c.textContent).join(""); },
+    getAttribute(n) { return n in attrs ? String(attrs[n]) : null; },
+    hasAttribute(n) { return n in attrs; },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (x) => { for (const c of x.children) { if (sel === "*" || c.tagName.toLowerCase() === sel.toLowerCase()) out.push(c); walk(c); } };
+      walk(this);
+      return out;
+    },
+    closest(sel) {
+      const names = sel.split(",");
+      for (let n = this; n; n = n.parentElement) if (names.some((s) => (s[0] === "[" ? n.hasAttribute(s.slice(1, -1)) : n.tagName.toLowerCase() === s))) return n;
+      return null;
+    },
+    getBoundingClientRect() { const [left, top, width, height] = this.rect; return { left, top, width, height }; },
+    scrolls: [],
+    scrollIntoView(o) { this.scrolls.push(o); },
+    getContext: attrs.context ? () => (attrs.context === "2d" ? {} : null) : undefined,
+    src: attrs.src, currentSrc: attrs.src, complete: attrs.complete !== false, loading: attrs.loading,
+  };
+  for (const k of kids) if (typeof k !== "string") { k.parentElement = node; node.children.push(k); }
+  return node;
+}
+
+export function page(body, { scrollX = 0, scrollY = 0, w = 1000, h = 700, pageW = 1000, pageH = 3000, theme = "", dark = false, origin = 0, ready = "complete", animations = [] } = {}) {
+  const html = el("html", theme ? { "data-theme": theme } : {}, body);
+  html.scrollWidth = pageW;
+  html.scrollHeight = pageH;
+  const win = {
+    scrollX, scrollY, innerWidth: w, innerHeight: h,
+    location: { origin: "http://canvas.test" },
+    performance: { timeOrigin: origin },
+    matchMedia: () => ({ matches: dark }),
+    getComputedStyle: (n) => n.style,
+    document: { documentElement: html, body, baseURI: "http://canvas.test/p/", readyState: ready, fonts: { status: "loaded" }, images: body.querySelectorAll("img"), getAnimations: () => animations },
+  };
+  return win;
+}
+
+/* Відбиток у тому вигляді, що дає коментатор (`CommentLayer._algo.fingerprint`), без його хешів. */
+export const fingerprint = (tagPath) => (node, root) => ({
+  tag: node.tagName.toLowerCase(), text: node.textContent.replace(/\s+/g, " ").trim().toLowerCase(), path: tagPath(node, root),
+  stableId: node.getAttribute("data-testid") ? "testid:" + node.getAttribute("data-testid") : node.id ? "id:" + node.id : null,
+});

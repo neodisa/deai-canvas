@@ -1,0 +1,285 @@
+/* Картинка ходу «було / стало» (C2): те, що можна вирішити про сторінку без мережі й розмітки канваса. Чиста: DOM приходить аргументами.
+ * Елемент шукається ЛИШЕ правилом нижче («context rule 2» спайку), а не `findMatch` коментатора: той у спайку помилявся в кожному пʼятому випадку. */
+export const MARGIN = 24;
+export const MIN_W = 320;
+export const MIN_H = 180;
+export const MAX_ELEMENTS = 4000;
+export const QUIET_MS = 500;
+/** Скільки предків піна памʼятається: не знайдено сам елемент — якорем стане найближчий знайдений. */
+export const LEVELS = 6;
+/** Пікселі, що різняться більше ніж на `TONE` в якомусь каналі. Обидві картинки рендеряться з чистого кадру тим самим движком, тож однакові сторінки
+ *  дають однакові байти; малий поріг лишає зміною й білий проти `#f4f4f5`. `SAME_PIXELS` менше за будь-яку справжню зміну: лінія в 1 px завдовжки в кнопку. */
+export const TONE = 6;
+export const SAME_PIXELS = 8;
+
+const arr = (x) => [...(x || [])];
+const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+const SKIP = 'script,style,svg,template,[data-comment-layer],[data-canvas-inspector]';
+
+function all(root, tag) {
+  return arr(root.querySelectorAll(tag)).filter((e) => e.tagName.toLowerCase() === 'svg' || !e.closest(SKIP));
+}
+
+/** Той самий шлях, що `tagPath` коментатора: `div[0]`, `p[2]` від кореня. */
+export function tagPath(el, root) {
+  const path = [];
+  for (let n = el; n && n !== root && n.parentElement; n = n.parentElement) {
+    const same = arr(n.parentElement.children).filter((c) => c.tagName === n.tagName);
+    path.unshift(`${n.tagName.toLowerCase()}[${same.indexOf(n)}]`);
+  }
+  return path;
+}
+
+/** Що стоїть навколо: перший предок, чий текст більший за власний, із власним, заміненим на мітку. */
+function context(el) {
+  const own = norm(el.textContent);
+  let q = el.parentElement;
+  while (q && norm(q.textContent) === own) q = q.parentElement;
+  return q ? `${q.tagName}|${norm(q.textContent).replace(own, '\u0001')}` : '';
+}
+
+/** Відбиток елемента на момент відправки. `fingerprint` — той, що в коментатора (`CommentLayer._algo`): з нього tag, стабільний id, текст і шлях. */
+export function markOf(el, root, fingerprint) {
+  const fp = fingerprint(el, root);
+  const twins = all(root, fp.tag).filter((e) => norm(e.textContent) === fp.text);
+  const ctx = context(el);
+  return { tag: fp.tag, stableId: fp.stableId || null, text: fp.text, path: fp.path, ctx, twins: twins.length, exact: twins.filter((e) => context(e) === ctx).length };
+}
+
+const ID_READ = {
+  cid: (e) => e.getAttribute('data-comment-id'),
+  testid: (e) => e.getAttribute('data-testid'),
+  id: (e) => e.id,
+  aria: (e) => norm(e.getAttribute('aria-label')),
+};
+
+/** Той самий елемент у новому документі, або `null`: краще нічого, ніж не той. */
+export function findAgain(mark, root) {
+  const c = all(root, mark.tag);
+  if (mark.stableId) {
+    const at = mark.stableId.indexOf(':');
+    const read = ID_READ[mark.stableId.slice(0, at)];
+    const want = mark.stableId.slice(at + 1);
+    const by = read ? c.filter((e) => read(e) === want) : [];
+    if (by.length === 1) return by[0];
+    if (by.length > 1) return null;
+  }
+  if (!mark.text) return null;                                   // без тексту й без стабільного id відповіді нема
+  const same = c.filter((e) => norm(e.textContent) === mark.text);
+  const exact = same.filter((e) => context(e) === mark.ctx);
+  const atPath = (e) => tagPath(e, root).join('>') === mark.path.join('>');
+  if (exact.length > 1 && exact.length === mark.exact) return exact.find(atPath) || null;    // однакові близнюки: за місцем
+  if (exact.length === 1) return exact[0];
+  if (same.length === 1 && mark.twins === 1) return same[0];
+  if (same.length) return null;
+  const at = c.filter(atPath);
+  return at.length === 1 && context(at[0]) === mark.ctx ? at[0] : null;
+}
+
+/** Бокс елемента в координатах документа. */
+export function docBox(el, win) {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + win.scrollX, y: r.top + win.scrollY, w: r.width, h: r.height };
+}
+
+/** Видима частина й увесь документ. */
+export function viewOf(win) {
+  const d = win.document.documentElement;
+  return { view: { x: win.scrollX, y: win.scrollY, w: win.innerWidth, h: win.innerHeight }, page: { w: Math.max(d.scrollWidth, win.innerWidth), h: Math.max(d.scrollHeight, win.innerHeight) } };
+}
+
+/** Ділянка пари: обʼєднання боксів із полем, не менша за `MIN_W`×`MIN_H`, не вища за екран (від найвищого), у межах сторінки. Боксів нема — те, що на екрані. */
+export function regionOf(boxes, { view, page }) {
+  const list = (boxes || []).filter((b) => b.w > 0 && b.h > 0);
+  let { x, y, w, h } = view;
+  if (list.length) {
+    const left = Math.min(...list.map((b) => b.x)) - MARGIN, top = Math.min(...list.map((b) => b.y)) - MARGIN;
+    const right = Math.max(...list.map((b) => b.x + b.w)) + MARGIN, bottom = Math.max(...list.map((b) => b.y + b.h)) + MARGIN;
+    w = Math.max(right - left, MIN_W);
+    x = left - (w - (right - left)) / 2;
+    h = Math.max(bottom - top, MIN_H);
+    y = bottom - top < MIN_H ? top - (MIN_H - (bottom - top)) / 2 : top;
+    h = Math.min(h, view.h);
+  }
+  w = Math.min(w, page.w);
+  h = Math.min(h, page.h);
+  x = Math.max(0, Math.min(x, page.w - w));
+  y = Math.max(0, Math.min(y, page.h - h));
+  return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+}
+
+const meets = (a, b) => a.w > 0 && a.h > 0 && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Чого знімок не покаже в цій ділянці: `{ why }` (порожнє — можна) і адреси картинок з інших сайтів, які ще треба перевірити. `pause` — віддати кадр. */
+export async function blockers(win, box, pause = () => Promise.resolve()) {
+  const nodes = arr(win.document.body.querySelectorAll('*'));
+  if (nodes.length > MAX_ELEMENTS) return { why: 'too-big', images: [] };
+  const images = [];
+  let n = 0;
+  for (const el of nodes) {
+    n += 1;
+    if (n % 200 === 0) await pause();
+    if (el.closest('[data-comment-layer],[data-canvas-inspector]') || !meets(docBox(el, win), box)) continue;
+    const tag = el.tagName.toUpperCase();
+    if (tag === 'VIDEO' || tag === 'IFRAME' || tag === 'FRAME' || tag === 'EMBED' || tag === 'OBJECT') return { why: 'frame-or-video', images };
+    if (tag === 'CANVAS' && !el.getContext('2d')) return { why: 'webgl', images };
+    if (tag === 'IMG') {
+      try {
+        const u = new URL(el.currentSrc || el.src, win.document.baseURI);
+        if (/^https?:$/.test(u.protocol) && u.origin !== win.location.origin) images.push(u.href);
+      } catch { /* без адреси — нічого малювати */ }
+    }
+    const cs = win.getComputedStyle(el);
+    if ((cs.filter && cs.filter !== 'none') || (cs.backdropFilter && cs.backdropFilter !== 'none')) return { why: 'filter', images };
+    if (/text/.test(`${cs.backgroundClip} ${cs.webkitBackgroundClip}`)) return { why: 'gradient-text', images };
+  }
+  return { why: '', images };
+}
+
+/** Чи різняться дві картинки (`{width, height, data}`, як `ImageData`). */
+export function differs(a, b) {
+  if (a.width !== b.width || a.height !== b.height) return true;
+  let n = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    if (Math.abs(a.data[i] - b.data[i]) > TONE || Math.abs(a.data[i + 1] - b.data[i + 1]) > TONE || Math.abs(a.data[i + 2] - b.data[i + 2]) > TONE) {
+      n += 1;
+      if (n > SAME_PIXELS) return true;
+    }
+  }
+  return false;
+}
+
+export function themeOf(win) {
+  const set = win.document.documentElement.getAttribute('data-theme') || '';
+  return `${set}|${win.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'}`;
+}
+
+/** «Сторінка стала»: правило спайку. */
+export function settled(win, now, changedAt) {
+  const d = win.document;
+  if (d.readyState !== 'complete' || d.fonts?.status === 'loading' || now - changedAt < QUIET_MS) return false;
+  if (!arr(d.images).every((i) => i.complete || i.loading === 'lazy')) return false;
+  return !arr(d.getAnimations?.()).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
+}
+
+const shown = (el, win) => { const b = docBox(el, win); return b.w > 0 && b.h > 0 ? b : null; };
+
+/** Відбитки елемента й його предків нижче `body` (сам елемент — перший). */
+export function chainOf(el, win, fingerprint) {
+  const root = win.document.body, out = [];
+  for (let n = el; n && n !== root && out.length < LEVELS; n = n.parentElement) out.push({ mark: markOf(n, root, fingerprint) });
+  return out;
+}
+
+/** Якір: найнижчий рівень ланцюжка (із `levels`), елемент якого ЗНАЙДЕНО. Вище підіймаємось лише коли елемента нема, і не далі за предка на висоту
+ *  екрана; знайдений, але без розміру (закрите вікно, інша вкладка) — якоря нема. */
+export function anchorIn(chain, win, levels = chain.map((_, k) => k)) {
+  for (const k of levels) {
+    const el = chain[k] ? findAgain(chain[k].mark, win.document.body) : null;
+    if (!el) continue;
+    const box = shown(el, win);
+    return box && (k === 0 || box.h <= win.innerHeight) ? { level: k, el, box } : null;
+  }
+  return null;
+}
+
+/** Видно: не прозорий (сам чи в предку), не схований і не за межами сторінки. Питається ПІСЛЯ прокрутки: поява за скролом уже відпрацювала. */
+export function seen(el, win) {
+  const box = shown(el, win);
+  const { page } = viewOf(win);
+  if (!box || win.getComputedStyle(el).visibility === 'hidden' || box.x >= page.w || box.y >= page.h || box.x + box.w <= 0 || box.y + box.h <= 0) return false;
+  for (let n = el; n; n = n.parentElement) if (win.getComputedStyle(n).opacity === '0') return false;
+  return true;
+}
+
+/** Обрізаний предком із `overflow` (внутрішня прокрутка, згорнутий блок). */
+export function clipped(el, win) {
+  const r = el.getBoundingClientRect();
+  const { body, documentElement } = win.document;
+  for (let n = el.parentElement; n && n !== body && n !== documentElement; n = n.parentElement) {
+    const cs = win.getComputedStyle(n);
+    if (!/hidden|auto|scroll|clip/.test(`${cs.overflow} ${cs.overflowX} ${cs.overflowY}`)) continue;
+    const c = n.getBoundingClientRect();
+    if (r.left < c.left - 1 || r.top < c.top - 1 || r.left + r.width > c.left + c.width + 1 || r.top + r.height > c.top + c.height + 1) return true;
+  }
+  return false;
+}
+
+/** Прилипле чи закріплене, нижче за екран (з усім усередині): якорем без пінів не буває — воно їде за прокруткою. Обгортка на весь екран, у якій живе
+ *  застосунок, — не така. */
+function stuck(el, win) {
+  for (let n = el; n && n !== win.document.body; n = n.parentElement) if (/fixed|sticky/.test(win.getComputedStyle(n).position || '') && n.getBoundingClientRect().height < win.innerHeight) return true;
+  return false;
+}
+
+/** Для ходу без пінів: перший блок із власним текстом у тому, що на екрані. */
+export function textAnchor(win) {
+  for (const el of arr(win.document.body.querySelectorAll('*'))) {
+    if (el.closest(SKIP) || !arr(el.childNodes).some((c) => c.nodeType === 3 && c.textContent.trim()) || stuck(el, win)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.top >= 0 && r.top < win.innerHeight) return el;
+  }
+  return null;
+}
+
+/** Однаково для обох завантажень: якір у середину всіх своїх прокруток. */
+const bring = (el) => el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+
+/** «Було»: якір (найвищий зі знайдених пінів) і ділянка. `spec`: `chains` пінів, `text` — ланцюжок для ходу без пінів. Прокручує до якоря.
+ *  → `{aim}` — ділянка після прокрутки (`null` — якір сховано чи обрізано); `null` — якоря нема. */
+export function planBefore(spec, win) {
+  const pinned = spec.chains.map((chain) => ({ chain, hit: anchorIn(chain, win) }));
+  const found = pinned.filter((p) => p.hit).sort((a, b) => a.hit.box.y - b.hit.box.y);
+  let first = found[0];
+  if (!spec.chains.length) first = { chain: spec.text, hit: anchorIn(spec.text, win) };
+  if (!first?.hit) return null;
+  const { chain, hit } = first;
+  bring(hit.el);
+  return {
+    aim() {
+      if (!seen(hit.el, win) || clipped(hit.el, win)) return null;
+      const visible = found.filter((p) => seen(p.hit.el, win) && !clipped(p.hit.el, win));
+      const box = regionOf(visible.map((p) => docBox(p.hit.el, win)), viewOf(win));
+      const rel = [];
+      for (let k = hit.level; k < chain.length; k++) {
+        const at = anchorIn(chain, win, [k]);
+        if (at) rel.push({ level: k, dx: box.x - at.box.x, dy: box.y - at.box.y });
+      }
+      /* У назві картки рахуються лише піни, чий САМЕ елемент знайдено, видно й він увесь у кадрі. */
+      const inside = visible.filter((p) => p.hit.level === 0).map((p) => docBox(p.hit.el, win))
+        .filter((b) => b.x >= box.x && b.y >= box.y && b.x + b.w <= box.x + box.w + 1 && b.y + b.h <= box.y + box.h + 1).length;
+      return { box, rel, chain, inside, selector: selectorOf(hit.el) };
+    },
+  };
+}
+
+/** «Стало»: той самий якір (чи найближчий предок, для якого є зсув), ділянка того самого розміру з тим самим зсувом від нього — вставлене вище її не зсуває. */
+export function planAfter(before, win) {
+  const hit = anchorIn(before.chain, win, before.rel.map((r) => r.level));
+  if (!hit) return null;
+  const rel = before.rel.find((r) => r.level === hit.level);
+  bring(hit.el);
+  return {
+    aim() {
+      if (!seen(hit.el, win) || clipped(hit.el, win)) return null;
+      const at = docBox(hit.el, win), { page } = viewOf(win), { w, h } = before.box;
+      const box = { x: Math.round(Math.max(0, Math.min(at.x + rel.dx, page.w - w))), y: Math.round(Math.max(0, Math.min(at.y + rel.dy, page.h - h))), w, h };
+      return { box, selector: selectorOf(hit.el) };
+    },
+  };
+}
+
+/** CSS-шлях елемента для «Показати на макеті». */
+export function selectorOf(el) {
+  const parts = [];
+  for (let n = el; n && n.parentElement && n.tagName !== 'BODY'; n = n.parentElement) {
+    const same = arr(n.parentElement.children).filter((c) => c.tagName === n.tagName);
+    parts.unshift(`${n.tagName.toLowerCase()}:nth-of-type(${same.indexOf(n) + 1})`);
+  }
+  return parts.length ? `body > ${parts.join(' > ')}` : '';
+}
+
+/** Та сама адреса завантажилась в одному кадрі й не завантажилась в іншому: картинки різняться не через хід. Інша адреса — робота ходу, не перешкода. */
+export function flaky(a, b) {
+  return Object.keys(a || {}).some((address) => address in (b || {}) && a[address] !== b[address]);
+}
