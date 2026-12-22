@@ -1568,7 +1568,7 @@ const hookSt = { sid: null, state: null, agents: null, retrySid: null, retryAt: 
 /* Стан картки «Зовні» оголошено тут, поруч із `hookSt`: `paintIslandAgent` може спрацювати раніше за блок картки нижче, а `let` до свого рядка недоступний (TDZ). Сам блок — нижче, «Зовні»: картка. */
 const outEl = document.createElement('div');
 outEl.className = 'agc-own-slot';
-let outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, outMove = false, hookReread = 0;
+let outHtml = '', outPrompt = null, outBusy = false, outShown = false, outFocusSel = null, outFocusWait = null, outMove = false, hookReread = 0;
 const HOOK_RETRY_MS = 30000;   // збій читання хука — повтор не частіше, ніж раз на 30 с для того самого простору
 const agentSetupMissing = () => hookSt.state === 'missing' && !claudeView?.state;
 function ensureHookState() {
@@ -3956,20 +3956,42 @@ const outFocusKey = () => {
   if (a.dataset.agent) return `[data-v="agent"][data-agent="${CSS.escape(a.dataset.agent)}"]`;
   return null;
 };
+/** Прохання про фокус закрите: взяв, картку закрили, людина пішла деінде чи кадри вичерпано. */
+function outFocusDrop() {
+  outFocusSel = null;
+  const w = outFocusWait;
+  outFocusWait = null;
+  if (w) { cancelAnimationFrame(w.raf); w.off(); }
+}
 function outFocusNow() {
-  if (!outFocusSel || !outEl.isConnected || outEl.offsetParent === null && !outEl.getClientRects().length) return;
-  const b = outEl.querySelector(outFocusSel) || outEl.querySelector('button');
-  if (b) { b.focus({ preventScroll: true }); outFocusSel = null; }
+  if (!outFocusSel) return;
+  const seen = outEl.isConnected && !(outEl.offsetParent === null && !outEl.getClientRects().length);
+  const b = seen ? outEl.querySelector(outFocusSel) || outEl.querySelector('button') : null;
+  if (b) { b.focus({ preventScroll: true }); if (document.activeElement === b) { outFocusDrop(); return; } }
+  outFocusRetry();                                       // `focus()` не взяв (чи брати ще нема що): прохання лишається
+}
+/** Ще раз на наступному кадрі, щонайбільше десять; фокус узяли деінде чи натиснули деінде — одразу досить. */
+function outFocusRetry() {
+  if (!outFocusWait) {
+    const away = () => outFocusDrop();
+    document.addEventListener('focusin', away, true); document.addEventListener('pointerdown', away, true);
+    outFocusWait = { tries: 0, raf: 0, off: () => { document.removeEventListener('focusin', away, true); document.removeEventListener('pointerdown', away, true); } };
+  }
+  const w = outFocusWait;
+  if (w.raf) return;
+  if (w.tries >= 10) { outFocusDrop(); return; }
+  w.tries += 1;
+  w.raf = requestAnimationFrame(() => { w.raf = 0; outFocusNow(); });
 }
 function paintOutCard() {
   if (!outWay()) {                                       // інший спосіб чи сторінка: картки нема, вузол порожній і не в панелі
     if (outHtml) { outHtml = ''; outPrompt?.destroy(); outPrompt = null; outEl.replaceChildren(); }
     if (outEl.parentNode === agentEl) outEl.remove();
-    outShown = false; outFocusSel = null;
+    outShown = false; outFocusDrop();
     return;
   }
   const at = agentAt();
-  if (!at) { outShown = false; outFocusSel = null; return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
+  if (!at) { outShown = false; outFocusDrop(); return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
   if (!outShown) { outShown = true; refreshHookState(); }      // відкрито: хук перечитати. Фокус тут НЕ беремо: його просить лише той, хто відкрив картку (`openIslandComposer`, `openAgent`)
   const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, place: at, canIsland: true, busy: outBusy }));
   if (html !== outHtml) {

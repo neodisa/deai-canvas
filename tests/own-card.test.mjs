@@ -168,9 +168,9 @@ test("хук: `refreshHookState` бере свіжий стан, не блима
 test("хук: картка перечитує його при відкритті (перехід «закрито → відкрито»), а не на кожне малювання", () => {
   const p = fn("paintOutCard");
   assert.match(p, /if \(!outShown\) \{ outShown = true; refreshHookState\(\); \}/);
-  assert.match(p, /if \(!at\) \{ outShown = false; outFocusSel = null; return; \}/, "R2-4: закрита картка забуває невиконане прохання про фокус");
+  assert.match(p, /if \(!at\) \{ outShown = false; outFocusDrop\(\); return; \}/, "R2-4: закрита картка забуває невиконане прохання про фокус");
   assert.doesNotMatch(p, /outFocusSel = 'button'/, "R2-5: фокус із малювання не просимо");
-  assert.match(p, /outShown = false; outFocusSel = null;\n    return;/);
+  assert.match(p, /outShown = false; outFocusDrop\(\);\n    return;/);
 });
 test("фокус: відкриття — на першу кнопку; перемальовка тримає той самий елемент за ключем `data-`; переїзд — на кнопку місця; після секції острівця фокус просять ще раз", () => {
   assert.match(fn("paintOutCard"), /const keep = outFocusKey\(\);/);
@@ -269,10 +269,10 @@ test("малювання картки: попередній слухач «Ск�
   const log = [];
   const outEl = { innerHTML: "", isConnected: false, parentNode: null, contains: () => false, querySelector: (s) => (s === ".ds-prompt" ? {} : null), replaceChildren() { this.innerHTML = ""; log.push("empty"); }, remove() {} };
   let way = true, hook = "ok", n = 0;
-  const paint = new Function("deps", `const { outEl, agentEl, outWay, agentAt, ownCardHTML, ownCardModel, hookSt, agentModel, attachPrompt, outFocusKey, outFocusNow, refreshHookState, document } = deps;
+  const paint = new Function("deps", `const { outEl, agentEl, outWay, agentAt, ownCardHTML, ownCardModel, hookSt, agentModel, attachPrompt, outFocusKey, outFocusNow, outFocusDrop, refreshHookState, document } = deps;
     let outHtml = "", outPrompt = null, outShown = false, outFocusSel = null, outBusy = false;\n${fn("paintOutCard")}\nreturn paintOutCard;`)({
     outEl, agentEl: { append() {} }, outWay: () => way, agentAt: () => "island", ownCardHTML: () => `<i>${hook}</i>`, ownCardModel: () => ({}), hookSt: {}, agentModel: () => ({ sections: { queue: [] } }),
-    attachPrompt: () => { const id = ++n; return { destroy: () => log.push(`destroy:${id}`) }; }, outFocusKey: () => null, outFocusNow() {}, refreshHookState() {}, document: {} });
+    attachPrompt: () => { const id = ++n; return { destroy: () => log.push(`destroy:${id}`) }; }, outFocusKey: () => null, outFocusNow() {}, outFocusDrop() {}, refreshHookState() {}, document: {} });
   paint(); hook = "x"; paint();
   assert.deepEqual(log, ["destroy:1"]);
   way = false; paint();
@@ -284,4 +284,46 @@ test("малювання картки: попередній слухач «Ск�
 test("M1: пакет тюнера на картку не йде", () => {
   const q = [{ key: "tuner:pkg", source: "tuner", state: "new", title: "Правки тюнера" }, { key: "pin:a", source: "pin", n: 1, state: "new", title: "Пін" }];
   assert.deepEqual(ownCardModel({ queue: q }).items.map((i) => i.key), ["pin:a"]);
+});
+
+/* ── Прохання про фокус картки живе, поки `focus()` не взяв: справжні `outFocus*` з `app.js`, кадри вручну ── */
+function focusHarness({ takesOn = 1, visible = true } = {}) {
+  const block = SRC.slice(SRC.indexOf("function outFocusDrop"), SRC.indexOf("function paintOutCard"));
+  const on = {}, frames = new Map();
+  let n = 0, asked = 0, id = 0;
+  const doc = { activeElement: null, addEventListener: (t, f) => (on[t] ??= new Set()).add(f), removeEventListener: (t, f) => on[t]?.delete(f) };
+  const button = { focus() { asked += 1; n += 1; if (n >= takesOn) { doc.activeElement = button; for (const f of on.focusin ?? []) f({ target: button }); } } };
+  const outEl = { isConnected: true, offsetParent: {}, getClientRects: () => [], querySelector: () => (visible ? button : null) };
+  const h = new Function("outEl", "document", "requestAnimationFrame", "cancelAnimationFrame",
+    `let outFocusSel = null, outFocusWait = null;\n${block}\nreturn { want: (s) => { outFocusSel = s; outFocusNow(); }, now: outFocusNow, sel: () => outFocusSel };`)(
+    outEl, doc, (f) => { frames.set(++id, f); return id; }, (x) => frames.delete(x));
+  const frame = () => { const run = [...frames]; frames.clear(); for (const [, f] of run) f(); return run.length; };
+  const fire = (t) => { for (const f of [...(on[t] ?? [])]) f({ target: {} }); };
+  return { ...h, frame, fire, doc, button, on, frames, asked: () => asked };
+}
+const listeners = (h) => (h.on.focusin?.size ?? 0) + (h.on.pointerdown?.size ?? 0);
+test("фокус картки: `focus()` взяв лише з третьої спроби — прохання дожило; зайвих кадрів і слухачів не лишилось", () => {
+  const h = focusHarness({ takesOn: 3 });
+  h.want("button");
+  h.now();   // друге малювання в тому ж кадрі нового кадру не замовляє
+  assert.equal(h.frames.size, 1);
+  h.frame(); h.frame();
+  assert.equal(h.doc.activeElement, h.button);
+  assert.deepEqual([h.sel(), listeners(h), h.frames.size], [null, 0, 0]);
+  const q = focusHarness(); q.want("button");
+  assert.deepEqual([q.sel(), listeners(q), q.frames.size], [null, 0, 0], "взяв одразу — нічого не висить");
+});
+test("фокус картки: людина взяла фокус чи натиснула деінде — досить одразу; не бере — щонайбільше десять кадрів", () => {
+  for (const type of ["focusin", "pointerdown"]) {
+    const h = focusHarness({ takesOn: 99 });
+    h.want("button"); h.fire(type);
+    assert.deepEqual([h.sel(), listeners(h), h.frames.size], [null, 0, 0], type);
+    h.now(); h.frame();
+    assert.equal(h.asked(), 1, `${type}: більше не чіпаємо`);
+  }
+  const h = focusHarness({ takesOn: 99 });
+  h.want("button");
+  let ran = 0;
+  while (h.frame()) ran += 1;
+  assert.deepEqual([ran, h.asked(), h.sel(), listeners(h)], [10, 11, null, 0]);
 });
