@@ -2194,13 +2194,25 @@ body:not(.home-open) .cn-drawer{display:none}
 @media (hover:none){.ctx-mk{opacity:1}}
 @media (prefers-reduced-motion:reduce){.ctx-spin{animation:none}.ctx-mk{transition:none}}
 .ctx-spin--lg{width:18px;height:18px}
-.ctx-skel i{display:block;width:35%;height:var(--ds-g-3);border-radius:var(--ds-r-2);background:var(--line2)}
-.ctx-skel i+i{width:60%}
-.ctx-box{flex:none;width:16px;height:16px;margin:0;accent-color:var(--sel)}
+/* Заглушки пошуку — як у прототипі: дві смуги різної висоти, у трьох рядків різна довжина. */
+.ctx-skel i{display:block;width:150px;max-width:100%;height:9px;border-radius:var(--ds-r-2);background:var(--line)}
+.ctx-skel i+i{width:260px;height:7px;margin-top:6px;opacity:.7}
+.ctx-skel:nth-child(3) i{width:120px}
+.ctx-skel:nth-child(3) i+i{width:220px}
+.ctx-skel:nth-child(4) i{width:170px}
+.ctx-skel:nth-child(4) i+i{width:240px}
+/* Без `color-scheme` порожня позначка — білий квадрат (так само, як радіо в «Режимі агента»). */
+.ctx-box{flex:none;width:16px;height:16px;margin:0;color-scheme:dark;accent-color:var(--sel)}
 .ctx-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .ctx-found{cursor:pointer}
 .ctx-found--off{cursor:default}
-.ctx-grp{margin:0;padding:var(--ds-g-4) var(--ds-g-6) var(--ds-g-2);border-bottom:1px solid var(--line);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
+.ctx-grp{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-4);min-height:34px;margin:0;padding:0 14px;border-bottom:1px solid var(--line);color:var(--ds-fg-2);font-size:var(--ds-fs-2);font-weight:600}
+.ctx-grp>.ctx-tk{font-weight:400}
+.ctx-found .ctx-box:not(:checked)~.set-row-l .set-row-t{color:var(--ds-fg-2)}
+.set-row.ctx-foot>.ctx-tk{text-align:left}
+/* Оцінка в голові стоїть біля правого краю (з кнопкою пошуку поруч); порожнє місце кнопки її не відсуває. */
+.th-head>[data-ctx="head"]{margin-left:auto}
+[data-ctx="findbtn"]:empty{display:none}
 [data-ctx] .set-row-s,[data-ctx] .set-row-t,.ctx-found>.ctx-tk,.ctx-err{overflow-wrap:anywhere}
 [data-ctx] .ctl[aria-disabled="true"]{cursor:default;opacity:.55}
 h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}

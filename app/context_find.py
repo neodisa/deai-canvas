@@ -540,7 +540,7 @@ def _sources(env):
     return skills, partial
 
 
-def _skill_rows(ctx, instructions, raw, forbidding, folders, offered, skills, partial):
+def _skill_rows(ctx, instructions, raw, forbidding, folders, offered, skills, partial, unread=False):
     """Пропоновані скіли: названі (ваші, плагінів, тек) і всі скіли пропонованих тек; не додані. Чи РЯДОК Є, вирішує весь текст
     (`raw`, `f['all']`); чи він відмічений — лише текст без заборон (`forbidding` — те, що відпало). `folders` — усі знайдені,
     `offered` — ті з них, що в переліку; `partial` — якогось місця ми не бачили."""
@@ -583,6 +583,12 @@ def _skill_rows(ctx, instructions, raw, forbidding, folders, offered, skills, pa
     for r in rows:
         if r['tick']:
             r['tick'], free = free > 0, free - 1
+    if unread:                                    # заборон не видно: без жодної позначки, і порядок — теж без них
+        ticked = set()
+        for r in rows:
+            r['tick'] = False
+    #: Порядок відповіді (сторінка його вже не міняє): відмічені; далі скіли відмічених тек; далі решта — усередині як було.
+    rows.sort(key=lambda r: (not r['tick'], not r['tick'] and r['from'] not in ticked, rank[r['why']['kind']], r['name']))
     return rows[:SKILLS_SHOWN]
 
 
@@ -679,14 +685,17 @@ def find(ctx, env, instructions, timeout=TIMEOUT_S):
             f['tick'], free = free > 0, free - 1
     folders.sort(key=order)
     offered = folders[:OFFER_MAX]
-    skills = _skill_rows(dict(ctx, held=held), said, raw, forbidding, folders, offered, skills, partial)
+    skills = _skill_rows(dict(ctx, held=held), said, raw, forbidding, folders, offered, skills, partial, unread)
     if unread:
-        for row in (*offered, *skills):
+        for row in offered:
             row['tick'] = False
     pipes = [s for s in skills if s['tick'] and s['why']['kind'] == 'agents' and 'pipeline' in s['name']]   # лише з інструкцій простору
+    pipeline = {k: pipes[0][k] for k in ('name', 'from')} if len(pipes) == 1 and not ctx['pipeline'] else None
+    if pipeline:                                  # запропонований пайплайн — перший серед скілів
+        skills.sort(key=lambda r: {k: r[k] for k in pipeline} != pipeline)
     return {'seen': seen + slow, 'slow': slow,
             'folders': [{'path': f['path'], 'name': os.path.basename(f['path']), 'short': sc.short(f['path'], env.home),
                          'claudeMd': bool(f['info']['claudeMd']), 'skills': len(f['info']['skills']), 'days': f['days'], 'why': f['why'],
                          'tick': f['tick'], 'tokens': f['info']['tokens']} for f in offered],
             'skills': skills,
-            'pipeline': {k: pipes[0][k] for k in ('name', 'from')} if len(pipes) == 1 and not ctx['pipeline'] else None}
+            'pipeline': pipeline}

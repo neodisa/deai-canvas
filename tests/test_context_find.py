@@ -346,6 +346,21 @@ class Skills(Case):
         self.mine('a-kit', 'b-kit')
         self.assertEqual([(s['name'], s['tick']) for s in self.find()['skills']], [('a-kit', True), ('b-kit', False)])
 
+    def test_skills_go_ticked_first_then_those_of_ticked_folders_then_the_rest(self):
+        self.project('Work/hot', days=1, claude='Use z-mine.\n', skills=['y-hot'])
+        self.project('Work/cold', days=90, claude='Use b-mine.\n', skills=['a-cold'])
+        self.mine('z-mine', 'b-mine', 'c-pipeline')
+        got = self.find('Ship with c-pipeline.')
+        self.assertEqual(got['pipeline']['name'], 'c-pipeline')
+        self.assertEqual([(s['name'], s['tick']) for s in got['skills']],
+                         [('c-pipeline', True), ('z-mine', True), ('y-hot', False), ('b-mine', False), ('a-cold', False)])
+
+    def test_the_proposed_pipeline_is_the_first_skill(self):
+        self.project('Work/app', days=1)
+        self.mine('a-kit', 'z-pipeline')
+        got = self.find('Use a-kit and z-pipeline.')
+        self.assertEqual([s['name'] for s in got['skills']], ['z-pipeline', 'a-kit'])
+
     def test_the_pipeline_comes_from_the_space_instructions_only(self):
         self.project('Work/app', days=1, claude='Use dev-pipeline.\n')
         self.mine('dev-pipeline')
