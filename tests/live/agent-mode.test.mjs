@@ -493,7 +493,8 @@ const FAKE_DOC = (doc) => {                                         // влас�
   const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], json.loads(sys.argv[3])), sys.argv[2] + '/claude.log')))";
   return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, JSON.stringify(doc)], { encoding: "utf8" }).trim();
 };
-const agentReqs = (page) => { const reqs = []; page.on("request", (r) => { if (/\/api\/agent\//.test(r.url())) reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); }); return reqs; };
+/* Запити до агента цієї задачі. `/api/agent/asks` не рахується: це опит усієї машини для бейджа Dock, він іде своїм кроком у будь-якому способі й екрані. */
+const agentReqs = (page) => { const reqs = []; page.on("request", (r) => { if (/\/api\/agent\//.test(r.url()) && new URL(r.url()).pathname !== "/api/agent/asks") reqs.push(`${r.method()} ${new URL(r.url()).pathname}`); }); return reqs; };
 const turnDone = (page) => page.waitForFunction(() => !document.querySelector("#agent-panel .agc-work"), null, { timeout: 20000 });
 const chatCount = (page, task) => page.evaluate(async (tk) => {
   const r = await fetch(`/t/${tk}/api/agent/chats`, { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content || "" } });
