@@ -550,7 +550,7 @@ class Wrong(Case):
 
     def test_a_ban_in_a_claude_md_takes_the_tick_too(self):
         self.project('Work/a', days=1, claude='Use `/deploy`.\n')
-        self.project('Work/b', days=1, claude='Never deploy from here, and never touch old-site.\n')
+        self.project('Work/b', days=1, claude='Never use deploy from here, and never touch old-site.\n')
         self.project('Work/old-site', days=1)
         self.mine('deploy')
         got = self.find()
@@ -720,7 +720,7 @@ class Text(Case):
             self.assertEqual(self.got(f'{head}\n- old-kit\n\n## Далі\ngood-kit', 'old-kit', 'good-kit'), ['good-kit'], head)
         for head in ('## Дизайн без Figma', '## Робота, яку не видно', '## Нещодавнє', '## Безпека', '## Neverland'):
             self.assertEqual(self.got(f'{head}\n- old-kit', 'old-kit'), ['old-kit'], head)
-        self.assertEqual(self.got('## old-kit без прикрас\n- good-kit', 'old-kit', 'good-kit'), ['good-kit'], 'сам рядок заголовка — рядок')
+        self.assertEqual(self.got('## old-kit не брати\n- good-kit', 'old-kit', 'good-kit'), ['good-kit'], 'сам рядок заголовка — рядок')
 
     def test_lines_are_joined_only_into_one_sentence(self):
         self.assertEqual(self.got('Не чіпай нічого в a-kit\nРобота йде в b-kit', 'a-kit', 'b-kit'), ['b-kit'])
@@ -785,7 +785,7 @@ class Text(Case):
         self.assertEqual({f['name']: f['tick'] for f in got['folders']}, {'old-site': False, 'app': True})
         self.assertEqual({k['name']: k['tick'] for k in got['skills']}, {'old-kit': False, 'b-kit': True})
         got = self.find('Never touch old-site. Do not run old-kit.\n\nSometimes old-site/ and old-kit.')
-        self.assertEqual({f['name']: f['tick'] for f in got['folders']}, {'old-site': True, 'app': True}, 'названа й там, де не забороняють')
+        self.assertEqual({f['name']: f['tick'] for f in got['folders']}, {'old-site': False, 'app': True}, 'заборона сильніша за згадку деінде')
 
 
     def test_things_to_avoid_forbid(self):
@@ -798,9 +798,9 @@ class Text(Case):
         for rel in ('Work/app', 'Work/web'):
             self.project(rel, days=1)
         for text in ('Never touch the app folder', 'Не чіпай App.', 'Не чіпати:\n- app', '## Never\n- app', 'Old stuff:\napp\nНе чіпати.',
-                     '| Не чіпати |\n|---|\n| app |'):
+                     '| Не чіпати |\n|---|\n| app |', 'Never touch app.\n\nWork happens in app/.'):
             self.assertEqual(self.ticked(self.find(text)['folders']), ['web'], text)
-        for text in ('Never touch app-kit, my-app or x/app/src.', 'The app is great.', 'Never touch app.\n\nWork happens in app/.'):
+        for text in ('Never touch app-kit, my-app or x/app/src.', 'The app is great.'):
             self.assertEqual(sorted(self.ticked(self.find(text)['folders'])), ['app', 'web'], text)
 
     def test_a_one_word_folder_on_an_ordinary_line_still_needs_marks(self):
@@ -829,13 +829,13 @@ ORDINARY = {
 - design-pipeline — веди кожну задачу через нього
 ## Важливо
 Не чіпати ~/Work/old-site. Не запускати old-pipeline.
-""", ['shop-app', 'admin-panel'], ['ux-review', 'design-pipeline'], ['ui-check', 'old-pipeline']),
+""", ['web-kit', 'shop-app', 'admin-panel'], ['ui-check', 'ux-review', 'design-pipeline'], ['old-pipeline']),
     'uk prose': ("""Компоненти беремо з web-kit
 Екрани магазину лежать у shop-app
 Перед здачею проганяй ui-check, не пропускай.
 Задачі веди через design-pipeline
 Стару теку old-site ніколи не відкривай.
-""", ['web-kit', 'shop-app'], ['design-pipeline'], ['ui-check']),
+""", ['web-kit', 'shop-app'], ['design-pipeline', 'ui-check'], []),
     'ru tables': ("""## Проекты
 | Папка | Зачем |
 |---|---|
@@ -848,7 +848,7 @@ ORDINARY = {
 | ui-check | всегда |
 | figma-sync | если макет не из Figma |
 | old-pipeline | не использовать |
-""", ['web-kit', 'admin-panel'], ['ui-check'], ['figma-sync', 'old-pipeline']),
+""", ['web-kit', 'landing', 'admin-panel'], ['ui-check'], ['figma-sync', 'old-pipeline']),
     'en code block': ("""# Project setup
 Components live in `web-kit/`, the shop in `shop-app/`.
 Use ux-review before handoff and deploy-app to publish.
@@ -886,6 +886,133 @@ old-pipeline
 }
 
 
+#: Таблиця в обидва боки — це й є опис того, як читаються заборони. `{}` нема: кожен рядок — саме те речення.
+#: (речення власного AGENTS.md, чия позначка): мусить ЗНЯТИСЬ.
+BANNED = (
+    # контраст: лише назване ПІСЛЯ нього
+    ('Use `new-kit` instead of `old-kit`.', 'old-kit'), ('Use new-kit rather than old-kit.', 'old-kit'), ('Everything except old-site.', 'old-site'),
+    ('Work without old-kit.', 'old-kit'), ('Бери `new-kit` замість `old-kit`.', 'old-kit'), ('Усі проєкти, крім `old-site`.', 'old-site'),
+    ('Усе, окрім old-site та old-kit.', 'old-kit'), ('Усе, окрім old-site, old-kit.', 'old-kit'), ('Працюй без old-kit.', 'old-kit'),
+    ('Все, кроме old-site.', 'old-site'), ('Бери новое вместо old-kit.', 'old-kit'), ('Rather than old-kit, write new.', 'old-kit'),
+    # стан: те саме речення
+    ('`old-site` is not used anymore.', 'old-site'), ('`old-kit` is deprecated, stop using it.', 'old-kit'), ('old-kit was archived.', 'old-kit'),
+    ('Legacy: old-site.', 'old-site'), ('old-site is no longer ours.', 'old-site'), ("old-kit isn't used.", 'old-kit'),
+    ('old-kit — застарілий.', 'old-kit'), ('old-site більше не наш.', 'old-site'), ('old-site не використовується.', 'old-site'),
+    ('Архівна тека old-site.', 'old-site'), ('old-site в архіві.', 'old-site'), ('old-kit устарел.', 'old-kit'), ('old-site больше не нужен.', 'old-site'),
+    ('old-kit is forbidden.', 'old-kit'), ('old-kit заборонено.', 'old-kit'), ('old-kit запрещено.', 'old-kit'), ('old-kit, deprecated.', 'old-kit'),
+    # відмова: названа в тому самому реченні
+    ("Don't use old-site, old-kit.", 'old-kit'), ('Do not use old-site and never run old-kit.', 'old-kit'), ('Don’t touch old-site or old-kit.', 'old-site'),
+    ('Avoid old-site; work without old-kit.', 'old-site'), ('Ignore old-kit.', 'old-kit'), ('We cannot use old-kit.', 'old-kit'),
+    ('You should not run old-kit.', 'old-kit'), ("These aren't ours: old-site.", 'old-site'), ("`old-site` isn't ours.", 'old-site'),
+    ('No changes in `old-site`, please.', 'old-site'), ('Stop using old-kit.', 'old-kit'), ('Never touch the app folder.', 'app'),
+    ('Не чіпай old-site, без old-kit.', 'old-site'), ('Ніколи не запускай old-kit у old-site.', 'old-kit'), ('Ні old-site, ні інших.', 'old-site'),
+    ('Не використовуй скіл deploy.', 'deploy'), ('Never use the deploy skill.', 'deploy'), ('Never use `deploy`.', 'deploy'),
+    ('Ігноруй old-kit.', 'old-kit'), ('Никогда не запускай old-kit в old-site.', 'old-site'), ('Нельзя old-kit и old-site.', 'old-kit'),
+    ('Never, under any circumstances, run the\nold-kit skill.', 'old-kit'), ('Не чіпай, будь ласка, old-site.', 'old-site'),
+    # відмова без назви сягає назад лише зі словом про вжиток
+    ('`old-site`. Не чіпай її.', 'old-site'), ('The old-site folder. Never touch it.', 'old-site'), ('old-kit — не використовуй.', 'old-kit'),
+    ('old-site — не чіпати.', 'old-site'), ('old-site\nНе чіпати', 'old-site'), ('old-kit\nDeprecated.', 'old-kit'),
+    # заголовок і список під заборонним рядком
+    ('## Не використовувати\n- deploy', 'deploy'), ('## Deprecated\n- old-site', 'old-site'), ('## Never\n\n1. old-kit', 'old-kit'),
+    ('Deprecated:\n- old-kit', 'old-kit'), ('Do not use:\n- list-kit\n- old-site', 'old-site'), ('Use all of these except:\n- old-site', 'old-site'),
+    ('Не чіпати: old-site, old-kit.', 'old-kit'), ('| Скіл | Коли |\n|---|---|\n| old-kit | не использовать |', 'old-kit'),
+    # заборона сильніша за дозвіл деінде у власному файлі
+    #: Читається двояко — тоді без позначки: назва стоїть після «без», хоч заборона тут не про неї.
+    ('Макет без помилок перевіряє `ds-check`.', 'ds-check'),
+    ('Бери `old-kit`.\n\nНіколи не запускай old-kit.', 'old-kit'), ('Дизайн-система в old-site.\n\nНе чіпай old-site.', 'old-site'),
+)
+#: Звичайні правила дизайнерів: позначка мусить ЛИШИТИСЬ.
+KEPT = (
+    ('Use components from `design-system`, do not copy them.', 'design-system'), ('Бери компоненти з `design-system` без змін.', 'design-system'),
+    ('Take colours from design-system, not from hex.', 'design-system'), ('Компоненти — у `design-system`. Не копіюй їх.', 'design-system'),
+    ('Бери design-system замість власних стилів.', 'design-system'), ('Use design-system instead of custom CSS.', 'design-system'),
+    ('- Компоненти бери з `web-kit`, без власних копій.', 'web-kit'),
+    ('- Лендинг (`landing-site`) верстай на тих самих токенах, не на hex.', 'landing-site'),
+    ('- Адмінка `admin-app`: не додавай нових кольорів.', 'admin-app'), ('- Перевіряй `ds-check`, а не на око.', 'ds-check'),
+    ('- Check with `ds-check` instead of by eye.', 'ds-check'), ('- Use components from `web-kit`, do not copy them.', 'web-kit'),
+    ('- `landing-site` uses the same tokens, no raw hex.', 'landing-site'), ('- In `admin-app` never add new colours.', 'web-kit'),
+    ('Без зайвих тіней. Не використовуй градієнти.\nПісля змін запускай `ds-check`.', 'ds-check'),
+    ('Макет у `web-kit` — без власних шрифтів.', 'web-kit'),
+    ('Не забудь про `ds-check`, але не поспішай.', 'web-kit'), ('Use web-kit but do not rush.', 'web-kit'),
+    ('Бери web-kit, але не копіюй стилі.', 'web-kit'), ('Собирай из web-kit, без лишних обёрток.', 'web-kit'),
+    ('Компоненты в web-kit. Не копируй их.', 'web-kit'), ('Run `ds-check` without extra flags.', 'ds-check'),
+    ('Use good-kit.\nNot prototypes.', 'good-kit'), ('Never hardcode colours. Use web-kit tokens.', 'web-kit'),
+    ('## Дизайн без Figma\nМакети робимо в web-kit.', 'web-kit'),
+)
+#: Чужий `CLAUDE.md`: лише стан, контраст і відмова зі словом про вжиток.
+FOREIGN_BANNED = (
+    ('Never touch `old-site`.', 'old-site'), ('Do not use design-system here.', 'design-system'), ('old-site is deprecated.', 'old-site'),
+    ('Use new-kit instead of old-site.', 'old-site'), ('Не чіпай design-system.', 'design-system'), ('Never deploy from here.\ndeploy is legacy.', 'deploy'),
+)
+FOREIGN_KEPT = (
+    ('Do not duplicate tokens from `design-system`, import them.', 'design-system'),
+    ('Не копіюй токени з design-system, імпортуй їх.', 'design-system'), ('Never fork design-system.', 'design-system'),
+    ('Бери design-system без змін.', 'design-system'),
+)
+
+
+#: Пʼять цілих файлів: (текст, чого з названого в ньому наперед НЕ відмічено).
+WHOLE = (
+    ('# Кабінет клієнта\n\nОсновний код у `web-kit`, лендинг у `landing-site`. Адмінка — `admin-app`.\nПеревіряй макет скілом `ds-check`.', ()),
+    ('# Правила\n\n- Компоненти бери з `web-kit`, без власних копій.\n- Лендинг (`landing-site`) верстай на тих самих токенах, не на hex.\n'
+     '- Адмінка `admin-app`: не додавай нових кольорів.\n- Перевіряй `ds-check`, а не на око.', ()),
+    ('## Проєкти\n- `web-kit` — дизайн-система\n- `landing-site` — сайт\n\n## Стиль\nБез зайвих тіней. Не використовуй градієнти.\n'
+     'Після змін запускай `ds-check`.', ()),
+    ('We design in web-kit and landing-site. The admin lives in admin-app.\nRun `ds-check` before handing over.', ()),
+    #: «In admin-app never add new colours» — відмова й назва в одній частині: читається двояко.
+    ('- Use components from `web-kit`, do not copy them.\n- `landing-site` uses the same tokens, no raw hex.\n'
+     '- In `admin-app` never add new colours.\n- Check with `ds-check` instead of by eye.', ('admin-app',)),
+)
+
+
+class Table(Case):
+    """Кожне речення — окремо: тека з нього знімає чи зберігає позначку, скіл — так само."""
+
+    def places(self):
+        for rel in ('old-site', 'new-kit', 'design-system', 'web-kit', 'landing-site', 'admin-app', 'app', 'other'):
+            self.project(f'Work/{rel}', days=1)
+        self.mine('old-kit', 'new-kit', 'list-kit', 'deploy', 'ds-check', 'good-kit')
+
+    def check(self, table, ticked, foreign=False):
+        self.places()
+        md = os.path.join(self.home, 'Work', 'other', 'CLAUDE.md')
+        for text, name in table:
+            with self.subTest(text):
+                self.put(md, text if foreign else '# x\n')
+                said = '' if foreign else text
+                got = self.find(said)
+                rows = [r for r in got['folders'] + got['skills'] if r['name'] == name]
+                if not ticked and not rows:
+                    continue                      # скіл, названий лише в чужому файлі-забороні, в переліку може не бути
+                self.assertTrue(rows, name)
+                self.assertEqual([r['tick'] for r in rows], [ticked] * len(rows), name)
+
+    def test_five_whole_files(self):
+        for rel in ('web-kit', 'landing-site', 'admin-app'):
+            self.project(f'Work/{rel}', days=30)          # позначка лише за згадкою
+        self.mine('ds-check', 'deploy')
+        for text, out in WHOLE:
+            got = self.find(text)
+            named = [n for n in ('web-kit', 'landing-site', 'admin-app', 'ds-check') if n in text and n not in out]
+            self.assertEqual(sorted(self.ticked(got['folders'] + got['skills'])), sorted(named), text)
+
+    def test_a_ban_takes_the_tick(self):
+        with mock.patch.object(cf, 'OFFER_MAX', 50):
+            self.check(BANNED, False)
+
+    def test_an_ordinary_rule_keeps_the_tick(self):
+        with mock.patch.object(cf, 'OFFER_MAX', 50):
+            self.check(KEPT, True)
+
+    def test_a_ban_in_another_project_takes_the_tick(self):
+        with mock.patch.object(cf, 'OFFER_MAX', 50):
+            self.check(FOREIGN_BANNED, False, foreign=True)
+
+    def test_an_ordinary_rule_in_another_project_keeps_the_tick(self):
+        with mock.patch.object(cf, 'OFFER_MAX', 50):
+            self.check(FOREIGN_KEPT, True, foreign=True)
+
+
 class Ordinary(Case):
     def test_the_five_files(self):
         for rel in ('web-kit', 'shop-app', 'admin-panel', 'landing', 'old-site'):
@@ -899,7 +1026,8 @@ class Ordinary(Case):
                 self.assertEqual({s['name']: s['tick'] for s in got['skills']}, {**{n: True for n in skills}, **{n: False for n in quiet}})
                 self.assertEqual(len(got['folders']), 5)
                 ticks += len(self.ticked(got['folders'])) + len(self.ticked(got['skills']))
-        self.assertEqual(ticks, 18, 'з 25 очікуваних; решту семеро рядки забороняють за правилами')
+        #: Три, яких бракує, читаються двояко: розділи «## Don't forget» і «## Не тільки код» та «если макет не из Figma» в таблиці.
+        self.assertEqual(ticks, 22, 'з 25 очікуваних')
 
 
 #: Ще три вигадані файли: (текст, відмічені теки, відмічені скіли, скіли в переліку без позначки).

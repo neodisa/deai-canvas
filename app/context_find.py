@@ -34,15 +34,33 @@ PATHS_MAX = 1000          # записів переліку, які взагал
 HEAD = 64 * 1024
 TEMP_DIRS = ('/tmp', '/private/tmp', '/var/folders', '/private/var/folders')
 COMMON = ('documents', 'desktop', 'downloads')
-_NO = (r'не|ні|без|крім|окрім|замість|кроме|вместо|ніколи|никогда|нельзя|застаріл\w*|устарел\w*|архів\w*|архив\w*|'
-       r'not|no|isn[\'’]t|aren[\'’]t|without|instead of|rather than|except|deprecated|legacy|archived|stop(?:s|ped|ping)?|'
-       r'заборон\w*|запрещ\w*|запрет\w*|ігнор\w*|игнор\w*|уника\w*|избега\w*|do not|don[\'’]?t|never|avoid(?:s|ed|ing)?|'
-       r'ignor(?:e|es|ed|ing)|forbid(?:s|den|ding)?|forbade|prohibit\w*|out of scope|поза скоупом|вне скоупа')
-#: Рядок із будь-чим із цього забороняє.
-NEGATION = re.compile(rf'(?<![\w-])(?:{_NO}|does not|doesn[\'’]t|cannot|can[\'’]t|must not|mustn[\'’]t|should not|shouldn[\'’]t)(?![\w-])',
-                      re.IGNORECASE)
-#: Заголовок глушить свій розділ, лише коли з цього ПОЧИНАЄТЬСЯ: «## Дизайн без Figma» не забороняє нічого.
-HEADING_NO = re.compile(rf'(?:{_NO}|(?:чого|чего|що|что) (?:не|уника\w*|избега\w*)|(?:what|things) (?:not|to avoid))(?![\w-])', re.IGNORECASE)
+#: Три роди слів, що забороняють, і кожен сягає по-своєму (частина речення — `SPLIT`).
+#: СТАН («застарілий», «not used»): назване в тій самій частині.
+STATE = (r'deprecated|legacy|archived|not used|no longer|isn[\'’]t used|aren[\'’]t used|not in use|forbidden|forbade|prohibit\w*|out of scope|'
+         r'застаріл\w*|архівн\w*|в архіві|більше не|не використовуються|не використовується|заборон\w*|поза скоупом|'
+         r'устарел\w*|архивн\w*|в архиве|больше не|не используются|не используется|запрещ\w*|запрет\w*|вне скоупа')
+#: ВІДМОВА («не», «never»): названа в тій самій частині; без назви сягає назад лише зі словом про вжиток.
+REFUSAL = (r'не|ні|ніколи|никогда|нельзя|not|no|never|isn[\'’]t|aren[\'’]t|don[\'’]?t|do not|does not|doesn[\'’]t|cannot|can[\'’]t|'
+           r'must not|mustn[\'’]t|should not|shouldn[\'’]t|avoid(?:s|ed|ing)?|stop(?:s|ped|ping)?|ignor(?:e|es|ed|ing)|forbid(?:s|ding)?|'
+           r'ігнор\w*|игнор\w*|уника\w*|избега\w*')
+#: КОНТРАСТ («замість», «without»): лише назване ПІСЛЯ нього.
+CONTRAST = r'instead of|rather than|except|without|замість|крім|окрім|без|вместо|кроме'
+#: Слова про вжиток.
+USE = (r'us(?:e|es|ed|ing)|touch(?:es|ed|ing)?|chang(?:e|es|ed|ing)|edit(?:s|ed|ing)?|open(?:s|ed|ing)?|avoid(?:s|ed|ing)?|ignor(?:e|es|ed|ing)|'
+       r'run(?:s|ning)?|запуск\w*|запуска\w*|використ\w+|(?:за)?чіпа\w*|торка\w*|змінюв\w*|бери|беріть|брати|редагу\w*|відкрива\w*|ігнор\w*|уника\w*|'
+       r'использ\w*|трога\w*|меняй|меняйте|менять|изменя\w*|игнор\w*|избега\w*')
+#: Те, що саме нічого не називає: з ним частина лишається «самою забороною» («Не чіпай її, будь ласка»).
+FILLER = (r'it|them|this|that|these|those|there|here|anything|ever|at all|please|either|anymore|ours|the|a|an|is|are|be|was|must|should|can|we|you|'
+          r'її|його|їх|це|цю|цей|ці|тут|там|взагалі|будь ласка|її|ее|её|его|их|это|здесь|вообще|пожалуйста|більше|больше')
+_word = lambda words: re.compile(rf'(?<![\w-])(?:{words})(?![\w-])', re.IGNORECASE)
+_STATE, _REFUSAL, _CONTRAST, _USE = map(_word, (STATE, REFUSAL, CONTRAST, USE))
+_EMPTY = _word(f'{STATE}|{REFUSAL}|{CONTRAST}|{USE}|{FILLER}')
+_AND = _word(r'а також|а|і|й|та|и|или|або|and|or|nor|also')
+#: Межі частин речення.
+SPLIT = re.compile(r'(?<=[.;!?])\s+|,\s+|\s+[—–]\s+|:(?:\s+|$)|(?<=\s)(?=(?:але|но|but)\s)')
+#: Заголовок глушить свій розділ, лише коли з заборони ПОЧИНАЄТЬСЯ: «## Дизайн без Figma» не забороняє нічого.
+HEADING_NO = re.compile(rf'(?:{STATE}|{REFUSAL}|архів\w*|архив\w*|без (?:цього|этого)|(?:чого|чего|що|что) (?:не|уника\w*|избега\w*)|(?:what|things) (?:not|to avoid))(?![\w-])',
+                        re.IGNORECASE)
 ITEM = re.compile(r'(?:[-*+]|\d+[.)])\s')
 CLOSED = re.compile(r'[.!?;:|…][*_)»"”\']*$')          # речення закінчене
 TABLE_RULE = re.compile(r'\|[\s:|-]+$')
@@ -87,9 +105,9 @@ def _above(lines, i, out):
         if line[0] == '#' or (taken and not (ITEM.match(line) or indent or line.startswith('|'))):
             break
         taken.append((line, indent))
-        while out and not out[-1]:
+        while out and not out[-1][0]:
             out.pop()
-        if out and out[-1] == line:
+        if out and out[-1][0] == line:
             out.pop()
         if not (ITEM.match(line) or indent or line.startswith('|')):
             break
@@ -132,50 +150,115 @@ def _taken(lines, i, indent, siblings=False):
     return _taken(lines, j + 1, None) if HANGING.search(line) else j + 1
 
 
-def allowed(text, knows=lambda line: False, dropped=None):
-    """Текст без того, що забороняє. Рядок із запереченням; те, що під ним (`_taken`), коли він явно не закінчився (`HANGING`) чи без
-    крапки нічого не назвав (`knows`); рядок НАД забороною без власного предмета; таблиця з забороною в шапці; розділ
-    під заголовком, що з заборони ПОЧИНАЄТЬСЯ. У блоці коду `#` — коментар, не заголовок.
-    У список `dropped` складаються рядки, що відпали."""
-    lines = _lines(text)
-    out, level, i, n = [], 0, 0, len(lines)
+def _names(names):
+    """Вираз, що знаходить будь-яку з назв хоч би й без лапок."""
+    all_ = sorted({n for name in names for n in (name, name.rsplit(':', 1)[-1]) if n}, key=len, reverse=True)
+    return re.compile(rf'(?<![\w-])(?:{"|".join(map(re.escape, all_)) or "(?!)"})(?![\w-])', re.IGNORECASE)
+
+
+def _clauses(line, names, foreign):
+    """Рядок по частинах речення → `(дозволене, заборонене [шматки], чи є заборона, чи заборонено кінець, чи є заборона без назви,
+    яка сягає далі)`. `foreign` — чужий `CLAUDE.md`: відмова рахується лише зі словом про вжиток («Never touch», але не
+    «Do not duplicate»)."""
+    cuts, at = [], 0
+    for m in (() if line.startswith('|') else SPLIT.finditer(line)):     # рядок таблиці — одна частина
+        cuts.append((line[at:m.start()], m.group()))
+        at = m.end()
+    if not cuts or line[at:]:                     # двокрапка в кінці рядка порожньої частини не додає
+        cuts.append((line[at:], ''))
+    bad = [None] * len(cuts)                      # звідки частина заборонена
+    last, carry, listing, banned, reaching, tail = None, None, False, False, False, False
+    for i, (part, sep) in enumerate(cuts):
+        kind = ':' if sep.startswith(':') else ',' if sep.startswith(',') else '-' if sep.strip() in ('—', '–') else 'stop' if sep.isspace() and part[-1:] in '.;!?' else ''
+        named = names.search(part)
+        if carry:
+            bad[i] = 0
+            if carry == 'sentence' and kind == 'stop':
+                carry = None
+        #: «крім old-site, old-kit»: далі лише назви — та сама заборона.
+        listing = listing and not re.search(r'\w', _AND.sub(' ', names.sub(' ', re.sub(r'\S*/', '', part))))
+        if listing:
+            bad[i] = 0
+        state, refusal, use = _STATE.search(part), _REFUSAL.search(part), _USE.search(part)
+        contrast = _CONTRAST.search(part)
+        tail = False
+        if state or (refusal and (use or not foreign)):
+            banned, bad[i] = True, 0
+            alone = not named and not re.search(r'[^\W\d_]', _EMPTY.sub(' ', ITEM.sub('', part)))
+            if kind == ':':
+                carry = 'line'                    # «Не чіпати: …», «Legacy: …»
+            listing = kind in (',', '-')
+            if not named:
+                if alone or (refusal and use):
+                    reaching = True
+                #: «Never, under any circumstances, run …» — сама заборона перед комою: про те, що далі.
+                if alone and kind in (',', ':') and i + 1 < len(cuts):
+                    carry = carry or 'sentence'
+                elif (alone or (refusal and use)) and last is not None:
+                    bad[last] = 0                 # «`old-site`. Не чіпай її»
+        elif contrast:
+            if bad[i] is None:
+                bad[i] = contrast.start()
+            listing = kind in (',', '-')
+            tail = not names.search(part[contrast.end():])
+        if named:
+            last = i
+    kept = ''.join((part if bad[i] is None else part[:bad[i]]) + sep for i, (part, sep) in enumerate(cuts))
+    dropped = [part[bad[i]:] for i, (part, _sep) in enumerate(cuts) if bad[i] is not None]
+    return kept, dropped, banned, bad[-1] == 0 or tail, reaching
+
+
+def allowed(text, names=(), dropped=None, foreign=False):
+    """Текст без того, що забороняє. У рядку — по частинах речення (`_clauses`). Під рядком (`_taken`): коли заборона в його кінці, а
+    він явно не закінчився (`HANGING`), чи без крапки нічого не назвав. НАД ним — коли він сам лише заборона («Не чіпати»). Таблиця
+    з забороною в шапці; розділ під заголовком, що з заборони ПОЧИНАЄТЬСЯ. У блоці коду `#` — коментар, не заголовок.
+    `names` — назви тек і скілів; у `dropped` складається те, що відпало."""
+    lines, names = _lines(text), _names(names)
+    out, bad, level, i, n = [], [], 0, 0, len(lines)
     while i < n:
         line, inside, indent = lines[i]
         i += 1
         depth = 0 if inside else len(line) - len(line.lstrip('#'))
         if level and not (depth and depth <= level):
+            bad.append(line)
             continue
         level = 0
         if depth and HEADING_NO.match(re.sub(r'^[\W\d_]+', '', re.sub(r'[*_]', '', line))):
             level = depth
+            bad.append(line)
             continue
-        if not NEGATION.search(line):
-            out.append(line)
+        kept, out_parts, banned, open_end, reaching = _clauses(line, names, foreign)
+        bad += out_parts
+        if line.startswith('|') and banned and i < n and TABLE_RULE.match(lines[i][0]):    # шапка: забороняє всю таблицю
+            while i < n and lines[i][0].startswith('|'):
+                bad.append(lines[i][0])
+                i += 1
             continue
-        if depth or inside:
-            continue
-        if line.startswith('|'):
-            if i < n and TABLE_RULE.match(lines[i][0]):     # шапка: забороняє всю таблицю
-                while i < n and lines[i][0].startswith('|'):
-                    i += 1
+        out.append((line, kept))
+        if depth or inside or line.startswith('|') or not (banned or open_end):
             continue
         item = ITEM.match(line)
-        bare = not knows(line) and len(re.findall(r'\w+', line[item.end() if item else 0:])) <= BARE_WORDS
+        named = names.search(line) is not None
+        short = len(re.findall(r'\w+', line[item.end() if item else 0:])) <= BARE_WORDS
+        bare = not named and short and reaching
         found = False
         if bare and i > 1 and lines[i - 2][0]:                  # «old-site / Не чіпати»: назва стоїть над забороною
+            out.pop()
             above = _above(lines, i, out)
+            bad += [a for a, _indent in above]
             #: І це кінець абзацу з відомою назвою: далі її вже не шукати.
-            found = any(knows(a) for a, _indent in above) and (i >= n or not lines[i][0])
-        if HANGING.search(line) or (not found and not knows(line) and (bare or not CLOSED.search(line))):
-            i = _taken(lines, i, indent if item else None, siblings=bare or line.rstrip('*_ ').endswith(':'))
+            found = any(names.search(a) for a, _indent in above) and (i >= n or not lines[i][0])
+        after = next((x for x, _inside, _indent in lines[i:] if x), '')
+        heads = ITEM.match(after) is not None or after.startswith(('```', '|'))     # «Заборонені» над списком
+        unfinished = not CLOSED.search(line)
+        lone = banned and not named and not found and ((reaching and (short or unfinished)) or (unfinished and (short or heads)))
+        if (HANGING.search(line) and open_end) or lone:
+            end = _taken(lines, i, indent if item else None, siblings=bare or line.rstrip('*_ ').endswith(':'))
+            bad += [x for x, _inside, _indent in lines[i:end]]
+            i = end
     if dropped is not None:
-        kept = list(out)
-        for line, _inside, _indent in lines:
-            if kept and kept[0] == line:
-                kept.pop(0)
-            else:
-                dropped.append(line)
-    return '\n'.join(out)
+        dropped += bad
+    return '\n'.join(kept for _line, kept in out)
 
 
 def words(text):
@@ -453,8 +536,8 @@ def _skill_rows(ctx, instructions, raw, forbidding, folders, offered, skills, pa
             continue                          # ваш чи плагіна, ніде не названий: він є в «Додати скіл»
         if own:
             tick = tick and own['tick']       # скіл теки додається лише разом із нею
-        if not named(row['name'], instructions) and (_bare(row['name'], forbidding) or any(_bare(row['name'], f['against']) for f in folders)):
-            tick = False                      # названий там, де забороняють, — у просторі чи в чиємусь `CLAUDE.md`
+        if _bare(row['name'], forbidding) or (not named(row['name'], instructions) and any(_bare(row['name'], f['against']) for f in folders)):
+            tick = False                      # заборонений у власному файлі, чи в чужому `CLAUDE.md` і ніде в нас не названий
         #: Назву, яку дизайнер сам написав в інструкціях, невидиме не ставить під сумнів; назву лише з чийогось `CLAUDE.md` — ставить.
         if len(places[row['name']]) > 1 or (partial and not named(row['name'], instructions)):
             # не «єдине місце»: лише той, чия тека відмічена, і лише коли така одна
@@ -531,31 +614,31 @@ def find(ctx, env, instructions, timeout=TIMEOUT_S):
     skills, unseen = _sources(env)
     partial = partial or unseen
     names |= {k['name'] for k in skills} | {k['name'] for f in found.values() for k in f['info']['skills']}
-    knows = lambda line: any(named(n, line) for n in names)              # чи заборона сама назвала, що забороняє
     raw = words(instructions)
     dropped = []                                             # рядки інструкцій, що відпали
-    said = words(allowed(instructions, knows, dropped))
+    said = words(allowed(instructions, names, dropped))
     dropped = '\n'.join(dropped)
     forbidding = words(dropped)
     for f in folders:
-        f['all'], f['text'] = words(f['head']), words(allowed(f['head'], knows, against := []))
+        f['all'], f['text'] = words(f['head']), words(allowed(f['head'], names, against := [], foreign=True))
         f['against'] = words('\n'.join(against))
-    instructions_said = allowed(instructions, knows)
+    instructions_said = allowed(instructions, names)
     #: Назва теки й назви посилань, якими вона записана: заборона чи згадка будь-якої — про цю теку.
     for f in folders:
         f['names'] = {unicodedata.normalize('NFC', os.path.basename(p)) for p in (f['path'], *f['raws'])}
     bases = [unicodedata.normalize('NFC', os.path.basename(p)).casefold() for p in (*(f['path'] for f in folders), *ctx['folders'])]
     for f in folders:
         where = (f['path'], *f['raws'])
-        by_text = any(bases.count(n.casefold()) < 2 and named(n, said, command=False) for n in f['names']) \
-            or any(_path_named(p, env.home, instructions_said) for p in where)
+        #: Заборона у власному файлі сильніша за будь-який дозвіл у ньому.
+        own = (any(_bare(n, forbidding) for n in f['names']) or any(_path_named(p, env.home, dropped) for p in where))
+        by_text = not own and (any(bases.count(n.casefold()) < 2 and named(n, said, command=False) for n in f['names'])
+                               or any(_path_named(p, env.home, instructions_said) for p in where))
         #: У рядку, що забороняє, назва — заборона й без лапок («Never touch the app folder»); у чужому `CLAUDE.md` — лише виділена.
-        against = (any(_bare(n, forbidding) for n in f['names']) or any(_path_named(p, env.home, dropped) for p in where)
-                   or any(named(n, g['against'], command=False) for n in f['names'] for g in folders))
-        f['mentioned'] = against or by_text or any(named(n, raw, command=False) for n in f['names'])
+        foreign = any(named(n, g['against'], command=False) for n in f['names'] for g in folders)
+        f['mentioned'] = own or foreign or by_text or any(named(n, raw, command=False) for n in f['names'])
         wanted = by_text or (f['days'] is not None and f['days'] <= RECENT_DAYS)
         f['why'] = 'agents' if by_text else ''
-        banned = against and not by_text                     # свіжа робота заборони не скасовує
+        banned = own or (foreign and not by_text)            # свіжа робота заборони не скасовує
         f['tick'] = wanted and not (banned or f['main'] or too_wide(f['path'], env.home) or _holds(where, listed))
     #: Відмічені; далі названі в інструкціях без позначки (щоб межа переліку їх не зрізала); далі за датою.
     order = lambda f: (not f['tick'], f['tick'] or not f['mentioned'], f['days'] is None, f['days'] or 0, os.path.basename(f['path']))
