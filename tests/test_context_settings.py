@@ -473,6 +473,46 @@ class Apply(Space):
                 self.assertEqual(cs.apply('p', self.c, states={self.repo: state}), 'ok')
                 self.assertEqual(self.get(), connected)
 
+    def tasks(self, *dirs):
+        with open(os.path.join(self.space, 'tasks.json'), 'w') as f:
+            json.dump({'tasks': {f't{i}': {'dir': d, 'title': 'x'} for i, d in enumerate(dirs)}}, f)
+
+    def test_a_folder_replaced_by_a_link_onto_our_own_takes_the_deny_away(self):
+        agent_clients.connect(self.space, 'claude', self.c)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        connected, task, harmless = self.get(), os.path.join(self.home, 'tasks', 't1'), self.second_repo()
+        os.makedirs(task)
+        self.tasks(task)
+        for where, kept in ((self.space, False), (task, False), (self.home, False), (harmless, True)):
+            with self.subTest(where=where):
+                cs.apply('p', self.c)
+                self.assertIn(cs.deny_rule(self.repo), json.loads(self.get())['permissions']['deny'])
+                os.rename(self.repo, self.repo + '-x')
+                os.symlink(where, self.repo)
+                self.assertEqual(cs.apply('p', self.c), 'ok')
+                if kept:
+                    self.assertEqual(json.loads(self.get())['permissions']['deny'], [cs.deny_rule(self.repo)])
+                else:
+                    self.assertEqual(self.get(), connected)
+                os.unlink(self.repo)
+                os.rename(self.repo + '-x', self.repo)
+
+    def test_a_silent_folder_around_a_task_keeps_neither_rule(self):
+        agent_clients.connect(self.space, 'claude', self.c)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        connected, silent = self.get(), {self.repo: 'timeout'}
+        for name, task in (('task inside the folder', os.path.join(self.repo, 'task')), ('folder inside a task', os.path.dirname(self.repo)),
+                           ('task elsewhere', os.path.join(self.home, 'tasks', 't1'))):
+            with self.subTest(name):
+                self.tasks()
+                cs.apply('p', self.c, states={self.repo: 'ok'})
+                self.tasks(task)
+                self.assertEqual(cs.apply('p', self.c, states=silent), 'ok')
+                if name == 'task elsewhere':
+                    self.assertEqual(json.loads(self.get())['permissions'], {'allow': [cs.read_rule(self.repo)], 'deny': [cs.deny_rule(self.repo)]})
+                else:
+                    self.assertEqual(self.get(), connected)
+
     def test_a_folder_that_was_never_granted_gets_no_deny_while_we_are_not_sure(self):
         agent_clients.connect(self.space, 'claude', self.c)
         spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})

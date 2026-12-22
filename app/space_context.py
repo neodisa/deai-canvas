@@ -232,6 +232,17 @@ def refusal(real, env):
     return None
 
 
+def own_overlap(path, env):
+    """Чи перетинається тека `path` з простором або теками задач ЛИШЕ ЗА ТЕКСТОМ шляхів: `path-in-space`, `space-in-path`, `None`.
+    Диска не торкається — нею питають про теку, чий диск мовчить."""
+    for own in [env.space, *env.tasks]:
+        if own and spaces._under(path, own):
+            return 'path-in-space'
+        if own and spaces._under(own, path):
+            return 'space-in-path'
+    return None
+
+
 def _open_dir(path):
     """`None` — тека читається; інакше код причини."""
     try:
@@ -268,12 +279,14 @@ def check_folder(raw, env, timeout=PROBE_S):
 
 
 def folder_state(path, env):
-    """Стан збереженої теки: `ok`, `missing`, `unreadable`, `moved` (тепер веде деінде) чи код відмови. Викликати під лімітом часу."""
+    """Стан збереженої теки: `ok`, `missing`, `unreadable`, `moved` (тепер веде в інше, безпечне місце) чи код відмови — і за тим
+    місцем, куди веде тепер. Викликати під лімітом часу."""
     code = _open_dir(path)
     if code:
         return {'path-missing': 'missing', 'path-not-dir': 'missing'}.get(code, 'unreadable')
-    if disk_spelling(path) != path:      # і перейменування лише регістром чи формою Unicode: правило зі старим написанням не пишемо
-        return 'moved'
+    now = disk_spelling(path)
+    if now != path:                      # і перейменування лише регістром чи формою Unicode: правило зі старим написанням не пишемо
+        return refusal(now, env) or 'moved'     # Claude Code іде за посиланням: заборона лягла б там, куди воно веде
     return refusal(path, env) or 'ok'
 
 

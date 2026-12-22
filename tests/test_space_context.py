@@ -93,12 +93,28 @@ class Folders(Disk):
         self.assertEqual(sc.folder_state(repo, self.env), 'ok')
         os.rename(repo, repo + '-old')
         self.assertEqual(sc.folder_state(repo, self.env), 'missing')
-        os.symlink(self.home, repo)                      # тепер веде в домівку: не передаємо
-        self.assertEqual(sc.folder_state(repo, self.env), 'moved')
+        os.symlink(self.home, repo)                      # тепер веде в домівку: не передаємо й називаємо чому
+        self.assertEqual(sc.folder_state(repo, self.env), 'path-too-broad')
         os.unlink(repo)
         os.rename(repo + '-old', repo)
         self.assertEqual(sc.folder_state(repo, self.env), 'ok', 'повернулась сама')
         self.assertEqual(sc.folder_state(repo, sc.Env(self.home, self.space, (os.path.join(repo, 'task'),))), 'space-in-path')
+
+    def test_a_folder_replaced_by_a_link_is_judged_by_where_it_leads_now(self):
+        repo = os.path.join(self.mk('Work'), 'repo')
+        for where, state in ((self.space, 'path-in-space'), (self.task, 'path-in-space'), (os.path.dirname(self.task), 'space-in-path'),
+                             (self.home, 'path-too-broad'), (self.mk('Work/other'), 'moved')):
+            os.symlink(where, repo)
+            self.assertEqual(sc.folder_state(repo, self.env), state, where)
+            os.unlink(repo)
+
+    def test_the_overlap_with_our_own_folders_is_told_by_text_alone(self):
+        env = sc.Env('/h', '/h/spaces/p', ('/h/work/repo/task', '', '/h/caf\u00e9/t'))
+        with mock.patch.object(os, 'stat', side_effect=AssertionError('диск')), mock.patch.object(os.path, 'realpath', side_effect=AssertionError('диск')):
+            for path, code in (('/h/work/repo', 'space-in-path'), ('/h/spaces', 'space-in-path'), ('/h/spaces/p', 'path-in-space'),
+                               ('/h/spaces/p/sub', 'path-in-space'), ('/h/work/repo/task/x', 'path-in-space'), ('/h/cafe\u0301', 'space-in-path'),
+                               ('/h/work/repo-2', None), ('/h/work/other', None)):
+                self.assertEqual(sc.own_overlap(path, env), code, path)
 
     def test_dots_after_a_link_are_resolved_as_the_kernel_does(self):
         inner = self.mk('Elsewhere/deep/inner')

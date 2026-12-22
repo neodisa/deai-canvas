@@ -321,12 +321,17 @@ def apply(sid, c, *, disconnect=False, dry=False, states=None):
             return 'none'                                       # простору вже нема: нічого не пишемо
         folder, ctx, record = sp['path'], sc.norm(sp.get('context')), sp.get('contextWritten')
         connected = not disconnect and agent_clients.status(folder, 'claude', c)['state'] in ('ok', 'old')
+        if not disconnect:
+            # Мовчазна тека, що за текстом шляху накриває простір чи задачу (або лежить у них), — відмова: ні читання, ні заборони.
+            env = sc.env_for(sp)
+            heard = {p: (states or {}).get(p, 'timeout') for p in ctx['folders']}
+            states = {p: (sc.own_overlap(p, env) or s) if s == 'timeout' else s for p, s in heard.items()}
         dirs = [] if disconnect else grantable(ctx, None, record, states)
         # Коли не певні (тека мовчить, не читається, зникла, веде деінде — `UNSURE`), читання йде, а записана заборона редагувати
         # лишається. Відмова (у теці тепер задача простору тощо) забирає й заборону: інакше агент не міг би редагувати свою задачу.
         denied = norm_record(record)['deny']
         deny_only = [] if disconnect else [p for p in ctx['folders'] if p not in dirs and deny_rule(p) in denied
-                                              and (states or {}).get(p, 'timeout') in UNSURE]
+                                              and states[p] in UNSURE]
         return sync(folder, dirs, record, lambda r: spaces.set_context_written(sid, r), connected=connected, dry=dry, deny_only=deny_only)
 
 
