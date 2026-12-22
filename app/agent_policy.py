@@ -121,7 +121,17 @@ def _variants(glob):
 
 def _leaves(glob):
     """Чи може glob вести за межі теки, від якої його читають: абсолютний, з `~`, з `..`, з крапкою в `[…]` (`[.][.]` — теж `..`),
-    чи такий якийсь його варіант у `{a,b}` — хоч би як сам інструмент їх розкривав."""
+    з `(` (розширені шаблони на кшталт `@(..)` тут не розбираємо), чи такий якийсь його варіант у `{a,b}` — хоч би як сам
+    інструмент їх розкривав. Дивимось і на шаблон без `\\`: екранована крапка лишається крапкою."""
+    return '(' in glob or any(_climbs(v) for v in _spellings(glob))
+
+
+def _spellings(glob):
+    """Glob як записаний і без зворотних косих — так його прочитає той, хто знімає екранування."""
+    return dict.fromkeys((glob, glob.replace('\\', '')))
+
+
+def _climbs(glob):
     up = lambda v: '..' in re.split(r'[\\/]', v)          # саме сегмент: `a..b` — звичайне імʼя
     if up(glob) or glob.startswith(('/', '~')) or re.search(r'[{,]\s*[/~]', glob) or re.search(r'\[[^\]]*\.[^\]]*\]', glob):
         return True
@@ -135,7 +145,7 @@ def _fixed_parts(req):
     key = GLOB_KEYS.get(req['tool_name'])
     glob = req['input'].get(key) if key else None
     out = set()
-    for v in (_variants(glob) or []) if isinstance(glob, str) else []:
+    for v in [v for s in _spellings(glob) for v in _variants(s) or []] if isinstance(glob, str) else []:
         fixed = []
         for part in v.split('/'):
             if any(c in part for c in '*?[{'):

@@ -214,6 +214,14 @@ class ContextFolders(unittest.TestCase):
             for pat in ('src/*', 'src/[ab]*.css', '{src,nope}/*'):
                 self.assertEqual(ask(pat), 'auto', (name, pat))
 
+    def test_an_escaped_or_extended_pattern_that_may_leave_the_folder_asks(self):
+        os.symlink(self.other, os.path.join(self.proj, 'out'))
+        for name, key in (('Glob', 'pattern'), ('Grep', 'glob')):
+            for pat in (r'\.\./*', r'\.\./\.\./etc/*', r'.\./x', r'\/etc/*', r'\~/*', r'o\ut/*', '@(..)/*', '+(.)./*', '.@(.)/x', 'app/(main)/*'):
+                inp = {'pattern': 'x', 'path': self.proj, key: pat}
+                self.assertEqual(self.decide(name, inp)['route'], 'card', (name, pat))
+            self.assertEqual(self.decide(name, {'pattern': 'x', 'path': self.proj, key: r'a\*b/*.md'})['route'], 'auto', name)
+
     def test_shell_commands_ask_as_always(self):
         self.assertEqual(self.decide('Bash', {'command': f'rm "{self.proj}/a"'})['route'], 'card')
         self.assertEqual(self.decide('Write', {'file_path': os.path.join(self.other, 'a')})['route'], 'card')
