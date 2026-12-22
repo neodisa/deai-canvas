@@ -2153,6 +2153,29 @@ body:not(.home-open) .cn-drawer{display:none}
    (`#th-menu`, як у картки задачі); питання «Вимкнути?» стоїть у самій картці (`.mc--ask` + `.cfm`). Пунктирна картка — роль без модуля.
    Червоний — лише крапка стану й причина помилки (текст `--bad` дає AA лише на `--s1`, тож причину на `--s2` не фарбуємо). */
 .mg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
+/* «Контекст» простору (D1): поле інструкцій, рядок шляху, меню скілів; решта — рядки `set-row` і частини ДС. */
+.ctx-h{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-5);max-width:760px}
+.ctx-h .sub{margin:var(--ds-g-7) 0 var(--ds-g-4)}
+.ctx-meta{display:flex;align-items:center;gap:var(--ds-g-4);flex-wrap:wrap;justify-content:flex-end}
+.ctx-tok,.ctx-st,.ctx-tk{color:var(--ds-fg-3);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
+.ctx-tok--warn,.ctx-st--warn,.ctx-tk--warn{color:var(--ds-warn)}
+.ctx-ta{box-sizing:border-box;display:block;width:100%;min-height:104px;padding:var(--ds-g-5) var(--ds-g-6);border:0;border-radius:var(--r-lg);background:none;color:var(--ds-fg-1);font:inherit;resize:vertical}
+.ctx-ta:focus-visible,.ctx-input:focus-visible{outline:2px solid var(--ds-focus);outline-offset:-2px}
+.ctx-input{box-sizing:border-box;width:100%;min-height:var(--h-sm);padding:var(--ds-g-2) var(--ds-g-4);border:1px solid var(--line2);border-radius:var(--ds-r-2);background:none;color:var(--ds-fg-1);font:inherit}
+.ctx-input[aria-invalid="true"]{border-color:var(--ds-danger)}
+.ctx-path{font-family:var(--ds-mono)}
+.ctx-err{color:var(--ds-danger);font-size:var(--ds-fs-2)}
+.ctx-st{display:inline-flex;align-items:center;gap:var(--ds-g-3)}
+.ctx-acts{display:contents}
+.ctx-spin{width:12px;height:12px;border-radius:var(--ds-r-full);border:1.5px solid var(--line2);border-top-color:var(--ds-fg-1);animation:ctx-rot calc(var(--ds-d-4)*3) var(--ds-ease-in-out) infinite}
+@keyframes ctx-rot{to{transform:rotate(1turn)}}
+.ctx-file{margin:var(--ds-g-3) 0 0;color:var(--ds-fg-3);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.ctx-add--in{align-items:flex-start}
+.ctx-mk{opacity:0;transition:opacity var(--ds-d-1) var(--ds-ease-out)}
+.ctx-sk:hover .ctx-mk,.ctx-sk:focus-within .ctx-mk{opacity:1}
+@media (hover:none){.ctx-mk{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ctx-spin{animation:none}.ctx-mk{transition:none}}
+[data-ctx] .set-row-s,[data-ctx] .set-row-t{overflow-wrap:anywhere}
 h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
 /* «Хуки» і «Скіли» в «Режимі агента» (A5): голова частини — заголовок і керування в один ряд, як у погодженому прототипі. */
 .agb-head{max-width:760px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 10px}

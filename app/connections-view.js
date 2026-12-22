@@ -36,6 +36,7 @@ import { t } from "./i18n.js";
 import { navItems, readSec, trustWaitingOf } from "./settings-model.js";
 import { agentSectionHTML } from "./agent-views.js";
 import { agentsActsHTML, agentsBodyHTML } from "./agents-view.js";
+import { contextBodyHTML, ctxBroken, headHTML as contextHeadHTML } from "./context-view.js";
 import { spaceBodyHTML } from "./space-view.js";
 import { generalBodyHTML, keysBodyHTML, updateBodyHTML } from "./app-settings-view.js";
 import { confirmHTML } from "./inline-confirm.js";
@@ -236,8 +237,8 @@ function notesHTML(notes) {
 }
 
 /** Ліва навігація «Налаштувань»: групи «Простір · {імʼя}» і «Застосунок»; поточний розділ — `aria-current`. */
-function setNavHTML(sp, sec, list, agentsOutdated = false) {
-  const items = navItems({ trustWaiting: trustWaitingOf(list), agentsOutdated });
+function setNavHTML(sp, sec, list, agentsOutdated = false, contextBroken = false) {
+  const items = navItems({ trustWaiting: trustWaitingOf(list), agentsOutdated, contextBroken });
   const dot = `<span class="space-dot" style="background:var(--${spaceColorToken(sp.color)})"></span>`;
   const head = { space: `<h6>${dot}${esc(t("setNavSpace", sp.name))}</h6>`, app: `<h6>${esc(t("setNavApp"))}</h6>` };
   let out = "";
@@ -247,8 +248,8 @@ function setNavHTML(sp, sec, list, agentsOutdated = false) {
     const cur = it.id === sec ? ' aria-current="page"' : "";
     const bdg = !it.badge ? ""
       : it.badge.kind === "count" ? `<span class="set-cnt" title="${esc(t("setTrustWaiting"))}">${it.badge.n}</span>`
-      : `<span class="set-dotb" title="${esc(t("setAgentsOutdated"))}"></span>`;
-    const label = it.badge ? (it.badge.kind === "count" ? t("setNavCnt", t(it.labelKey), it.badge.n) : t("setNavDot", t(it.labelKey))) : "";
+      : `<span class="set-dotb" title="${esc(t(it.id === "ctx" ? "setCtxBroken" : "setAgentsOutdated"))}"></span>`;
+    const label = it.badge ? (it.badge.kind === "count" ? t("setNavCnt", t(it.labelKey), it.badge.n) : t(it.id === "ctx" ? "setNavBroken" : "setNavDot", t(it.labelKey))) : "";
     const aria = label ? ` aria-label="${esc(label)}"` : "";    // значок — лише title, тож зміст значка іде в імʼя кнопки
     out += `<button class="nav-i" data-th="csec" data-v="${it.id}"${cur}${aria}>${ico(it.icon)}<span>${esc(t(it.labelKey))}</span>${bdg}</button>`;
   }
@@ -263,10 +264,11 @@ export function connPageHTML(v) {
   const h1 = `<h1 class="th-h" id="cn-title">${esc(t(navItems().find((x) => x.id === sec).labelKey))}</h1>`;
   /* Розділ «Модулі»: у голові праворуч «Додати модуль» (лише коли список прочитано — є що додавати). */
   const addBtn = `<button type="button" class="ctl ctl--out" data-cn="cat">${ico("plus")}${esc(t("mcAdd"))}</button>`;
-  const wrap = (inner, head = "") => `<div class="set">${setNavHTML(sp, sec, v.list, v.agents?.outdated === true)}<div class="set-main"><div class="set-in cn-in">${head ? `<div class="th-head">${h1}${head}</div>` : h1}${inner}</div></div></div>`;
+  const wrap = (inner, head = "") => `<div class="set">${setNavHTML(sp, sec, v.list, v.agents?.outdated === true, ctxBroken(v.context?.data))}<div class="set-main"><div class="set-in cn-in">${head ? `<div class="th-head">${h1}${head}</div>` : h1}${inner}</div></div></div>`;
   if (sec === "space") return wrap(spaceBodyHTML(sp));
   if (sec === "agents") return wrap(agentsBodyHTML(v.agents, v.agentsBusy === true), agentsActsHTML(v.agents, v.agentsBusy === true));
   if (sec === "app") return wrap(generalBodyHTML(v.general));
+  if (sec === "ctx") return wrap(contextBodyHTML(v.context), contextHeadHTML(v.context ?? {}));
   if (sec === "agent") return wrap(agentSectionHTML(v));
   if (sec === "upd") return wrap(updateBodyHTML(v.update, v.updChecking === true));
   if (sec === "keys") return wrap(keysBodyHTML());

@@ -1,0 +1,237 @@
+/**
+ * Розділ «Контекст» у «Налаштуваннях» (D1): чисті рядки розмітки — ні DOM, ні мережі. Частини перемальовуються окремо
+ * (`data-ctx="head|alerts|status|main|list"`), щоб поле інструкцій і меню скілів лишались тими самими вузлами, поки людина пише.
+ * Кнопки — `data-th="ctx"` + `data-v` (+ `data-id` — номер рядка), поводження — `context-settings.js`. Усе з диска й від людини
+ * екранується.
+ */
+import { searchListHTML, searchMenuHTML } from "./ds-menu.js";
+import { buttonHTML } from "./ds-button.js";
+import { badgeHTML } from "./ds-tag.js";
+import { esc } from "./esc.js";
+import { ico } from "./icons.js";
+import { getLang, t } from "./i18n.js";
+
+/** Від скількох токенів оцінка стає попередженням. */
+export const TOKENS_WARN = 20000;
+/** Від скількох токенів тека названа винною, коли весь контекст уже великий. */
+export const FOLDER_WARN = TOKENS_WARN / 2;
+
+const num = (n) => {
+  const s = (n / 1000).toFixed(1);
+  return getLang() === "uk" ? s.replace(".", ",") : s;
+};
+export const tokensText = (n) => t("ctxTokens", num(n));
+
+const ERRORS = {
+  "path-missing": "ctxErrMissing", "path-dup": "ctxErrDup", "path-in-space": "ctxErrInSpace", "space-in-path": "ctxErrSpaceIn",
+  "path-too-broad": "ctxErrBroad", "path-not-absolute": "ctxErrAbsolute", "path-not-dir": "ctxErrNotDir", "path-system": "ctxErrSystem",
+  "path-unreadable": "ctxErrUnreadable", "path-timeout": "ctxErrTimeout", "path-bad-chars": "ctxErrChars", "too-many": "ctxErrMany",
+  "bad-skill": "ctxErrSkill", "bad-pipeline": "ctxErrSkill",     // пайплайном позначають скіл, якого вже прибрали в іншому вікні
+};
+export const errorText = (code, max) => (ERRORS[code] ? t(ERRORS[code], max) : t("ctxErrSave"));
+
+/** Стан теки (крім `ok`) → ключ слова. Коди відмов повторної перевірки — одне «не передається». */
+const STATES = { missing: "ctxGone", unreadable: "ctxUnreadable", timeout: "ctxTimeout", moved: "ctxMoved" };
+export const stateWord = (state) => t(STATES[state] ?? "ctxRefused");
+
+/** Крапка в навігації: є тека, яку не передати, чи скіл, якого нема. */
+export const ctxBroken = (data) => !!data?.folders && (data.folders.some((f) => f.state !== "ok") || data.skills.some((s) => s.found !== true));
+
+const sourceText = (from, data) => {
+  if (from === "user") return t("ctxMine");
+  if (from.startsWith("plugin:")) return t("ctxPlugin", from.slice(7));
+  return data?.folders?.find((f) => f.path === from)?.name ?? from.split("/").pop();
+};
+
+const btn = (v, label, { id = null, cls = "ctl ctl--out", icon = "", disabled = false, extra = "" } = {}) =>
+  `<button type="button" class="${cls}" data-th="ctx" data-v="${v}"${id === null ? "" : ` data-id="${esc(id)}"`}${disabled ? " disabled" : ""}${extra}>`
+  + `${icon ? ico(icon) : ""}${esc(label)}</button>`;
+const xBtn = (v, id, label) => `<button type="button" class="icob" data-th="ctx" data-v="${v}" data-id="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">${ico("x", 15)}</button>`;
+const h2 = (title, meta = "") => `<div class="ctx-h"><h2 class="sub">${esc(title)}</h2>${meta}</div>`;
+const dsBtn = (v, label, { kind = "line", icon = null, disabled = false, id = null, pressed = null } = {}) =>
+  buttonHTML({ label, icon, kind, size: "sm", disabled, pressed, attrs: `data-th="ctx" data-v="${v}"${id === null ? "" : ` data-id="${esc(id)}"`}` });
+const count = (n, max) => (n >= max - 2 ? `<span class="ctx-tk">${n} / ${max}</span>` : "");
+
+/** Оцінка в голові сторінки; порожній контекст — нічого. */
+export function headHTML(v) {
+  const n = v.data?.tokens ?? 0;
+  return `<span class="ctx-tok${n >= TOKENS_WARN ? " ctx-tok--warn" : ""}" data-ctx="head"${n ? "" : " hidden"}>${n ? esc(tokensText(n)) : ""}</span>`;
+}
+
+/** Те, що людина мусить знати: файл налаштувань не записано, агент отримає не все, дію не прийнято. */
+export function alertsHTML(v) {
+  const d = v.data;
+  const lines = [];
+  const FILE = { shared: "ctxShared", unreadable: "ctxBroken", elsewhere: "ctxElsewhere", changed: "ctxChanged", unwritten: "ctxUnwritten", "not-connected": "ctxNotConnected", left: "ctxLeft", exposed: "ctxExposed" };
+  /* Стан, якого ця сторінка не знає (сервер новіший за неї), теж не мовчить. */
+  if (FILE[d?.settings]) lines.push(t(FILE[d.settings]));
+  if (d?.settings && !FILE[d.settings] && d.settings !== "ok" && d.settings !== "none") lines.push(t("ctxFileUnknown"));
+  const c = d?.cut;
+  if (c && (c.folders || c.skills)) {
+    const parts = [c.folders && t("ctxCutFolders", c.folders), c.skills && t("ctxCutSkills", c.skills)].filter(Boolean);
+    lines.push(t("ctxCut", parts.join(", ")));
+  }
+  if (v.err) lines.push(errorText(v.err.code, v.err.max));
+  return `<div data-ctx="alerts">${lines.map((x) => `<div class="note" role="alert">${ico("warn", 16)}<p>${esc(x)}</p></div>`).join("")}</div>`;
+}
+
+/** Коди, для яких поле «Інструкції» має власні слова (чому лише читання чи чому не збереглось). */
+const OWN_WORDS = {
+  "too-big": "ctxOwnBig", newer: "ctxOwnNewer", unreadable: "ctxOwnUnreadable", unwritable: "ctxOwnUnwritable",
+  "not-utf8": "ctxOwnEncoding", marker: "ctxOwnMarker", "not-kept": "ctxOwnKept",
+};
+export const ownText = (code) => t(OWN_WORDS[code] ?? "ctxSaveFailed");
+/** Коди великого тексту при ЗБЕРЕЖЕННІ: поле лишається редагованим, тож «лише читання» тут — неправда. */
+const SAVE_BIG = ["too-big", "body-too-large"];
+
+const saveState = (v) => (v.ins?.readonly ? "readonly" : v.notesState);
+export const statusClass = (v) => `ctx-st${["failed", "readonly", "conflict"].includes(saveState(v)) ? " ctx-st--warn" : ""}`;
+
+/** Слова стану збереження: вміст вузла `role="status"`, який стоїть увесь час, — міняється лише текст у ньому. */
+export function statusWordHTML(v) {
+  const state = saveState(v);
+  if (state === "saving") return `<span class="ctx-spin" aria-hidden="true"></span>${esc(t("ctxSaving"))}`;
+  if (state === "saved") return `${ico("check", 14)}${esc(t("ctxSaved"))}`;
+  if (state === "failed") return `${ico("warn", 14)}${esc(SAVE_BIG.includes(v.saveErr) ? t("ctxSaveBig") : ownText(v.saveErr))}`;
+  if (state === "readonly") return `${ico("warn", 14)}${esc(ownText(v.ins.readonly))}`;
+  if (state === "conflict") return `${ico("warn", 14)}${esc(t("ctxConflict"))}`;
+  return "";
+}
+
+/** Кнопки поруч зі словами: «Повторити», вибір після зовнішньої зміни, дорога до файла. */
+export function statusActsHTML(v) {
+  const state = saveState(v);
+  let out = "";
+  if (state === "failed") out = dsBtn("notes-retry", t("retry"), { icon: "refresh" });
+  else if (state === "conflict") out = dsBtn("notes-take", t("ctxTakeFile")) + dsBtn("notes-keep", t("ctxKeepMine"));
+  if (state !== "conflict") out += dsBtn("open-agents", "AGENTS.md", { kind: "ghost", icon: "doc" });
+  return `<span class="ctx-acts" data-ctx="acts">${out}</span>`;
+}
+
+/** Праворуч від «Інструкції»: що зі збереженням і дорога до файла. */
+export function statusHTML(v) {
+  return `<div class="ctx-meta" data-ctx="status"><span class="${statusClass(v)}" role="status" data-ctx="word">${statusWordHTML(v)}</span>${statusActsHTML(v)}</div>`;
+}
+
+function pathRow(v, value) {
+  const a = v.adding;
+  const err = a.err ? `<span class="ctx-err" id="ctx-path-err" role="alert">${esc(errorText(a.err, a.max))}</span>` : "";
+  return `<div class="set-row ctx-add ctx-add--in"><span class="fr-ic">${ico("folderplus", 16)}</span><div class="set-row-l">`
+    + `<input class="ctx-input ctx-path" id="ctx-path" type="text" value="${esc(value)}" placeholder="~/" spellcheck="false" autocomplete="off"`
+    + ` aria-label="${esc(t("ctxPathLabel"))}"${a.err ? ' aria-invalid="true" aria-describedby="ctx-path-err"' : ""}>${err}</div>`
+    + `<div class="set-row-a">${dsBtn("folder-save", t("ctxAdd"), { kind: "primary", disabled: !!(a.busy || a.err) })}${dsBtn("folder-cancel", t("ctxCancel"))}</div></div>`;
+}
+
+function folderRow(v, f, i) {
+  if (v.adding.open && v.adding.move === f.path) return pathRow(v, v.adding.path);
+  const ok = f.state === "ok";
+  const sub = ok ? [f.short, f.claudeMd ? "CLAUDE.md" : t("ctxNoClaudeMd"), f.skills ? t(f.skillsCut ? "ctxSkillsFirst" : "ctxSkillsN", f.skills) : ""].filter(Boolean).join(" · ")
+    : `${f.short} · ${stateWord(f.state)}`;
+  return `<div class="set-row"><span class="fr-ic${ok ? "" : " fr-ic--warn"}">${ico(ok ? "folder" : "warn", 16)}</span>`
+    + `<div class="set-row-l"><span class="set-row-t">${esc(f.name)}</span><span class="set-row-s">${esc(sub)}</span></div>`
+    + (ok && f.tokens ? `<span class="ctx-tk${v.data.tokens >= TOKENS_WARN && f.tokens >= FOLDER_WARN ? " ctx-tk--warn" : ""}">${esc(t("ctxTk", num(f.tokens)))}</span>` : "")
+    + (ok ? "" : `<div class="set-row-a">${btn("folder-move", t("ctxMove"), { id: i })}</div>`)
+    + xBtn("folder-remove", i, t("ctxRemove", f.name)) + "</div>";
+}
+
+export function foldersHTML(v) {
+  const d = v.data;
+  const max = d.limits.folders;
+  const full = d.folders.length >= max;
+  const add = v.adding.open && !v.adding.move ? pathRow(v, v.adding.path)
+    : `<div class="set-row ctx-add">${btn("folder-open", t("ctxAddFolder"), { icon: "plus", disabled: full })}</div>`;
+  return `${h2(t("ctxFolders"), count(d.folders.length, max))}<div class="set-rows">${d.folders.map((f, i) => folderRow(v, f, i)).join("")}${add}</div>`;
+}
+
+/** Рядки меню після пошуку: `[{g, i, s, group}]` — ті самі номери, що в `data-id`. */
+export function pickRows(picker) {
+  const q = picker.q.trim().toLowerCase();
+  const out = [];
+  (picker.groups ?? []).forEach((group, g) => group.skills.forEach((s, i) => {
+    if (!q || `${s.name} ${s.desc}`.toLowerCase().includes(q)) out.push({ g, i, s, group });
+  }));
+  return out;
+}
+
+/** Рядки меню «Додати скіл»: ще шукаємо, збій, групи з позначками, «нічого», «не всі відповіли». */
+export function listHTML(v) {
+  const p = v.picker;
+  let groups = [];
+  const notes = [];
+  if (p.failed) notes.push(t("ctxLoadFailed"));
+  else if (!p.groups) notes.push(t("ctxSearching"));
+  else {
+    let cur = null, n = -1;
+    for (const r of pickRows(p)) {
+      n += 1;
+      if (r.group !== cur?.group) {
+        const title = r.group.id === "user" ? t("ctxMine") : r.group.id === "plugins" ? t("ctxPlugins") : r.group.title;
+        cur = { group: r.group, title, items: [] };
+        groups.push(cur);
+      }
+      cur.items.push({ label: r.s.name, why: r.s.desc, checked: v.data.skills.some((s) => s.name === r.s.name && s.from === r.s.from),
+        attrs: `data-th="ctx" data-v="pick" data-id="${r.g}:${r.i}"` });
+    }
+    groups = groups.map((g) => ({ title: `${g.title} · ${g.items.length}${g.group.cut ? "+" : ""}`, items: g.items }));
+    if (n < 0) notes.push(t("ctxNoSkills"));
+    if (p.slow) notes.push(t("ctxSlow", p.slow));
+  }
+  const retry = p.failed ? `<div class="ctx-add">${dsBtn("pick-open", t("retry"))}</div>` : "";   // Tab із поля веде сюди
+  return `<div data-ctx="list" role="presentation">${searchListHTML({ id: "ctx-opt", groups, active: p.active ?? 0, notes })}${retry}</div>`;
+}
+
+/** Поповер «Додати скіл»; закрите — порожня ніша, щоб контролер мав куди його поставити. */
+export function menuPartHTML(v) {
+  const p = v.picker;
+  return `<div data-ctx="menu">${p.open ? searchMenuHTML({ id: "ctx-menu", label: t("ctxSkills"), inputId: "ctx-q", placeholder: t("ctxSearch"), value: p.q, listHTML: listHTML(v) }) : ""}</div>`;
+}
+
+function skillRow(v, s, i) {
+  const pipe = v.data.pipeline?.name === s.name && v.data.pipeline?.from === s.from;
+  const ok = s.found === true;
+  const sub = [sourceText(s.from, v.data), ok ? "" : t(s.found === null ? "ctxTimeout" : "ctxNotFound"), pipe && !ok ? t("ctxPipeOff") : ""].filter(Boolean).join(" · ");
+  const act = ok || pipe
+    ? `<div class="set-row-a ctx-mk">${dsBtn("pipe", t(pipe ? "ctxUnPipe" : "ctxMakePipe"), { kind: "ghost", id: i, pressed: pipe })}</div>` : "";
+  return `<div class="set-row ctx-sk"><span class="fr-ic${ok ? "" : " fr-ic--warn"}">${ico(!ok ? "warn" : pipe ? "flow" : "code", 16)}</span>`
+    + `<div class="set-row-l"><span class="set-row-t">${esc(s.name)}${pipe ? ` ${badgeHTML({ text: t("ctxPipeBadge"), tone: "accent", size: "sm" })}` : ""}</span><span class="set-row-s">${esc(sub)}</span></div>`
+    + act + xBtn("skill-remove", i, t("ctxRemove", s.name)) + "</div>";
+}
+
+const addSkill = (v) => btn("pick-open", t("ctxAddSkill"), { icon: "plus", disabled: v.data.skills.length >= v.data.limits.skills, extra: ' aria-haspopup="dialog"' });
+
+export function skillsHTML(v) {
+  const d = v.data;
+  return `${h2(t("ctxSkills"), count(d.skills.length, d.limits.skills))}<div class="set-rows">${d.skills.map((s, i) => skillRow(v, s, i)).join("")}<div class="set-row ctx-add">${addSkill(v)}</div></div>`;
+}
+
+/** Нема ще нічого, що додати в список: один рядок із двома дорогами. Тут план D3 поставить «Знайти контекст». */
+function emptyHTML(v) {
+  return `${h2(t("ctxBoth"))}<div class="set-rows"><div class="set-row ctx-empty"><span class="fr-ic">${ico("folder", 16)}</span>`
+    + `<div class="set-row-l"><span class="set-row-t">${esc(t("ctxEmpty"))}</span><span class="set-row-s">${esc(t("ctxEmptySub"))}</span></div>`
+    + `<div class="set-row-a">${btn("folder-open", t("ctxAddFolder"), { icon: "plus" })}${addSkill(v)}</div></div></div>`;
+}
+
+const isEmpty = (v) => !v.data.folders.length && !v.data.skills.length && !v.adding.open && !v.picker.open;
+
+/** Теки й скіли. */
+export function mainHTML(v) {
+  return `<div data-ctx="main">${isEmpty(v) ? emptyHTML(v) : foldersHTML(v) + skillsHTML(v)}</div>`;
+}
+
+/** Тіло розділу (під `h1`). */
+export function contextBodyHTML(v) {
+  if (v?.failed) {
+    if (v.failed.code === "no-folder") return `<p class="agm-empty">${esc(t("agNoFolder"))}</p>`;
+    return `<div class="cn-err" role="alert">${ico("warn")}<span>${esc(t("ctxLoadFailed"))}</span>${btn("reload", t("retry"), { icon: "refresh" })}</div>`;
+  }
+  if (!v?.data) return `<p class="cn-loading" role="status">${esc(t("ctxLoading"))}</p>`;
+  const ro = !!v.ins?.readonly;
+  return alertsHTML(v)
+    + `<div class="ctx-h"><h2 class="sub" id="ctx-notes-h">${esc(t("ctxNotes"))}</h2>${statusHTML(v)}</div>`
+    + `<div class="set-rows ctx-notes"><textarea id="ctx-notes" class="ctx-ta" data-space="${esc(v.space ?? "")}" rows="5" aria-labelledby="ctx-notes-h" placeholder="${esc(t("ctxNotesPh"))}"${ro ? " readonly" : ""}>\n${esc(v.draft ?? "")}</textarea></div>`
+    + (ro ? `<p class="ctx-file">${esc(v.ins.path)}</p>` : "")
+    + mainHTML(v) + menuPartHTML(v);
+}
+
+/** Одна частина за назвою — нею контролер перемальовує лише змінене. */
+export const PARTS = { head: headHTML, alerts: alertsHTML, status: statusHTML, acts: statusActsHTML, main: mainHTML, menu: menuPartHTML, list: listHTML };
