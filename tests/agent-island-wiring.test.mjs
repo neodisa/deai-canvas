@@ -183,7 +183,7 @@ test("торець: шле лише пачку (`noText`), порожній то
   assert.match(a, /m\.action === 'open'\) \{ if \(!composerVisible\(\)\) openAgentAtPlace\(\); \}/);
   assert.match(a, /m\.action === 'send'\) agm\.act\('send', \{ noText: true \}\)/);
   assert.doesNotMatch(a, /setText|\.value\b/, "текст полем не читається й не пишеться (лише порівняння того, що вернулося)");
-  assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; toggleAgent\(\); \},/, "пілюля теж чекає замка");
+  assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; [^\n]*toggleAgent\(\); \},/, "пілюля теж чекає замка");
   assert.match(src, /const capLock = createClickLock\(\);/);
 });
 

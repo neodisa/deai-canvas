@@ -36,6 +36,9 @@
 .agc-queue__n{color:var(--ds-fg-1);font-weight:var(--ds-fw-2)}
 .agc-queue__why{flex:1;min-width:0}
 .agc-queue__more{flex:none;color:var(--ds-fg-3)}
+div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
+.agc-elsewhere{display:flex;align-items:center;gap:var(--ds-g-3);margin:var(--ds-g-2) var(--ds-g-5);padding:var(--ds-g-3) var(--ds-g-4);border:1px solid var(--ds-line-2);border-inline-start:2px solid var(--ds-accent);border-radius:var(--ds-r-2);background:var(--ds-bg-raised);color:var(--ds-fg-1);font-size:var(--ds-fs-2)}
+.agc-elsewhere__t{flex:1;min-width:0;overflow-wrap:anywhere}
 .agc-q-row{display:flex;align-items:center;gap:var(--ds-g-2);min-height:var(--ds-h-2);padding-left:var(--ds-g-3);min-width:0}
 .agc-q-row__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 

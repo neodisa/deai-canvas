@@ -1687,7 +1687,8 @@ function paintIslandAgent() {
   const sum = agentSummary();
   const cards = paintIslandCards();
   const state0 = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
-  const state = cards.show && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
+  const waits = cards.show || !!agm?.asking?.();        // чекає будь-яка розмова задачі на екрані, не лише та, чиї картки над острівцем
+  const state = waits && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
   const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
   if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
@@ -1702,7 +1703,7 @@ function paintIslandAgent() {
   const cap = capOf(agmCapModel());
   const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agentPlaceNow(),
-    send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: cards.show, chips });
+    send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
     islandAgentKey = key;
@@ -3637,6 +3638,8 @@ function agmPinInfo(ids) {
 /** Контролер поточної задачі й простору. Інша задача чи інший простір — `resetPerTaskState` → `agentResetState` → `agmDrop`. Але `resetPerTaskState` міняє `currentTaskId` ЛИШЕ після своїх
  *  читань (`await loadTune()`), а `agmDrop` стоїть ДО них: перемальовка в цій щілині бачить `agm === null` і СТАРУ задачу, створила б контролер старої задачі — і без ключа тримала б його
  *  вічно (відправка йшла б у попередню задачу). Ключ `простір|задача` розрізняє: контролер, чий ключ уже не збігається, знімається тут. */
+/** Розмова, яку просили відкрити з тоста, поки контролера її задачі ще нема: `{key, chat}`. */
+let agmWant = null;
 function agmEnsure() {
   if (!agmAllowed()) { if (agm) agmDrop(); return null; }
   const key = `${spaceNow().id}|${currentTaskId}`;
@@ -3649,6 +3652,7 @@ function agmEnsure() {
     drafts: agmDraftStore,
     onLostText: (text) => agmLostText(key, text) });                                    // задачу змінили, поки відправка йшла, і вона не вдалась
   agm.init();
+  if (agmWant && agmWant.key === key) { agm.openChat(agmWant.chat); agmWant = null; }
   agmApplyBack(agm);
   return agm;
 }
@@ -5158,7 +5162,7 @@ const BAR_ACTIONS = {
   export: (kind) => { if (kind) flowExportRun(kind); else flowExportMenu(); },
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
-  agent: () => { if (capLock.held()) return; toggleAgent(); },
+  agent: () => { if (capLock.held()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); toggleAgent(); },
   /* Торець капсули «↑ N» (B2a): шле ЛИШЕ пачку (`noText` — чернетку, якої дизайнер не бачить, не відправляємо, C7); порожній торець у черзі — скасувати чергу; агент не готовий — відкрити
      його, де видно причину. Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер (`sending`). */
   agentcap: async () => {
@@ -10385,6 +10389,8 @@ async function pollAgentAsks() {
   try { r = await agmClient.machineGet('asks'); } catch (e) { agmUiDead(e); return; }
   if (seq !== agmAsksSeq) return;
   const asks = Array.isArray(r?.asks) ? r.asks : [];
+  agm?.setAsks(asks);
+  paintIslandAgent();                  // слово «Чекає» — з самого опиту
   const total = asksByTask(asks, null).total;
   if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }
   if (document.visibilityState !== 'visible') return;
@@ -10392,7 +10398,16 @@ async function pollAgentAsks() {
   const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null, agmAskSeen);
   agmAskSeen = out.seen;
   const plan = askToastPlan(out.fresh, { here: sp, titleOf: agmAskTitle });
-  if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => BAR_ACTIONS.tab(plan.go), ASK_TOAST_MS);
+  const want = plan?.go ? out.fresh.find((a) => a.space === sp && a.task === plan.go)?.chat : null;
+  if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => agmGoToAsk(plan.go, want), ASK_TOAST_MS);
+}
+/** «Відкрити» з тоста: задача, а в ній — та розмова, що питає (вона може бути не поточною). */
+function agmGoToAsk(task, chat) {
+  if (chat) {
+    if (agm && agm.key === `${spaceNow()?.id}|${task}`) agm.openChat(chat);
+    else agmWant = { key: `${spaceNow()?.id}|${task}`, chat };
+  }
+  BAR_ACTIONS.tab(task);
 }
 /** ПЕРШИЙ опит — щойно простір відомий, а не за п'ять секунд. Виклик на старті модуля нічого не знає (`spacesResp` і `curTask` ще порожні, шлюз `pollAgentAsks` його завжди відкидає), тож перша правда — одразу після першого `render()` сторінки (ланцюг старту). Один раз; потім — інтервал і `visibilitychange`. Дві відповіді поспіль не дублюють тост: номер опиту відкидає ту, що спізнилась, а `askToasts` знає вже показане. */
 function agmAsksFirstPoll() {

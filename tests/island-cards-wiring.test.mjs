@@ -102,8 +102,8 @@ test("панель і вкладка міняють, де картки: відк
 test("пілюля: запит чекає → слово «Чекає» і бурштинова крапка; «Зупинено» запит не затирає; крапка — той самий модель карток", () => {
   const p = fn("paintIslandAgent");
   assert.match(p, /const cards = paintIslandCards\(\);/);
-  assert.match(p, /const state = cards\.show && state0 !== 'stopped' \? 'waiting' : state0;/);
-  assert.match(p, /alert: sum\.redDot, wait: cards\.show, chips/);
+  assert.match(p, /const waits = cards\.show \|\| !!agm\?\.asking\?\.\(\);[\s\S]*const state = waits && state0 !== 'stopped' \? 'waiting' : state0;/);
+  assert.match(p, /alert: sum\.redDot, wait: waits, chips/);
 });
 
 test("події чату оновлюють картки навіть без малювання чату (панель закрита); тост про запит мовчить, коли картка на екрані над острівцем", () => {

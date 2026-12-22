@@ -43,7 +43,7 @@ export function createAgentMode({
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
-    tab: "chat", counts: {}, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
+    tab: "chat", counts: {}, asks: [], wanted: null, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
   };
   let disposed = false;
   /** B3a: порожній перелік команд чату береться з відповіді `chats`. Подія `commands` від справжнього `init` (без позначки `opening`) його замінює, і відтоді цей чат більше не засівається, навіть коли перетин порожній (`realCmds`, за id чату). */
@@ -56,22 +56,41 @@ export function createAgentMode({
   const liveIds = () => (typeof snapMark === "function" && snapMark() === mark0 ? null : openPins());
   const ready = () => !!(st.runtime && st.runtime.ready);
   const usable = () => ready() && st.loaded;
-  const queued = () => st.batch.turns.findLast((t) => t.state === "queued") || null;
-  /** Решта черги, крім показаного ходу: перші слова кожного — щоб повідомлення, за яким стала команда, не виглядало загубленим. */
-  const waiting = (shown) => st.batch.turns.filter((t) => t.state === "queued" && t !== shown).map((t) => t.text || pinInfo(t.pins || [])[0]?.text || t.context?.[0]?.label || "");
+  /* Рядок черги й торець капсули — про хід розмови на екрані; ходи інших розмов лише лічаться. */
+  const ofScreen = (t) => !t.chat || t.chat === st.chatId;
+  const queued = () => st.batch.turns.findLast((t) => t.state === "queued" && ofScreen(t)) || null;
+  /** Решта черги ЦІЄЇ розмови, крім показаного ходу: перші слова кожного — щоб повідомлення, за яким стала команда, не виглядало загубленим. */
+  const waiting = (shown) => st.batch.turns.filter((t) => t.state === "queued" && ofScreen(t) && t !== shown).map((t) => t.text || pinInfo(t.pins || [])[0]?.text || t.context?.[0]?.label || "");
   /** Поле — команда (`/назва …` з переліку сервера): вона піде сама, пачка лишиться. */
   const commandNow = () => isCommandText(st.text, st.openCmds);
   /** Вибрані на макеті елементи цієї задачі (B3b). */
   const contextNow = () => (key ? contexts.get(key) : []);
+  const titleOf = (chatId) => String(st.chats.find((c) => c && c.id === chatId)?.title || "");
+  /** Запит іншої розмови ЦІЄЇ задачі (перший): чужі задачі й простори ведуть тост і бейдж оболонки. */
+  const elsewhere = () => {
+    const a = st.asks.find((x) => x && x.space === space && x.task === task && typeof x.chat === "string" && x.chat !== st.chatId);
+    return a ? { chat: a.chat, title: titleOf(a.chat) } : null;
+  };
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
-    return { config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    const queuedElsewhere = st.batch.turns.filter((t) => t.state === "queued" && !ofScreen(t)).length;
+    return { other: elsewhere(), queuedElsewhere, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q),
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
-  const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
+  /* Вкладка, перелік і розмова визначають, що на екрані. Кожен запит малювання запамʼятовує, з яким станом його зроблено. */
+  const drawn = {};
+  const view = () => JSON.stringify([st.tab, st.history, st.chatId]);
+  const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { for (const p of parts) drawn[p] = view(); try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
+  /** Дія поміняла вкладку, перелік чи розмову й не намалювала цього сама — домальовуємо тут, а не в кожній дії окремо. */
+  const repaint = (before) => {
+    const now = view();
+    if (now === before) return;
+    const stale = ["head", "chat", "composer"].filter((p) => drawn[p] !== now);
+    if (stale.length) changed(stale);
+  };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };
   /** Збій читання, який ми свідомо ковтаємо (пачку оновить наступний опит), — крім застарілого токена: тоді контролер «мертвий», як після події `stale`. */
   const swallow = (e) => { if (!dead && e && e.code === "ui-token") { dead = true; st.error = "ui-token"; closeStream(); changed(["chat"]); } };
@@ -314,6 +333,7 @@ export function createAgentMode({
         }
       } finally { st.loading = false; }
       changed();
+      if (st.wanted && st.loaded) { const id = st.wanted; st.wanted = null; controller.openChat(id); }
     },
     /** Подія SSE → модель чату. `turn`, `reset` і `history` перечитують пачку: хід міг закінчитися, поки клієнт відставав. Перемальовується лише те, що подія міняє. */
     onEvent(ev) {
@@ -384,6 +404,28 @@ export function createAgentMode({
       changed(["composer"]);
     },
     setCounts(c) { st.counts = c || {}; },
+    /** Відкриті запити всієї машини (опит оболонки `GET asks`): з них — банер про іншу розмову цієї задачі. */
+    setAsks(list) {
+      const before = elsewhere()?.chat;
+      st.asks = arr(list);
+      if (elsewhere()?.chat !== before) { changed(["composer"]); if (st.history) refreshHistory(); }
+    },
+    /** Хто в цій задачі чекає відповіді: спершу розмова на екрані, далі інша (для слова й кліку пілюлі). `null` — ніхто. */
+    asking() {
+      if (openAsks(st.chat).length) return { chat: st.chatId, here: true };
+      const a = elsewhere();
+      return a ? { chat: a.chat, here: false } : null;
+    },
+    /** Відкрити названу розмову (тост «Відкрити», клік пілюлі): до першого читання — запамʼятати, потім виконати. */
+    openChat(id) {
+      if (!st.loaded) { st.wanted = id; return; }
+      const before = view();
+      st.tab = "chat";
+      closeHistory(false);
+      if (id && id !== st.chatId) controller.act("chat-open", { chat: id });
+      else reopenIfClosed();
+      repaint(before);
+    },
     /** Панель видима? Закрита панель не відкриває закриті чати (їх дивляться, а не фонові). */
     setShown(on) { const v = !!on; if (st.shown === v) return; st.shown = v; reopenIfClosed(); },
     tab: () => st.tab,
@@ -439,7 +481,13 @@ export function createAgentMode({
 
     /** Дія кнопки (`data-agm-act`) → запит. `data` — `dataset` елемента плюс зібрані відповіді форми питання. */
     async act(name, data = {}) {
-      if (name === "tab") { closeHistory(false); st.tab = TABS.has(data.value) ? data.value : "chat"; changed(["head"]); if (st.tab === "chat") reopenIfClosed(); return; }
+      if (name === "menu-open") return controller.perform(name, data);      // без домальовування: перемальовка закрила б меню, що відкривається
+      const before = view();
+      try { await controller.perform(name, data); } finally { repaint(before); }
+    },
+    /** Сама дія. Кличе її лише `act`. */
+    async perform(name, data) {
+      if (name === "tab") { closeHistory(false); st.tab = TABS.has(data.value) ? data.value : "chat"; if (st.tab === "chat") reopenIfClosed(); return; }
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
       if (dead) { if (name === "way") changed(["head"]); return; }
       if (HIST_ACTS.has(name)) { await historyAct(name, data); return; }    // інші дії лишаються без зайвого очікування: охоронці подвійного кліку синхронні
@@ -530,7 +578,9 @@ export function createAgentMode({
       }
       case "cancel": await client.taskPost(task, "cancel", {}); break;
       case "queue-cancel": {
-        const r = await client.taskPost(task, "queue", { cancel: true });
+        const mine = queued();
+        if (!mine) { await loadBatch().catch(swallow); break; }      // свого ходу в черзі вже нема: чужий × не знімає
+        const r = await client.taskPost(task, "queue", { cancel: true, ...(mine && mine.chat ? { chat: mine.chat } : {}) });
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
         if (back && Array.isArray(back.context) && key) contexts.restore(key, back.context);
         /* Зняту команду вертаємо лише в порожнє поле: перед набраним вона взяла б його собі як продовження. */

@@ -191,7 +191,7 @@ test("дії карток: дозвіл, відповідь на питання 
 });
 
 test("пачка: додати, зняти (чип), зняти з черги, повторити (додає пін і відправляє без тексту)", async () => {
-  const f = fake();
+  const f = fake({ batch: { pending: ["p1"], turns: [{ state: "queued", pins: [] }] } });      // × знімає лише свій хід, тож він мусить бути
   const c = mk(f);
   await c.init();
   await c.act("batch-add", { ids: ["p7"] });
@@ -430,14 +430,15 @@ test("подвійний клік «Відправити»: другий зап�
 });
 
 test("× на рядку черги: текст знятого ходу повертається в поле (перед набраним), пачка перечитується", async () => {
-  const f = fake({ replies: { queue: { back: { id: "t2", text: "second batch note", pins: ["p5"] } } } });
+  const mineQueued = { pending: ["p1"], turns: [{ state: "queued", pins: [] }] };
+  const f = fake({ batch: mineQueued, replies: { queue: { back: { id: "t2", text: "second batch note", pins: ["p5"] } } } });
   const c = mk(f); await c.init();
   c.setText("typing");
   const n0 = f.count("get", "batch");
   await c.act("queue-cancel");
   assert.equal(c.state.text, "second batch note\ntyping");
   assert.equal(f.count("get", "batch"), n0 + 1);
-  const g = fake({ replies: { queue: { back: null } } });
+  const g = fake({ batch: mineQueued, replies: { queue: { back: null } } });
   const d = mk(g); await d.init(); d.setText("keep");
   await d.act("queue-cancel");
   assert.equal(d.state.text, "keep", "нічого не було в черзі — поле не чіпаємо");
