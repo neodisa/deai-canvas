@@ -59,6 +59,10 @@ class Paths(Case):
         os.remove(os.path.join(self.home, '.claude.json'))
         self.assertEqual(cp.project_paths(self.home), [])
 
+    def test_projects_as_a_list_gives_nothing(self):
+        self.put('.claude.json', {'projects': ['/w/a', '/w/b']})
+        self.assertEqual(cp.project_paths(self.home), [])
+
     def test_keys_that_are_not_usable_paths_are_left_out(self):
         self.put('.claude.json', {'projects': {'relative': {}, '/w/*': {}, '/w/two\nlines': {}, '/w/ok': {}}})
         self.assertEqual(cp.project_paths(self.home), ['/w/ok'])
@@ -79,6 +83,12 @@ class Days(Case):
         with mock.patch('builtins.open', side_effect=AssertionError('opened')):
             got = cp.used_days(['/w/a', '/w/b', '/w/c', '/w/d'], cp.sessions_dir(self.home))
         self.assertEqual(got, {'/w/a': 1, '/w/b': 0, '/w/c': None, '/w/d': None})
+
+    def test_a_session_file_that_is_a_link_gives_no_day(self):
+        self.session('/w/a', 30)
+        fresh = self.put('elsewhere.jsonl', 'x')
+        os.symlink(fresh, os.path.join(self.home, '.claude', 'projects', cp.dir_name('/w/a'), 'link.jsonl'))
+        self.assertEqual(cp.used_days(['/w/a'], cp.sessions_dir(self.home)), {'/w/a': 30})
 
     def test_the_directory_name_is_the_documented_one(self):
         self.assertEqual(cp.dir_name('/home/user/work/my-repo'), '-home-user-work-my-repo')

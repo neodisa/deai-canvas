@@ -13,6 +13,7 @@ import json
 import os
 import re
 import stat
+import time
 
 import space_context as sc
 
@@ -81,5 +82,7 @@ def used_days(paths, sessions):
     out = {}
     for path, name in zip(paths, names):
         when = None if len(name) > NAME_MAX or names.count(name) > 1 else _newest(os.path.join(sessions, name))
+        if when is not None and when > time.time() + 86400:
+            when = None                      # час із майбутнього — не «щойно працювали», а невідомо
         out[path] = None if when is None else max(0, (today - datetime.date.fromtimestamp(when)).days)
     return out
