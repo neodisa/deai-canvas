@@ -37,7 +37,7 @@ export function chipRows(d, { now = Date.now() } = {}) {
   if (d.unread) return [row("warn", t("chipUnread"))];
   const rows = handed(d, now);
   if (d.instructions === true) rows.push(row("ok", t("ctxNotes"), "AGENTS.md"));
-  else if (d.instructions === "unknown") rows.push(row("warn", t("ctxNotes"), t("ctxUnreadable")));
+  else if (d.instructions === "unknown") rows.push(row("unknown", t("ctxNotes"), t("chipUnknown")));
   for (const f of list(d.folders)) {
     if (f.state !== "ok") { rows.push(row("warn", String(f.name), stateWord(f.state))); continue; }
     const has = [f.claudeMd ? "CLAUDE.md" : "", num(f.skills) ? t("ctxSkillsN", f.skills) : ""].filter(Boolean);

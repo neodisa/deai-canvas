@@ -37,7 +37,6 @@ test("кожна причина жовтіти: тека, скіл, пайпла
     [{ folders: [{ name: "sys", state: "path-system", claudeMd: false, skills: 0 }] }, "sys", "не передається"],
     [{ skills: [{ name: "a", found: true }, { name: "b", found: false }] }, "Скіли", "1 з 2"],
     [{ pipeline: { name: "go", found: false } }, "Пайплайн", "не знайдено"],
-    [{ instructions: "unknown" }, "Інструкції", "не читається"],
     [{ cut: { folders: 2, skills: 1 } }, "Не вмістилось", "2 теки, 1 скіл"],
     [{ pending: true }, "Зміниться з наступного ходу", ""],
   ]) {
@@ -55,6 +54,8 @@ test("«невідомо зараз» — не «нема»: ні жовтого
   const d = data({ skills: [{ name: "a", found: true }, { name: "b", found: null }], pipeline: { name: "go", found: null } });
   assert.equal(chipWarns(d), false);
   assert.deepEqual(names(d).slice(2), [["unknown", "Пайплайн", "go · не перевірено"], ["unknown", "Скіли", "не перевірено"]]);
+  assert.deepEqual(names(data({ instructions: "unknown" }))[0], ["unknown", "Інструкції", "не перевірено"]);
+  assert.equal(chipWarns(data({ instructions: "unknown" })), false, "дизайнерові нема чого лагодити");
   const mixed = data({ skills: [{ name: "a", found: true }, { name: "b", found: null }, { name: "c", found: false }] });
   assert.deepEqual(names(mixed).at(-1), ["warn", "Скіли", "1 з 3"], "відсутній є — рядок жовтий, лічаться лише знайдені");
 });
