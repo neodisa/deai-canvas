@@ -58,8 +58,9 @@ export function headHTML(v) {
   return `<span class="ctx-tok${n >= TOKENS_WARN ? " ctx-tok--warn" : ""}" data-ctx="head"${n ? "" : " hidden"}>${n ? esc(tokensText(n)) : ""}</span>`;
 }
 
-/** Те, що людина мусить знати: файл налаштувань не записано, агент отримає не все, дію не прийнято. */
-export function alertsHTML(v) {
+/** Слова рядків тривоги: файл налаштувань не записано, агент отримає не все, дію не прийнято. За ними ж контролер вирішує, чи
+    замінювати рядок: замінений `role="alert"` зчитувач оголошує знову. */
+export function alertLines(v) {
   const d = v.data;
   const lines = [];
   const FILE = { shared: "ctxShared", unreadable: "ctxBroken", elsewhere: "ctxElsewhere", changed: "ctxChanged", unwritten: "ctxUnwritten", "not-connected": "ctxNotConnected", left: "ctxLeft", exposed: "ctxExposed" };
@@ -72,7 +73,12 @@ export function alertsHTML(v) {
     lines.push(t("ctxCut", parts.join(", ")));
   }
   if (v.err) lines.push(errorText(v.err.code, v.err.max));
-  return `<div data-ctx="alerts">${lines.map((x) => `<div class="note" role="alert">${ico("warn", 16)}<p>${esc(x)}</p></div>`).join("")}</div>`;
+  return lines;
+}
+
+/** Те, що людина мусить знати. */
+export function alertsHTML(v) {
+  return `<div data-ctx="alerts">${alertLines(v).map((x) => `<div class="note" role="alert">${ico("warn", 16)}<p>${esc(x)}</p></div>`).join("")}</div>`;
 }
 
 /** Коди, для яких поле «Інструкції» має власні слова (чому лише читання чи чому не збереглось). */
@@ -190,8 +196,10 @@ function skillRow(v, s, i) {
   const pipe = v.data.pipeline?.name === s.name && v.data.pipeline?.from === s.from;
   const ok = s.found === true;
   const sub = [sourceText(s.from, v.data), ok ? "" : t(s.found === null ? "ctxTimeout" : "ctxNotFound"), pipe && !ok ? t("ctxPipeOff") : ""].filter(Boolean).join(" · ");
-  const act = ok || pipe
-    ? `<div class="set-row-a ctx-mk">${dsBtn("pipe", t(pipe ? "ctxUnPipe" : "ctxMakePipe"), { kind: "ghost", id: i, pressed: pipe })}</div>` : "";
+  const word = t(pipe ? "ctxUnPipe" : "ctxMakePipe");
+  const act = ok || pipe     // імʼя кнопки — з назвою скіла: однакові «Зробити пайплайном» на слух не розрізнити
+    ? `<div class="set-row-a ctx-mk">${buttonHTML({ label: word, kind: "ghost", size: "sm", pressed: pipe,
+      attrs: `data-th="ctx" data-v="pipe" data-id="${i}" aria-label="${esc(t("ctxPipeName", word, s.name))}"` })}</div>` : "";
   return `<div class="set-row ctx-sk"><span class="fr-ic${ok ? "" : " fr-ic--warn"}">${ico(!ok ? "warn" : pipe ? "flow" : "code", 16)}</span>`
     + `<div class="set-row-l"><span class="set-row-t">${esc(s.name)}${pipe ? ` ${badgeHTML({ text: t("ctxPipeBadge"), tone: "accent", size: "sm" })}` : ""}</span><span class="set-row-s">${esc(sub)}</span></div>`
     + act + xBtn("skill-remove", i, t("ctxRemove", s.name)) + "</div>";

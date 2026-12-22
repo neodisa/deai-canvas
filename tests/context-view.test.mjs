@@ -31,8 +31,8 @@ test("заповнений розділ: інструкції зверху, те
   assert.match(text(h), /widget united web/);
   assert.deepEqual(buttons(h), ["open-agents", "folder-remove:0", "folder-move:1", "folder-remove:1", "folder-open", "pipe:0", "skill-remove:0",
     "pipe:1", "skill-remove:1", "skill-remove:2", "pick-open"], "у скіла, якого нема, нема «Зробити пайплайном»");
-  assert.match(h, /aria-pressed="true" data-th="ctx" data-v="pipe" data-id="0"><span class="ds-btn__label">Не пайплайн/);
-  assert.match(h, /aria-pressed="false" data-th="ctx" data-v="pipe" data-id="1"><span class="ds-btn__label">Зробити пайплайном/);
+  assert.match(h, /aria-pressed="true" data-th="ctx" data-v="pipe" data-id="0" aria-label="[^"]*"><span class="ds-btn__label">Не пайплайн/);
+  assert.match(h, /aria-pressed="false" data-th="ctx" data-v="pipe" data-id="1" aria-label="[^"]*"><span class="ds-btn__label">Зробити пайплайном/);
   assert.equal((h.match(/class="set-row-a ctx-mk"/g) || []).length, 2, "кнопка пайплайна — в обгортці, що зʼявляється на наведенні й фокусі");
   assert.match(h, /ds-badge ds-badge--accent ds-badge--sm">пайплайн/);
   assert.match(h, /aria-label="Прибрати united web"/);
@@ -207,4 +207,10 @@ test("невідома причина «лише читання» не каже 
   const h = PARTS.status(view({ ins: { readonly: "щось-нове", path: "/p" } }));
   assert.match(text(h), /Лише читання/);
   assert.doesNotMatch(text(h), /Не збереглося/);
+});
+
+test("кнопка пайплайна називає свій скіл", () => {
+  const h = contextBodyHTML(view());
+  assert.match(h, /data-v="pipe" data-id="0" aria-label="Не пайплайн: dev-pipeline"/);
+  assert.match(h, /data-v="pipe" data-id="1" aria-label="Зробити пайплайном: widget"/);
 });

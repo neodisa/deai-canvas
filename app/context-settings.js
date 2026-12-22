@@ -11,7 +11,7 @@
  * після перезавантаження записалась би поверх чужої зміни без вибору.
  * Поповер «Додати скіл», поки відкритий, перемальовує лише свої рядки й список за ним.
  */
-import { PARTS, ctxBroken, pickRows, statusClass, statusWordHTML } from "./context-view.js";
+import { PARTS, alertLines, ctxBroken, pickRows, statusClass, statusWordHTML } from "./context-view.js";
 import { searchKey } from "./ds-menu.js";
 
 export const SAVE_DELAY = 600;
@@ -21,7 +21,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   const fresh = (space) => ({
     space, data: null, ins: null, failed: null, draft: "", synced: "", base: "", theirs: null, notesState: "", saveErr: null,
-    adding: { open: false }, picker: { open: false, q: "" }, err: null, seq: 0, writes: 0, pending: new Set(),
+    adding: { open: false }, picker: { open: false, q: "" }, err: null, seq: 0, writes: 0, pending: new Set(), said: "",
   });
   let cur = fresh(null);
   let timer = null;
@@ -52,6 +52,11 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     if (s !== cur || !shown() || !s.data) return;
     for (const name of names) {
       if (name === "status") { paintStatus(s); continue; }
+      if (name === "alerts") {                    // ті самі слова не переставляємо
+        const said = alertLines(s).join("\n");
+        if (said === s.said) continue;
+        s.said = said;
+      }
       const node = root()?.querySelector(`[data-ctx="${name}"]`);
       if (!node) continue;
       keep(() => { node.outerHTML = PARTS[name](s); });
@@ -327,6 +332,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     const on = shown();
     const entered = on && !wasShown;
     wasShown = on;
+    if (cur.data) cur.said = alertLines(cur).join("\n");     // щойно намальоване разом зі сторінкою
     if (entered && cur.data) load();
     if (cur.picker.open && !(on && showMenu(cur))) cur.picker = { open: false, q: "" };
   }
@@ -358,7 +364,8 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
 
   function act(v, id) {
     const s = cur;
-    if (v === "reload") return load(true);
+    /* Обидва «Повторити» зникають з-під фокуса: далі — поле інструкцій. */
+    if (v === "reload") return load(true).then(() => { if (s === cur && s.data) focus("#ctx-notes"); });
     if (!s.data) return chain;
     const i = Number(id);
     if (v === "folder-open") { s.adding = { open: true, path: "" }; paintParts(s, "main"); focus("#ctx-path"); }
@@ -391,7 +398,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
         return once(s, "skill", row.s, { op: has ? "skill-remove" : "skill-add", name: row.s.name, from: row.s.from }).then(() => { if (s.picker.open) paintList(s); });
       }
     } else if (v === "open-agents") { flush(); openSec("agents"); }
-    else if (v === "notes-retry") { s.notesState = ""; return save(s); }
+    else if (v === "notes-retry") { s.notesState = ""; focus("#ctx-notes"); return save(s); }
     else if ((v === "notes-take" || v === "notes-keep") && !s.theirs) return chain;   // конфлікт уже зник, а кнопка ще була під пальцем
     else if (v === "notes-take") {
       const mine = s.draft;

@@ -846,3 +846,40 @@ test("відповідь на зміну раніше за перше читан
   assert.deepEqual(h.c.view().data?.folders, []);
   assert.ok(h.c.view().ins, "інструкції теж прочитані");
 });
+
+test("рядок тривоги замінюється лише коли змінились його слова; читання, що дописало файл, його прибирає", async () => {
+  const sv = server(make({ settings: "not-connected" }));
+  const h = harness(sv);
+  await h.c.load();
+  delete h.painted.alerts;
+  h.type("z");
+  await h.tick();
+  assert.equal(h.painted.alerts, undefined, "те саме вдруге не оголошується");
+  sv.data.p.settings = "ok";                     // GET дописав файл і каже справжній стан
+  await h.c.load();
+  assert.ok(h.painted.alerts !== undefined);
+  assert.doesNotMatch(h.painted.alerts, /role="alert"/);
+  delete h.painted.alerts;
+  sv.data.p.settings = "unwritten";
+  await h.c.load();
+  assert.match(h.painted.alerts, /role="alert"/);
+});
+
+test("після «Повторити» фокус — у полі інструкцій: кнопка з-під нього зникає", async () => {
+  const sv = server();
+  const h = harness(sv);
+  await h.c.load();
+  sv.breakWith = "boom";
+  h.type("моє");
+  await h.tick();
+  sv.breakWith = null;
+  await h.c.act("notes-retry");
+  assert.equal(h.focused.at(-1), "#ctx-notes");
+  const broken = server();
+  broken.breakGet = "boom";
+  const again = harness(broken);
+  await again.c.load();
+  broken.breakGet = null;
+  await again.c.act("reload");
+  assert.equal(again.focused.at(-1), "#ctx-notes");
+});
