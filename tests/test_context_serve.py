@@ -167,6 +167,17 @@ class Routes(Case):
         self.assertFalse(os.path.exists(os.path.join(self.p_path, 'AGENTS.md')))
 
 
+class NoFolder(Case):
+    def test_a_space_whose_folder_is_gone_has_no_context_routes(self):
+        os.rename(self.e_path, self.e_path + '-gone')
+        self.addCleanup(os.rename, self.e_path + '-gone', self.e_path)
+        for path in ('/api/space-context', '/api/space-skills', '/api/space-instructions'):
+            st, d = self.jget(f'{path}?space={self.e_id}')
+            self.assertEqual((st, d.get('code')), (409, 'no-folder'), path)
+        st, d = self.post('/api/space-context', {'space': self.e_id, 'op': 'folder-add', 'path': self.repo})
+        self.assertEqual((st, d.get('code')), (409, 'no-folder'))
+
+
 class Instructions(Case):
     """Поле «Інструкції» — власна частина AGENTS.md простору."""
 

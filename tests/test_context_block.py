@@ -138,6 +138,13 @@ class Block(unittest.TestCase):
                 self.assertIn(f'"s{i}"', text, limit)
             self.assertGreater(sum('p' * 400 in x for x in text.split('\n')), 0 if limit > 1600 else -1, 'теки теж мають свою частку')
 
+    def test_slow_folders_that_do_not_fit_are_counted(self):
+        folders = [folder('/w/' + 'p' * 900 + str(i), state='timeout') for i in range(10)]
+        text, cut = cb.render(snap(folders))
+        shown = sum('p' * 900 + str(i) + '"' in text for i in range(10))
+        self.assertTrue(0 < shown < 10, shown)
+        self.assertEqual(cut, {'folders': 10 - shown, 'skills': 0})
+
     def test_a_cut_names_the_guide_tool(self):
         self.assertIn('guide tool', cb.MORE.format(1))
         self.assertIn('guide tool', cb.SHORT)

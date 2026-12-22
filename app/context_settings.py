@@ -280,7 +280,7 @@ def _space_record(sid):
     """Запис простору з реєстру, у чию теку можна писати, чи `None`."""
     sp = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None)
     folder = sp.get('path') if sp else None
-    if not folder or spaces._is_implicit(sp) or not os.path.isdir(folder):
+    if not folder or not os.path.isdir(folder):       # неявний простір теки не має
         return None
     return sp
 

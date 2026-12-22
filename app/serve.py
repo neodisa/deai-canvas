@@ -10801,7 +10801,7 @@ class Handler(SimpleHTTPRequestHandler):
         sp = self._module_space(want)
         if sp is None:
             return None
-        if spaces._is_implicit(sp) or not sp.get('path') or not os.path.isdir(sp['path']):
+        if not sp.get('path') or not os.path.isdir(sp['path']):      # неявний простір теки не має
             self._space_error(409, 'no-folder', 'no-folder')
             return None
         return sp
