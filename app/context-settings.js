@@ -29,11 +29,15 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
   let runs = 0;                                   // номер «Додати»: відповідь знає, чиє це поле
   const queue = (fn) => { chain = chain.then(fn).catch(() => {}); return chain; };
 
-  const store = (s) => {
+  /* Ключ чернетки спільний для вікон: прибираємо його, лише коли там те, що це вікно щойно зберегло (`synced`) чи само
+     відкинуло (`dropped`). Чужу чернетку не чіпаємо. */
+  const store = (s, dropped = s.synced) => {
     if (s !== cur && s.space === cur.space) return;   // пішли з простору й повернулись: чернетку веде вже новий стан
     try {
-      if (s.draft === s.synced) storage.removeItem(DRAFT + s.space);
-      else storage.setItem(DRAFT + s.space, JSON.stringify({ base: s.base, text: s.draft }));
+      if (s.draft === s.synced) {
+        const kept = stored(s.space)?.text;
+        if (kept === s.synced || kept === dropped) storage.removeItem(DRAFT + s.space);
+      } else storage.setItem(DRAFT + s.space, JSON.stringify({ base: s.base, text: s.draft }));
     } catch { /* сховище заповнене чи вимкнене: набране лишається в полі */ }
   };
   const stored = (space) => {
@@ -383,10 +387,11 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     else if (v === "notes-retry") { s.notesState = ""; return save(s); }
     else if ((v === "notes-take" || v === "notes-keep") && !s.theirs) return chain;   // конфлікт уже зник, а кнопка ще була під пальцем
     else if (v === "notes-take") {
+      const mine = s.draft;
       s.draft = s.synced = s.theirs.text;
       s.base = s.theirs.hash;
       s.notesState = "saved";
-      store(s);
+      store(s, mine);
       paint();
       focus("#ctx-notes");
     } else if (v === "notes-keep") {
@@ -404,9 +409,10 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     const s = cur;
     if (!s.data) return false;
     if (target.id === "ctx-notes") {
+      const was = s.draft;
       s.draft = target.value;
       if (s.notesState !== "conflict") s.notesState = "";
-      store(s);
+      store(s, was);
       paintParts(s, "status");
       later(s);
     } else if (target.id === "ctx-q") {

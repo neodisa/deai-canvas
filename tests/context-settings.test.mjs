@@ -759,3 +759,37 @@ test("файл вернувся до основи: конфлікт зникає
   assert.equal(sv.own.p.text, "моє");
   assert.equal(h.c.view().notesState, "saved");
 });
+
+test("два вікна, один ключ чернетки: вдалий запис прибирає лише те, що це вікно щойно зберегло", async () => {
+  const sv = server();
+  const storage = new Map();
+  const a = harness(sv, { storage });
+  const b = harness(sv, { storage });
+  await a.c.load();
+  await b.c.load();
+  let release;
+  sv.held = new Promise((done) => { release = done; });
+  b.type("з вікна B");
+  const saving = b.c.flush();
+  await new Promise((r) => setImmediate(r));
+  a.type("з вікна A");
+  sv.held = null;
+  release();
+  await saving;
+  assert.equal(JSON.parse(storage.get(KEY)).text, "з вікна A");
+});
+
+test("своя чернетка прибирається: набір, вернутий до збереженого, і «Взяти з файла»", async () => {
+  const sv = server();
+  sv.own.p = own("було");
+  const h = harness(sv);
+  await h.c.load();
+  h.type("було і");
+  h.type("було");
+  assert.equal(h.storage.size, 0);
+  h.type("моє");
+  sv.own.p = own("чуже");
+  await h.c.load();
+  await h.c.act("notes-take");
+  assert.equal(h.storage.size, 0);
+});
