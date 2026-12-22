@@ -49,11 +49,13 @@ class Registry(unittest.TestCase):
         with open(spaces.registry_path(), encoding='utf-8') as f:
             return next(s for s in json.load(f)['spaces'] if s['id'] == sid)
 
+    def folders(self, sid='p'):
+        return self.record(sid)['context']['folders']
+
     def test_a_change_lives_in_the_registry_only(self):
         with open(self.space_json, 'rb') as f:
             before = f.read()
         got = spaces.change_context('p', {'op': 'folder-add', 'path': '/somewhere/repo'})
-        self.assertEqual(spaces.context_of('p'), got)
         self.assertEqual(self.record()['context'], got)
         self.assertEqual({k: v for k, v in self.record().items() if k != 'context'}, self.reg['spaces'][0])
         self.assertEqual(self.record('q'), self.reg['spaces'][1])
@@ -71,14 +73,12 @@ class Registry(unittest.TestCase):
     def test_each_change_is_applied_to_what_is_there_now(self):
         spaces.change_context('p', {'op': 'folder-add', 'path': '/a'})
         spaces.change_context('p', {'op': 'folder-add', 'path': '/b'})
-        self.assertEqual(spaces.context_of('p')['folders'], ['/a', '/b'])
+        self.assertEqual(self.folders(), ['/a', '/b'])
 
     def test_unknown_space_and_a_switched_off_layer(self):
         with self.assertRaises(spaces.InputError):
             spaces.change_context('nope', {'op': 'folder-add', 'path': '/a'})
-        self.assertEqual(spaces.context_of('nope'), sc.empty())
         with mock.patch.dict(os.environ, {'DEAI_HOME': ''}):
-            self.assertEqual(spaces.context_of('p'), sc.empty())
             with self.assertRaises(spaces.SpacesError):
                 spaces.change_context('p', {'op': 'folder-add', 'path': '/a'})
 

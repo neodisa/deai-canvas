@@ -1029,19 +1029,6 @@ def set_agent_behaviour(sid, hooks=None, skills=None):
     return agent_behaviour_of(sid)
 
 
-def context_of(sid):
-    """«Контекст» простору (D1) із запису реєстру — особистий і машинний, поруч зі способом; нема запису, шар вимкнено, реєстр
-    нечитний чи значення зіпсоване — порожній."""
-    import space_context        # пізній імпорт: `space_context` сам імпортує `spaces`
-    if not layer_on():
-        return space_context.empty()
-    try:
-        sp = next((s for s in _read_registry()['spaces'] if s.get('id') == sid), None)
-    except SpacesError:
-        return space_context.empty()
-    return space_context.norm(sp.get('context') if sp else None)
-
-
 def change_context(sid, op):
     """Одна зміна контексту (`space_context.apply`) під локом реєстру, поверх того, що там ЗАРАЗ: два вікна не затирають одне
     одного. Шляхи в `op` уже перевірені (диск під локом не читається). Відмова — `space_context.Refused`; → новий контекст."""
