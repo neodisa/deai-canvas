@@ -20,6 +20,18 @@ test("рядок черги: причина переноситься, кнопк
   assert.match(rule(".agc-queue__h>.ds-btn"), /flex:none/);
 });
 
-test("місце кошика в рядку з питанням порожнє, але тримає свій розмір", () => {
-  assert.match(readFileSync(new URL("../app/agent-mode.css", import.meta.url), "utf8"), /\.agc-hrow__keep\{visibility:hidden\}/);
+test("рядок переліку — на всю ширину: кошик лежить у його правому кутку поверх часу, а не поруч", () => {
+  assert.match(rule(".agc-hrow"), /position:relative/);
+  assert.match(rule(".agc-hrow>.ds-btn"), /position:absolute;[^}]*right:var\(--ds-g-2\)/);
+  assert.match(rule(".agc-hrow>.ds-btn"), /opacity:0/);
+  assert.match(rule(".agc-hrow:is(:hover,:focus-within)>.ds-btn"), /opacity:1/);
+  assert.match(rule(".agc-hrow:is(:hover,:focus-within) .agc-hrow__time"), /visibility:hidden/);
+});
+
+test("без наведення кошик видно завжди, час під ним не ховається: рядок лишає йому місце", () => {
+  const touch = css.slice(css.indexOf("@media (hover:none),(pointer:coarse){.agc-hrow"));
+  const block = touch.slice(0, touch.indexOf("\n}"));
+  assert.match(block, /\.agc-hrow>\.ds-btn\{opacity:1;min-width:var\(--ds-h-3\);min-height:var\(--ds-h-3\)\}/);
+  assert.match(block, /\.agc-hrow__b\{padding-right:calc\(var\(--ds-h-3\) \+ var\(--ds-g-3\)\)\}/);
+  assert.match(block, /\.agc-hrow:is\(:hover,:focus-within\) \.agc-hrow__time\{visibility:visible\}/);
 });

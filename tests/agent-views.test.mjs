@@ -232,8 +232,8 @@ test("композер ДС: група чипів із назвою, поле, 
 test("рядок черги за задачею називає чат, чий хід триває (назва; без назви — звичайна назва чату); за слотом лишає старий підпис", () => {
   const named = queueRowHTML({ state: "queued", reason: "task", pins: ["a"], waitingFor: { chat: "a-1", title: "Fix the header " + EVIL } });
   clean(named);
-  assert.match(named, /still working in the chat “Fix the header/); assert.doesNotMatch(named, /still working on this task/);
-  assert.match(queueRowHTML({ state: "queued", reason: "task", pins: [], waitingFor: { chat: "a-1", title: "  " } }), /still working in the chat “Chat”/);
+  assert.match(named, /Queued after the conversation “Fix the header/); assert.doesNotMatch(named, /still working on this task/);
+  assert.match(queueRowHTML({ state: "queued", reason: "task", pins: [], waitingFor: { chat: "a-1", title: "  " } }), /Queued after the conversation “Chat”/);
   assert.match(queueRowHTML({ state: "queued", reason: "task", pins: [], waitingFor: null }), /Waiting: an agent is still working on this task/);
   assert.match(queueRowHTML({ state: "queued", reason: "slot", pins: [], waitingFor: { chat: "a-1", title: "X" } }), /free slot/);
   assert.doesNotMatch(queueRowHTML({ state: "queued", reason: "slot", pins: [], waitingFor: { chat: "a-1", title: "X" } }), /“X”/);

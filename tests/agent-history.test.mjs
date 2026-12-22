@@ -1,7 +1,7 @@
 /* Історія розмов задачі (C1): розмітка переліку й дії контролера («Нова розмова», відкриття, видалення з питанням). */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setLang } from "../app/i18n.js";
+import { setLang, t } from "../app/i18n.js";
 import { HISTORY_PAGE, historyHTML, listed } from "../app/agent-history.js";
 import { createAgentMode } from "../app/agent-mode.js";
 
@@ -66,12 +66,12 @@ test("кошик і питання називають розмову, довга
   assert.match(h, /<span class="ds-badge ds-badge--sm">Поточна<\/span>/);
 });
 
-test("подвійний клік по кошику не влучає в іншу дію: у рядку з питанням нема «відкрити», а місце кошика порожнє", () => {
+test("подвійний клік по кошику не влучає в іншу дію: у рядку з питанням є лише «Скасувати» й «Видалити»", () => {
   const h = html({ rows: [row("a"), row("b")], confirm: "b" });
   const li = h.slice(h.indexOf('data-confirm="1"'), h.indexOf("</li>", h.indexOf('data-confirm="1"')));
   assert.doesNotMatch(li, /data-agm-act="(?:chat-open|hist-del)"/);
-  assert.match(li, /<span class="agc-hrow__keep" aria-hidden="true"><button[^>]*\sdisabled[^>]*tabindex="-1"/);
-  assert.doesNotMatch(li.slice(li.indexOf("agc-hrow__keep")), /data-agm-act/);
+  assert.deepEqual([...li.matchAll(/data-agm-act="([^"]*)"/g)].map((m) => m[1]), ["hist-del-no", "hist-del-yes"]);
+  assert.equal((li.match(/<button/g) || []).length, 2, "питання займає весь рядок: місця під кошик нема");
 });
 
 // ---------- контролер ----------
@@ -278,4 +278,13 @@ test("стан розмови стоїть у другому рядку, а не
   const h = historyHTML({ rows: [{ id: "c1", title: "Переробити картку тарифу", preview: "p", updatedAt: 1, busy: "running" }], current: "c1", now: 1000 });
   assert.match(h, /<span class="agc-hrow__p"><span class="agc-hrow__tag" data-kind="state">Працює<\/span>p<\/span>/);
   assert.doesNotMatch(h.slice(h.indexOf("agc-hrow__m"), h.indexOf("agc-hrow__p")), /agc-hrow__tag/);
+});
+
+test("шапка переліку й рядок черги кажуть «розмова», і коротко", () => {
+  for (const [lang, head, queued] of [["uk", "Розмови", "У черзі після розмови «Х»"], ["en", "Conversations", "Queued after the conversation “Х”"]]) {
+    setLang(lang);
+    assert.equal(t("agmHistHead"), head);
+    assert.equal(t("agmQueueTaskChat", "Х"), queued);
+  }
+  setLang("uk");
 });

@@ -1072,10 +1072,10 @@ test("рядок черги за задачею називає чат із `wait
   const f = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "task", pins: ["p2"], waitingFor: { chat: "c0", title: "Fix the header" } }] } });
   const c = mk(f);
   await c.init();
-  assert.match(c.composerHTML(), /still working in the chat “Fix the header”/);
+  assert.match(c.composerHTML(), /Queued after the conversation “Fix the header”/);
   const g = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "task", pins: [], waitingFor: { chat: "c0", title: "" } }] } });
   const d = mk(g); await d.init();
-  assert.match(d.composerHTML(), /still working in the chat “Chat”/);
+  assert.match(d.composerHTML(), /Queued after the conversation “Chat”/);
   const h = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "slot", pins: [], waitingFor: null }] } });
   const e = mk(h); await e.init();
   assert.match(e.composerHTML(), /free slot/);
@@ -1455,7 +1455,7 @@ test("з двома ходами `queued` рядок черги показує �
   ] } });
   const c = mk(f);
   await c.init();
-  assert.match(c.composerHTML(), /still working in the chat “Fix the header”/);
+  assert.match(c.composerHTML(), /Queued after the conversation “Fix the header”/);
   assert.doesNotMatch(c.composerHTML(), /free slot/);
 });
 

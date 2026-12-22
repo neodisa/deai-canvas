@@ -29,10 +29,9 @@ const tag = (text, kind) => `<span class="agc-hrow__tag" data-kind="${kind}">${e
 function deleteHTML(row, confirm) {
   const id = esc(row.id), label = tr("agmHistDeleteOf", nameOf(row));
   const trash = (attrs) => buttonHTML({ label, icon: "trash", iconOnly: true, kind: "ghost", size: "xs", attrs });
-  /* Питання стає замість самого рядка, а місце кошика лишається порожнім: другий клік подвійного кліку не влучає ні в яку дію. */
+  /* Питання займає весь рядок. Другий клік подвійного кліку по кошику влучає в текст питання (кнопки «ні» й «так» — нижче), тож нічого не робить. */
   if (confirm === row.id) return `<div class="agc-hrow__q">${confirmHTML({ title: tr("agmHistAsk", nameOf(row)), no: tr("agmHistCancel"), yes: tr("agmHistDelete"),
-    noAttrs: `data-agm-act="hist-del-no" data-chat="${id}"`, yesAttrs: `data-agm-act="hist-del-yes" data-chat="${id}"` })}</div>`
-    + `<span class="agc-hrow__keep" aria-hidden="true">${trash('disabled tabindex="-1"')}</span>`;
+    noAttrs: `data-agm-act="hist-del-no" data-chat="${id}"`, yesAttrs: `data-agm-act="hist-del-yes" data-chat="${id}"` })}</div>`;
   /* Зайнята розмова: кнопка лишається в порядку Tab (`aria-disabled`, не `disabled`), щоб причину можна було прочитати. */
   return trash(`data-agm-act="hist-del" data-chat="${id}"${row.busy ? ` aria-disabled="true" data-tip="${esc(tr("agmHistBusy"))}"` : ""}`);
 }
@@ -43,7 +42,7 @@ function rowHTML(row, { current, confirm, group, ms }) {
   return `<li class="agc-hrow">`
     + `<button type="button" class="agc-hrow__b" data-agm-act="chat-open" data-chat="${id}"${here ? ' aria-current="true"' : ""}>`
     + `<span class="agc-hrow__t">${esc(row.title || tr("agmHistUntitled"))}</span>`
-    + `<span class="agc-hrow__m">${here ? badgeHTML({ text: tr("agmHistCurrent"), size: "sm" }) : ""}<span>${esc(stamp(ms, group))}</span></span>`
+    + `<span class="agc-hrow__m">${here ? badgeHTML({ text: tr("agmHistCurrent"), size: "sm" }) : ""}<span class="agc-hrow__time">${esc(stamp(ms, group))}</span></span>`
     + `<span class="agc-hrow__p">${state ? tag(tr(state), "state") : ""}${esc(row.preview || "")}</span></button>`   // стан — у другому рядку: поруч із назвою від неї лишалося кілька літер
     + deleteHTML(row, confirm) + "</li>";
 }
