@@ -28,6 +28,8 @@ RECENT_DAYS = 7
 TIMEOUT_S = 4.0           # увесь пошук
 WINDOW = 64               # проб, що пускаються разом
 PATIENCE = 0.2            # проба, що мовчить довше, звільняє своє місце наступній (сама чекає далі)
+VOLUMES = '/Volumes'
+VOLUME_SILENT = 2         # стільки мовчазних на одному томі — і решту тому не питаємо: мережевий диск, що відпав, мовчить увесь
 PATHS_MAX = 1000          # записів переліку, які взагалі дивимось
 HEAD = 64 * 1024
 TEMP_DIRS = ('/tmp', '/private/tmp', '/var/folders', '/private/var/folders')
@@ -258,26 +260,64 @@ def _start(path, key, fn):
     return h
 
 
+def _volume(path):
+    """Том, на якому лежить шлях (`/Volumes/<назва>`), чи `None`."""
+    head = VOLUMES + os.sep
+    return head + path[len(head):].split(os.sep, 1)[0] if path.startswith(head) else None
+
+
+def _hung(volume):
+    """Скільки шляхів тому висять ще з минулих пошуків."""
+    with _PROBES_LOCK:
+        return sum(h[1].is_alive() and time.monotonic() - h[3] >= sc.PROBE_S and _volume(p) == volume for p, h in _PROBES.items())
+
+
 def _all(jobs, until, enough=lambda answered: False):
     """`jobs` — `{імʼя: (шлях, ключ, читання)}`, пускаються по черзі. Кожен шлях чекають окремо (не довше за `PROBE_S`), і мовчазний не
-    тримає чергу: за `PATIENCE` його місце бере наступний. `enough(відповіді)` — решту вже не треба. → `({імʼя: відповідь},
-    {імена, що не відповіли})`; кого не питали, бо досить, — ні там, ні там."""
-    queue, running, young, answered = list(jobs.items())[::-1], {}, [], []
+    тримає чергу: за `PATIENCE` його місце бере наступний. Виняток — том у `/Volumes`: доки він не відповів, його питають лише про
+    `VOLUME_SILENT` шляхів, а коли стільки промовчали — решту не питають і рахують мовчазними. `enough(відповіді)` — решту вже не
+    треба. → `({імʼя: відповідь}, {імена, що не відповіли})`; кого не питали, бо досить, — ні там, ні там."""
+    queue, running, young, answered, silent = list(jobs.items()), {}, [], [], set()
+    volumes = {v: (_hung(v), []) for v in {_volume(path) for path, _key, _fn in jobs.values()} if v}
+
+    def may(volume):
+        """`True` — питати, `False` — поки зачекати, `None` — том мовчить, не питати."""
+        if volume is None:
+            return True
+        hung, asked = volumes[volume]
+        waiting = [h for h in asked if h[1].is_alive()]
+        if hung + sum(time.monotonic() - h[3] >= sc.PROBE_S for h in waiting) >= VOLUME_SILENT:
+            return None
+        return len(waiting) < len(asked) or hung + len(waiting) < VOLUME_SILENT
+
     while queue and time.monotonic() < until and not enough(answered):
         now = time.monotonic()
         for h in [h for h in young if not h[1].is_alive()]:
             answered += h[2]
         young = [h for h in young if h[1].is_alive() and now - h[3] < PATIENCE]
-        if len(young) >= WINDOW:
-            young[0][1].join(0.005)
+        pick = None
+        if len(young) < WINDOW:
+            for i, (name, (path, _key, _fn)) in enumerate(queue):
+                say = may(_volume(path))
+                if say is not False:
+                    pick = i, say
+                    break
+        if pick is None:
+            time.sleep(0.005)
             continue
-        name, (path, key, fn) = queue.pop()
+        name, (path, key, fn) = queue.pop(pick[0])
+        if pick[1] is None:
+            #: Том мовчить: не питаємо зовсім, нового потоку нема.
+            silent.add(name)
+            continue
         h = running[name] = _start(path, key, fn)
         if h is not None:
             young.append(h)
-    out, silent = {}, set()
+            if _volume(path):
+                volumes[_volume(path)][1].append(h)
+    out = {}
     if queue and time.monotonic() >= until:
-        silent = {name for name, _job in queue}
+        silent |= {name for name, _job in queue}
     for name, h in running.items():
         if h is not None:
             h[1].join(max(0.0, min(until, h[3] + sc.PROBE_S) - time.monotonic()))
@@ -415,7 +455,9 @@ def _skill_rows(ctx, instructions, raw, forbidding, folders, offered, skills, pa
             tick = tick and own['tick']       # скіл теки додається лише разом із нею
         if not named(row['name'], instructions) and (_bare(row['name'], forbidding) or any(_bare(row['name'], f['against']) for f in folders)):
             tick = False                      # названий там, де забороняють, — у просторі чи в чиємусь `CLAUDE.md`
-        if partial or len(places[row['name']]) > 1:     # не «єдине місце»: лише той, чия тека відмічена, і лише коли така одна
+        #: Назву, яку дизайнер сам написав в інструкціях, невидиме не ставить під сумнів; назву лише з чийогось `CLAUDE.md` — ставить.
+        if len(places[row['name']]) > 1 or (partial and not named(row['name'], instructions)):
+            # не «єдине місце»: лише той, чия тека відмічена, і лише коли така одна
             tick = tick and row['from'] in ticked and len(places[row['name']] & ticked) == 1
         if any(n == row['name'] for n, _src in have) or any(s['name'] == row['name'] for s in ctx['held']):
             tick = False                      # така назва вже є в контексті: другу наперед не відмічаємо

@@ -480,6 +480,27 @@ class Real(Case):
     def test_more_silent_folders_than_the_cap_lose_no_healthy_one(self):
         self.hang(20, 110)
 
+    def test_a_dead_volume_is_asked_twice_and_the_rest_counts_as_slow(self):
+        for i in range(30):
+            self.project(f'Vol/dead/p{i:02d}', days=1)
+        for i in range(5):
+            self.project(f'Vol/live/g{i}', days=9)
+        self.project('Work/beside-a-dead-link', days=9)
+        patched, asked = self.silent_under(os.path.join(self.home, 'Vol', 'dead'))
+        with patched, mock.patch.object(cf, 'VOLUMES', os.path.join(self.home, 'Vol')), mock.patch.object(sc, 'PROBE_S', 1):
+            got = cf.find(sc.norm(None), self.where, '', timeout=12)
+            first = len(asked)
+            again = cf.find(sc.norm(None), self.where, '', timeout=12)
+        for r in (got, again):
+            self.assertEqual((sorted(self.names(r)), r['slow']), (['beside-a-dead-link', 'g0', 'g1', 'g2', 'g3', 'g4'], 30))
+        self.assertEqual((first, len(asked) - first), (2, 0))
+
+    def test_a_volume_is_the_first_name_under_volumes(self):
+        self.assertEqual(cf._volume('/Volumes/disk/a/b'), '/Volumes/disk')
+        self.assertEqual(cf._volume('/Volumes/disk'), '/Volumes/disk')
+        for path in ('/Volumes', '/Volumes2/disk/a', '/Users/x/Volumes/disk'):
+            self.assertIsNone(cf._volume(path), path)
+
     def test_many_tasks_do_not_slow_the_search_down(self):
         tasks = [self.dir(f'other/t{i:03d}') for i in range(300)]
         for i in range(60):
@@ -619,6 +640,20 @@ class Wrong(Case):
             return got
         with mock.patch.object(context_scan, 'user_skills', unread):
             self.assertEqual(self.ticked(self.find()['skills']), ['own-kit'])
+
+    def test_a_name_the_designer_wrote_keeps_its_tick_when_something_is_unseen(self):
+        self.project('Work/a', days=1, claude='Use theirs-kit.\n')
+        other = self.project('Work/other', days=1)
+        self.project('Work/twin', days=90, skills=['twin-kit'])
+        self.mine('my-pipeline', 'theirs-kit', 'twin-kit')
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = context_scan.folder_info
+        with mock.patch.object(context_scan, 'folder_info', lambda p, *a, **k: release.wait(30) if p == other else real(p, *a, **k)), \
+                mock.patch.object(sc, 'PROBE_S', 1):
+            got = cf.find(sc.norm(None), self.where, 'Run my-pipeline and twin-kit.', timeout=6)
+        self.assertEqual((got['slow'], self.ticked(got['skills']), got['pipeline']),
+                         (1, ['my-pipeline'], {'name': 'my-pipeline', 'from': 'user'}))
 
     def test_add_many_takes_only_what_folder_add_takes(self):
         d = self.project('Work/a')
