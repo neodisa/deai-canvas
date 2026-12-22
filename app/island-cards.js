@@ -82,9 +82,9 @@ export function stampShown(prev, ids, at, changed = []) {
 }
 
 /** Розмітка вузла `#isl-cards`: група з назвою (`label` — словник) і картки зверху вниз; порожня модель — порожній рядок. */
-export function cardsHTML(model, label) {
+export function cardsHTML(model, label, conversation = null) {
   if (!model.show) return "";
-  const body = model.rows.map((r) => (r.kind === "permission" ? permissionCardHTML(r) : askCardHTML(r))).join("");
+  const body = model.rows.map((r) => (r.kind === "permission" ? permissionCardHTML(r, conversation) : askCardHTML(r, conversation))).join("");
   return `<div class="isl-cards__list" role="group" aria-label="${esc(label)}" data-scope="${esc(model.scope)}">${body}</div>`;
 }
 

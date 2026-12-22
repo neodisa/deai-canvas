@@ -23,6 +23,9 @@ const HIST_ACTS = new Set(["history", "history-back", "chat-new", "chat-open", "
 const RELOAD_BATCH = new Set(["turn", "reset", "history"]);      // після них пачка на сервері могла змінитись (хід закінчився, повернулись піни)
 const TABS = new Set(["chat", "open", "work", "done"]);
 const CHAT_ACTS = new Set(["send", "config", "restart", "chat-delete"]);   // дії, чий `not-found` означає «чату вже нема» (а не «запиту вже нема»)
+/** Дії, що належать розмові на екрані (ревʼю C1, R-1): одні двері для всіх — розмова береться один раз і їде в запит, під перемиканням дія не йде,
+ * а відповідь застосовується лише тоді, коли на екрані досі та сама розмова. Нову дію треба віднести сюди або в перелік `tests/agent-gate.test.mjs`. */
+export const CHAT_ACTIONS = new Set(["send", "retry", "cancel", "queue-cancel", "config", "perm", "ask-accept", "ask-decline", "shrink", "restart", "chat-delete", "menu-open"]);
 const CARD_ACTS = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
 const RELOAD_CHATS = (ev) => ev.type === "reset" || (ev.type === "history" && ev.phase === "reload");   // ринг перечитано: відкриті картки беремо з рядка чату наново
 const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null]), l: b.last ? [b.last.id, b.last.state, b.last.results ?? null, b.last.pins ?? null] : null, e: b.edited });
@@ -116,12 +119,15 @@ export function createAgentMode({
   const EMPTY_CONFIG = Object.freeze({ sessionId: null, model: null, mode: null, effort: null, held: {}, pending: {} });   // чату ще нема: меню видно, значень нема
   let creating = null;
   /** Чат задачі створюється, коли дизайнер уперше відкриває меню налаштувань чи відправляє: `chat {action:'new'}` лише пише рядок із типовими значеннями хаба (процес не стартує). */
-  const ensureChat = () => (st.chatId ? Promise.resolve() : (creating ||= (async () => {
+  /* → id розмови, для якої діяти, чи `null`: поки нова створювалась, на екрані відкрили іншу. Тоді порожню нову не показуємо й не лишаємо в переліку. */
+  const ensureChat = () => (st.chatId ? Promise.resolve(st.chatId) : (creating ||= (async () => {
     try {
       const r = await client.taskPost(task, "chat", { action: "new" });
+      if (st.chatId) { await client.taskPost(task, "chat", { action: "delete", chat: r.chat.id }).catch(swallow); return null; }
       st.chatId = r.chat.id;
       st.chats = [...st.chats.filter((c) => c && c.id !== r.chat.id), r.chat];
       seed();
+      return r.chat.id;
     } finally { creating = null; }
   })()));
   /* ---------- історія розмов (C1) ---------- */
@@ -146,6 +152,7 @@ export function createAgentMode({
   function switchTo(id) {
     closeStream(); st.chatId = id; st.chat = newChat(); seedOpening();
     st.history = false; st.histConfirm = null; st.sendError = null; st.error = null;
+    changed(["head", "chat", "composer"]);      // одразу: під іменем нової розмови не лишається ні картки, ні черги попередньої
   }
   async function newConversation() {
     if (unused()) { closeHistory(); st.focus = FIELD; return; }
@@ -480,7 +487,7 @@ export function createAgentMode({
       const line = st.error ? errorLineHTML(st.error) : "";
       if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;
       if (st.history) return historyHTML({ rows: st.chats, current: st.chatId, confirm: st.histConfirm, shown: st.histShown, now: now() }) + line;
-      return chatHTML(st.chat, { edited: st.batch.edited }) + line;
+      return chatHTML(st.chat, { edited: st.batch.edited, conversation: st.chatId }) + line;
     },
     /** `place` — де композер зараз (`island`|`panel`), `canIsland` — чи є куди з панелі піти (кнопки місця в шапці). Перша побудова; далі — `composerParts`. */
     composerHTML(o) { const x = composerOptsOf(o); return x ? composerHTML(x) : ""; },
@@ -499,9 +506,19 @@ export function createAgentMode({
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
       if (dead) { if (name === "way") changed(["head"]); return; }
       if (HIST_ACTS.has(name)) { await historyAct(name, data); return; }    // інші дії лишаються без зайвого очікування: охоронці подвійного кліку синхронні
-      if (st.switching && (name === "send" || name === "retry" || name === "shrink")) return;   // розмова перемикається: повідомлення пішло б у ту, яку щойно лишили; чернетка лишається
+      const scoped = CHAT_ACTIONS.has(name);
+      if (scoped && st.switching) return;                        // розмова перемикається: дія пішла б у ту, яку щойно лишили; чернетка лишається
+      /* Картка намальована для своєї розмови: натиск із картки іншої розмови не йде (номери запитів у різних розмовах можуть збігтися). */
+      if (scoped && data.conversation !== undefined && data.conversation !== st.chatId) return;
+      const at = { chat: st.chatId, done: false };               // розмова цієї дії: береться один раз, до першого очікування
+      const left = () => scoped && !at.done && st.chatId !== at.chat;
       if (name === "way" || name === "send") closeHistory(false);                 // відправлене має бути видно
-      if (name === "menu-open") { await guard(ensureChat); return; }          // перше відкриття меню створює чат; перемальовки нема (вона закрила б меню, що відкривається)
+      if (name === "menu-open") {                                  // перше відкриття меню створює чат; перемальовки нема (вона закрила б меню, що відкривається)
+        let id;
+        await guard(async () => { try { id = await ensureChat(); } catch (e) { if (st.chatId && e?.code !== "ui-token") { id = null; return; } throw e; } });
+        if (id === null) { await reloadChats().catch(swallow); changed(["head"]); }   // поки чат створювався, відкрили інший: лише перелік і шапка
+        return;
+      }
       if (name === "way") { if (st.waying || st.sending) { changed(["head"]); return; } st.waying = true; }   // перемикання не перекриває друге перемикання чи відправку (відповіді прийшли б не в тому порядку); проігноване — перемальовуємо шапку: сегмент уже пересунувся сам
       const sends = name === "send" || name === "retry" || name === "shrink";
       if (sends) {
@@ -529,14 +546,16 @@ export function createAgentMode({
       try {
         await guard(async () => {
           try {
-            await run(name, data);
+            await run(name, data, at);
           } catch (e) {
+            if (left() && e?.code !== "ui-token") return;          // запізніла відмова дії іншої розмови тутешнього не міняє
             if (card && e && e.code === "not-found") return;     // запит уже закритий (друге вікно, власний подвійний клік): підсумок прийде подією
             failed = true;
             throw e;
           }
         });
       } finally { if (sends) st.sending = false; if (name === "way") st.waying = false; }
+      if (left() && !dead) { await reloadChats().catch(swallow); changed(st.history ? ["head", "chat", "composer"] : ["head", "composer"]); return; }   // лише перелік і шапка
       const sendFail = sends && failed && st.error ? st.error : null;
       if (sendFail) { st.sendError = sendFail; try { onSendError(sendFail); } catch { /* сповіщення не валить контролер */ } }   // збій відправки видно в композері й, коли композера нема на екрані, тостом (рішення викликача)
       if (st.error === "no-chat" || (st.error === "not-found" && CHAT_ACTS.has(name))) await lostChat();
@@ -546,7 +565,9 @@ export function createAgentMode({
     },
   };
 
-  async function run(name, data) {
+  async function run(name, data, at) {
+    /** Досі та сама розмова, для якої дію зроблено: лише тоді відповідь міняє те, що на екрані. */
+    const mine = () => st.chatId === at.chat;
     switch (name) {
       case "way": {
         const r = await client.machinePost("way", { space, way: data.value });
@@ -565,9 +586,10 @@ export function createAgentMode({
         if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         if (elements.length) contexts.sendStart(key, elements);
         try {
-          await ensureChat();
+          at.chat ||= await ensureChat();
+          if (!at.chat) throw Object.assign(new Error("busy"), { code: "busy" });   // відкрили іншу розмову, поки створювалась ця: нічого не шлемо, текст вертається
           if (!st.stop) await openStream();
-          const body = { text, chat: st.chatId, ...(elements.length ? { context: elements } : {}) };
+          const body = { text, chat: at.chat, ...(elements.length ? { context: elements } : {}) };
           if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
           const reply = await client.taskPost(task, "send", body);
           if (elements.length && !reply?.turn?.command) contexts.sent(key, elements);   // команда елементів не бере: чипи зникають, лише коли сервер не назвав хід командою
@@ -585,12 +607,14 @@ export function createAgentMode({
         await loadBatch().catch(swallow);   // запит уже прийнято: збій перечитування пачки не помилка — наступний опит чи подія її оновлять
         break;
       }
-      case "cancel": await client.taskPost(task, "cancel", {}); break;
-      case "shrink":                                             // команда йде сама (B3b): пачка, вибране й чернетка лишаються
+      case "cancel": await client.taskPost(task, "cancel", at.chat ? { chat: at.chat } : {}); break;
+      case "shrink": {                                           // команда йде сама (B3b): пачка, вибране й чернетка лишаються
+        const text = `/${shrinkCommand().name}`;
         if (!st.stop) await openStream();
-        await client.taskPost(task, "send", { text: `/${shrinkCommand().name}`, chat: st.chatId });
+        await client.taskPost(task, "send", { text, chat: at.chat });
         await loadBatch().catch(swallow);
         break;
+      }
       case "queue-cancel": {
         const mine = queued();
         if (!mine) { await loadBatch().catch(swallow); break; }      // свого ходу в черзі вже нема: чужий × не знімає
@@ -602,19 +626,21 @@ export function createAgentMode({
         await loadBatch().catch(swallow);
         break;
       }
-      case "perm": await client.taskPost(task, "permission", { chat: st.chatId, request: data.request, option: data.option }); break;
-      case "ask-accept": await client.taskPost(task, "answer", { chat: st.chatId, request: data.request, action: "accept", answers: data.answers || {} }); break;
-      case "ask-decline": await client.taskPost(task, "answer", { chat: st.chatId, request: data.request, action: "decline" }); break;
+      case "perm": await client.taskPost(task, "permission", { chat: at.chat, request: data.request, option: data.option }); break;
+      case "ask-accept": await client.taskPost(task, "answer", { chat: at.chat, request: data.request, action: "accept", answers: data.answers || {} }); break;
+      case "ask-decline": await client.taskPost(task, "answer", { chat: at.chat, request: data.request, action: "decline" }); break;
       case "config": {
-        await ensureChat();
-        const r = await client.taskPost(task, "config", { chat: st.chatId, configId: data.config, value: data.value });
+        at.chat ||= await ensureChat();
+        if (!at.chat) break;
+        const r = await client.taskPost(task, "config", { chat: at.chat, configId: data.config, value: data.value });
+        if (!mine()) break;
         if (r && r.held === true && st.chat.config) {       // під час ходу налаштування чекає його кінця: на кнопці «з наступного ходу», а не помилка
           st.chat.config = { ...st.chat.config, held: { ...(st.chat.config.held || {}), [data.config]: data.value } };
         } else if (!st.stop) {
           // Потоку нема (вибір до першої відправки): подія `config` нікуди не прийшла, а відповідь маршруту несе лише `held`. Значення лежить у рядку чату (його записав хаб): перечитуємо чати
           // й засіваємо з СВІЖОГО рядка. Локально значення не пишемо — єдине джерело сервер (правило F-2). З відкритим потоком подія `config` уже все оновила: удруге не застосовуємо.
           await reloadChats();
-          if (rowOf()) { st.chat.config = null; seed(); }
+          if (mine() && rowOf()) { st.chat.config = null; seed(); }
         }
         break;
       }
@@ -622,17 +648,17 @@ export function createAgentMode({
       case "batch-add": await client.taskPost(task, "batch", { add: data.ids || [] }); await loadBatch().catch(swallow); break;
       case "batch-remove": await client.taskPost(task, "batch", { remove: data.ids || (data.pin ? [data.pin] : []) }); await loadBatch().catch(swallow); break;
       case "restart": {
-        const id = st.chatId;
+        const id = at.chat;
         if (!id || opening.has(id)) break;                         // подвійний клік: другий `open` не йде (хаб двічі повторив би журнал)
         opening.add(id);
         try { await client.taskPost(task, "chat", { action: "open", chat: id }); } finally { opening.delete(id); }
         openedChats.add(id);                                       // лише після успішного `open`, як у `reopenIfClosed`
-        await openStream();
+        if (mine()) await openStream();
         break;
       }
       case "chat-delete":
-        await client.taskPost(task, "chat", { action: "delete", chat: st.chatId });
-        closeStream(); st.chatId = null; st.chat = newChat(); seedOpening();
+        await client.taskPost(task, "chat", { action: "delete", chat: at.chat });
+        if (mine()) { closeStream(); st.chatId = null; st.chat = newChat(); seedOpening(); at.done = true; }
         break;
       case "rt-recheck": {
         try { st.runtime = await client.machineGet("runtime?fresh=1"); } catch (e) { if (st.loaded) throw e; }

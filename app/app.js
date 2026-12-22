@@ -1619,7 +1619,7 @@ function paintIslandCards() {
   islCardsIds = model.ids;
   const prevPrints = islCardsPrints;
   islCardsPrints = printsOf(model.rows);
-  const html = cardsHTML(model, t('islCardsLabel'));
+  const html = cardsHTML(model, t('islCardsLabel'), agm?.state.chatId);
   if (html !== islCardsHtml) {
     islCardsHtml = html;
     const here = scopeChanged ? {} : snapshotAsks(islCards);          // недообрана форма питання переживає перемальовку (як у чаті); у новій області старої нема

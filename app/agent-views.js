@@ -302,8 +302,11 @@ export function elsewhereHTML(other) {
     + buttonHTML({ label: tr("agmElsewhereOpen"), kind: "line", size: "sm", attrs: `data-agm-act="chat-open" data-chat="${esc(other.chat)}"` }) + "</div>";
 }
 
+/** Кнопка картки несе розмову, для якої картку намальовано: натиск із неї йде тільки туди (R-1). */
+const ofConversation = (id) => (id ? ` data-conversation="${esc(id)}"` : "");
+
 /** Картка дозволу: що саме агент хоче зробити, поза межами задачі — застереження; кнопки лише з видів, які запит запропонував. */
-export function permissionCardHTML(row) {
+export function permissionCardHTML(row, conversation = null) {
   const long = row.truncated === true && typeof row.full === "string";          // ціль обрізано в рядку картки: людина бачить усе під розгортанням
   /* «Завжди для цього» — кожен виклик цього інструмента. Його нема для виходу з плану (A1 `NEVER_ALWAYS`) і коли людина не бачить виклику цілком (обрізано чи довше за ліміт). `options` — рядки видів (A1 `describe`). */
   const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;
@@ -313,7 +316,7 @@ export function permissionCardHTML(row) {
   const buttons = row.answered === "pending" ? ""
     : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "reject_once" || row.answered === "cancelled" ? "agmDenied" : "agmAllowed"))}</span>`
     : kinds.map((k) => buttonHTML({ label: tr(BUTTON_KINDS[k]), kind: k === "allow_once" ? "primary" : k === "reject_once" ? "line" : "ghost", size: "sm",
-      attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"` })).join("");
+      attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"${ofConversation(conversation)}` })).join("");
   return `<div class="agc-card agc-card--perm" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr(what))}</div>`
     + `<code class="agc-card__target">${esc(row.target || "")}</code>`
     + (long ? `<details class="agc-card__full"><summary>${esc(tr(row.what === "other" ? "agmShowAll" : "agmShowFull"))}</summary><code class="agc-card__target">${esc(row.full)}</code></details>` : "")
@@ -322,7 +325,7 @@ export function permissionCardHTML(row) {
 }
 
 /** Картка питання (`elicitation`, форма): варіанти як є, власна відповідь окремим полем, «Відповісти»/«Пропустити». */
-export function askCardHTML(row) {
+export function askCardHTML(row, conversation = null) {
   const qs = arr(row.questions).map((q, i) => {
     const type = q.multi ? "checkbox" : "radio";
     /* Ім'я групи радіо несе id запиту: відповіджена картка лишається в чаті, і спільне імʼя з'єднало б радіо двох карток в одну групу (вибір в одній скидав би іншу). */
@@ -331,8 +334,8 @@ export function askCardHTML(row) {
     return `<fieldset class="agc-q" data-key="${esc(q.key)}" data-multi="${q.multi ? "1" : "0"}"><legend>${esc(q.label)}</legend>${opts}${custom}</fieldset>`;
   }).join("");
   const acts = row.answered === "pending" ? "" : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "accept" ? "agmAnswered" : "agmSkipped"))}</span>`
-    : buttonHTML({ label: tr("agmAskAccept"), kind: "primary", size: "sm", attrs: `data-agm-act="ask-accept" data-request="${esc(row.request)}"` })
-      + buttonHTML({ label: tr("agmAskDecline"), kind: "line", size: "sm", attrs: `data-agm-act="ask-decline" data-request="${esc(row.request)}"` });
+    : buttonHTML({ label: tr("agmAskAccept"), kind: "primary", size: "sm", attrs: `data-agm-act="ask-accept" data-request="${esc(row.request)}"${ofConversation(conversation)}` })
+      + buttonHTML({ label: tr("agmAskDecline"), kind: "line", size: "sm", attrs: `data-agm-act="ask-decline" data-request="${esc(row.request)}"${ofConversation(conversation)}` });
   return `<div class="agc-card agc-card--ask" data-request="${esc(row.request)}">${row.message ? `<div class="agc-card__head">${esc(row.message)}</div>` : ""}${qs}<div class="agc-card__acts">${acts}</div></div>`;
 }
 
@@ -401,8 +404,8 @@ export function messageHTML(row, ctx = {}) {
       ? `<div class="agc-ub">${row.pins.map((p) => `<div class="agc-ubr">${bubble(p.n)}<span class="agc-ubr__t">${esc(p.text || "")}</span>`
         + `${ctx.edited && ctx.edited.has(p.id) ? `<span class="agc-ubr__edit">${esc(tr("agmPinEdited"))}</span>` : ""}</div>`).join("")}</div>` : ""}</div>`;
     case "text": return `<div class="agc-msg agc-msg--agent">${renderText(row.text)}</div>`;
-    case "permission": return permissionCardHTML(row);
-    case "ask": return askCardHTML(row);
+    case "permission": return permissionCardHTML(row, ctx.conversation);
+    case "ask": return askCardHTML(row, ctx.conversation);
     case "turnEnd": return row.dup ? "" : turnEndHTML(row, ctx.userRow);
     case "error":
       if (row.errKind === "protocol") return "";                                   // окрема помилка протоколу не завершила хід: нічого не показуємо (контролер пише `console.warn`)
@@ -418,7 +421,7 @@ export function messageHTML(row, ctx = {}) {
  * Весь чат: блоки по порядку (службові рядки злито в «Деталі»), «Працює…» поки хід іде, картка збою наприкінці. `edited` — id пінів, текст яких змінили
  * після відправки: їхній рядок у повідомленні ходу, що йде, каже «змінено після відправки» (агент тримає старий текст).
  */
-export function chatHTML(chat, { edited = [] } = {}) {
+export function chatHTML(chat, { edited = [], conversation = null } = {}) {
   let userRow = null;
   const lastUser = [...chat.rows].reverse().find((r) => r.kind === "user");
   const mark = chat.turnOpen && edited.length ? new Set(edited) : null;
@@ -436,7 +439,7 @@ export function chatHTML(chat, { edited = [] } = {}) {
       return detailsHTML(b.rows) + (denied ? `<div class="agc-turn agc-turn--err" role="alert">${esc(tr("agmBridgeDenied"))}</div>` : "");
     }
     if (b.kind === "user") { userRow = b; deniedShown = false; }
-    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null });
+    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation });
   });
   if (chat.turnOpen) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
   if (crash) out.push(crashCardHTML());

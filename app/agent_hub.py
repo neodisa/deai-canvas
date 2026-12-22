@@ -794,12 +794,12 @@ class Hub:
 
     # ---------- ходом ----------
 
-    def cancel(self, space, task):
-        """Стоп: скасувати хід, що йде (чи ще стартує). → чи було що скасовувати."""
+    def cancel(self, space, task, chat=None):
+        """Стоп: скасувати хід, що йде (чи ще стартує). `chat` — лише коли йде хід саме цієї розмови. → чи було що скасовувати."""
         with self._lock:
             tid = self._running.get((space, task))
             e = next((x for x in self._entries.values() if x.turn_id == tid and x.space == space and x.task == task), None) if tid else None
-        if e is None:
+        if e is None or (chat and e.id != chat):
             return False
         if e.chat and e.chat.state in ('running', 'waiting') and e.chat.cancel():
             return True

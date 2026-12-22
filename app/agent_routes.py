@@ -78,7 +78,7 @@ def _post(hub, runtime, space, task, path, b):
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **({'context': b['context']} if b.get('context') is not None else {}))}
     if path == 'cancel':
-        return {'cancelled': hub.cancel(space, task)}
+        return {'cancelled': hub.cancel(space, task, chat or None)}
     if path == 'queue':
         if b.get('cancel') is not True:
             raise agent_hub.HubError('not-found')

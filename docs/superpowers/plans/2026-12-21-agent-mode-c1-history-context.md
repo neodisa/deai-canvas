@@ -6,6 +6,7 @@
 > **Status of the checks.** Proved on the built code: commit `708d5e44` of `feat/agent-mode-b` (B3b tasks 1 to 7 with the look and review fixes), every task red then
 > green with the unit test files, the unit mutation rows, and the whole node suite at the end. Not run: every live test, the four live rows, anything with the
 > real `claude`, and any look at the screen. Fix rounds 1 to 4 are in.
+> A cold review of the built code (`ec5f0a98`) found R-1 to R-7 (`fix-c1-code.md`). Their fixes are in the code with their tests; the blocks below are not rewritten.
 > C1 is built on its own branch from the end of B3b, so release 0.44.0 (B3b Task 8) does not wait for it. The plan applies with or without that task.
 
 **Goal:** the designer can go back to an earlier conversation of the task, start a new one, delete one, see how full the context is, compact it, switch
