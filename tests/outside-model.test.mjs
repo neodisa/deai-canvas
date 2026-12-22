@@ -26,6 +26,7 @@ test("поки картка чи панель відкриті, торця не�
   const s = sum([PIN({ id: "a" }), PIN({ id: "b" })]);
   assert.equal(outsideModel({ sum: s, open: false }).count, 2);
   assert.equal(outsideModel({ sum: s, open: true }).count, 0);
+  assert.equal(outsideModel({ sum: s, open: true, outside: true }).count, 0, "те саме в «Зовні» на сторінці задачі");
 });
 
 test("«Тут» — число як було до B3a (`awaiting`, інакше `open`), хоч би що казав `fresh`: «Тут» для дизайнера, що «Зовні» не відкриває, не міняється", () => {
@@ -98,8 +99,11 @@ test("R2-7: Флоу, Огляд і Дім (там не коментарі, а �
 test("M1: пакет тюнера не лічиться (агенту у вікні його не віддає жоден інструмент); з правкою флоу назва нейтральна, лише з коментарями — «коментарів»", () => {
   const tuner = { source: "tuner", items: [PIN({ key: "tuner:pkg", id: "pkg", source: "tuner", type: "tuner" })] };
   const only = summaryOfSources([tuner], [], null);
-  assert.equal(only.fresh, 0);
   assert.equal(outsideModel({ sum: only, outside: true }).count, 0);
+  assert.deepEqual(outsideModel({ sum: only }), { count: 1, key: "islCountWaiting" }, "«Флоу», «Огляд», «Дім»: пігулка = рядки панелі");
+  const withPin = summaryOfSources([{ source: "pin", items: [PIN({ id: "a" })] }, tuner], [], null);
+  assert.deepEqual(outsideModel({ sum: withPin, outside: true }), { count: 1, key: "islCountOutside" });
+  assert.equal(outsideModel({ sum: withPin }).count, 2);
   const flow = { source: "flow", items: [PIN({ key: "flow:fe1", id: "fe1", source: "flow", type: "flow" })] };
   const mixed = summaryOfSources([{ source: "pin", items: [PIN({ id: "a" })] }, flow, tuner], [], null);
   assert.deepEqual(outsideModel({ sum: mixed, outside: true }), { count: 2, key: "islCountWaiting" });

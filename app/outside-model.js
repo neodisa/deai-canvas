@@ -6,7 +6,7 @@
  *
  * Правила. `inside` («Тут», `agm.way() === 'inside'`) — число, як було до B3a (`awaiting`, інакше `open`): «Тут» не змінюється для дизайнера, що «Зовні» не відкриває.
  * Інакше: число — коментарі агента, що ЧЕКАЮТЬ (`fresh`: відкриті, нікому не віддані); ті, що в роботі, ті, на які агент відповів, і ті, що в пачці, не лічаться;
- * пакет тюнера не лічиться й на картку не йде (агенту у вікні його не віддає жоден інструмент); «коментарів» у назві — лише коли всі пораховані є коментарями; нуль — торця нема; поки картка «агент у вашому вікні» чи панель відкриті (`open`) — торця теж нема: число видно в чипах картки чи в рядках панелі.
+ * у «Зовні» на сторінці задачі пакет тюнера не лічиться й на картку не йде (агенту у вікні його не віддає жоден інструмент), а «Флоу», «Огляд» і «Дім» лічать усі рядки панелі; «коментарів» у назві — лише коли всі пораховані є коментарями; нуль — торця нема; поки картка «агент у вашому вікні» чи панель відкриті (`open`) — торця теж нема: число видно в чипах картки чи в рядках панелі.
  */
 import { agentRows } from "./setup-model.js";
 
@@ -18,7 +18,8 @@ const num = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(0
  */
 export function outsideModel({ sum = {}, inside = false, outside = false, open = false } = {}) {
   if (inside) return { count: num(sum.awaiting) > 0 ? num(sum.awaiting) : num(sum.open), key: "islCountWaiting" };
-  return { count: open ? 0 : num(sum.fresh), key: outside && num(sum.freshOther) === 0 ? "islCountOutside" : "islCountWaiting" };
+  if (!outside) return { count: open ? 0 : num(sum.fresh), key: "islCountWaiting" };   // «Флоу», «Огляд», «Дім»: пігулка = рядки панелі (C9)
+  return { count: open ? 0 : num(num(sum.fresh) - num(sum.freshTuner)), key: num(sum.freshOther) === 0 ? "islCountOutside" : "islCountWaiting" };
 }
 
 /* ───────── картка «агент у вашому вікні» (O5): що в ній показати. Розмітку будує `ownCardHTML` (`agent-views.js`). ───────── */
