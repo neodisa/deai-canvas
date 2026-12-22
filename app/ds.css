@@ -456,7 +456,8 @@
 .ds-composer__head{display:none}
 .ds-composer__head:has(>:not(:empty)){display:flex;align-items:flex-start;gap:var(--ds-g-3)}
 .ds-composer__lead{flex:1;min-width:0}
-.ds-composer__chips{--_rows:4;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-2);min-width:0;min-height:var(--ds-h-1);max-height:calc(var(--ds-h-2)*var(--_rows));overflow:auto}
+/* коробка чипів кінчається посеред ряду (три ряди й половина четвертого): обрізаний чип показує, що список триває */
+.ds-composer__chips{--_rows:3.5;--_gaps:3;display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-2);min-width:0;min-height:var(--ds-h-1);max-height:calc(var(--ds-h-1)*var(--_rows) + var(--ds-g-2)*var(--_gaps));overflow:auto}
 .ds-composer__top{display:flex;flex:none;gap:var(--ds-g-1)}
 .ds-composer__notes:empty,.ds-composer__l:empty{display:none}
 .ds-composer__note{display:flex;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-2);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2);color:var(--ds-fg-2)}

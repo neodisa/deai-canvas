@@ -42,7 +42,7 @@ test("жоден клас agc-* не містить слова pin (запобі
 
 test("чипи пачки мають стелю висоти з прокруткою: пачка без ліміту не виштовхує чат (M4); правило тепер у ДС (`.ds-composer__chips`)", () => {
   const ds = read("app/ds.css");
-  assert.match(ds, /\.ds-composer__chips\{--_rows:4;[^}]*max-height:calc\(var\(--ds-h-2\)\*var\(--_rows\)\)[^}]*overflow:auto/);
+  assert.match(ds, /\.ds-composer__chips\{--_rows:3\.5;--_gaps:3;[^}]*max-height:calc\(var\(--ds-h-1\)\*var\(--_rows\) \+ var\(--ds-g-2\)\*var\(--_gaps\)\)[^}]*overflow:auto/);
   assert.doesNotMatch(css, /\.agc-chips|\.agc-composer|\.agc-bar/, "старі правила композера з панелі прибрано");
 });
 

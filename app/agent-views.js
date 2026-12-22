@@ -239,10 +239,10 @@ function noteHTML(error, limit) {
  * він живе в рядку-примітці композера (в обох місцях), а не лише в чаті панелі, якого над острівцем не видно; сирий код не показується ніколи.
  * → `{ queue, chipsHTML, chips, top, note, left, right, field, text }` (`chips` — група з назвою, `chipsHTML` — чипи без групи для будівника).
  */
-/** Чипи вибраних на макеті елементів (B3b): назва, у підказці — селектор і позначка про скорочення; ✕ прибирає з повідомлення. */
+/** Чипи вибраних на макеті елементів (B3b): назва, у підказці — вона ж повністю й позначка про скорочення (селектор — лише агентові); ✕ прибирає з повідомлення. */
 export function contextChipsHTML(items) {
   return arr(items).map((x, i) => itemChipHTML({ label: short(x.label, 28) || "\u2026", icon: "pick",
-    attrs: `data-tip="${esc(x.trimmed ? `${x.selector} · ${tr("agmContextTrimmed")}` : x.selector)}"`,
+    attrs: `data-tip="${esc(x.trimmed ? `${x.label} · ${tr("agmContextTrimmed")}` : x.label)}"`,
     removeLabel: `${tr("agmContextRemove")}: ${short(x.label, 28)}`, removeAttrs: `data-agm-act="context-remove" data-i="${i}"` })).join("");
 }
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */

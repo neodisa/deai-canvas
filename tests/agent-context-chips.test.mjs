@@ -11,12 +11,14 @@ import { createDrafts } from "../app/agent-drafts.js";
 
 const item = (n, over = {}) => ({ selector: `#a${n}`, label: `p «${n}»`, page: "it1", html: "<p></p>", ...over });
 
-for (const lang of ["uk", "en"]) test(`${lang}: чип із назвою, селектором у підказці й ✕; скорочений — позначений`, () => {
+for (const lang of ["uk", "en"]) test(`${lang}: чип із назвою, повною назвою в підказці й ✕; скорочений — позначений`, () => {
   setLang(lang);
-  const p = composerParts({ context: [item(1), item(2, { trimmed: true, label: "<b>" })], ready: true });
-  assert.match(p.chipsHTML, /data-tip="#a1"/);
-  assert.match(p.chipsHTML, new RegExp(`data-tip="#a2 · ${t("agmContextTrimmed")}"`));
-  assert.match(p.chipsHTML, new RegExp(`aria-label="${t("agmContextRemove")}: p «1»"[^>]*data-agm-act="context-remove" data-i="0"`));
+  const long = `p «${"довга назва ".repeat(5).trim()}»`;
+  const p = composerParts({ context: [item(1, { label: long }), item(2, { trimmed: true, label: "<b>" })], ready: true });
+  assert.ok(p.chipsHTML.includes(`data-tip="${long}"`), "підказка довгого чипа — вся назва, не обрізана");
+  assert.match(p.chipsHTML, new RegExp(`data-tip="&lt;b&gt; · ${t("agmContextTrimmed")}"`));
+  assert.doesNotMatch(p.chipsHTML, /#a1|#a2/, "селектор дизайнерові не показують");
+  assert.match(p.chipsHTML, new RegExp(`aria-label="${t("agmContextRemove")}: p «довга[^"]*"[^>]*data-agm-act="context-remove" data-i="0"`));
   assert.doesNotMatch(p.chipsHTML, /<b>/);
 });
 

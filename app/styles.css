@@ -2798,6 +2798,11 @@ body.with-panel.with-agent .cv-stage,
 body.with-panel.with-agent .cv-canvas,body.with-panel.with-agent #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-agent .cv-stage,
 body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-collapsed.with-agent #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
+/* Вузьке вікно: капсула острівця стоїть по центру вікна й заходить на лівий край панелі — кнопка вибору переїздить праворуч, перед «Модель». */
+@media (max-width:899px){
+  .agc-host .ds-composer__l{margin-inline-start:auto}
+  .agc-host .ds-composer__l:not(:empty)+.ds-composer__r{margin-inline-start:0}
+}
 .insp.ag{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--s2);overflow:visible}
 /* Бейдж об'єкта на полотні: біля лівого верхнього кута вузла (`translate(-30%,-55%)` від кута); бурштинова рамка — є відповідь, якої чекають. */
 .fv-obadges{position:absolute;inset:0;pointer-events:none}

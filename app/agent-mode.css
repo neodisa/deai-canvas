@@ -22,6 +22,12 @@
 .agc-rt__acts{display:flex;gap:var(--ds-g-2)}
 
 .agc-host .agc-cwrap{border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
+/* У ПАНЕЛІ кнопка місця стоїть своїм рядком над чипами: чипи дістають усю ширину й стають по два в ряд. Над острівцем — як у ДС. */
+.agc-host .ds-composer__head:has(>:not(:empty)){flex-direction:column-reverse;align-items:stretch}
+.agc-host .ds-composer__lead{flex:none}
+.agc-host .ds-composer__lead:empty,.agc-host .ds-composer__top:empty{display:none}
+.agc-host .ds-composer__top{justify-content:flex-end}
+.agc-host .ds-composer__chips>.ds-chip{max-width:calc(50% - var(--ds-g-2) / 2)}
 .ds-composer__bar [data-agm-mode="auto"]::after{content:"";flex:none;width:var(--ds-g-2);height:var(--ds-g-2);border-radius:50%;background:var(--ds-warn)}
 .agc-cwrap{flex:none;display:flex;flex-direction:column}
 .agc-host .agc-cwrap:has(.agc-queue){border-top:0}

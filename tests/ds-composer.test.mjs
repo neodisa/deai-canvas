@@ -101,7 +101,7 @@ test("правила: поле без рамки (і на hover, і на фок�
   assert.match(rule(".ds-composer__head:has(>:not(:empty))"), /display:flex/, "з чипами чи кнопками — показана");
   assert.match(rule(".ds-composer__notes:empty,.ds-composer__l:empty"), /display:none/, "порожні слоти примітки й лівої частини смуги не займають місця");
   assert.match(rule('.ds-composer__note[data-tone="warn"]::before'), /background:var\(--ds-warn\)/);
-  assert.match(rule(".ds-composer__chips"), /max-height:calc\(var\(--ds-h-2\)\*var\(--_rows\)\);overflow:auto/);
+  assert.match(rule(".ds-composer__chips"), /max-height:calc\(var\(--ds-h-1\)\*var\(--_rows\) \+ var\(--ds-g-2\)\*var\(--_gaps\)\);overflow:auto/);
 });
 
 test("перша побудова вже поклала розмітку: paintComposerParts з `prime` лише запамʼятовує, нічого не пише; далі пише тільки змінене", () => {

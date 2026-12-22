@@ -3138,12 +3138,14 @@ import { createDrafts } from "../app/agent-drafts.js";
 
 const item = (n, over = {}) => ({ selector: `#a${n}`, label: `p «${n}»`, page: "it1", html: "<p></p>", ...over });
 
-for (const lang of ["uk", "en"]) test(`${lang}: чип із назвою, селектором у підказці й ✕; скорочений — позначений`, () => {
+for (const lang of ["uk", "en"]) test(`${lang}: чип із назвою, повною назвою в підказці й ✕; скорочений — позначений`, () => {
   setLang(lang);
-  const p = composerParts({ context: [item(1), item(2, { trimmed: true, label: "<b>" })], ready: true });
-  assert.match(p.chipsHTML, /data-tip="#a1"/);
-  assert.match(p.chipsHTML, new RegExp(`data-tip="#a2 · ${t("agmContextTrimmed")}"`));
-  assert.match(p.chipsHTML, new RegExp(`aria-label="${t("agmContextRemove")}: p «1»"[^>]*data-agm-act="context-remove" data-i="0"`));
+  const long = `p «${"довга назва ".repeat(5).trim()}»`;
+  const p = composerParts({ context: [item(1, { label: long }), item(2, { trimmed: true, label: "<b>" })], ready: true });
+  assert.ok(p.chipsHTML.includes(`data-tip="${long}"`), "підказка довгого чипа — вся назва, не обрізана");
+  assert.match(p.chipsHTML, new RegExp(`data-tip="&lt;b&gt; · ${t("agmContextTrimmed")}"`));
+  assert.doesNotMatch(p.chipsHTML, /#a1|#a2/, "селектор дизайнерові не показують");
+  assert.match(p.chipsHTML, new RegExp(`aria-label="${t("agmContextRemove")}: p «довга[^"]*"[^>]*data-agm-act="context-remove" data-i="0"`));
   assert.doesNotMatch(p.chipsHTML, /<b>/);
 });
 
@@ -3514,10 +3516,10 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
 Replace with:
 
 ```js
-/** Чипи вибраних на макеті елементів (B3b): назва, у підказці — селектор і позначка про скорочення; ✕ прибирає з повідомлення. */
+/** Чипи вибраних на макеті елементів (B3b): назва, у підказці — вона ж повністю й позначка про скорочення (селектор — лише агентові); ✕ прибирає з повідомлення. */
 export function contextChipsHTML(items) {
   return arr(items).map((x, i) => itemChipHTML({ label: short(x.label, 28) || "\u2026", icon: "pick",
-    attrs: `data-tip="${esc(x.trimmed ? `${x.selector} · ${tr("agmContextTrimmed")}` : x.selector)}"`,
+    attrs: `data-tip="${esc(x.trimmed ? `${x.label} · ${tr("agmContextTrimmed")}` : x.label)}"`,
     removeLabel: `${tr("agmContextRemove")}: ${short(x.label, 28)}`, removeAttrs: `data-agm-act="context-remove" data-i="${i}"` })).join("");
 }
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
@@ -5451,7 +5453,7 @@ _ROWS = [
     ('pick-ping-kept', 'app/pick-snapshot.js', '"checked", "selected", "ping"', '"checked", "selected"', U('pick-snapshot')),
     ('pick-style-query-kept', 'app/pick-snapshot.js', 'if (name === "style") return value.replace(CSS_URL, cssUrl);', '', U('pick-snapshot')),
     # ---- Task 4: chips and the send
-    ('chip-no-selector-tip', 'app/agent-views.js', 'attrs: `data-tip="${esc(x.trimmed ?', 'attrs: `data-x="${esc(x.trimmed ?', U('agent-context-chips')),
+    ('chip-no-label-tip', 'app/agent-views.js', 'attrs: `data-tip="${esc(x.trimmed ?', 'attrs: `data-x="${esc(x.trimmed ?', U('agent-context-chips')),
     ('chip-trim-unsaid', 'app/agent-views.js', 'x.trimmed ? `${x.selector} · ${tr("agmContextTrimmed")}` : x.selector', 'x.selector', U('agent-context-chips')),
     ('chip-not-painted', 'app/agent-views.js', 'chipsHTML(pins) + contextChipsHTML(context);', 'chipsHTML(pins);', U('agent-context-chips')),
     ('chip-queue-silent', 'app/agent-views.js', ' + contextRows(turn.context, "agc-q-row");', ';', U('agent-context-chips')),
