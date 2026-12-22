@@ -8,6 +8,11 @@ import time
 import unittest
 from unittest import mock
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'app'))
 import space_context as sc  # noqa: E402
@@ -112,10 +117,44 @@ class Folders(Disk):
                 continue                                  # диск не міняє написання: порівнювати нічого
             self.assertEqual(sc.folder_state(stored, self.env), 'moved', ascii(new))
             self.assertEqual(sc.folder_state(other, self.env), 'ok', ascii(new))
-        if os.geteuid() != 0:                             # тека, яку не переглянути, не каже «переїхала»
-            os.chmod(work, 0o111)
-            self.addCleanup(os.chmod, work, 0o755)
-            self.assertEqual(sc.folder_state(os.path.join(work, 'Repo'), self.env), 'ok')
+
+    def needs_getpath(self):
+        if not hasattr(fcntl, 'F_GETPATH') or not os.path.isdir(self.mk('Work/Probe').upper()):
+            self.skipTest('лише там, де система сама називає шлях, а регістр не розрізняється')
+
+    def test_the_spelling_is_known_without_listing_the_parents(self):
+        self.needs_getpath()
+        repo = self.mk('Work/Repo')
+        listed, real = [], os.scandir
+        with mock.patch.object(os, 'scandir', lambda p='.': listed.append(str(p)) or real(p)):
+            self.assertEqual(self.check(self.home + '/work/REPO'), (repo, None))
+            self.assertEqual(sc.folder_state(repo, self.env), 'ok')
+        self.assertEqual({p.casefold() for p in listed}, {repo.casefold()}, 'переглядаємо лише саму теку')
+
+    def test_a_parent_that_cannot_be_listed_does_not_hide_the_spelling(self):
+        self.needs_getpath()
+        if os.geteuid() == 0:
+            self.skipTest('root читає все')
+        repo = self.mk('Closed/Repo')
+        parent = os.path.dirname(repo)
+        os.chmod(parent, 0o111)
+        self.addCleanup(os.chmod, parent, 0o755)
+        self.assertEqual(self.check(os.path.join(parent, 'repo')), (repo, None))
+        self.assertEqual(sc.folder_state(repo, self.env), 'ok')
+        self.assertEqual(sc.folder_state(os.path.join(parent, 'repo'), self.env), 'moved')
+
+    def test_the_old_way_stands_in_when_the_system_cannot_say(self):
+        repo = self.mk('Work/Repo')
+        if not os.path.isdir(os.path.join(self.home, 'work', 'REPO')):
+            self.skipTest('тут регістр розрізняється')
+        typed = os.path.join(self.home, 'work', 'REPO')
+        with mock.patch.object(sc, 'fcntl', None):
+            self.assertEqual(sc.disk_spelling(typed), repo)
+        if hasattr(fcntl, 'F_GETPATH'):                  # відповідь про ІНШУ теку чи відмова — не беремо
+            for answer in (mock.Mock(return_value=b'/\0'), mock.Mock(side_effect=OSError(5, 'io'))):
+                with mock.patch.object(sc.fcntl, 'fcntl', answer):
+                    self.assertEqual(sc.disk_spelling(typed), repo)
+                    answer.assert_called()
 
     def test_the_short_form_is_for_the_eye(self):
         os.symlink(self.home, self.home + '-link')

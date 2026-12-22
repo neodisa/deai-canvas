@@ -16,6 +16,11 @@ from collections import namedtuple
 import agent_behaviour
 import spaces
 
+try:
+    import fcntl
+except ImportError:                  # Windows: там пишемо по-старому (`true_case`)
+    fcntl = None
+
 FOLDERS_MAX = 10
 SKILLS_MAX = 20
 PATH_MAX = 1024          # байтів
@@ -177,6 +182,25 @@ def true_case(path):
     return out
 
 
+def disk_spelling(path):
+    """Справжній шлях наявної теки з написанням імен, як на диску. Нею користуються і додавання теки, і її стан, тож двох різних
+    відповідей не буває. На macOS шлях відкритої теки називає система (`F_GETPATH`): батьків не переглядаємо, і тека, яку не
+    переглянути, не ховає написання. Відповідь береться, лише коли це та сама тека; інакше — `true_case` від `realpath`."""
+    get = getattr(fcntl, 'F_GETPATH', None)
+    if get is not None:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NONBLOCK)
+            try:
+                said = os.fsdecode(fcntl.fcntl(fd, get, bytes(1024)).split(b'\0', 1)[0])
+            finally:
+                os.close(fd)
+            if os.path.isabs(said) and os.path.samefile(said, path):
+                return said
+        except (OSError, ValueError):
+            pass
+    return true_case(spaces._real(path))
+
+
 def inside(p, q):
     """`p` == `q` чи всередині — за текстом і за файловою системою (регістр, NFD)."""
     return spaces._under(p, q) or spaces._fs_under(p, q)
@@ -225,7 +249,7 @@ def _check(path, env):
     code = _open_dir(path)
     if code:
         return None, code
-    real = true_case(spaces._real(path))
+    real = disk_spelling(path)
     code = refusal(real, env)
     return (None, code) if code else (real, None)
 
@@ -246,7 +270,7 @@ def folder_state(path, env):
     code = _open_dir(path)
     if code:
         return {'path-missing': 'missing', 'path-not-dir': 'missing'}.get(code, 'unreadable')
-    if true_case(spaces._real(path)) != path:      # і перейменування лише регістром чи формою Unicode: правило зі старим написанням не пишемо
+    if disk_spelling(path) != path:      # і перейменування лише регістром чи формою Unicode: правило зі старим написанням не пишемо
         return 'moved'
     return refusal(path, env) or 'ok'
 
