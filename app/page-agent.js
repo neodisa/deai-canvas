@@ -201,12 +201,28 @@ export function createPageAgent({ doc, onEvent = () => {}, pageInfo = () => null
   }
 
   // ---------- вибір елемента ----------
+  /** Події натискання, яких під час вибору композера макет бачити не має. */
+  const PRESSES = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "touchstart", "touchmove", "touchend", "touchcancel"];
+  /** Вибір композера (B3b, L-5): натискання гасяться на `window` у фазі захоплення — раніше за все на `document` і нижче; клік віддається самому вибору.
+   *  Слухач, який сторінка поставила на `window` у захопленні ДО вибору, стоїть у черзі попереду: його не зупинити. Власні (несправжні) події сторінки не чіпаються.
+   *  Дотик без `preventDefault`: інакше браузер не зробить із нього кліку, яким вибирають. */
+  function guardPage(click) {
+    const stop = (ev) => {
+      if (!ev.isTrusted) return;
+      ev.stopImmediatePropagation();
+      if (!ev.type.startsWith("touch")) ev.preventDefault();
+      if (ev.type === "click" && ev.detail) click(ev);                  // клік із клавіатури (`detail` 0) не має місця: ним не вибирають
+    };
+    for (const t of PRESSES) win.addEventListener(t, stop, true);
+    return () => { for (const t of PRESSES) win.removeEventListener(t, stop, true); };
+  }
   let pickState = null;
   function finishPick(value) {
     const st = pickState;
     if (!st) return;
     pickState = null;
     doc.removeEventListener("keydown", st.onKey, true);
+    st.off();
     st.cv.remove(); st.pk.remove();
     if (wrap) wrap.hidden = false;
     if (!marks.size) { detach(); dropHost(); }
@@ -245,12 +261,13 @@ export function createPageAgent({ doc, onEvent = () => {}, pageInfo = () => null
         show();
         ev.stopPropagation();
       });
-      cv.addEventListener("click", (ev) => {
+      const click = (ev) => {
         if (ev.button !== 0) return;
         ev.preventDefault(); ev.stopPropagation();
         const el = topAt(ev.clientX, ev.clientY);
         finishPick(el ? (own ? el : describe(el)) : null);
-      });
+      };
+      cv.addEventListener("click", click);
       // слухачі сторінки на бульбашковій фазі не бачать жестів, якими користувач цілиться (клік сюди — вибір, а не дія на
       // сторінці). Слухачі у фазі захоплення на window/document побачать їх першими — це не захист від ворожої сторінки.
       for (const t of ["mousedown", "mouseup", "pointerdown", "pointerup", "dblclick", "auxclick", "contextmenu"])
@@ -259,7 +276,7 @@ export function createPageAgent({ doc, onEvent = () => {}, pageInfo = () => null
         cv.addEventListener(t, (ev) => ev.stopPropagation(), { passive: true });   // `wheel` не чіпаємо: прокрутка має працювати
       const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finishPick(null); } };
       doc.addEventListener("keydown", onKey, true);
-      pickState = { resolve, cv, pk, onKey, show };
+      pickState = { resolve, cv, pk, onKey, show, off: own ? guardPage(click) : () => {} };
       attach();                                             // спостерігач і прокрутка: рамка їде за ціллю, зниклий хост — вихід з null
     });
   }
@@ -644,7 +661,7 @@ export function createPageAgent({ doc, onEvent = () => {}, pageInfo = () => null
       alive = false;
       const step = (fn) => { try { fn(); } catch { /* вікно мертве — нема чого прибирати */ } };
       const pending = pickState;
-      if (pending) { pickState = null; step(() => { doc.removeEventListener("keydown", pending.onKey, true); pending.cv.remove(); pending.pk.remove(); }); pending.resolve(null); }
+      if (pending) { pickState = null; step(() => { pending.off(); doc.removeEventListener("keydown", pending.onKey, true); pending.cv.remove(); pending.pk.remove(); }); pending.resolve(null); }
       if (doc.defaultView) step(revertAllNow);              // поки документ живий; до події `close`
       step(() => setClick(false)); step(() => setHover(false));
       step(() => { for (const id of [...marks.keys()]) dropMark(id); });
