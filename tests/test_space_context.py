@@ -36,6 +36,12 @@ class Disk(unittest.TestCase):
 
 
 class Folders(Disk):
+    def test_the_folder_of_all_disks_is_too_broad_and_a_folder_on_a_disk_is_not(self):
+        env = sc.Env(self.home, self.space, ())
+        self.assertEqual(sc.refusal('/Volumes', env), 'path-too-broad')
+        for path in ('/Volumes/Disk', '/Volumes/Disk/repo'):
+            self.assertIsNone(sc.refusal(path, env), path)
+
     def test_a_folder_is_stored_by_its_real_path_with_tilde_quotes_and_spaces(self):
         repo = self.mk('Work/united web')
         for raw in (repo, '~/Work/united web', f"'{repo}'", f'"{repo}"', f'  {repo}  ', repo + '/', self.home + '/Work/../Work/united web'):
@@ -238,6 +244,12 @@ class Shape(unittest.TestCase):
         self.assertNotIn('notes', got, 'інструкції живуть у AGENTS.md, не в реєстрі')
         self.assertEqual(sc.norm(None), sc.empty())
         self.assertEqual(len(sc.norm({'skills': [{'name': f's{i}', 'from': 'user'} for i in range(40)]})['skills']), 20)
+
+    def test_a_skill_named_twice_is_kept_once_and_a_yes_is_not_a_revision(self):
+        skill = {'name': 'a', 'from': 'user'}
+        got = sc.norm({'rev': True, 'skills': [skill, dict(skill)]})
+        self.assertEqual((got['rev'], got['skills']), (0, [skill]))
+        self.assertIs(type(got['rev']), int)
 
     def test_empty(self):
         self.assertTrue(sc.is_empty(sc.empty()))

@@ -213,7 +213,7 @@ def refusal(real, env):
     if not path_ok(real):
         return 'path-bad-chars'
     home = os.path.realpath(env.home)
-    if real == os.sep or inside(home, real):
+    if real == os.sep or inside('/Volumes', real) or inside(home, real):      # сама `/Volumes` — це всі диски разом
         return 'path-too-broad'
     if spaces._home_system(real, home):
         return 'path-system'
