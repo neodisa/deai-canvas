@@ -87,6 +87,7 @@ import {
 } from './shell-palette.js';
 import { initPwa } from './pwa.js';
 import { createPageAgent } from './page-agent.js';
+import { createContextStore } from './context-store.js';
 import { CORE_KEYS, actionItems, createBridgeHost, islandModTools, modKeyMap, modToolKey, paletteModTools } from './module-host.js';
 import { KIT_VARS } from './module-kit/kit-vars.js';
 import { connMenuHTML, connPageHTML, drawerHTML, modName, roleTitle, toolMenuHTML } from './connections-view.js';
@@ -252,6 +253,7 @@ let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 const agmParts = new Set();
 const agmSegs = [];            // живі сегменти шапки (способи, статуси): знімаються перед кожною перемальовкою карток (`ResizeObserver` на кожну перемальовку не копиться)
 /** Чернетки композера (S5): ОДИН власник — цей модуль, який кличе контролер (не малювальник): памʼять сторінки + `sessionStorage` вкладки (запис відкладено на 300 мс, `pagehide` дописує). Збій сховища мовчки. */
+const agmContextStore = createContextStore({ storage: (() => { try { return sessionStorage; } catch (e) { return null; } })() });   // B3b: вибрані елементи — на задачу, як чернетка
 const agmDraftStore = createDrafts({ storage: (() => { try { return sessionStorage; } catch (e) { return null; } })() });
 const agmOpened = new Set();   // чати, які ЦЯ сторінка вже відкривала наново (`chat open`, повтор журналу): один раз на чат, поки сторінку не перезавантажили
 let agentUiKey = '';
@@ -3637,6 +3639,7 @@ function agmEnsure() {
   agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, openPins: agmOpenPins, snapMark: () => cmtSnap,
     openedChats: agmOpened, onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => { if (!composerVisible()) toast(errorText(code)); },        // збій відправки: у примітці композера, а коли композера на екрані нема — тим самим реченням у тості
+    contexts: agmContextStore,
     drafts: agmDraftStore,
     onLostText: (text) => agmLostText(key, text) });                                    // задачу змінили, поки відправка йшла, і вона не вдалась
   agm.init();
@@ -5713,6 +5716,7 @@ async function agentsUpdate(kind, info, status, ctl) {
     if (code) idleCmdShow(ctl, idleErrCmd(code, info.latest));
     return code ? idleErrText(code, info.latest) : t('upErrNoAnswer');
   }
+  if (kind === 'stop') for (const b of Array.isArray(r?.back) ? r.back : []) if (b?.context) agmContextStore.restore(`${b.space}|${b.task}`, b.context);   // B3b: вибрані елементи знятої черги — назад у чипи своєї задачі
   if (kind === 'stop') { try { localStorage.setItem(BACK_KEY, stashBack(localStorage.getItem(BACK_KEY), r?.back)); } catch (e) { const b = (Array.isArray(r?.back) ? r.back : []).find((x) => `${x.space}|${x.task}` === agm?.key); if (b?.text) agm.prefill(b.text); /* без сховища зберегти можна лише текст відкритої задачі: він іде просто в її поле, чужі не збережуть */ } }
   if (r?.waiting) { agmApplyBack(agm); watchIdleUpdate(prevBoot, info.latest); agmNote(t('upAgents_waiting')); return undefined; }
   agmApplyBack(agm, true);
@@ -6905,7 +6909,7 @@ async function deleteTask(id) {
     if (r.current) { await resetPerTaskState(); currentTaskId = r.current; }
     else { await showNoTask(); noTask = true; }
   }
-  if (spaceId) agmDraftStore.drop(`${spaceId}|${id}`);   // чернетка видаленої задачі не оживає, коли її повертають з кошика (після скидання стану: `agmDrop` міг її щойно зберегти)
+  if (spaceId) agmDraftStore.drop(`${spaceId}|${id}`); if (spaceId) agmContextStore.drop(`${spaceId}|${id}`);   // чернетка видаленої задачі не оживає, коли її повертають з кошика (після скидання стану: `agmDrop` міг її щойно зберегти)
   /* Фокус: наступна картка (чи попередня, якщо була остання), інакше «+», інакше пошук; лише коли його не забрали. */
   const a = document.activeElement;
   if (!a || a === document.body || !a.isConnected) {

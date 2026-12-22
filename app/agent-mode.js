@@ -7,6 +7,7 @@ import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismis
 import { answersComplete } from "./agent-answers.js";
 import { createDrafts, withoutSent } from "./agent-drafts.js";
 import { isCommandText } from "./slash-menu.js";
+import { createContextStore } from "./context-store.js";
 import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
@@ -28,9 +29,12 @@ const batchFrom = (b) => ({ pending: arr(b.pending), turns: arr(b.turns), extern
 /** Контролер, створений для іншої задачі чи простору, не годиться: ключ `простір|задача` не збігається (`resetPerTaskState` мовчить про `currentTaskId` до кінця читань). */
 export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 
+/** Стеля тіла маршруту (`agent_routes.BODY_MAX`; рівність пінить тест). */
+const BODY_MAX = 64 * 1024;
+
 export function createAgentMode({
   client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
-  sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
+  contexts = createContextStore(), sleep = defaultSleep, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
@@ -50,12 +54,14 @@ export function createAgentMode({
   const queued = () => st.batch.turns.findLast((t) => t.state === "queued") || null;
   /** Поле — команда (`/назва …` з переліку сервера): вона піде сама, пачка лишиться. */
   const commandNow = () => isCommandText(st.text, st.openCmds);
+  /** Вибрані на макеті елементи цієї задачі (B3b). */
+  const contextNow = () => (key ? contexts.get(key) : []);
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   const composerOptsOf = ({ place = "panel", canIsland = false } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
     return { config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
-      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
+      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
   const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
   const guard = async (fn) => { try { st.error = null; return await fn(); } catch (e) { st.error = (e && e.code) || "error"; if (st.error === "ui-token") { dead = true; closeStream(); } return null; } };
@@ -258,6 +264,13 @@ export function createAgentMode({
       if (key) drafts.set(key, st.text, flying);
       if (st.sendError || was !== commandNow()) { st.sendError = null; changed(["composer"]); }   // кнопка відправки міняється, коли поле стає командою й коли перестає нею бути
     },
+    /** Елемент, вибраний на макеті, стає чипом повідомлення; понад межу — названа відмова в примітці композера, перелік не міняється. */
+    addContext(item) {
+      if (!key || disposed) return;
+      const refused = contexts.add(key, item);
+      st.sendError = refused && refused.replace("context-", "pick-");   // відмова самого вибору: про межу композера, черга тут ні до чого
+      changed(["composer"]);
+    },
     /** Текст, що повернувся з зупиненої черги («Зупинити й оновити»): лягає в поле ПЕРЕД тим, що вже набрано. */
     prefill(text) {
       const s = String(text || "");
@@ -378,11 +391,16 @@ export function createAgentMode({
       case "send": case "retry": {
         if (name === "retry") await client.taskPost(task, "batch", { add: [data.pin] });
         const text = name === "send" && data.noText !== true ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
+        /* Елементи їдуть лише з повідомленням із композера (не з торцем капсули й не з командою) і зникають тільки після прийняття. */
+        const elements = name === "send" && data.noText !== true && !commandNow() ? contextNow().slice() : [];
         if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         try {
           await ensureChat();
           if (!st.stop) await openStream();
-          await client.taskPost(task, "send", { text, chat: st.chatId });
+          const body = { text, chat: st.chatId, ...(elements.length ? { context: elements } : {}) };
+          if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
+          const reply = await client.taskPost(task, "send", body);
+          if (elements.length && !reply?.turn?.command) contexts.sent(key, elements);   // команда елементів не бере: чипи зникають, лише коли сервер не назвав хід командою
         } catch (e) {
           if (text.trim() === "") throw e;
           if (key) { drafts.abort(key, text); flying = ""; }                                  // «у дорозі» знімається ДО зливання: інакше чернетка зрізала б текст, що вертається (F-1)
@@ -399,6 +417,7 @@ export function createAgentMode({
       case "queue-cancel": {
         const r = await client.taskPost(task, "queue", { cancel: true });
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
+        if (back && Array.isArray(back.context) && key) contexts.restore(key, back.context);
         /* Зняту команду вертаємо лише в порожнє поле: перед набраним вона взяла б його собі як продовження. */
         if (back && typeof back.text === "string" && back.text.trim() && !(back.command && st.text.trim())) { st.text = st.text.trim() ? `${back.text}\n${st.text}` : back.text; if (key) drafts.set(key, st.text); }
         await loadBatch().catch(swallow);
@@ -420,6 +439,7 @@ export function createAgentMode({
         }
         break;
       }
+      case "context-remove": { const i = Number(data.i); if (key && Number.isInteger(i)) contexts.remove(key, i); st.sendError = null; changed(["composer"]); break; }
       case "batch-add": await client.taskPost(task, "batch", { add: data.ids || [] }); await loadBatch().catch(swallow); break;
       case "batch-remove": await client.taskPost(task, "batch", { remove: data.ids || (data.pin ? [data.pin] : []) }); await loadBatch().catch(swallow); break;
       case "restart": {

@@ -20,7 +20,7 @@ export function applyEvent(chat, ev) {
       if (ev.phase === "reload") Object.assign(chat, { rows: [], byId: new Map(), turnOpen: false, pendingError: null });
       break;
     }
-    case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null, ...(typeof ev.command === "string" ? { command: ev.command } : {}) }); break;
+    case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null, ...(typeof ev.command === "string" ? { command: ev.command } : {}), ...(Array.isArray(ev.context) ? { context: ev.context } : {}) }); break;
     case "compacted": push({ kind: "compacted" }); break;
     case "text": case "thought": {
       const last = chat.rows[chat.rows.length - 1];

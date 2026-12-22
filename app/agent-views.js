@@ -4,6 +4,7 @@
 // Дії кнопок — `data-agm-act`; клік, клавіші й меню прив'язує `app.js`. Класи — `agc-*` (`agm*` уже займає переглядач AGENTS.md).
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
+import { ico } from "./icons.js";
 import { buttonHTML } from "./ds-button.js";
 import { menuHTML } from "./ds-menu.js";
 import { segmentHTML } from "./ds-segment.js";
@@ -46,6 +47,7 @@ const ROUTE_ERRORS = Object.freeze({
   process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
   "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
   "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
+  "pick-count": "agmErrContextCount", "pick-total": "agmErrContextBig", "message-too-large": "agmErrTooLarge",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });
 /** Стан рантайму A1 → ключ рядка (лише те, що вміє стрім-рантайм: ні вузла, ні адаптера, ні встановлення). */
@@ -57,7 +59,12 @@ const bubble = (n, tone = "ink") => bubbleHTML({ n: num(n), tone, agent: true })
 const short = (s, n) => { const x = String(s || "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
 
 /** Підпис помилки дії: код сервера → рядок i18n (сирий код дизайнерові не показуємо). */
-export const errorText = (code) => tr(own(ROUTE_ERRORS, code, "agmErrGeneric"));
+/** Відмова злиття: коли в черзі вже лежать елементи, причина — разом із ними; код несе їх число (`context-count+3`). */
+const QUEUED_ERRORS = Object.freeze({ "context-count": "agmErrContextCountQueued", "context-total": "agmErrContextBigQueued" });
+export const errorText = (code) => {
+  const held = /^(context-count|context-total)\+(\d+)$/.exec(String(code));
+  return held ? tr(QUEUED_ERRORS[held[1]], Number(held[2])) : tr(own(ROUTE_ERRORS, code, "agmErrGeneric"));
+};
 /** Рядок помилки дії під чатом (екранований: мапа рядків статична, але лапка в майбутньому англійському рядку не мусить зникати). */
 export const errorLineHTML = (code) => `<div class="agc-turn agc-turn--err" role="alert">${esc(errorText(code))}</div>`;
 
@@ -232,7 +239,16 @@ function noteHTML(error, limit) {
  * він живе в рядку-примітці композера (в обох місцях), а не лише в чаті панелі, якого над острівцем не видно; сирий код не показується ніколи.
  * → `{ queue, chipsHTML, chips, top, note, left, right, field, text }` (`chips` — група з назвою, `chipsHTML` — чипи без групи для будівника).
  */
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false } = {}) {
+/** Чипи вибраних на макеті елементів (B3b): назва, у підказці — селектор і позначка про скорочення; ✕ прибирає з повідомлення. */
+export function contextChipsHTML(items) {
+  return arr(items).map((x, i) => itemChipHTML({ label: short(x.label, 28) || "\u2026", icon: "pick",
+    attrs: `data-tip="${esc(x.trimmed ? `${x.selector} · ${tr("agmContextTrimmed")}` : x.selector)}"`,
+    removeLabel: `${tr("agmContextRemove")}: ${short(x.label, 28)}`, removeAttrs: `data-agm-act="context-remove" data-i="${i}"` })).join("");
+}
+/** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
+const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
+
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [] } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
@@ -246,7 +262,9 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
     : n > 0
     ? buttonHTML({ label: String(n), icon: m.icon, kind: m.kind, size: "sm", disabled: m.disabled, attrs: `data-agm-act="send" aria-label="${esc(m.label)}" data-tip="${esc(m.tip)}"` })
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
-  const chips = chipsHTML(pins);
+  const chips = chipsHTML(pins) + contextChipsHTML(context);
+  const held = arr(queued?.context).length;
+  if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
   return { queue: queueRowHTML(queued, queuedPins), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
     note: noteHTML(error, limitNote({ rate, now, t: tr })), left: "", right: menus + stop + send, field, text };
 }
@@ -272,7 +290,7 @@ export function queueRowHTML(turn, pins = []) {
   const head = n > 0 ? `<span class="agc-queue__n">${esc(tr("agmQueueNext", n))}</span>` : "";
   const why = queueWhy(turn, tr);                                                                    // хід чекає (слот, задача або інший чат у цій задачі): причина — одна для рядка й для підказки торця
   const rows = turn.command ? `<div class="agc-q-row"><span class="agc-q-row__t">${esc(short(turn.text, 80))}</span></div>`   // черга з командою: що саме чекає, бо пінів у неї нема
-    : arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("");
+    : arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("") + contextRows(turn.context, "agc-q-row");
   return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>`
     + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}</div>`;
 }
@@ -371,7 +389,8 @@ export function crashCardHTML() {
 /** Повідомлення чату за видом рядка моделі; `ctx.userRow` — останнє повідомлення дизайнера (для результатів пінів). */
 export function messageHTML(row, ctx = {}) {
   switch (row.kind) {
-    case "user": return `<div class="agc-msg agc-msg--user">${row.text ? `<div class="agc-user">${esc(row.text)}</div>` : ""}${row.pins && row.pins.length
+    case "user": return `<div class="agc-msg agc-msg--user">${row.text ? `<div class="agc-user">${esc(row.text)}</div>` : ""}${row.context && row.context.length
+      ? `<div class="agc-ub">${contextRows(row.context, "agc-ubr")}</div>` : ""}${row.pins && row.pins.length
       ? `<div class="agc-ub">${row.pins.map((p) => `<div class="agc-ubr">${bubble(p.n)}<span class="agc-ubr__t">${esc(p.text || "")}</span>`
         + `${ctx.edited && ctx.edited.has(p.id) ? `<span class="agc-ubr__edit">${esc(tr("agmPinEdited"))}</span>` : ""}</div>`).join("")}</div>` : ""}</div>`;
     case "text": return `<div class="agc-msg agc-msg--agent">${renderText(row.text)}</div>`;

@@ -40,6 +40,8 @@
 .agc-ubr .ds-bubble{flex:none;margin-top:1px}
 .agc-ubr__t{flex:1;min-width:0;overflow-wrap:anywhere;text-align:start}
 .agc-ubr__edit{flex:none;color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-ubr>.ic{flex:none;margin-top:2px;color:var(--ds-fg-3)}
+.agc-q-row>.ic{flex:none;color:var(--ds-fg-3)}
 .agc-msg--agent{max-width:100%}
 .agc-p{margin:0 0 var(--ds-g-4)}
 .agc-list{margin:0 0 var(--ds-g-4);padding-left:var(--ds-g-6)}
