@@ -792,6 +792,17 @@ test("відновлений конфлікт, набрали назад тек�
   assert.equal(sv.own.p.text, "з файла і далі");
 });
 
+test("«Підключити» в банері веде в розділ, де підключають Claude Code; набране перед тим зберігається", async () => {
+  const sv = server(make({ settings: "not-connected" }));
+  const h = harness(sv);
+  await h.c.load();
+  h.type("набране");
+  h.c.act("connect");
+  await h.settle();
+  assert.deepEqual(h.opened, ["agents"]);
+  assert.equal(sv.own.p.text, "набране");
+});
+
 test("два вікна, один ключ чернетки: вдалий запис прибирає лише те, що це вікно щойно зберегло", async () => {
   const sv = server();
   const storage = new Map();

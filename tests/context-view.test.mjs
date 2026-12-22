@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -121,7 +122,7 @@ test("нічого не мовчить: файл налаштувань, ско�
     assert.match(PARTS.alerts(view({ data: { ...DATA, settings } })), re, settings);
   }
   for (const settings of ["ok", "none"]) assert.doesNotMatch(PARTS.alerts(view({ data: { ...DATA, settings } })), /role="alert"/, settings);
-  assert.match(text(PARTS.alerts(view({ data: { ...DATA, cut: { folders: 1, skills: 2 } } }))), /Не вмістилось: тек 1, скілів 2/);
+  assert.match(text(PARTS.alerts(view({ data: { ...DATA, cut: { folders: 1, skills: 2 } } }))), /Не вмістилось: 1 тека, 2 скіли/);
   assert.match(PARTS.alerts(view({ err: { code: "too-many", max: 20 } })), /Не більше 20/);
   assert.equal(errorText("щось"), "Не вдалося зберегти");
 });
@@ -141,7 +142,7 @@ test("Claude Code не підключено, скіл пайплайна зни�
   const d = { ...DATA, settings: "not-connected", folders: [{ ...F, skills: 200, skillsCut: true }],
     skills: [{ name: "gone", from: "user", found: false }], pipeline: { name: "gone", from: "user" } };
   const h = contextBodyHTML(view({ data: d }));
-  assert.match(text(h), /settings\.local\.json не записано: Claude Code тут не підключено/);
+  assert.match(text(h), /Claude Code тут не підключено: доступ до тек не записано/);
   assert.match(text(h), /gone .*пайплайн .*не знайдено/);
   assert.match(h, /set-row-s">Мої · не знайдено<\/span>/, "лише джерело й стан, без пояснень");
   assert.match(text(h), /перші 200 скілів/);
@@ -239,11 +240,11 @@ test("жодних підписів, яких не просили; «попер�
     assert.equal(DICT[lang].ctxEmptySub, undefined);
     for (const settings of ["shared", "unreadable", "elsewhere", "changed", "unwritten", "not-connected", "left", "exposed"]) {
       const h = text(PARTS.alerts(view({ data: { ...DATA, settings } })));
-      assert.equal(/попередній доступ|earlier access/.test(h), ["shared", "unreadable", "elsewhere", "changed", "unwritten"].includes(settings), `${lang} ${settings}`);
+      assert.equal(/діє попередній|the earlier one stays/.test(h), ["shared", "unreadable", "elsewhere", "changed", "unwritten"].includes(settings), `${lang} ${settings}`);
     }
   }
   setLang("uk");
-  assert.match(PARTS.alerts(view({ data: { ...DATA, settings: "not-connected" } })), /<p>\.claude\/settings\.local\.json не записано: Claude Code тут не підключено<\/p>/);
+  assert.match(PARTS.alerts(view({ data: { ...DATA, settings: "not-connected" } })), /<p>Claude Code тут не підключено: доступ до тек не записано<\/p>/);
   const empty = contextBodyHTML(view({ data: { ...DATA, folders: [], skills: [], pipeline: null } }));
   assert.doesNotMatch(empty, /set-row-s/);
 });
@@ -253,4 +254,45 @@ test("скіл, чия тека не відповіла: «не відповід
   assert.match(contextBodyHTML(view({ data })), /set-row-s">Мої · не відповідає<\/span>/);
   assert.equal(ctxBroken(data), true);
   assert.match(contextBodyHTML(view({ space: '"><x' })), /data-space="&quot;&gt;&lt;x"/);
+});
+
+const CSS = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8");
+
+test("одна колонка: голова з оцінкою, рядки тривоги, картки й шлях файла — не ширші за 760", () => {
+  assert.match(CSS, /\.th-head:has\(>\[data-ctx="head"\]\),\[data-ctx="alerts"\]>\.note\{max-width:760px\}/);
+  assert.match(CSS, /\.ctx-file\{max-width:760px;/);
+});
+
+test("рядок теки: шлях — один рядок із трикрапкою й повний у підказці, решта не зрізається", () => {
+  const h = PARTS.main(view());
+  assert.match(h, /<span class="set-row-s ctx-sub"><span class="ctx-short" title="\/u\/Work\/united web">~\/Work\/united web<\/span><span class="ctx-rest"> · CLAUDE\.md · 4 скіли<\/span><\/span>/);
+  assert.match(h, /title="\/u\/Work\/old">~\/Work\/old<\/span><span class="ctx-rest"> · теки нема<\/span>/);
+  assert.match(CSS, /\.ctx-sub\{display:flex;min-width:0\}/);
+  assert.match(CSS, /\.ctx-short\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
+  assert.match(CSS, /\.ctx-rest\{flex:none;white-space:pre\}/);
+});
+
+test("скорочення блоку названо числом і словом у потрібній формі", () => {
+  const cut = (folders, skills) => text(PARTS.alerts(view({ data: { ...DATA, cut: { folders, skills } } })));
+  for (const [f, s, uk, en] of [[3, 0, "3 теки", "3 folders"], [1, 1, "1 тека, 1 скіл", "1 folder, 1 skill"], [5, 2, "5 тек, 2 скіли", "5 folders, 2 skills"], [21, 11, "21 тека, 11 скілів", "21 folders, 11 skills"]]) {
+    setLang("uk");
+    assert.ok(cut(f, s).includes(`Не вмістилось: ${uk}`), cut(f, s));
+    setLang("en");
+    assert.ok(cut(f, s).includes(`Did not fit: ${en}`), cut(f, s));
+  }
+  setLang("uk");
+});
+
+test("Claude Code не підключено: сказано людськими словами й є дорога підключити; інші стани файла — спершу суть", () => {
+  const alerts = (settings) => PARTS.alerts(view({ data: { ...DATA, settings } }));
+  const way = /<button[^>]*data-th="ctx" data-v="connect"[^>]*>[^]*Підключити/;
+  assert.match(text(alerts("not-connected")), /Claude Code тут не підключено: доступ до тек не записано/);
+  for (const settings of ["not-connected", "left"]) assert.match(alerts(settings), way, settings);
+  for (const settings of ["shared", "unreadable", "elsewhere", "changed", "unwritten"]) {
+    assert.match(text(alerts(settings)), /^ ?Доступ до тек не оновлено, діє попередній: файл \.claude\/settings\.local\.json /, settings);
+    assert.doesNotMatch(alerts(settings), /<button/, settings);
+    setLang("en");
+    assert.match(text(alerts(settings)), /^ ?Folder access was not updated, the earlier one stays: the file \.claude\/settings\.local\.json /, settings);
+    setLang("uk");
+  }
 });

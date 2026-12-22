@@ -78,7 +78,9 @@ export function alertLines(v) {
 
 /** Те, що людина мусить знати. */
 export function alertsHTML(v) {
-  return `<div data-ctx="alerts">${alertLines(v).map((x) => `<div class="note" role="alert">${ico("warn", 16)}<p>${esc(x)}</p></div>`).join("")}</div>`;
+  /* Claude Code не підключено — перший рядок про це, і з нього є дорога туди, де його підключають. */
+  const way = ["not-connected", "left"].includes(v.data?.settings) ? dsBtn("connect", t("frAgentConnect")) : "";
+  return `<div data-ctx="alerts">${alertLines(v).map((x, i) => `<div class="note" role="alert">${ico("warn", 16)}<p>${esc(x)}</p>${i ? "" : way}</div>`).join("")}</div>`;
 }
 
 /** Коди, для яких поле «Інструкції» має власні слова (чому лише читання чи чому не збереглось). */
@@ -131,10 +133,10 @@ function pathRow(v, value) {
 function folderRow(v, f, i) {
   if (v.adding.open && v.adding.move === f.path) return pathRow(v, v.adding.path);
   const ok = f.state === "ok";
-  const sub = ok ? [f.short, f.claudeMd ? "CLAUDE.md" : t("ctxNoClaudeMd"), f.skills ? t(f.skillsCut ? "ctxSkillsFirst" : "ctxSkillsN", f.skills) : ""].filter(Boolean).join(" · ")
-    : `${f.short} · ${stateWord(f.state)}`;
+  const rest = ok ? [f.claudeMd ? "CLAUDE.md" : t("ctxNoClaudeMd"), f.skills ? t(f.skillsCut ? "ctxSkillsFirst" : "ctxSkillsN", f.skills) : ""].filter(Boolean)
+    : [stateWord(f.state)];
   return `<div class="set-row"><span class="fr-ic${ok ? "" : " fr-ic--warn"}">${ico(ok ? "folder" : "warn", 16)}</span>`
-    + `<div class="set-row-l"><span class="set-row-t">${esc(f.name)}</span><span class="set-row-s">${esc(sub)}</span></div>`
+    + `<div class="set-row-l"><span class="set-row-t">${esc(f.name)}</span><span class="set-row-s ctx-sub"><span class="ctx-short" title="${esc(f.path)}">${esc(f.short)}</span><span class="ctx-rest">${esc(rest.map((x) => ` · ${x}`).join(""))}</span></span></div>`
     + (ok && f.tokens ? `<span class="ctx-tk${v.data.tokens >= TOKENS_WARN && f.tokens >= FOLDER_WARN ? " ctx-tk--warn" : ""}">${esc(t("ctxTk", num(f.tokens)))}</span>` : "")
     + (ok ? "" : `<div class="set-row-a">${btn("folder-move", t("ctxMove"), { id: i })}</div>`)
     + xBtn("folder-remove", i, t("ctxRemove", f.name)) + "</div>";

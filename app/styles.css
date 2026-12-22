@@ -2154,28 +2154,40 @@ body:not(.home-open) .cn-drawer{display:none}
    Червоний — лише крапка стану й причина помилки (текст `--bad` дає AA лише на `--s1`, тож причину на `--s2` не фарбуємо). */
 .mg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
 /* «Контекст» простору (D1): поле інструкцій, рядок шляху, меню скілів; решта — рядки `set-row` і частини ДС. */
-.ctx-h{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-5);max-width:760px;min-height:28px;margin:var(--ds-g-7) 0 var(--ds-g-4)}
+/* Рядки тривоги, оцінка в голові й шлях файла тримаються тієї самої колонки, що й картки. */
+.th-head:has(>[data-ctx="head"]),[data-ctx="alerts"]>.note{max-width:760px}
+.ctx-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--ds-g-3) var(--ds-g-5);max-width:760px;min-height:28px;margin:var(--ds-g-7) 0 var(--ds-g-4)}
 .ctx-h .sub{margin:0}
-.ctx-meta{display:flex;align-items:center;gap:var(--ds-g-4);flex-wrap:wrap;justify-content:flex-end}
-.ctx-tok,.ctx-st,.ctx-tk{color:var(--ds-fg-3);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
+.ctx-meta{display:flex;align-items:center;gap:var(--ds-g-4);flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.ctx-tok,.ctx-st,.ctx-tk{color:var(--ds-fg-2);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
 .ctx-tok--warn,.ctx-st--warn,.ctx-tk--warn{color:var(--ds-warn)}
-.ctx-ta{box-sizing:border-box;display:block;width:100%;min-height:104px;padding:var(--ds-g-5) var(--ds-g-6);border:0;border-radius:var(--r-lg);background:none;color:var(--ds-fg-1);font:inherit;resize:vertical}
+.ctx-ta{box-sizing:border-box;display:block;width:100%;min-height:104px;padding:var(--ds-g-5) var(--ds-g-6);border:0;border-radius:var(--r-lg);background:none;color:var(--ds-fg-1);font:inherit;line-height:1.55;resize:vertical}
 .ctx-ta:focus-visible,.ctx-input:focus-visible{outline:2px solid var(--ds-focus);outline-offset:-2px}
 .ctx-input{box-sizing:border-box;width:100%;min-height:var(--h-sm);padding:var(--ds-g-2) var(--ds-g-4);border:1px solid var(--line2);border-radius:var(--ds-r-2);background:none;color:var(--ds-fg-1);font:inherit}
 .ctx-input[aria-invalid="true"]{border-color:var(--ds-danger)}
+.ctx-input[aria-invalid="true"]:focus-visible{outline-color:var(--ds-danger)}
 .ctx-path{font-family:var(--ds-mono)}
 .ctx-err{color:var(--ds-danger);font-size:var(--ds-fs-2)}
 .ctx-st{display:inline-flex;align-items:center;gap:var(--ds-g-3)}
 .ctx-st>.ico{color:var(--ds-ok)}
 .ctx-st--warn>.ico{color:inherit}
 .set-row>.ctx-tk{min-width:64px;text-align:right}
+.set-row.ctx-empty{min-height:64px}
 .set-row.ctx-add:not(.ctx-add--in){min-height:48px;padding-top:var(--ds-g-4);padding-bottom:var(--ds-g-4)}
 [data-ctx] .set-row-t .ds-badge{margin-left:var(--ds-g-2);vertical-align:1px}
 .ctx-acts{display:contents}
 .ctx-spin{width:12px;height:12px;border-radius:var(--ds-r-full);border:1.5px solid var(--line2);border-top-color:var(--ds-fg-1);animation:ctx-rot calc(var(--ds-d-4)*3) var(--ds-ease-in-out) infinite}
 @keyframes ctx-rot{to{transform:rotate(1turn)}}
-.ctx-file{margin:var(--ds-g-3) 0 0;color:var(--ds-fg-3);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.ctx-file{max-width:760px;margin:var(--ds-g-3) 0 0;color:var(--ds-fg-3);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
 .ctx-add--in{align-items:flex-start}
+/* Ряд із полем шляху — 32 px, як решта полів налаштувань; кнопки з рамкою в розділі — тієї самої ваги, що «Додати теку». */
+.ctx-add--in .ctx-input{min-height:var(--h-ctl)}
+.ctx-add--in .ds-btn{--_h:var(--ds-h-3)}
+[data-ctx] .ds-btn--line{font-weight:var(--ds-fw-1)}
+/* Рядок теки: шлях — один рядок із трикрапкою (кінець шляху — назва над ним), те, що після нього, не зрізається. */
+.ctx-sub{display:flex;min-width:0}
+.ctx-short{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctx-rest{flex:none;white-space:pre}
 .ctx-mk{opacity:0;transition:opacity var(--ds-d-1) var(--ds-ease-out)}
 .ctx-sk:hover .ctx-mk,.ctx-sk:focus-within .ctx-mk{opacity:1}
 @media (hover:none){.ctx-mk{opacity:1}}

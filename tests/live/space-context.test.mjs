@@ -241,6 +241,10 @@ for (const width of [1280, 1440]) {
     assert.match(await page.locator('[data-ctx="main"]').textContent(), /10 \/ 10/);
     assert.equal(await page.locator('[data-v="folder-open"]').isDisabled(), true);
     assert.equal(await fits(page), true, "uk");
+    const edges = await page.evaluate(() => [...document.querySelectorAll('.th-head, [data-ctx="alerts"] > .note, [data-ctx="main"] .set-rows, .ctx-notes')]
+      .map((n) => Math.round(n.getBoundingClientRect().right)));
+    assert.ok(edges.length >= 5, `є що порівнювати: ${edges}`);
+    assert.equal(new Set(edges).size, 1, `один правий край: ${edges}`);
     await page.click('.set-nav [data-v="app"]');
     await page.click('[data-th="lang"][data-v="en"]');
     await page.click('.set-nav [data-v="ctx"]');
@@ -433,6 +437,13 @@ test("12: 200 знаків у назві теки й найдовше імʼя �
   const page = await open();
   const dir = project(home, "f".repeat(200), LONG_SKILL);
   await addFolder(page, dir);
+  const line = await page.evaluate(() => {
+    const short = document.querySelector(".ctx-short");
+    const rest = document.querySelector(".ctx-rest");
+    return { cut: short.scrollWidth > short.clientWidth, oneLine: short.getBoundingClientRect().height < 24,
+      restWhole: rest.getBoundingClientRect().right <= rest.closest(".set-row").getBoundingClientRect().right, title: short.title };
+  });
+  assert.deepEqual(line, { cut: true, oneLine: true, restWhole: true, title: dir }, "шлях — один рядок з трикрапкою, решта видна");
   await click(page, "pick-open");
   await page.waitForSelector('#ctx-menu:popover-open [data-v="pick"]');
   const menuFits = await page.evaluate(() => {

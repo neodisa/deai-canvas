@@ -417,7 +417,7 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
         if (!has && atLimit(s)) return chain;
         return once(s, "skill", row.s, { op: has ? "skill-remove" : "skill-add", name: row.s.name, from: row.s.from }).then(() => { if (s.picker.open) paintList(s); });
       }
-    } else if (v === "open-agents") { flush(); openSec("agents"); }
+    } else if (v === "open-agents" || v === "connect") { flush(); openSec("agents"); }
     else if (v === "notes-retry") { s.notesState = ""; focus("#ctx-notes"); return save(s); }
     else if ((v === "notes-take" || v === "notes-keep") && !s.theirs) return chain;   // конфлікт уже зник, а кнопка ще була під пальцем
     else if (v === "notes-take") {

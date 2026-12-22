@@ -137,6 +137,8 @@
 .ds-menu--search .ds-menu__item{align-items:flex-start;padding-top:var(--ds-g-3);padding-bottom:var(--ds-g-3)}
 .ds-menu--search .ds-menu__label{padding:0;overflow-wrap:anywhere}
 .ds-menu--search .ds-menu__head{overflow-wrap:anywhere}
+.ds-menu--search .ds-field__input::-webkit-search-cancel-button{display:none}
+.ds-menu__item[aria-disabled="true"] .ds-menu__why{color:var(--ds-fg-4)}
 .ds-menu--search .ds-menu__why{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds-menu__item[data-active]{background:var(--ds-hover)}
 .ds-menu__item[aria-selected="false"] .ds-menu__check{visibility:hidden}
