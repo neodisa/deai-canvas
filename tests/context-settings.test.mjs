@@ -760,6 +760,38 @@ test("файл вернувся до основи: конфлікт зникає
   assert.equal(h.c.view().notesState, "saved");
 });
 
+test("набрали назад останній збережений текст: конфлікт зникає сам, чернетки не лишається", async () => {
+  const sv = server();
+  sv.own.p = own("v1");
+  const h = harness(sv);
+  await h.c.load();
+  h.type("v1 моє");
+  sv.own.p = own("v2");
+  await h.c.load();
+  assert.equal(h.c.view().notesState, "conflict");
+  h.type("v1");
+  assert.equal(h.c.view().notesState, "");
+  assert.equal(h.c.view().theirs, null);
+  assert.doesNotMatch(h.painted.status, /notes-take|notes-keep/);
+  assert.equal(h.storage.size, 0);
+  await h.c.load();
+  assert.equal(h.c.view().draft, "v2", "незбереженого нема: поле бере файл");
+});
+
+test("відновлений конфлікт, набрали назад текст файла: далі пишеться поверх нього без нового конфлікту", async () => {
+  const sv = server();
+  sv.own.p = own("з файла");
+  const storage = new Map([["deai.ctxDraft.p", JSON.stringify({ base: "#старе", text: "набране" })]]);
+  const h = harness(sv, { storage });
+  await h.c.load();
+  assert.equal(h.c.view().notesState, "conflict");
+  h.type("з файла");
+  h.type("з файла і далі");
+  await h.tick();
+  assert.equal(h.c.view().notesState, "saved");
+  assert.equal(sv.own.p.text, "з файла і далі");
+});
+
 test("два вікна, один ключ чернетки: вдалий запис прибирає лише те, що це вікно щойно зберегло", async () => {
   const sv = server();
   const storage = new Map();

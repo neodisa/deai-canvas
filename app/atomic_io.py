@@ -57,16 +57,20 @@ except ImportError:                                          # pragma: no cover
 
 #: Скільки чекати замка, який тримає ІНШИЙ процес, перш ніж іти далі без нього (як ішли, поки його не було).
 LOCK_WAIT_S = 2.0
+#: Після такого марного чекання скільки не чекати той самий замок знову (черга потоків не платить по черзі).
+LOCK_SKIP_S = 10.0
 
 
 class SharedLock:
     """Замок на потоки й процеси за одним `with`: замок потоків `inner` плюс `flock` на окремому файлі, який називає `path()`
     (`None` — без файла). `flock` бере й віддає лише зовнішній тримач (з `RLock` вкладені захвати його не чіпають). Файла не
-    зробити (теки нема, права) чи інший процес не віддав його за `LOCK_WAIT_S` — працюємо з самим замком потоків."""
+    зробити (теки нема, права) чи інший процес не віддав його за `LOCK_WAIT_S` — працюємо з самим замком потоків; наступні `LOCK_SKIP_S`
+    зайнятий файл не чекаємо (спробувати — пробуємо)."""
 
     def __init__(self, inner, path):
         self._inner, self._path = inner, path
         self._depth, self._fd = 0, None                  # міняє лише той, хто тримає `inner`
+        self._skip = (None, 0.0)                         # (файл, до якої миті не чекати)
 
     def _flock(self):
         path = self._path() if _fcntl is not None else None
@@ -76,7 +80,8 @@ class SharedLock:
             fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         except OSError:
             return None
-        until = time.monotonic() + LOCK_WAIT_S
+        now = time.monotonic()
+        until = now if self._skip[0] == path and now < self._skip[1] else now + LOCK_WAIT_S
         while True:
             try:
                 _fcntl.flock(fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
@@ -85,6 +90,8 @@ class SharedLock:
                 if time.monotonic() < until:
                     time.sleep(0.01)
                     continue
+                if until > now:                          # чекали й не дочекались
+                    self._skip = (path, time.monotonic() + LOCK_SKIP_S)
             except OSError:
                 pass                                     # файлова система без flock
             os.close(fd)

@@ -445,6 +445,12 @@ export function createContext({ api, post, root, spaceId, shown, paint, keep, fo
     if (target.id === "ctx-notes") {
       const was = s.draft;
       s.draft = target.value;
+      /* Набрали назад останній збережений текст: вибирати нема з чого. Якщо це й текст файла — набране далі лежить поверх нього. */
+      if (s.draft === s.synced && s.theirs) {
+        if (s.theirs.text === s.synced) s.base = s.theirs.hash;
+        s.theirs = null;
+        s.notesState = "";
+      }
       if (s.notesState !== "conflict") s.notesState = "";
       store(s, was);
       paintParts(s, "status");

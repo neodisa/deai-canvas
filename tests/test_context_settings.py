@@ -262,8 +262,8 @@ class File(Space):
         self.put(b'{}')
         real = cs.rewrite
 
-        def race(*a):
-            out = real(*a)
+        def race(*a, **k):
+            out = real(*a, **k)
             self.put(b'{"theirs": 1}')
             return out
         with mock.patch.object(cs, 'rewrite', race):
@@ -300,6 +300,23 @@ class File(Space):
                     mend()
                     self.assertEqual(self.sync(after), 'ok')
                     self.assertEqual(self.sync(after, dry=True), 'ok')
+
+    def test_a_folder_closed_for_writing_costs_no_registry_write_however_often_it_is_read(self):
+        folder = os.path.dirname(self.path)
+        self.assertEqual(self.sync([A]), 'ok')
+        record, saves = self.saved[-1], len(self.saved)
+        os.chmod(folder, 0o555)
+        self.addCleanup(os.chmod, folder, 0o755)
+        for _ in range(3):
+            self.assertEqual(cs.sync(self.space, [A, B], record, self.saved.append, connected=True), 'unwritten')
+        self.assertEqual(len(self.saved), saves)
+        os.chmod(folder, 0o755)
+        empty = os.path.join(self.home, 'spaces', 'q')                    # `.claude` ще нема, а простір закритий від запису
+        os.makedirs(empty)
+        os.chmod(empty, 0o555)
+        self.addCleanup(os.chmod, empty, 0o755)
+        self.assertEqual(cs.sync(empty, [A], {}, self.saved.append, connected=True), 'unwritten')
+        self.assertEqual(len(self.saved), saves)
 
     def test_a_registry_that_cannot_be_written_is_said_and_the_folder_stays_listed_as_ours(self):
         self.assertEqual(self.sync([A, B]), 'ok')
@@ -350,6 +367,22 @@ class File(Space):
         os.chmod(os.path.dirname(self.path), 0o755)
         self.assertEqual(self.sync([], connected=False), 'not-connected')
         self.assertEqual(self.sync([], connected=False, dry=True), 'none')
+
+    def test_a_deny_of_ours_alone_is_not_called_left(self):
+        self.assertEqual(self.sync([A]), 'ok')
+        for dry in (True, False, True):                                     # файл ще з читанням, потім лише з забороною
+            got = self.sync([], connected=False, deny_only=[A], dry=dry)
+        self.assertEqual(got, 'not-connected')
+        self.assertEqual(json.loads(self.get())['permissions'], {'deny': [cs.deny_rule(A)]})
+        self.assertEqual(self.sync([], connected=False, deny_only=[A]), 'not-connected')
+
+    def test_a_reading_rule_the_designer_removed_by_hand_is_not_called_left(self):
+        self.assertEqual(self.sync([A]), 'ok')
+        doc = json.loads(self.get())
+        del doc['permissions']['allow']
+        self.put(json.dumps(doc).encode())
+        self.assertEqual(self.sync([A], connected=False, dry=True), 'not-connected')
+        self.assertEqual(self.sync([A], connected=False), 'not-connected')
 
     def test_a_removal_that_fails_is_said(self):
         self.assertEqual(self.sync([A]), 'ok')
@@ -415,7 +448,7 @@ class Apply(Space):
             spaces.change_context('p', {'op': 'folder-add', 'path': path})
         read, deny = cs.read_rule(self.repo), cs.deny_rule(self.repo)
         perms = lambda: json.loads(self.get()).get('permissions', {})
-        for state in ('timeout', 'unreadable', 'missing', 'moved', 'path-in-space'):
+        for state in ('timeout', 'unreadable', 'missing', 'moved'):
             with self.subTest(state=state):
                 cs.apply('p', self.c, states={self.repo: 'ok', other: 'ok'})
                 self.assertEqual(cs.apply('p', self.c, states={self.repo: state, other: 'ok'}), 'ok')
@@ -427,6 +460,18 @@ class Apply(Space):
         self.assertEqual(perms(), {**perms(), 'deny': [cs.deny_rule(other)]}, 'тека, якої нема в контексті, не лишає нічого')
         cs.apply('p', self.c, disconnect=True)
         self.assertNotIn('permissions', json.loads(self.get()), '«Відключити» прибирає й заборону')
+
+    def test_a_folder_that_is_refused_now_loses_the_deny_with_the_reading(self):
+        """Теку, в якій тепер лежить задача простору, агент мусить редагувати: записана раніше заборона не лишається."""
+        agent_clients.connect(self.space, 'claude', self.c)
+        spaces.change_context('p', {'op': 'folder-add', 'path': self.repo})
+        connected = self.get()
+        for state in ('space-in-path', 'path-in-space', 'path-too-broad', 'path-system'):
+            with self.subTest(state=state):
+                cs.apply('p', self.c, states={self.repo: 'ok'})
+                self.assertIn(cs.deny_rule(self.repo), json.loads(self.get())['permissions']['deny'])
+                self.assertEqual(cs.apply('p', self.c, states={self.repo: state}), 'ok')
+                self.assertEqual(self.get(), connected)
 
     def test_a_folder_that_was_never_granted_gets_no_deny_while_we_are_not_sure(self):
         agent_clients.connect(self.space, 'claude', self.c)

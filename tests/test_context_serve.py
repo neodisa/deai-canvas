@@ -629,6 +629,20 @@ class Fresh(Case):
         self.assertEqual(self.rules()['allow'], [f'Read(/{self.repo}/**)'])
         release.set()
 
+    def test_a_folder_moved_while_its_state_is_late_is_granted_too(self):
+        self.connect()
+        self.change(op='folder-add', path=self.repo)
+        moved = self.repo + ' moved'
+        os.rename(self.repo, moved)
+        self.addCleanup(shutil.rmtree, moved, True)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(space_context, 'folder_state', lambda p, e: release.wait(30) and 'ok'):
+            st, d = self.change(op='folder-move', path=self.repo, to=moved)
+        self.assertEqual((st, d['settings']), (200, 'ok'), d)
+        self.assertEqual(self.rules()['allow'], [f'Read(/{moved}/**)'])
+        release.set()
+
     def test_opening_the_section_writes_what_is_not_written_yet(self):
         self.change(op='folder-add', path=self.repo)
         self.connect()

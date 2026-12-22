@@ -232,14 +232,14 @@ test("меню: теки, що не відповіли, і групи скілі
   assert.doesNotMatch(listHTML(view({ picker })), /aria-disabled|Не більше/);
 });
 
-test("жодних підписів, яких не просили; «попередній доступ» — лише там, де запис не відбувся поверх наявного", () => {
+test("жодних підписів, яких не просили; «попередній доступ» — там, де запис не відбувся, тож раніший лишається чинним", () => {
   for (const lang of ["uk", "en"]) {
     setLang(lang);
     assert.equal(DICT[lang].ctxPipeOff, undefined);
     assert.equal(DICT[lang].ctxEmptySub, undefined);
     for (const settings of ["shared", "unreadable", "elsewhere", "changed", "unwritten", "not-connected", "left", "exposed"]) {
       const h = text(PARTS.alerts(view({ data: { ...DATA, settings } })));
-      assert.equal(/попередній доступ|earlier access/.test(h), ["changed", "unwritten"].includes(settings), `${lang} ${settings}`);
+      assert.equal(/попередній доступ|earlier access/.test(h), ["shared", "unreadable", "elsewhere", "changed", "unwritten"].includes(settings), `${lang} ${settings}`);
     }
   }
   setLang("uk");

@@ -103,6 +103,28 @@ class Locks(unittest.TestCase):
                 self.assertFalse(os.path.exists(freed))
             self.assertLess(time.monotonic() - before, 0.6)
 
+    def test_the_lock_of_another_process_is_waited_for_once_then_skipped_for_a_while(self):
+        lock = atomic_io.SharedLock(threading.RLock(), lambda: os.path.join(self.deai, 'once.lock'))
+
+        def took():
+            before = time.monotonic()
+            with lock:
+                return time.monotonic() - before, lock._fd is not None
+
+        other = open(os.path.join(self.deai, 'once.lock'), 'a')
+        self.addCleanup(other.close)
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with mock.patch.object(atomic_io, 'LOCK_WAIT_S', 0.2), mock.patch.object(atomic_io, 'LOCK_SKIP_S', 0.6):
+            waited, held = took()
+            self.assertGreaterEqual(waited, 0.2)
+            self.assertFalse(held)
+            for _ in range(3):
+                self.assertLess(took()[0], 0.1, 'вдруге поспіль не чекаємо')
+            time.sleep(0.6)
+            self.assertGreaterEqual(took()[0], 0.2, 'за якийсь час пробуємо знову')
+            fcntl.flock(other, fcntl.LOCK_UN)
+            self.assertEqual(took()[1], True, 'звільнений замок беремо одразу, пропуск не заважає')
+
     def test_a_home_where_the_lock_cannot_be_made_works_as_before(self):
         os.mkdir(os.path.join(self.deai, 'spaces.lock'))
         os.mkdir(os.path.join(self.deai, 'context.lock'))

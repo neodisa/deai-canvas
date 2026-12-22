@@ -21,6 +21,8 @@ from atomic_io import SharedLock
 
 REL = claude_hook.FILE
 KEYS = ('allow', 'deny')
+#: Стани, коли про теку не певні: читання йде, а записана заборона редагувати лишається.
+UNSURE = ('missing', 'unreadable', 'timeout', 'moved')
 _WS = ' \t\n\r'
 #: Один запис наших правил за раз: від читання реєстру до заміни файла. Порядок локів: спершу цей, під ним `spaces.WRITE_LOCK`
 #: (запис «нашого»); навпаки ніхто не бере. Диск тек проєктів під цим локом не читається. Реентерабельний: `apply` кличе `sync`.
@@ -124,9 +126,10 @@ def _cut_key(text, path, key):
 # ── чистий перепис ───────────────────────────────────────────────────────────
 
 
-def rewrite(raw, want, record):
+def rewrite(raw, want, record, *, grow=True):
     """`(нові байти | None — файла не треба, новий запис «наше»)`. `raw` — байти файла чи `None`. Чуже не рухається; елемент, який у
-    переліку вже є не нашим записом, не стає нашим. Нечитне чи не та форма — `OSError`."""
+    переліку вже є не нашим записом, не стає нашим. `grow=False` — нічого не дописуємо (і те, що дизайнер прибрав руками, не
+    вертаємо). Нечитне чи не та форма — `OSError`."""
     record = norm_record(record)
     if raw is None:
         if not any(want.values()):
@@ -149,7 +152,7 @@ def rewrite(raw, want, record):
                 i = len(have) - 1 - have[::-1].index(x)      # наше дописане в кінець: ранішу чужу копію не чіпаємо
                 text = _cut(text, ['permissions', k], i)
                 del have[i]
-        add = [x for x in want[k] if x not in have]
+        add = [x for x in want[k] if x not in have] if grow else []
         if add:
             if not any(m[0] == 'permissions' for m in _find(text, [])[3]):
                 text = _insert(text, [], '"permissions": {}')
@@ -177,6 +180,14 @@ def rewrite(raw, want, record):
 # ── файл простору ────────────────────────────────────────────────────────────
 
 
+def _blocked(space_dir):
+    """Тека файла (чи найближча наявна над нею) закрита від запису. Сам файл без права запису відсіює читання."""
+    folder = os.path.dirname(os.path.join(space_dir, *REL.split('/')))
+    while not os.path.isdir(folder):
+        folder = os.path.dirname(folder)
+    return not os.access(folder, os.W_OK | os.X_OK)
+
+
 def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()):
     """Привести наші елементи до `folders` (читати й не редагувати) і `deny_only` (лише не редагувати). `connected` — Claude Code підключено: лише тоді щось ДОПИСУЄТЬСЯ; без цього наше може
     тільки зменшуватись (теку прибрали з контексту — доступ забирається). `save(запис)` кладе «наше» в реєстр: ДО заміни файла —
@@ -201,16 +212,18 @@ def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()
             raw = agent_clients._read_raw(space_dir, REL)
             if not connected:       # наше лише зменшується: файла, якого вже нема, не заводимо знову
                 want = {k: [x for x in want[k] if raw is not None and x in record[k]] for k in KEYS}
-            data, new = rewrite(raw, want, record)
+            data, new = rewrite(raw, want, record, grow=connected)
             if dry:                                    # лише стан для Налаштувань: нічого не пишемо
                 if data != raw:                        # файл не такий, як має: «ok» про нього не кажуть
                     return 'stale'
                 if _rules(record) and agent_clients.exposed(space_dir, REL):
                     return 'exposed'
-                if not connected and any(record[k] for k in KEYS):
+                if not connected and norm_record(new)['allow']:
                     return 'left'
                 return 'ok' if connected else 'not-connected'
             if data != raw:
+                if _blocked(space_dir):      # реєстр не переписуємо на кожному читанні заради файла, який не запишеться
+                    return 'unwritten'
                 union = {k: sorted(set(record[k]) | set(norm_record(new)[k])) for k in record}
                 try:
                     save(union)
@@ -239,7 +252,7 @@ def sync(space_dir, folders, record, save, *, connected, dry=False, deny_only=()
             return 'changed'
         except (OSError, RecursionError):            # надто глибокий JSON — той самий зіпсований файл
             return 'unreadable'
-    if not connected and any(norm_record(new)[k] for k in KEYS):
+    if not connected and norm_record(new)['allow']:
         return 'left'
     return 'ok' if connected else 'not-connected'
 
@@ -309,10 +322,11 @@ def apply(sid, c, *, disconnect=False, dry=False, states=None):
         folder, ctx, record = sp['path'], sc.norm(sp.get('context')), sp.get('contextWritten')
         connected = not disconnect and agent_clients.status(folder, 'claude', c)['state'] in ('ok', 'old')
         dirs = [] if disconnect else grantable(ctx, None, record, states)
-        # Коли не певні (тека мовчить, не читається, зникла, веде деінде) — читання йде, а записана заборона редагувати лишається:
-        # її прибирають лише вилучення теки з контексту та «Відключити».
+        # Коли не певні (тека мовчить, не читається, зникла, веде деінде — `UNSURE`), читання йде, а записана заборона редагувати
+        # лишається. Відмова (у теці тепер задача простору тощо) забирає й заборону: інакше агент не міг би редагувати свою задачу.
         denied = norm_record(record)['deny']
-        deny_only = [] if disconnect else [p for p in ctx['folders'] if p not in dirs and deny_rule(p) in denied]
+        deny_only = [] if disconnect else [p for p in ctx['folders'] if p not in dirs and deny_rule(p) in denied
+                                              and (states or {}).get(p, 'timeout') in UNSURE]
         return sync(folder, dirs, record, lambda r: spaces.set_context_written(sid, r), connected=connected, dry=dry, deny_only=deny_only)
 
 
