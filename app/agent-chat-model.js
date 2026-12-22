@@ -141,7 +141,7 @@ export function queueWhy(turn, t) {
   const key = queueKey(turn);
   if (!key) return "";
   const wf = turn.waitingFor && typeof turn.waitingFor === "object" ? turn.waitingFor : null;
-  return key === "agmQueueTask" && wf ? t("agmQueueTaskChat", shortTitle(wf.title) || t("agmTabChat")) : t(key);
+  return key === "agmQueueTask" && wf ? t("agmQueueTaskChat", shortTitle(wf.title) || t("agmHistUntitled")) : t(key);
 }
 
 /** Ключ підпису результату піна (`done|question|back|deleted`). */

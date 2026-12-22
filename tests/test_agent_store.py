@@ -87,6 +87,12 @@ class Index(Base):
         ids = [ix.create('s1', 't1', 'claude', mode='plan')['id'] for _ in range(3)]
         self.assertEqual([r['id'] for r in ix.list('s1', 't1')], ids[::-1])
 
+    def test_the_preview_keeps_enough_for_the_list_to_drop_the_markup_before_the_cut(self):
+        ix = st.ChatIndex(self.home)
+        cid = ix.create('s1', 't1', 'claude', mode='plan')['id']
+        text = '## Result\n' + '**bold** ' * 30
+        self.assertEqual(ix.update(cid, preview=text)['preview'], text)
+
     def test_create_list_scope_and_order(self):
         t = iter(range(100, 200))
         ix = st.ChatIndex(self.home, clock=lambda: next(t))
@@ -101,7 +107,7 @@ class Index(Base):
     def test_title_is_first_line_and_preview_is_capped(self):
         ix = st.ChatIndex(self.home)
         a = ix.create('s', 't', 'claude', mode='plan')
-        row = ix.update(a['id'], title='First line\nsecond', preview='p' * 300, sessionId='sess-1', bogus='x')
+        row = ix.update(a['id'], title='First line\nsecond', preview='p' * 600, sessionId='sess-1', bogus='x')
         self.assertEqual((row['title'], len(row['preview']), row['sessionId']), ('First line', st.PREVIEW_MAX, 'sess-1'))
         self.assertNotIn('bogus', row)
 

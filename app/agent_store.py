@@ -16,7 +16,7 @@ from atomic_io import atomic_write_json
 PROVIDERS = ('claude',)
 OPTION_KEYS = ('model', 'effort', 'autoCompact')
 SWITCH = ('on', 'off')                  # «Стискати автоматично»
-PREVIEW_MAX = 120
+PREVIEW_MAX = 480                      # із запасом: перелік показує один рядок, а знаки розмітки знімає інтерфейс (`plainText`) ПЕРЕД обрізанням
 CHAT_ID_RE = re.compile(r'a-[0-9a-f]{12}')       # рівно те, що робить `ChatIndex.create`
 ALWAYS_MAX = 50                       # правил «Завжди для цього» на чат
 TITLE_MAX = 80
@@ -147,7 +147,7 @@ class ChatIndex:
         return row
 
     def update(self, chat_id, **fields):
-        """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ 120."""
+        """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ `PREVIEW_MAX`."""
         with self._lock:
             rows = self._all()
             row = next((r for r in rows if r['id'] == chat_id), None)

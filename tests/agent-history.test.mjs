@@ -288,3 +288,9 @@ test("шапка переліку й рядок черги кажуть «роз
   }
   setLang("uk");
 });
+
+test("H-5: другий рядок розмови — звичайний текст, без знаків розмітки; екранований", () => {
+  setLang("uk");
+  const h = historyHTML({ rows: [{ id: "c1", title: "T", preview: "## Підсумок\nзробив **it2** <img>", updatedAt: 1, sessionId: "s" }], now: 1000 });
+  assert.match(h, /<span class="agc-hrow__p">Підсумок зробив it2 &lt;img&gt;<\/span>/);
+});

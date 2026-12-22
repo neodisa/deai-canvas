@@ -1068,14 +1068,14 @@ test("`edited` із пачки: впливає на підпис і малюєт
   assert.equal(parts.at(-1), "head+chat+composer");
 });
 
-test("рядок черги за задачею називає чат із `waitingFor` (назва; без назви — «Чат»); за слотом — як було", async () => {
+test("рядок черги за задачею називає чат із `waitingFor` (назва; без назви — «Без назви»); за слотом — як було", async () => {
   const f = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "task", pins: ["p2"], waitingFor: { chat: "c0", title: "Fix the header" } }] } });
   const c = mk(f);
   await c.init();
   assert.match(c.composerHTML(), /Queued after the conversation “Fix the header”/);
   const g = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "task", pins: [], waitingFor: { chat: "c0", title: "" } }] } });
   const d = mk(g); await d.init();
-  assert.match(d.composerHTML(), /Queued after the conversation “Chat”/);
+  assert.match(d.composerHTML(), /Queued after the conversation “Untitled”/);
   const h = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "slot", pins: [], waitingFor: null }] } });
   const e = mk(h); await e.init();
   assert.match(e.composerHTML(), /free slot/);

@@ -1,4 +1,5 @@
 // Історія розмов задачі (C1): перелік замість чату (спека §8, рішення H1–H6). Чистий модуль: ні DOM, ні мережі; назви й прев'ю — чужі рядки, тож кожен екранується.
+import { plainText } from "./agent-render.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { buttonHTML } from "./ds-button.js";
@@ -43,7 +44,7 @@ function rowHTML(row, { current, confirm, group, ms }) {
     + `<button type="button" class="agc-hrow__b" data-agm-act="chat-open" data-chat="${id}"${here ? ' aria-current="true"' : ""}>`
     + `<span class="agc-hrow__t">${esc(row.title || tr("agmHistUntitled"))}</span>`
     + `<span class="agc-hrow__m">${here ? badgeHTML({ text: tr("agmHistCurrent"), size: "sm" }) : ""}<span class="agc-hrow__time">${esc(stamp(ms, group))}</span></span>`
-    + `<span class="agc-hrow__p">${state ? tag(tr(state), "state") : ""}${esc(row.preview || "")}</span></button>`   // стан — у другому рядку: поруч із назвою від неї лишалося кілька літер
+    + `<span class="agc-hrow__p">${state ? tag(tr(state), "state") : ""}${esc(plainText(row.preview))}</span></button>`   // стан — у другому рядку: поруч із назвою від неї лишалося кілька літер
     + deleteHTML(row, confirm) + "</li>";
 }
 

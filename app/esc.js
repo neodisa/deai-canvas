@@ -45,3 +45,6 @@
  */
 export const esc = (s) => String(s ?? "").replace(/[&<>"]/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/** Назад до тексту — лише для рядка, який зібрано з виходу `esc` і з якого вже знято наші теги (`plainText`). Результат — текст, не розмітка: перед `innerHTML` його екранують знову. */
+export const unesc = (s) => String(s ?? "").replace(/&(amp|lt|gt|quot);/g, (_m, n) => ({ amp: "&", lt: "<", gt: ">", quot: '"' })[n]);

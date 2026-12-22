@@ -59,7 +59,7 @@ test("причина черги: слот, задача, «у чаті X» (на
   assert.equal(queueWhy(SLOT, t), t("agmQueueSlot"));
   assert.equal(queueWhy(TASK, t), t("agmQueueTask"));
   assert.equal(queueWhy(CHAT, t), t("agmQueueTaskChat", "Second chat"));
-  assert.equal(queueWhy({ ...CHAT, waitingFor: { title: " " } }, t), t("agmQueueTaskChat", t("agmTabChat")));
+  assert.equal(queueWhy({ ...CHAT, waitingFor: { title: " " } }, t), t("agmQueueTaskChat", t("agmHistUntitled")));
   assert.equal(queueWhy({ ...CHAT, waitingFor: { title: "x".repeat(60) } }, t), t("agmQueueTaskChat", `${"x".repeat(39)}…`));
   assert.equal(queueWhy({ state: "running" }, t), "");
   assert.equal(queueWhy(null, t), "");
