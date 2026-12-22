@@ -200,6 +200,17 @@ class Pack(unittest.TestCase):
         self.assertEqual(after['sig'], before['sig'])
         self.assertEqual(cl.launch(cl.pack(entry), 0)['sig'], before['sig'], 'і місце під блок — не вибір дизайнера')
 
+    def test_the_signature_holds_the_pipeline(self):
+        skill = os.path.join(self.plain, '.claude', 'skills', 'r')
+        os.makedirs(skill)
+        with open(os.path.join(skill, 'SKILL.md'), 'w') as f:
+            f.write('---\nname: r\n---\n')
+        chosen = {'name': 'r', 'from': self.plain}
+        entry = self.entry(self.plain, skills=[chosen])
+        without = cl.launch(cl.pack(entry), 5000)['sig']
+        entry['context']['pipeline'] = chosen
+        self.assertNotEqual(cl.launch(cl.pack(entry), 5000)['sig'], without)
+
     def test_a_folder_that_falls_silent_and_answers_again_leaves_the_block_as_it_was(self):
         with open(os.path.join(self.plain, 'CLAUDE.md'), 'w') as f:
             f.write('x')
