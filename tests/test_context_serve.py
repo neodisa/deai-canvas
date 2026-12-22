@@ -310,9 +310,9 @@ class Start(Case):
         real = agent_state.block_room
         rooms = []
 
-        def room(guide, lines):
-            rooms.append((len(lines), real(guide, lines)))
-            return rooms[-1][1]
+        def room(guide):
+            rooms.append(real(guide))
+            return rooms[-1]
 
         for pad in (1, 37, 90, 200):
             with self.subTest(pad=pad), mock.patch.object(agent_state, 'block_room', room):
@@ -322,19 +322,10 @@ class Start(Case):
                     rooms.clear()
                     block = self.start(sid=f'n{pad}').split('\n\n# Deai Canvas')[0]
                     cut = self.context()['cut']
-                    self.assertEqual(len({r for _n, r in rooms}), 1, rooms)
+                    self.assertEqual(len(set(rooms)), 1, rooms)
                     for n in (cut['folders'], cut['skills']):
                         if n:
                             self.assertIn(serve.context_block.MORE.format(n), block)
-
-    def test_state_lines_longer_than_the_reserve_cost_the_block_not_the_guide(self):
-        guide = 'g' * 6000
-        short, long = agent_state.block_room(guide, 'x' * 100), agent_state.block_room(guide, 'x' * (agent_state.LINES_RESERVE + 300))
-        self.assertEqual(short, agent_state.block_room(guide, 'x' * agent_state.LINES_RESERVE))
-        self.assertEqual(long, short - 300)
-        text = agent_state.start_text(guide, 'x' * (agent_state.LINES_RESERVE + 300), 'b' * long)
-        self.assertTrue(text.startswith('b' * long + '\n\n' + guide))
-        self.assertLessEqual(len(text), agent_state.START_MAX)
 
     def test_the_guide_tool_lists_what_the_start_text_cut(self):
         self.ten()
@@ -361,16 +352,6 @@ class Start(Case):
         self.assertTrue(block.startswith(serve.context_block.HEAD))
         self.assertLessEqual(len(block), serve.context_block.BLOCK_MAX)
         self.assertEqual(render.call_args.args[1], serve.context_block.BLOCK_MAX, 'розділ міряє тим самим, що й хук')
-
-    def test_the_room_counts_the_state_lines_the_hook_has(self):
-        self.fill()
-        with mock.patch.object(agent_state, 'block_room', wraps=agent_state.block_room) as room:
-            text = self.start(sid='f')
-        guide, lines = room.call_args.args
-        self.assertTrue(text.endswith(f'{guide.rstrip(chr(10))}\n\n{lines}'))
-        with mock.patch.object(agent_state, 'block_room', wraps=agent_state.block_room) as room:
-            self.context()
-        self.assertEqual(room.call_args.args[1].split('\n')[0].split(':')[0], lines.split('\n')[0].split(':')[0], 'розділ міряє з тими самими рядками стану')
 
     def test_a_slow_folder_is_named_in_the_start_text(self):
         self.fill()

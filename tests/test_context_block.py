@@ -163,13 +163,12 @@ class Start(unittest.TestCase):
 
     def test_the_block_goes_first_and_takes_only_the_room_the_guide_leaves(self):
         guide, lines = 'g' * 6000, 'L' * agent_state.LINES_MAX
-        room = agent_state.block_room(guide, lines)
+        room = agent_state.block_room(guide)
         self.assertEqual(room, agent_state.START_MAX - len(guide) - agent_state.LINES_MAX - 4)
         text = agent_state.start_text(guide, lines, 'B' * room)
         self.assertEqual(len(text), agent_state.START_MAX)
         self.assertTrue(text.startswith('B' * room + '\n\n' + guide))
-        self.assertEqual(agent_state.block_room('g' * 20000, lines), 0)
-        self.assertEqual(agent_state.block_room(guide, 'L' * 300), agent_state.START_MAX - len(guide) - agent_state.LINES_RESERVE - 4, 'коротким рядкам — той самий запас')
+        self.assertEqual(agent_state.block_room('g' * 20000), 0)
 
     def test_a_guide_is_never_cut_by_a_block(self):
         guide, lines = 'g' * 9000, 'L' * 400

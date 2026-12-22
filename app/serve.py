@@ -6589,14 +6589,12 @@ def _context_apply(sid, port, disconnect=False, states=None):
         return 'unreadable'
 
 
-def _context_room(entry, port):
+def _context_room(entry):
     """Скільки місця блок має в тексті старту сесії цього простору: розділ каже про скорочення те саме, що дістане агент."""
     try:
         version = updater.current_version(UPDATER_ROOT)
         guide = agent_guide.render_live(_live_guide(entry, version, agent_state.file_mark(entry, version)))
-        # Ті самі рядки стану, що й у хуку, але без сесії: нічого не позначається «баченим», команду ніхто не питає.
-        lines = agent_state.build(entry, version=version, port=port, deai=ROOT, view=VIEWS.latest(), team=lambda sid, tid: 'unchecked')
-        return min(context_block.BLOCK_MAX, agent_state.block_room(guide, lines))
+        return min(context_block.BLOCK_MAX, agent_state.block_room(guide))
     except Exception as e:  # noqa: BLE001
         print(f'context: guide size: {type(e).__name__}', file=sys.stderr)
         return context_block.BLOCK_MAX
@@ -6613,7 +6611,7 @@ def context_payload(entry, port, snap=None, states=None):
         probes = context_settings.start_states(ctx, env)
         snap = context_scan.snapshot(ctx, env)
         states = context_settings.read_states(probes, until)
-    block, cut = context_block.render(snap, _context_room(entry, port))
+    block, cut = context_block.render(snap, _context_room(entry))
     try:
         state = context_settings.apply(entry['id'], agent_clients.ctx(port, UPDATER_ROOT, entry['id']), dry=True, states=states)
         if state == 'stale':        # файл відстав (тека повернулась, минулий запис не відбувся): пишемо зараз і кажемо, чим скінчилось
@@ -10983,7 +10981,7 @@ class Handler(SimpleHTTPRequestHandler):
                                      team=TEAM.get, seen=agent_seen.Seen(spaces.home()), key=f'{client}:{sess}' if sess else None)
             if guide is not None:
                 # Власний агент канваса («Тут») блок дістане при запуску процесу (D2), а не з хука.
-                room = min(context_block.BLOCK_MAX, agent_state.block_room(guide, text))
+                room = min(context_block.BLOCK_MAX, agent_state.block_room(guide))
                 block = _context_block(entry, CONTEXT_HOOK_S, room) if Handler._own_agent(self) is None else ''
                 text = agent_state.start_text(guide, text, block)
         except Exception as e:  # noqa: BLE001 — хук мовчить (`curl -f`), а причина лишається в журналі
