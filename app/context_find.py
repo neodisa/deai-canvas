@@ -587,9 +587,11 @@ def _skill_rows(ctx, instructions, raw, forbidding, folders, offered, skills, pa
         ticked = set()
         for r in rows:
             r['tick'] = False
+    #: Обрізається за старим ключем (відмічені, далі названі): повна відмічена тека не виштовхує названих зі списку.
+    rows = sorted(rows, key=lambda r: (not r['tick'], rank[r['why']['kind']], r['name']))[:SKILLS_SHOWN]
     #: Порядок відповіді (сторінка його вже не міняє): відмічені; далі скіли відмічених тек; далі решта — усередині як було.
     rows.sort(key=lambda r: (not r['tick'], not r['tick'] and r['from'] not in ticked, rank[r['why']['kind']], r['name']))
-    return rows[:SKILLS_SHOWN]
+    return rows
 
 
 def find(ctx, env, instructions, timeout=TIMEOUT_S):

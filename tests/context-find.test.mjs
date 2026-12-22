@@ -20,7 +20,7 @@ const fail = (code) => Object.assign(new Error(code), { code });
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 
 function harness({ data = DATA, selection } = {}) {
-  const h = { kv: {}, space: "p", sec: true, painted: {}, focused: [], gets: [], posts: [], found: FOUND, data, held: null, answer: null, breakFind: false, onCancel: true, sum: "", said: [] };
+  const h = { kv: {}, space: "p", sec: true, painted: {}, focused: [], gets: [], posts: [], found: FOUND, data, held: null, answer: null, breakFind: false, onCancel: true, sum: "", said: [], scrolled: 0 };
   const node = (name) => (name === "sum" ? { set textContent(v) { h.sum = v; } } : name === "said" ? { set textContent(v) { h.said.push(v); } } : { set outerHTML(v) { h.painted[name] = v; } });
   h.c = createContext({
     api: async (url) => {
@@ -42,8 +42,8 @@ function harness({ data = DATA, selection } = {}) {
       const part = /data-ctx="(\w+)"/.exec(q)?.[1];
       if (part) return node(part);
       if (q === "#ctx-menu") return h.c.view().picker.open ? { matches: () => true, showPopover: () => {}, hidePopover: () => {} } : null;
-      if (q.includes('data-v="row"')) return { contains: (n) => n === `in ${/data-id="([^"]+)"/.exec(q)[1]}` };
-      return { matches: () => (q === "#ctx-notes" ? !!h.typing : q.includes("find-cancel") && h.onCancel), setAttribute: () => {}, removeAttribute: () => {}, scrollIntoView: () => {} };
+      if (q.includes('data-v="row"')) return { contains: (n) => n === `in ${/data-id="([^"]+)"/.exec(q)[1]}`, scrollIntoView: () => { h.scrolled++; } };
+      return { matches: () => (q === "#ctx-notes" ? !!h.typing : q.includes("find-cancel") && h.onCancel), setAttribute: () => {}, removeAttribute: () => {}, scrollIntoView: () => { h.scrolled++; } };
     } }),
     spaceId: () => h.space, shown: () => h.sec, paint: () => { h.painted.full = contextBodyHTML(h.c.view()); }, keep: (redo) => redo(),
     focus: (s) => h.focused.push(s), place: () => {}, openSec: () => {},
@@ -609,4 +609,18 @@ test("після збою чи «нічого» фокус не йде на «С
     await h.c.act("find");
     assert.equal(h.focused.at(-1), S("find"));
   }
+});
+
+test("відмова прийшла, коли людина вже пише інструкції чи пішла в інший розділ: ні фокуса, ні прокрутки", async () => {
+  const run = async (leave) => {
+    const h = await open();
+    h.answer = { ok: false, code: "add-refused", rows: [{ path: "/w/web", code: "path-missing" }] };
+    leave(h);
+    const before = h.focused.length;
+    await h.c.act("add-picked");
+    return [h.focused.length - before, h.scrolled];
+  };
+  assert.deepEqual(await run(() => {}), [1, 1]);
+  assert.deepEqual(await run((h) => { h.typing = true; }), [0, 0]);
+  assert.deepEqual(await run((h) => { h.sec = false; }), [0, 0]);
 });

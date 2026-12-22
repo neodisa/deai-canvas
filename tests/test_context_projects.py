@@ -1,4 +1,5 @@
 """Звідки «Знайти контекст» бере теки (D3 T1): ключі `projects` із `.claude.json` і дати з `projects/`. Лише вигадана домівка."""
+import datetime
 import json
 import os
 import shutil
@@ -32,7 +33,8 @@ class Case(unittest.TestCase):
 
     def session(self, path, days, name='a.jsonl'):
         f = self.put(f'.claude/projects/{cp.dir_name(path)}/{name}', 'SECRET conversation')
-        when = time.time() - days * 86400
+        #: Полудень того календарного дня: `time.time() - days * 86400` біля півночі через переведення годинника дає інший день.
+        when = datetime.datetime.combine(datetime.date.today() - datetime.timedelta(days), datetime.time(12)).timestamp()
         os.utime(f, (when, when))
 
 

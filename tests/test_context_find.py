@@ -1,5 +1,6 @@
 """Що «Знайти контекст» пропонує й що відмічає наперед (D3 T2). Кожен рядок таблиць — тест. Лише вигадана домівка й теки."""
 import json
+import datetime
 import os
 import random
 import shutil
@@ -18,6 +19,11 @@ import context_find as cf  # noqa: E402
 import context_projects as cp  # noqa: E402
 import context_scan  # noqa: E402
 import space_context as sc  # noqa: E402
+
+
+def noon(days):
+    """Полудень `days` календарних днів тому: `time.time() - days * 86400` біля півночі через переведення годинника дає інший день."""
+    return datetime.datetime.combine(datetime.date.today() - datetime.timedelta(days), datetime.time(12)).timestamp()
 
 
 class Case(unittest.TestCase):
@@ -55,7 +61,7 @@ class Case(unittest.TestCase):
         if days is not None:
             f = os.path.join(cp.sessions_dir(self.home), cp.dir_name(d), 'a.jsonl')
             self.put(f, 'x')
-            when = time.time() - days * 86400
+            when = noon(days)
             os.utime(f, (when, when))
         self.record(d)
         return d
@@ -296,6 +302,16 @@ class Skills(Case):
             'widget-list': (False, {'kind': 'folder', 'folder': 'app'}),
         })
         self.assertEqual(got['pipeline'], {'name': 'dev-pipeline', 'from': 'user'})
+
+    def test_a_full_ticked_folder_does_not_push_the_named_skills_off_the_list(self):
+        many = [f'own-{i:02d}' for i in range(16)]
+        self.project('Work/app', days=1, skills=many)
+        self.project('Work/old', days=90, skills=['ds-check'])
+        self.mine('ds-check', 'deploy')
+        got = self.find('Перевіряй `ds-check`. Ніколи не запускай `deploy`.')
+        by = {s['name']: s['tick'] for s in got['skills']}
+        self.assertEqual(len(got['skills']), cf.SKILLS_SHOWN)
+        self.assertEqual((by.get('ds-check'), by.get('deploy')), (False, False))
 
     def test_a_skill_of_a_folder_is_ticked_only_with_its_folder(self):
         self.project('Work/shop-app', days=30, skills=['deploy-shop'])
