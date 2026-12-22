@@ -85,6 +85,15 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
 - A message sent while another conversation of the same task has a turn waiting now queues its own turn; it no longer moves that turn to your conversation.
 - The options of the agent's question and the queue line are easier to read and to reach from the keyboard.
 
+### Додано: контекст простору
+- **Context of a space.** «Налаштування → Контекст»: the instructions for the agent (your part of the space `AGENTS.md`; the Deai block in that file stays as it is),
+  up to 10 project folders (read only) and up to 20 skills to work with, one of them marked as the pipeline, with an estimate of what this costs in tokens.
+  A new session of an agent in your own window starts with the folders and skills: the text comes through
+  the start hook and the `guide` tool; names and descriptions read from your folders are passed as data. With Claude Code connected, Deai adds the folders to
+  the space's `.claude/settings.local.json` with a rule that forbids editing their files (it does not limit shell commands); only its own entries are added and
+  removed, and a file shared through git is left alone. A settings or client file that git does not track goes into the local exclude list. No folder becomes a working directory of an agent; «Запуск агента» is unchanged. A settings file that could not be written is said in the section. The folders and skills are stored on this machine only and never
+  go into a publication; the instructions travel with `AGENTS.md`. The «Тут» way does not use it yet.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover
