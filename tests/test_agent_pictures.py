@@ -149,7 +149,7 @@ class HubTest(Base):
         def pack(path):
             snap = {'folders': [{'path': path, 'state': 'ok', 'claudeMd': None}], 'skills': [], 'pipeline': None}
             return {'snap': snap, 'folders': [path], 'answered': [path], 'held': [path], 'allow': [f'Read(/{path}/**)'], 'deny': []}
-        hub = self.make('turn_text')
+        hub = self.make('turn_text', log=True)
         now, stamp = [pack('/w/a')], [1.5]
         self.host.context = lambda space: now[0]
         self.host.stamps = lambda space, task: {'v1': stamp[0]}
@@ -164,6 +164,8 @@ class HubTest(Base):
         second = hub.send('s', 't', 'again')['id']
         self.assertTrue(self.finished('s', 't', second))
         self.assertTrue(wait_for(lambda: hub.index.get(cid)['ctx'] != told))
+        launches = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        self.assertEqual(['--resume' in a for a in launches], [False, True], 'другий хід — у новому процесі, з тією самою розмовою')
         hub.picture('s', 't', cid, first, 'after', url(), self.META)
         self.assertTrue(wait_for(lambda: self.rows(hub, cid)))
         seen = [(ev['type'], ev.get('phase'), ev.get('stamps'), ev.get('id') or ev.get('turn'))
@@ -171,6 +173,47 @@ class HubTest(Base):
         self.assertEqual(seen, [('turn', 'start', {'v1': 1.5}, first), ('turn', 'end', {'v1': 2.5}, first),
                                 ('turn', 'start', {'v1': 2.5}, second), ('turn', 'end', {'v1': 3.5}, second),
                                 ('picture', None, None, first)])
+
+    def test_a_turn_that_waited_in_the_queue_while_the_context_changed(self):
+        """Повідомлення, надіслане до зміни контексту, а почате після: хід дістає той контекст, що є на його старті, розмові про це
+        кажуть і памʼятають, відбитки в нього свої, і картка лягає."""
+        def pack(path):
+            snap = {'folders': [{'path': path, 'state': 'ok', 'claudeMd': None}], 'skills': [], 'pipeline': None}
+            return {'snap': snap, 'folders': [path], 'answered': [path], 'held': [path], 'allow': [f'Read(/{path}/**)'], 'deny': []}
+        hub = self.make('turn_text', log=True)
+        now, stamp, gate = [pack('/w/a')], [1.5], threading.Event()
+        self.addCleanup(gate.set)
+        self.host.context = lambda space: now[0]
+        self.host.stamps = lambda space, task: {'v1': stamp[0]}
+
+        def autosync(space, task):
+            self.host.syncs.append((space, task))
+            gate.wait(20)
+            stamp[0] += 1
+        self.host.autosync = autosync
+        first = hub.send('s', 't', 'go')['id']
+        self.assertTrue(wait_for(lambda: len(self.host.syncs) == 1))       # перший хід ще тримає задачу
+        second = hub.send('s', 't', 'waits')
+        self.assertEqual(second['state'], 'queued')
+        cid = hub.current_chat('s', 't')
+        now[0] = pack('/w/b')
+        gate.set()
+        second = second['id']
+        self.assertTrue(self.finished('s', 't', second))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        launches = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        rules = [a[a.index('--settings') + 1] for a in launches]
+        self.assertEqual(['Read(//w/a/**)' in r for r in rules], [True, False])
+        self.assertEqual(['Read(//w/b/**)' in r for r in rules], [False, True])
+        said = [m['msg'] for m in self.log_lines() if m['kind'] == 'user']
+        self.assertIn('/w/b', said[-1], 'відновленій розмові про зміну кажуть повідомленням')
+        self.assertIn('waits', said[-1])
+        view = self.chat_of('s', 't').context_state()
+        self.assertTrue(wait_for(lambda: hub.index.get(cid)['ctx'] == view['told'] == view['used']))
+        hub.store(self.host.task_dir('s', 't'))
+        self.held(second)
+        hub.picture('s', 't', cid, second, 'after', url(), dict(self.META, before=2.5, after=3.5))
+        self.assertEqual([r['turn'] for r in self.rows(hub, cid)], [second])
 
     def test_a_running_turn_is_pending_for_pruning(self):
         hub = self.make('long_perm')
