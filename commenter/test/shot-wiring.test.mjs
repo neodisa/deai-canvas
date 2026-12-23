@@ -181,3 +181,30 @@ test("вузли тіньових дерев рахуються в межу зн
   assert.deepEqual(await layer()._captureShot(target), { miss: "too-big" });
   assert.equal(seen.options, undefined);
 });
+
+test("вкладені тіньові дерева теж рахуються", async () => {
+  const { target, seen } = scene();
+  const deep = el({}, { shadowRoot: { querySelectorAll: () => Array.from({ length: 800 }, () => el({})) } });
+  target.shadowRoot = { querySelectorAll: () => [deep, ...Array.from({ length: 800 }, () => el({}))] };
+  assert.deepEqual(await layer()._captureShot(target), { miss: "too-big" });
+  assert.equal(seen.options, undefined);
+});
+
+test("`onclone` чекає ремонт клона, а полотна ремонту — у щільності знімка", async () => {
+  const { target } = scene();
+  const sheets = [];
+  const made = () => { const c = { width: 0, height: 0, getContext: () => new Proxy({}, { get: () => () => {} }), toDataURL: () => "data:image/png;base64,eA==" }; sheets.push(c); return c; };
+  class Image { decode() { return Promise.resolve(); } }
+  const sides = Object.fromEntries(["Top", "Right", "Bottom", "Left"].flatMap((s) => [[`padding${s}`, "0px"], [`border${s}Width`, "0px"]]));
+  const radii = Object.fromEntries(["TopLeft", "TopRight", "BottomRight", "BottomLeft"].map((c) => [`border${c}Radius`, "0px"]));
+  const cs = { ...sides, ...radii, objectFit: "cover", objectPosition: "50% 50%", width: "100px", height: "40px", getPropertyValue: () => "" };
+  const img = el(cs, { tagName: "IMG", complete: true, naturalWidth: 300, naturalHeight: 100, decode: () => Promise.resolve() });
+  const doc = { createElement: (tag) => (tag === "canvas" ? made() : {}), head: { appendChild() {} }, documentElement: null, body: null,
+    defaultView: { getComputedStyle: () => cs, Image, location: { origin: "http://host.test" } }, querySelector: () => null, querySelectorAll: () => [] };
+  let returned;
+  window.devicePixelRatio = 2;
+  window.html2canvas = async (node, options) => { options.ignoreElements(el({})); returned = options.onclone(doc, img); await returned; return canvasEl(); };
+  try { await layer()._captureShot(target); } finally { window.devicePixelRatio = 1; }
+  assert.equal(typeof returned?.then, "function");
+  assert.deepEqual([sheets[0].width, sheets[0].height, img.src.startsWith("data:")], [200, 80, true]);
+});

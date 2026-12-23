@@ -504,7 +504,7 @@ test("яку маску знімок полагодить — те саме пр
     ok({ maskImage: String.raw`url("data:text/plain,a\\b\26 c")` }, new URL(String.raw`data:text/plain,a\b&c`).href),
     ok({ maskRepeat: "repeat", maskSize: "100% 100%" }), ok({ maskOrigin: "content-box" }), ok({ paddingLeft: "4px" }),
     ok({ maskClip: "border-box", maskOrigin: "border-box", backgroundImage: "none", boxShadow: "none", maskMode: "match-source", borderTopWidth: "0px" }),
-    ok({ maskRepeat: undefined, webkitMaskRepeat: "no-repeat" }),
+    ok({ maskRepeat: undefined, webkitMaskRepeat: "no-repeat" }), ok({ maskRepeat: undefined, webkitMaskRepeat: "repeat", maskSize: undefined, webkitMaskSize: "100% 100%" }),
     no({ maskImage: "none" }), no({ maskImage: "linear-gradient(black, transparent)" }), no({ maskImage: 'url("/a.svg"), url("/b.svg")' }),
     no({ maskImage: 'url("https://cdn.example/i.svg")' }), no({ maskImage: 'url("#m")' }), no({ maskImage: 'url("http://[")' }), no({ maskRepeat: "repeat" }),
     no({ maskMode: "luminance" }), no({ maskClip: "text" }), no({ backgroundImage: 'url("/b.png")' }), no({ boxShadow: "red 0px 0px 2px" }),

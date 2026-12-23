@@ -79,7 +79,9 @@ test("border-box із рамкою й полями: полотно — вміс�
   const c = w.canvases[0];
   assert.deepEqual([c.width, c.height], [400, 200]);
   assert.deepEqual(c.calls.filter((x) => x[0] === "ellipse").map((x) => x.slice(1, 5)), [[194, 16, 6, 16], [200, 100, 0, 0], [0, 100, 0, 0], [100, 50, 100, 50]]);
-  assert.ok(c.calls.findIndex((x) => x[0] === "clip") < c.calls.findIndex((x) => x[0] === "drawImage"));
+  const order = c.calls.map((x) => x[0]).filter((x) => ["scale", "clip", "drawImage"].includes(x));
+  assert.deepEqual(order, ["scale", "clip", "drawImage"]);
+  assert.deepEqual(c.calls.find((x) => x[0] === "scale"), ["scale", 2, 2], "полотно в CSS-пікселях, щільність знімка");
   assert.equal(img.set.width, "228px");
 });
 
@@ -112,9 +114,6 @@ test("картинки всередині цілі — теж; одна злам
   assert.match(good.src, /^data:/);
 });
 
-test("без вікна клона нічого не робиться", async () => {
-  await repairClone({}, { getElementsByTagName: () => [] }, {});
-});
 
 const dot = (more = {}) => ({ maskImage: 'url("http://c/i.svg")', maskSize: "contain", maskPosition: "50% 50%", maskRepeat: "no-repeat", maskOrigin: "border-box", maskClip: "border-box",
   maskMode: "match-source", backgroundColor: "rgb(220, 0, 0)", backgroundImage: "none", boxShadow: "none", ...more });
@@ -188,6 +187,9 @@ test("тіньове дерево: вузол відповідає за свог
   const ignore = shotScope(target);
   assert.deepEqual([inner, inner.children[0], style, deep].map(ignore), [false, false, false, false], "усе тіньове дерево картки в цілі");
   assert.equal(ignore(far), true, "тіньове дерево поза ціллю — як і її господар");
+  const loose = node("A");
+  loose.root = { nodeType: 1, host: "example.com" };     // відчеплене посилання: корінь — воно саме, а `host` — частина адреси
+  assert.equal(ignore(loose), true);
   for (const mark of ["data-comment-layer", "data-canvas-inspector", "data-deai-marks"]) {
     const ui = node("DIV");
     ui.getAttribute = (n) => (n === mark ? "" : null);
@@ -197,4 +199,89 @@ test("тіньове дерево: вузол відповідає за свог
     card.hasAttribute = () => false;
     assert.equal(shotScope(page)(panel), true, mark + ": наші тіньові дерева в знімок сторінки не йдуть");
   }
+});
+
+/* Те, що знайшли мутаційні рядки: кожне правило, яке можна було прибрати непомітно. */
+const ellipses = (c) => c.calls.filter((x) => x[0] === "ellipse").map((x) => x.slice(3, 5));
+
+test("радіуси, більші за бік, стискаються разом — як у CSS", async () => {
+  const w = world(), all = "200px";
+  await repair(w, photo(w, { objectFit: "cover", borderTopLeftRadius: all, borderTopRightRadius: all, borderBottomRightRadius: all, borderBottomLeftRadius: all }));
+  assert.deepEqual(ellipses(w.canvases[0]), [[50, 50], [50, 50], [50, 50], [50, 50]]);
+});
+
+test("scale-down малої картинки — її власний розмір; відсоток замість пікселів і порожній вміст — не чіпаємо", async () => {
+  const small = world();
+  await repair(small, photo(small, { objectFit: "scale-down" }, { naturalWidth: 50, naturalHeight: 20 }));
+  assert.deepEqual(drawn(small.canvases[0]), [75, 40, 50, 20]);
+  for (const cs of [{ width: "50%" }, { height: "50%" }, { boxSizing: "border-box", width: "10px", paddingLeft: "6px", paddingRight: "6px" }, { objectPosition: "3em 50%" }]) {
+    const w = world(), img = photo(w, { objectFit: "cover", ...cs });
+    await repair(w, img);
+    assert.deepEqual([img.set, w.canvases.length], [{}, 0], JSON.stringify(cs));
+  }
+});
+
+test("src стає новим, поки srcset ще стоїть; з <picture> ідуть лише <source>", async () => {
+  const w = world(), removed = [];
+  const img = photo(w, { objectFit: "cover" });
+  const at = [];
+  let src = img.src;
+  Object.defineProperty(img, "src", { get: () => src, set: (v) => { at.push({ ...img.attrs }); src = v; } });
+  const kid = (tagName) => ({ tagName, remove: () => removed.push(tagName) });
+  img.parentElement = { tagName: "PICTURE", children: [kid("SOURCE"), kid("SCRIPT"), img] };
+  await repair(w, img);
+  assert.deepEqual([at, removed], [[{ srcset: "a 2x", sizes: "1px" }], ["SOURCE"]]);
+});
+
+const web = { maskImage: undefined, maskRepeat: undefined, maskSize: undefined, maskPosition: undefined, webkitMaskImage: 'url("http://c/i.svg")' };
+
+test("значок лише з -webkit- властивостями: повтор, розмір і позиція читаються звідти", async () => {
+  for (const [more, want] of [[{ webkitMaskRepeat: "no-repeat", webkitMaskSize: "10px 10px", webkitMaskPosition: "0% 100%" }, [0, 10, 10, 10]],
+    [{ webkitMaskRepeat: "repeat", webkitMaskSize: "100% 100%", webkitMaskPosition: "50% 50%" }, [0, 0, 40, 20]]]) {
+    const w = world(), el = icon(w, { ...web, ...more });
+    await repair(w, el);
+    assert.deepEqual(drawn(w.canvases[0]), want, JSON.stringify(more));
+  }
+});
+
+test("розмір маски: одне значення — друге auto, за пропорцією картинки", async () => {
+  for (const [maskSize, want] of [["10px", [15, 7.5, 10, 5]], ["auto 10px", [10, 5, 20, 10]], ["20px auto", [10, 5, 20, 10]]]) {
+    const w = world();
+    w.doc.defaultView.Image = class { constructor() { Object.assign(this, { complete: true, naturalWidth: 48, naturalHeight: 24 }); } decode() { return Promise.resolve(); } };
+    await repair(w, icon(w, { maskSize }));
+    assert.deepEqual(drawn(w.canvases[0]), want, maskSize);
+  }
+});
+
+test("маску своєї адреси беруть у режимі CORS, data: — без нього", async () => {
+  for (const [url, mode] of [["http://c/i.svg", "anonymous"], ["data:image/svg+xml,x", undefined]]) {
+    const w = world(), made = [];
+    const Real = w.doc.defaultView.Image;
+    w.doc.defaultView.Image = class extends Real { constructor() { super(); made.push(this); } };
+    await repair(w, icon(w, { maskImage: `url("${url}")` }));
+    assert.equal(made[0].crossOrigin, mode, url);
+  }
+});
+
+test("маска, що не довантажилась за строк, елемент без розміру, незнаний розмір чи позиція — ні полотна, ні змін", async () => {
+  const slow = world();
+  slow.doc.defaultView.Image = class { constructor() { Object.assign(this, { complete: false, naturalWidth: 48, naturalHeight: 48 }); } decode() { return new Promise(() => {}); } };
+  const el = icon(slow, {});
+  await repair(slow, el, { wait: 20 });
+  assert.deepEqual([el.set, slow.canvases.length], [{}, 0]);
+  for (const [cs, more] of [[{}, { offsetWidth: 0 }], [{}, { offsetHeight: 0 }], [{ maskSize: "3em" }, {}], [{ maskPosition: "3em 0%" }, {}]]) {
+    const w = world(), node = icon(w, cs, more);
+    await repair(w, node);
+    assert.deepEqual([node.set, w.canvases.length], [{}, 0], JSON.stringify([cs, more]));
+  }
+});
+
+test("збій на одному елементі не відпускає знімок, поки решта ще ремонтується", async () => {
+  const w = world();
+  const bad = w.node("SPAN", null);                                   // стиль не читається — ремонт цього елемента кидає
+  const good = photo(w, { objectFit: "cover" }, { complete: false, decode: () => new Promise((ok) => setTimeout(ok, 15)) });
+  const read = w.doc.defaultView.getComputedStyle;
+  w.doc.defaultView.getComputedStyle = (n) => { if (n === bad) throw new Error("boom"); return read(n); };
+  await repair(w, w.node("DIV", box(), { children: [bad, good] }));
+  assert.match(good.src, /^data:/);
 });

@@ -200,7 +200,7 @@ export function placeAt(value, free) {
 
 /** Обидві координати в прямокутнику `w`×`h` для малюнка `dw`×`dh`; `null` — не знаємо, як порахувати. */
 function placed(position, w, h, dw, dh) {
-  const [a = '50%', b = '50%'] = words(position);
+  const [a, b] = words(position);                              // обчислене значення має обидві координати
   const x = placeAt(a, w - dw), y = placeAt(b, h - dh);
   return x === null || y === null ? null : [x, y];
 }
@@ -243,7 +243,6 @@ function roundOff(g, cs, w, h, W, H, side) {
   const k = Math.min(1, ...[[W, tl[0] + tr[0]], [W, bl[0] + br[0]], [H, tl[1] + bl[1]], [H, tr[1] + br[1]]].map(([room, sum]) => (sum ? room / sum : 1)));
   const inner = ([x, y], ex, ey) => [Math.max(0, x * k - side[ex]), Math.max(0, y * k - side[ey])];
   const a = inner(tl, 'Left', 'Top'), b = inner(tr, 'Right', 'Top'), c = inner(br, 'Right', 'Bottom'), d = inner(bl, 'Left', 'Bottom');
-  if (![a, b, c, d].some(([x, y]) => x && y)) return;
   const q = Math.PI / 2;
   g.beginPath();
   g.ellipse(w - b[0], b[1], b[0], b[1], 0, -q, 0);
@@ -351,7 +350,6 @@ async function repairMask(el, doc, scale, until) {
 
 /** Один ремонт клона перед тим, як html2canvas його читає: `onclone` чекає саме цю функцію. `root` — клон цілі. */
 export async function repairClone(doc, root, { scale = 1, wait = REPAIR_MS } = {}) {
-  if (!doc.defaultView || !root) return;
   const until = Date.now() + wait;
   const nodes = [root, ...root.getElementsByTagName('*')];
   await Promise.all(nodes.map((el) => (el.tagName === 'IMG' ? repairFit : repairMask)(el, doc, scale, until))
