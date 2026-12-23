@@ -30,6 +30,7 @@ async function boot(t) {
   const { dir } = taskFixture({ html: HTML });
   const server = await startServer(dir, {
     portBase: PORT_BASE,
+    env: { DEAI_UPDATE_REMOTE: "https://example.invalid/deai.git" },          // у локальному клоні origin — шлях, а шлях вимикач перевірки не спиняє
     spaces: [{ name: "Alpha", id: "alpha", color: "space-2", tasks: { fixture: { dir, title: "Фікстура" } } }],
   });
   t.after(() => server.child.kill());
