@@ -74,7 +74,7 @@ export async function shoot(job, { win, capture, loads, changed, sleep, now, idl
         }
         last = shot.full;
         looks += 1;
-        if (looks === 1) looked();                            // сторінку знято: оболонка питає відбиток зараз, а не коли прийде відповідь
+        looked();                                             // погляд, відмінний від попереднього: відбиток належить тому, що збережуть, і питають його зараз
         if (looks === 3) return miss('unstable');
         due = looks === 1 ? loaded + RECHECK_MS : now() + AGAIN_MS;
       }

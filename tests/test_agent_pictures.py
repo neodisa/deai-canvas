@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -274,7 +275,11 @@ class HubTest(Base):
         hub.cancel('s', 't', cid)
         self.assertTrue(self.finished('s', 't', t['id']))
         self.assertTrue(wait_for(lambda: any(ev.get('type') == 'turn' and ev.get('phase') == 'end' for ev in hub.journal.replay(cid))))
-        self.assertEqual(hub.picture('s', 't', cid, t['id'], 'before', url(JPEG + b'new')), {'stored': True})   # кінець ходу не перешкода
+        self.refused('stale', cid, t['id'], 'before', url(JPEG + b'new'))                 # «було» пишеться один раз: перше й лишається
+        held = agent_pictures.path(self.host.task_dir('s', 't'), f"chg-{t['id']}-b.jpg")
+        with open(held, 'rb') as f:
+            self.assertEqual(f.read(), JPEG)
+        os.remove(held)                                                                    # без файла відмовляє вже сам рядок картки
         hub.journal.append(cid, {'type': 'picture', 'turn': t['id']})
         self.refused('stale', cid, t['id'], 'before', url(JPEG + b'late'))
         # рядок картки без кінця ходу в журналі (обрізаний журнал) — теж відмова
@@ -283,6 +288,28 @@ class HubTest(Base):
         with open(hub.journal.path(cid), 'w', encoding='utf-8') as f:
             f.writelines(kept)
         self.refused('stale', cid, t['id'], 'before', url())
+
+    def test_two_windows_posting_before_at_once_store_only_the_first(self):
+        hub, cid, tid = self.turn()
+        save, got = agent_pictures.save, []
+
+        def slow(*a):
+            time.sleep(0.2)
+            save(*a)
+
+        def post(raw):
+            try:
+                got.append(hub.picture('s', 't', cid, tid, 'before', url(raw)))
+            except agent_hub.HubError as ex:
+                got.append(str(ex))
+
+        with mock.patch.object(agent_pictures, 'save', slow):
+            windows = [threading.Thread(target=post, args=(JPEG + n,)) for n in (b'one', b'two')]
+            for w in windows:
+                w.start()
+            for w in windows:
+                w.join(10)
+        self.assertEqual(sorted(map(str, got)), ['stale', "{'stored': True}"])
 
     def test_before_of_a_turn_is_refused_to_another_conversation(self):
         hub = self.make('long_perm')

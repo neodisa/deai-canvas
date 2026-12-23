@@ -237,6 +237,17 @@ test("після першого погляду — один раз `looked`, щ�
   assert.deepEqual(said, []);
 });
 
+test("`looked` — після кожного погляду, що відрізняється від попереднього: відбиток належить тому, що збережуть", async () => {
+  const w = world();
+  const said = [];
+  let shots = 0;
+  w.env.looked = () => said.push(w.shots.length);
+  const capture = w.env.capture;
+  w.env.capture = async (box) => { const out = await capture(box); shots += 1; return shots === 1 ? { full: `${out.full}x` } : out; };
+  assert.equal((await run(w)).dc, "shot");
+  assert.deepEqual([said, w.shots.length], [[1, 2], 3]);
+});
+
 test("`looked` доходить до оболонки тим самим nonce ще перед відповіддю", async () => {
   const x = talk();
   await startDriver(x.win, { ready: async () => {}, run: async (job, looked) => { looked(); return { dc: "shot", full: "p" }; } });

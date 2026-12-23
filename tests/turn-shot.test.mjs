@@ -50,6 +50,7 @@ function world({ life, far: withFar = false, call } = {}) {
       w.pairs.push({ seed: boot.seed, at: boot.at, snapshot: { ...snapshot, cookie: boot.cookie }, ms });
       const at = w.time, win = make(w.paint());
       w.loaded.push([path, width, height]);
+      if (w.miss) return { miss: w.miss };
       win.__dcResources = () => w.resources(at);
       Object.defineProperty(win, "__dcChanged", { get: () => w.changes({ win, loaded: at }) });
       if (w.gone) win.document.body.children.length = 0;
@@ -361,6 +362,26 @@ test("відбиток беруть одразу після першого по�
   late.capture = async () => { late.stamp = 1500; return { full: pic("x") }; };       // записав ще до погляду: на картинці вже інше
   await send(late);
   assert.deepEqual([late.posted, left(late)], [[], 0]);
+});
+
+test("дані, прочитані через 3 с після завантаження, а записані на 2-й: відбиток — останнього погляду, «було» нема", async () => {
+  const w = world();
+  const t0 = w.time;
+  Object.defineProperty(w, "stamp", { get: () => (w.time - t0 >= 2000 ? 2000 : 1000) });
+  w.ink = () => (w.time - t0 >= 3000 ? "-new" : "");
+  await send(w);
+  assert.deepEqual([w.shots.length, w.posted, left(w)], [3, [], 0]);
+});
+
+test("кадр «стало», що забрав набір, губить картку одразу: друга спроба не знімає її", async () => {
+  const w = world();
+  await send(w);
+  turned(w);
+  w.miss = "focus";
+  await w.shot.tick();
+  w.miss = "";
+  await w.shot.tick();
+  assert.deepEqual([sides(w), w.loaded.length, left(w)], [["before"], 2, 0]);
 });
 
 test("хід із черги, чию сторінку змінили до його старту, картки не має й кадрів не бере", async () => {

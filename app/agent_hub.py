@@ -101,6 +101,7 @@ class Hub:
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
+        self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
         self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
         self._reason = {}               # turn id → 'slot' | 'task'
         self._running = {}              # (space, task) → turn id
@@ -613,11 +614,14 @@ class Hub:
                 row = self.store(task_dir).get(turn)
                 if not row or row.get('chat') != chat_id:
                     raise HubError('not-found')
-                # Картинка на картці не міняється ніколи: хід, що вже має рядок `picture`, нового «було» не бере. Кінець ходу не перешкода: короткий хід
-                # закінчується раніше, ніж «було» доходить, а що знято до правок, доводять відбитки (`got['before'] != start` нижче).
-                if any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in self.journal.replay(chat_id)):
-                    raise HubError('stale')
-                agent_pictures.save(task_dir, before, raw)
+                # «Було» пишеться один раз: лишається те, що лягло першим, бо «стало» того вікна зроблене саме під нього. Хід із рядком `picture` нового теж
+                # не бере. Кінець ходу не перешкода: короткий хід закінчується раніше, ніж «було» доходить, а що знято до правок, доводять відбитки
+                # (`got['before'] != start` нижче).
+                with self._pictures:
+                    if os.path.isfile(agent_pictures.path(task_dir, before) or '') \
+                            or any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in self.journal.replay(chat_id)):
+                        raise HubError('stale')
+                    agent_pictures.save(task_dir, before, raw)
                 with self._lock:
                     self._awaiting.append(turn)
                 agent_pictures.prune(task_dir, pending=self._pending(task_dir))

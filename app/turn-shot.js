@@ -85,10 +85,10 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
     if (typeof first !== 'number') return { miss: true };
     if (want !== null && first !== want) return { never: 'stamp' };
     const { local, session, cookie } = e.snapshot;
-    let seen = null;                                             // відбиток у мить першого погляду: короткий хід пише вже під час другого
+    let seen = null;                                             // відбиток у мить останнього погляду, що відрізнявся: короткий хід пише вже під час другого
     const got = await frames.take({ path: e.address, width: e.width, height: e.height, boot: { seed: e.seed, at: e.at, cookie }, snapshot: { local, session },
       job: { ...job, want: { width: e.width, height: e.height, dpr: e.dpr, theme: e.theme } },
-      looked: () => { seen ||= within(stamp(e), life).catch(() => null); } }, life);
+      looked: () => { seen = within(stamp(e), life).catch(() => null); } }, life);
     if (got.miss) return NEVER.includes(got.miss) ? { never: got.miss } : { miss: true };
     if ((await (seen || within(stamp(e), life))) !== first) return { never: 'stamp' };
     return { ...got, stamp: first };
