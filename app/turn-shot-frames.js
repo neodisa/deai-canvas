@@ -191,12 +191,16 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   /* Тримач: Chromium забирає фокус у видимій рамці щоразу, коли вантажиться рамка іншого імені, а процесу для цього імені ще немає. Порожня рамка, жива
    * стільки ж, скільки вікно, тримає процес. Ставиться на старті оболонки, доки у видимій рамці нема куди клацати; не стала — перша картинка як без
    * нього, повторів нема. */
-  if (twin()) {
+  let held = false;
+  function hold() {
+    if (held || !twin()) return;
+    held = true;
     const holder = unseen('turnHold');
     holder.style.cssText = STYLE;
     holder.src = `${twin()}/app/shot-hold.html`;
     document.body.appendChild(holder);
   }
+  hold();                                                    // КОЛИ ставити тримач — лише цей рядок
 
   /** Рамка з іншого імені, живе, доки йде `job(ask)`. `ask(match, ms, send)` чекає повідомлення від САМЕ цієї рамки з її походження; `send(post)`
    *  викликається одразу після підписки. Друге завантаження — сторінка пішла на документ без нашого водія. */
@@ -307,5 +311,5 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   try { left = win.localStorage.getItem(NOTE) === '1'; } catch { /* так само */ }
   if (left && twin()) locks.request(LOCK, {}, () => watching(wipe)).catch(() => {});
 
-  return { take, can: () => !!twin() };
+  return { take, can: () => !!twin(), hold };
 }

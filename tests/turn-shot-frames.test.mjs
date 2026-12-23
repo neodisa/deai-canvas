@@ -816,3 +816,10 @@ test("фокус у тримачі — крадіжка, як у будь-які
   d.to(d.hidden);
   assert.deepEqual(d.certain, [true]);
 });
+
+test("тримач: другий виклик другої рамки не ставить", () => {
+  const w = world();
+  w.api.hold();
+  w.api.hold();
+  assert.equal(w.holders.length, 1);
+});
