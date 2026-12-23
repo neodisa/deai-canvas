@@ -1205,6 +1205,8 @@ class LeavingOnASignal(unittest.TestCase):
     HEAD = '''
 import os, signal, sys, threading, time
 signal.signal(signal.SIGINT, signal.default_int_handler)      # фоновий запуск тестів (`&`) передав би ігнорований Ctrl+C
+if hasattr(signal, 'SIGHUP'):
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)              # так само HUP від `nohup`: канвас свідомо лишив би його ігнорованим, і тіло нічого б не спинило
 sys.path.insert(0, sys.argv[1])
 import serve
 def down():
@@ -1232,7 +1234,7 @@ class Trap:
         for _ in range(1000): pass
 x = Trap()
 del x
-time.sleep(20)
+time.sleep(5)
 print('alive', flush=True)
 ''', sig)
             self.assertEqual((r.returncode, r.stdout), (0, 'down\n'), r.stderr[-400:])
