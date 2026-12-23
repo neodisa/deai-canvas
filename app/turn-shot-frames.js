@@ -53,8 +53,9 @@ const pageOf = (path) => {
 };
 
 /**
- * Сторож набору: поки живуть приховані кадри знімка (кожна рамка з `data-turn-shot` і тримач), дивиться щотику, чи не забрано в дизайнера фокус. Сам `inert`
- * цього не тримає (`window.focus()`, вкладена рамка, `parent.focus()`), а подій замало, тож це опитування. Крадіжок три:
+ * Сторож набору: поки знімається картинка (і ще `TAIL_MS` після неї), дивиться щотику, чи не забрано в дизайнера фокус. Приховане — кожна рамка з
+ * `data-turn-shot` і господар тримача (сам тримач живе й без сторожа). Атрибут `inert` цього не тримає (`window.focus()`, вкладена рамка,
+ * `parent.focus()`), а подій замало, тож це опитування. Крадіжок три:
  *  1. фокус у прихованій рамці — певна;
  *  2. був у видимій рамці (вона на місці й не перезавантажена), а тепер на `body` оболонки, і не було жесту, що це вміє: жесту у вікні самої оболонки чи
  *     клавіші будь-де. `pointerdown` у видимій рамці цього не вміє, а пізніший за такий жест ще й скасовує його;
@@ -193,10 +194,8 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   /* Живе в ЗАКРИТОМУ тіньовому корені нашого елемента: такої рамки нема серед дочірніх навігацій документа (`parent.frames`, `length`, імена), тож
    * сторінка знімка її не бачить. Мітка й `inert` — на господарі: саме його називає `document.activeElement`, коли фокус усередині. Друге завантаження
    * означає, що рамку кудись перевели: геть, на її місце свіжа. */
-  let held = false;
   function hold() {
-    if (held || !twin()) return;
-    held = true;
+    if (!twin()) return;
     const host = document.createElement('div');
     host.setAttribute('aria-hidden', 'true');
     host.setAttribute('inert', '');
@@ -326,5 +325,5 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   try { left = win.localStorage.getItem(NOTE) === '1'; } catch { /* так само */ }
   if (left && twin()) locks.request(LOCK, {}, () => watching(wipe)).catch(() => {});
 
-  return { take, can: () => !!twin(), hold };
+  return { take, can: () => !!twin() };
 }

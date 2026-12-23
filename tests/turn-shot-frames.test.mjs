@@ -824,6 +824,7 @@ test("друге завантаження рамки тримача — її к�
 
 test("не під `localhost` тримача нема", () => {
   for (const host of ["127.0.0.1", "example.com"]) assert.equal(world({ host }).holders.length, 0, host);
+  assert.deepEqual(Object.keys(world().api).sort(), ["can", "take"]);
 });
 
 test("фокус у тримачі — крадіжка, як у будь-якій прихованій рамці; слухачів він не дістає", () => {
@@ -834,11 +835,4 @@ test("фокус у тримачі — крадіжка, як у будь-які
   d.to(d.composer);
   d.to(d.hidden);
   assert.deepEqual(d.certain, [true]);
-});
-
-test("тримач: другий виклик другої рамки не ставить", () => {
-  const w = world();
-  w.api.hold();
-  w.api.hold();
-  assert.equal(w.holders.length, 1);
 });
