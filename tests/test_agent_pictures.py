@@ -143,6 +143,35 @@ class HubTest(Base):
             self.hub.picture('s', 't', *args)
         self.assertEqual(got.exception.code, code)
 
+    def test_a_space_context_and_a_picture_pair_live_in_one_turn(self):
+        """Контекст простору (D2) і картинки ходу (C2) разом: відбитки є на обох кінцях ходу, картка лягає після його кінця, а зміна
+        контексту між ходами (процес перезапускається) не заважає ні пізній картці, ні запамʼятованому про контекст."""
+        def pack(path):
+            snap = {'folders': [{'path': path, 'state': 'ok', 'claudeMd': None}], 'skills': [], 'pipeline': None}
+            return {'snap': snap, 'folders': [path], 'answered': [path], 'held': [path], 'allow': [f'Read(/{path}/**)'], 'deny': []}
+        hub = self.make('turn_text')
+        now, stamp = [pack('/w/a')], [1.5]
+        self.host.context = lambda space: now[0]
+        self.host.stamps = lambda space, task: {'v1': stamp[0]}
+        self.host.autosync = lambda space, task: stamp.__setitem__(0, stamp[0] + 1)     # хід щось змінив: відбиток у кінці інший
+        first = hub.send('s', 't', 'go')['id']
+        self.assertTrue(self.finished('s', 't', first))
+        cid = hub.current_chat('s', 't')
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        told = hub.index.get(cid)['ctx']
+        self.held(first)
+        now[0] = pack('/w/b')
+        second = hub.send('s', 't', 'again')['id']
+        self.assertTrue(self.finished('s', 't', second))
+        self.assertTrue(wait_for(lambda: hub.index.get(cid)['ctx'] != told))
+        hub.picture('s', 't', cid, first, 'after', url(), self.META)
+        self.assertTrue(wait_for(lambda: self.rows(hub, cid)))
+        seen = [(ev['type'], ev.get('phase'), ev.get('stamps'), ev.get('id') or ev.get('turn'))
+                for ev in hub.journal.replay(cid) if ev.get('type') in ('turn', 'picture')]
+        self.assertEqual(seen, [('turn', 'start', {'v1': 1.5}, first), ('turn', 'end', {'v1': 2.5}, first),
+                                ('turn', 'start', {'v1': 2.5}, second), ('turn', 'end', {'v1': 3.5}, second),
+                                ('picture', None, None, first)])
+
     def test_a_running_turn_is_pending_for_pruning(self):
         hub = self.make('long_perm')
         t = self.running('s', 't')
