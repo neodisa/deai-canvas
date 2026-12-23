@@ -23,7 +23,7 @@ function world({ taint = false, probeFails = false } = {}) {
     log.push(c);
     return c;
   };
-  class Image { decode() { return probeFails && String(this.src).startsWith("data:image/png") ? Promise.reject(new Error("csp")) : Promise.resolve(); } constructor() { this.naturalWidth = 48; this.naturalHeight = 48; this.complete = true; } }
+  class Image { decode() { return probeFails && String(this.src).startsWith("data:image/") ? Promise.reject(new Error("csp")) : Promise.resolve(); } constructor() { this.naturalWidth = 48; this.naturalHeight = 48; this.complete = true; } }
   const view = { getComputedStyle: (n) => n.cs, Image, location: { origin: "http://c" } };
   const doc = { defaultView: view, baseURI: "http://c/p/", createElement: () => canvas() };
   const node = (tag, cs, more = {}) => {
@@ -259,7 +259,7 @@ test("маску своєї адреси беруть у режимі CORS, data
     const Real = w.doc.defaultView.Image;
     w.doc.defaultView.Image = class extends Real { constructor() { super(); made.push(this); } };
     await repair(w, icon(w, { maskImage: `url("${url}")` }));
-    assert.equal(made[0].crossOrigin, mode, url);
+    assert.equal(made.find((i) => i.src === url).crossOrigin, mode, url);
   }
 });
 
@@ -284,4 +284,77 @@ test("збій на одному елементі не відпускає зні
   w.doc.defaultView.getComputedStyle = (n) => { if (n === bad) throw new Error("boom"); return read(n); };
   await repair(w, w.node("DIV", box(), { children: [bad, good] }));
   assert.match(good.src, /^data:/);
+});
+
+/* Ремонт не сміє спиняти сторінку: по одній картинці, зі спільним строком і з ходом для сторінки між ними. */
+const two = (w, more = [{}, {}]) => more.map((m) => photo(w, { objectFit: "cover" }, { ...m }));
+const fixed = (imgs) => imgs.map((i) => i.src.startsWith("data:"));
+
+test("по одній: між картинками сторінка дістає хід, за замовчуванням — новою задачею", async () => {
+  const w = world(), log = [];
+  const imgs = two(w);
+  const make = w.doc.createElement;
+  w.doc.createElement = () => { log.push("draw"); return make(); };
+  await repair(w, w.node("DIV", box(), { children: imgs }), { turn: async () => { log.push("turn"); } });
+  assert.deepEqual(log, ["draw", "turn", "draw", "turn"]);
+  const Real = globalThis.MessageChannel;
+  let tasks = 0;
+  globalThis.MessageChannel = class extends Real { constructor() { super(); tasks += 1; } };
+  try {
+    const again = world();
+    await repair(again, again.node("DIV", box(), { children: two(again) }));
+  } finally { globalThis.MessageChannel = Real; }
+  assert.equal(tasks, 2);
+});
+
+test("строк вийшов — решта лишається, як її малює бібліотека; ще не завантажена не забирає строк у готових", async () => {
+  const w = world(), imgs = two(w);
+  await repair(w, w.node("DIV", box(), { children: imgs }), { wait: 20, turn: () => new Promise((ok) => setTimeout(ok, 30)) });
+  assert.deepEqual(fixed(imgs), [true, false]);
+  const s = world(), late = two(s, [{ complete: false, decode: () => new Promise(() => {}) }, {}]);
+  await repair(s, s.node("DIV", box(), { children: late }), { wait: 20 });
+  assert.deepEqual(fixed(late), [false, true]);
+});
+
+test("лише те, що в знімку: поза боксом цілі (чи заданою ділянкою) картинку не чіпаємо", async () => {
+  const at = (left, top) => ({ getBoundingClientRect: () => ({ left, top, width: 200, height: 100 }) });
+  for (const [opts, want] of [[{}, [true, false, false, false, false]], [{ area: { left: 0, top: 5000, width: 200, height: 100 } }, [false, false, false, false, true]]]) {
+    const w = world(), imgs = two(w, [at(0, 0), at(200, 0), at(0, -100), at(-200, 0), at(0, 5000)]);
+    await repair(w, w.node("DIV", box(), { children: imgs, ...at(0, 0) }), opts);
+    assert.deepEqual(fixed(imgs), want, JSON.stringify(opts));
+  }
+});
+
+test("останній `decode()` чекає не довше за той самий строк", async () => {
+  const w = world(), img = photo(w, { objectFit: "cover" }, { decode: () => (img.src.startsWith("data:") ? new Promise(() => {}) : Promise.resolve()) });
+  await repair(w, img, { wait: 20 });
+  assert.match(img.src, /^data:/);
+});
+
+test("сторінка забороняє data: — питаємо раз на знімок і нічого не малюємо", async () => {
+  const w = world({ probeFails: true }), asked = [];
+  const Real = w.doc.defaultView.Image;
+  w.doc.defaultView.Image = class extends Real { decode() { asked.push(String(this.src).slice(0, 10)); return super.decode(); } };
+  const imgs = two(w);
+  await repair(w, w.node("DIV", box(), { children: imgs }));
+  assert.deepEqual([asked, w.canvases.length, fixed(imgs)], [["data:image"], 0, [false, false]]);
+  const none = world(), probes = [];
+  none.doc.defaultView.Image = class { constructor() { probes.push(1); } };
+  await repair(none, none.node("DIV", box()));
+  assert.equal(probes.length, 0, "нема чого ремонтувати — нема й питання");
+});
+
+test("кодування — поза головним потоком (`toBlob`); отруєне полотно чи мовчазний `toBlob` — картинка лишається", async () => {
+  const Real = globalThis.FileReader;
+  globalThis.FileReader = class { readAsDataURL(blob) { queueMicrotask(() => { this.result = blob.url; this.onload(); }); } };
+  try {
+    for (const [toBlob, want] of [[(done) => queueMicrotask(() => done({ url: "data:image/png;base64,QkxPQg==" })), "data:image/png;base64,QkxPQg=="],
+      [() => { throw new Error("SecurityError"); }, "http://c/wide.png"], [() => {}, "http://c/wide.png"], [(done) => done(null), "http://c/wide.png"]]) {
+      const w = world(), img = photo(w, { objectFit: "cover" });
+      const make = w.doc.createElement;
+      w.doc.createElement = () => Object.assign(make(), { toBlob, toDataURL: () => { throw new Error("синхронне кодування"); } });
+      await repair(w, img, { wait: 20 });
+      assert.equal(img.src, want);
+    }
+  } finally { globalThis.FileReader = Real; }
 });

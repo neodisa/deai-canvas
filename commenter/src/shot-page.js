@@ -205,12 +205,32 @@ function placed(position, w, h, dw, dh) {
   return x === null || y === null ? null : [x, y];
 }
 
-/** Дочекатись, поки картинка клона стане намальованою, але не довше за спільний строк. `false` — не чіпати. */
-async function ready(img, until) {
-  if (img.complete) return !!img.naturalWidth;
+/** Дочекатись обіцяного, але не довше за спільний строк: `null`, коли не встигло чи кинуло. */
+async function within(promise, until) {
   let timer;
-  const late = new Promise((res) => { timer = setTimeout(() => res(false), Math.max(0, until - Date.now())); });
-  try { return await Promise.race([img.decode().then(() => !!img.naturalWidth), late]); } catch (e) { return false; } finally { clearTimeout(timer); }
+  const late = new Promise((res) => { timer = setTimeout(() => res(null), Math.max(0, until - Date.now())); });
+  try { return await Promise.race([promise, late]); } catch (e) { return null; } finally { clearTimeout(timer); }
+}
+
+/** Картинка клона намальована й розпакована (`drawImage` не чекатиме розпакування в головному потоці). `false` — не чіпати. */
+async function ready(img, until) {
+  if (img.complete && !img.naturalWidth) return false;
+  return (await within(img.decode().then(() => !!img.naturalWidth), until)) === true;
+}
+
+/** Дати сторінці хід: нова задача, а не мікрозадача. `setTimeout` після кількох вкладень коштує 4 мс щоразу. */
+const breathe = () => new Promise((res) => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => { channel.port1.close(); res(); };
+  channel.port2.postMessage(0);
+});
+
+/** Чи пустить сторінка `data:`-картинку (CSP): питання одне на знімок, тож і повідомлення про порушення одне. */
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+async function dataAllowed(view, until) {
+  const probe = new view.Image();
+  probe.src = PIXEL;
+  return (await within(probe.decode().then(() => true), until)) === true;
 }
 
 /** Полотно `w`×`h` CSS-пікселів у щільності знімка. */
@@ -224,15 +244,20 @@ function sheet(doc, w, h, scale) {
   return { canvas, g };
 }
 
-/** `data:`-адреса намальованого; `null` — полотно отруєне чужою картинкою чи сторінка не дозволяє `data:` (тоді лишаємо, як було). */
-async function printed(view, canvas) {
-  try {
-    const url = canvas.toDataURL('image/png');
-    const probe = new view.Image();
-    probe.src = url;
-    await probe.decode();
-    return url;
-  } catch (e) { return null; }
+/** `data:`-адреса намальованого; `null` — полотно отруєне чужою картинкою чи не встигли (тоді лишаємо, як було). `toBlob` кодує не в головному
+ *  потоці: PNG великого фото в `toDataURL` — сотні мілісекунд завмерлої сторінки. */
+async function printed(canvas, until) {
+  if (typeof canvas.toBlob !== 'function') {
+    try { return canvas.toDataURL('image/png'); } catch (e) { return null; }
+  }
+  const blob = await within(new Promise((res) => canvas.toBlob(res, 'image/png')), until);
+  if (!blob) return null;
+  return within(new Promise((res, rej) => {
+    const reader = new FileReader();
+    reader.onload = () => res(reader.result);
+    reader.onerror = rej;
+    reader.readAsDataURL(blob);
+  }), until);
 }
 
 /** Кути вмісту: браузер обрізає картинку радіусом рамки мінус рамка й поле, а html2canvas — лише мінус рамка. */
@@ -272,7 +297,7 @@ async function repairFit(img, doc, scale, until) {
   const { canvas, g } = sheet(doc, w, h, scale);
   roundOff(g, cs, w, h, w + side.Left + side.Right, h + side.Top + side.Bottom, side);
   try { g.drawImage(img, at[0], at[1], nw * k, nh * k); } catch (e) { return; }
-  const url = await printed(view, canvas);
+  const url = await printed(canvas, until);
   if (!url) return;
   const set = (name, value) => img.style.setProperty(name, value, 'important');
   set('width', width); set('height', height); set('min-width', '0'); set('max-width', 'none'); set('min-height', '0'); set('max-height', 'none');
@@ -281,7 +306,7 @@ async function repairFit(img, doc, scale, until) {
   img.removeAttribute('srcset'); img.removeAttribute('sizes');
   const parent = img.parentElement;
   if (parent && parent.tagName === 'PICTURE') for (const s of [...parent.children]) if (s.tagName === 'SOURCE') s.remove();
-  try { await img.decode(); } catch (e) { /* html2canvas вантажить адресу сам */ }
+  await within(img.decode(), until);                          // не встигли — html2canvas вантажить адресу сам
 }
 
 /** Маска-значок, яку вміємо перемалювати: одна картинка своєї адреси чи `data:`, на порожньому елементі, без повтору. → її адреса, інакше `null`.
@@ -340,7 +365,7 @@ async function repairMask(el, doc, scale, until) {
     g.fillStyle = colour;
     g.fillRect(0, 0, W, H);
   } catch (e) { return; }
-  const drawn = await printed(view, canvas);
+  const drawn = await printed(canvas, until);
   if (!drawn) return;
   const set = (name, value) => el.style.setProperty(name, value, 'important');
   set('background-color', 'transparent'); set('background-image', `url("${drawn}")`); set('background-size', '100% 100%');
@@ -348,10 +373,34 @@ async function repairMask(el, doc, scale, until) {
   set('mask-image', 'none'); set('-webkit-mask-image', 'none');
 }
 
-/** Один ремонт клона перед тим, як html2canvas його читає: `onclone` чекає саме цю функцію. `root` — клон цілі. */
-export async function repairClone(doc, root, { scale = 1, wait = REPAIR_MS } = {}) {
+/** Чи є тут що ремонтувати: картинка з `object-fit`, крім `fill`, чи значок-маска. */
+function broken(el, doc) {
+  const cs = doc.defaultView.getComputedStyle(el);
+  if (el.tagName === 'IMG') return !!cs.objectFit && cs.objectFit !== 'fill';
+  return !!maskIcon(el, cs, doc.baseURI, doc.defaultView.location.origin);
+}
+
+/** Чи торкається елемент ділянки знімка; чого не виміряти — вважаємо, що так. */
+function inArea(el, area) {
+  if (!area || !el.getBoundingClientRect) return true;
+  const r = el.getBoundingClientRect();
+  return !(r.left >= area.left + area.width || r.left + r.width <= area.left || r.top >= area.top + area.height || r.top + r.height <= area.top);
+}
+
+/** Один ремонт клона перед тим, як html2canvas його читає: `onclone` чекає саме цю функцію. `root` — клон цілі, `area` — ділянка знімка у вікні
+ *  клона (без неї — бокс `root`). По одній, зі спільним строком і ходом для сторінки між ними: сторінка дизайнера (чи відвідувача превʼю) не завмирає. */
+export async function repairClone(doc, root, { scale = 1, wait = REPAIR_MS, area, turn = breathe } = {}) {
   const until = Date.now() + wait;
-  const nodes = [root, ...root.getElementsByTagName('*')];
-  await Promise.all(nodes.map((el) => (el.tagName === 'IMG' ? repairFit : repairMask)(el, doc, scale, until))
-    .map((job) => Promise.resolve(job).catch(() => { /* не вдалося — картинка лишається, як її малює бібліотека */ })));
+  const own = root.getBoundingClientRect?.();
+  const where = area || (own && own.width > 0 && own.height > 0 ? own : null);
+  const todo = [root, ...root.getElementsByTagName('*')].filter((el) => {
+    try { return broken(el, doc) && inArea(el, where); } catch (e) { return false; }
+  });
+  if (!todo.length || !(await dataAllowed(doc.defaultView, until))) return;
+  todo.sort((a, b) => (a.complete === false) - (b.complete === false));      // ще не завантажені — останніми: чекання на них не зʼїдає строк готових
+  for (const el of todo) {
+    if (Date.now() >= until) return;
+    try { await (el.tagName === 'IMG' ? repairFit : repairMask)(el, doc, scale, until); } catch (e) { /* картинка лишається, як її малює бібліотека */ }
+    await turn();
+  }
 }
