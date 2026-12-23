@@ -8043,7 +8043,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         if shot:
-            self.send_header('Content-Security-Policy', _shot_framers(self.server.server_address[1]))
+            # І жодних вкладених сторінок (рамки, `object`, `embed`): поле в них забирало б набір дизайнера, а вбудоване питало б чужі сервери вдруге.
+            self.send_header('Content-Security-Policy', _shot_framers(self.server.server_address[1]) + "; frame-src 'none'; object-src 'none'")
         self.end_headers()
         self.wfile.write(body)
 

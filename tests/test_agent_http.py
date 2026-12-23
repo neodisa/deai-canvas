@@ -261,7 +261,9 @@ class AgentHttp(Http):
             r.read()
             return r.status, r.getheader('Content-Security-Policy')
         only = f'frame-ancestors http://localhost:{self.port}'
-        self.assertEqual(framers('/t/a/commented?it=it1&page=main&bare=1&shot=1'), (200, only), 'кадр вставить лише оболонка на localhost')
+        # Сторінка знімка ще й не вантажить вкладених сторінок: вони забирали б набір у дизайнера й ходили б на чужі сервери вдруге.
+        self.assertEqual(framers('/t/a/commented?it=it1&page=main&bare=1&shot=1'), (200, f"{only}; frame-src 'none'; object-src 'none'"),
+                         'кадр вставить лише оболонка на localhost')
         self.assertEqual(framers('/app/shot-room.html'), (200, only))
         for path in ('/t/a/commented?it=it1&page=main&bare=1', '/commented?it=it1&page=main', '/app/shot-room.js'):
             self.assertEqual(framers(path), (200, None), path)

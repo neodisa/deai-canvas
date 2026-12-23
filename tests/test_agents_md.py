@@ -71,7 +71,7 @@ class Render(Tmp):
         self.assertIn('paths.deai', b)
         self.assertNotIn('{version}', b)
         # Посилання для людини — лише `localhost`: картинки ходу є тільки в оболонці на ньому. Адреса для викликів лишається `127.0.0.1`.
-        self.assertIn('at `http://127.0.0.1:8765` for your calls; the link for the designer is `http://localhost:8765/app/`', b)
+        self.assertIn('at `http://127.0.0.1:8765` for your calls; the link for the designer is `http://localhost:8765/app/`', ' '.join(b.split()))
         self.assertNotIn('127.0.0.1:8765/app', b)
 
     def test_no_machine_data_in_the_block(self):
