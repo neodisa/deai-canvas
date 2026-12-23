@@ -56,6 +56,9 @@ export function takeSnapshot(win) {
   return size + cookie.length > SNAPSHOT_MAX ? null : { local, session, cookie };
 }
 
+/** Сервер не відповів на запитання (відбиток, журнал ходу, збережене «було»): це не промах пари, спитаємо ще. */
+const LOST = Symbol('lost');
+
 /** Обіцянка, але не довше за `ms`. */
 const within = (promise, ms) => new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error('life')), Math.max(0, ms));
@@ -73,24 +76,30 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
   const save = () => { entries = entries.slice(-KEPT); report(entries.length); };
   const drop = (e) => { entries = entries.filter((x) => x !== e); save(); };
   const fail = (e) => { e.fails += 1; if (e.fails >= TRIES) drop(e); else save(); };
+  /** Пара, якій не відповіли, стає в кінець: вона не тримає решту. */
+  const later = (e) => { entries = [...entries.filter((x) => x !== e), e]; };
   const taking = new Set();                                    // ходи, чиє «було» ще знімається
   let lane = Promise.resolve(), busy = false, befores = 0;     // `befores` — «було», що ще знімаються: вони йдуть перед «стало», яке не почалось
   /** Прихований кадр — один за раз. */
   const inLane = (job) => { const out = lane.then(job, job); lane = out.catch(() => {}); return out; };
 
   /** Одна картинка з чистого кадру. `want` — відбиток, якому вона мусить належати (`null` — будь-який, але сталий).
-   *  → відповідь кадру з `stamp` · `{never}` — цій парі вже не бути · `{miss}` — не вийшло цього разу. */
+   *  → відповідь кадру з `stamp` · `{never}` — цій парі вже не бути · `{miss}` — не вийшло цього разу · `{lost}` — сервер не сказав відбиток. */
   async function shoot(e, job, want) {
-    const first = await within(stamp(e), life);
+    const ask = () => within(stamp(e), life).catch(() => LOST);
+    const first = await ask();
+    if (first === LOST) return { lost: true };
     if (typeof first !== 'number') return { miss: true };
     if (want !== null && first !== want) return { never: 'stamp' };
     const { local, session, cookie } = e.snapshot;
     let seen = null;                                             // відбиток у мить останнього погляду, що відрізнявся: короткий хід пише вже під час другого
     const got = await frames.take({ path: e.address, width: e.width, height: e.height, boot: { seed: e.seed, at: e.at, cookie }, snapshot: { local, session },
       job: { ...job, want: { width: e.width, height: e.height, dpr: e.dpr, theme: e.theme } },
-      looked: () => { seen = within(stamp(e), life).catch(() => null); } }, life);
+      looked: () => { seen = ask(); } }, life);
     if (got.miss) return NEVER.includes(got.miss) ? { never: got.miss } : { miss: true };
-    if ((await (seen || within(stamp(e), life))) !== first) return { never: 'stamp' };
+    const last = await (seen || ask());
+    if (last === LOST) return { lost: true };
+    if (last !== first) return { never: 'stamp' };
     return { ...got, stamp: first };
   }
 
@@ -102,7 +111,7 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
     try {
       const r = await job;
       if (!entries.includes(e)) return;
-      if (r.never || r.miss) return drop(e);
+      if (r.never || r.miss || r.lost) return drop(e);
       await within(post(e, { chat: e.chat, turn: e.turn, side: 'before', dataUrl: r.full }), call);
       e.stamp = r.stamp;
       e.before = { box: r.box, rel: r.rel, chain: r.chain, inside: r.inside, resources: r.resources };
@@ -137,27 +146,31 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
     const text = els.length ? null : textAnchor(win);
     return { space: p.space, task: p.task, it: p.it, page: p.page, address, snapshot, ...pictureState(win.location), seed: seed(), at: Math.floor(now() / 1000) * 1000,
       width: win.innerWidth, height: win.innerHeight, dpr: win.devicePixelRatio, theme: themeOf(win),
-      ...takeMarks(els, text, win, layer._algo.fingerprint),
-      total: ids.length };
+      ...takeMarks(els, text, win, layer._algo.fingerprint) };
   }
 
   /** Відправка пішла: `ids` — піни пачки. Повертає те, чим її завершити; саму відправку ніщо тут не чекає. */
   function sending(ids) {
-    const list = [...ids];
     let spec = null;
-    try { spec = readSpec(list); } catch { spec = null; }        // картинка ніколи не ламає відправку
+    try { spec = readSpec([...ids]); } catch { spec = null; }        // картинка ніколи не ламає відправку
     /* Без сторінки («Огляд», «Задачі») нової пари нема, але наявна все одно переїжджає за злитим повідомленням. */
-    let job = null;
+    let job = null, answer = () => {};
     if (spec) {
       befores += 1;
-      job = spec.taken.then((why) => (why ? { never: why } : takeBefore(spec))).catch(() => ({ miss: true }));
+      /* «Було» береться, коли відповідь відправки сказала, що пари в цього ходу ще нема: десять повідомлень в один хід черги — одна картинка.
+       * Відповіді нема за межу — беремо й так. */
+      const wanted = new Promise((done) => { answer = done; });
+      job = within(wanted, call).catch(() => true)
+        .then((yes) => (yes ? spec.taken.then((why) => (why ? { never: why } : takeBefore(spec))) : null))
+        .catch(() => ({ miss: true }));
       job.then(() => { befores -= 1; });
     }
     return {
       sent(turn, chat) {
-        if (!turn?.id) return Promise.resolve();
+        if (!turn?.id) { answer(false); return Promise.resolve(); }
         const held = entries.find((e) => e.turn === turn.id);                  // друге повідомлення в той самий хід черги: пара вже є
-        if (held) { held.total += list.length; if (chat) held.chat = chat; save(); return job ? job.then(() => {}) : Promise.resolve(); }   // злите в іншу розмову — пара за нею
+        answer(!held);
+        if (held) { if (chat) held.chat = chat; save(); return Promise.resolve(); }   // злите в іншу розмову — пара за нею
         if (!spec) return Promise.resolve();
         const e = { ...spec, turn: turn.id, chat, stamp: null, before: null, end: null, fails: 0 };
         entries.push(e);
@@ -193,17 +206,21 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
     try {
       for (e of [...entries]) {
         if (now() - e.at > MAX_AGE_MS || (space() !== null && e.space !== space())) { drop(e); continue; }      // прострочена чи з іншого простору
-        if (e.end === null && !taking.has(e.turn)) await learn(e);
+        if (e.end !== null || taking.has(e.turn)) continue;
+        /* «Нема такої розмови чи ходу» кінчає пару; мовчання сервера — ні, її кінчить вік. */
+        try { await learn(e); } catch (err) { if (HOPELESS.includes(err?.code)) drop(e); }
       }
       e = entries.find((x) => !taking.has(x.turn) && x.end !== null);
       if (!e) return;
-      const prior = await within(pictureData(e), call);
+      const prior = await within(pictureData(e), call).catch((err) => { if (HOPELESS.includes(err?.code)) throw err; return LOST; });
+      if (prior === LOST) return later(e);
       if (befores) return;                                       // нова відправка: її «було» важливіше, «стало» почекає наступного виклику
       const r = await inLane(() => shoot(e, { side: 'after', before: e.before, prior, resources: e.before.resources }, e.end));
       if (r.never) return drop(e);                               // зокрема `same`: ця ділянка не змінилась
+      if (r.lost) return later(e);
       if (r.miss) return fail(e);
       await within(post(e, { chat: e.chat, turn: e.turn, side: 'after', dataUrl: r.full,
-        meta: { it: e.it, page: e.page, theme: e.theme, width: e.width, before: e.stamp, after: e.end, pins: e.before.inside, total: e.total, box: r.box, selector: r.selector, state: e.state, hash: e.hash } }), call);
+        meta: { it: e.it, page: e.page, theme: e.theme, width: e.width, before: e.stamp, after: e.end, pins: e.before.inside, box: r.box, selector: r.selector, state: e.state, hash: e.hash } }), call);
       drop(e);
     } catch (err) {
       if (e && entries.includes(e)) { if (HOPELESS.includes(err?.code)) drop(e); else fail(e); }

@@ -577,7 +577,7 @@ class Hub:
         count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1000 else 0
         selector = meta.get('selector')
         return {'it': meta['it'], 'page': meta['page'], 'theme': meta['theme'], 'width': meta['width'], 'before': meta['before'], 'after': meta['after'],
-                'pins': count(pins), 'total': count(meta.get('total')),
+                'pins': count(pins),
                 'box': {k: box[k] for k in ('x', 'y', 'w', 'h')},
                 'selector': selector if isinstance(selector, str) and len(selector) <= 500 else '',
                 **{k: meta[k] if isinstance(meta.get(k), str) and len(meta[k]) <= 500 else '' for k in ('state', 'hash')}}
@@ -590,10 +590,12 @@ class Hub:
 
     def turn_stamps(self, space, task, chat_id, turn):
         """Відбитки ходу з журналу розмови: вікно знає, коли хід почався й скінчився, навіть коли ця розмова не на екрані.
-        `end: None` — хід ще йде. `HubError`: `no-chat`, `bad-request`."""
+        `end: None` — хід ще йде. `HubError`: `no-chat`, `bad-request`, `not-found` — ходу вже нема в пачці (знятий із черги в іншому вікні)."""
         self._entry(space, task, chat_id)
         if not (isinstance(turn, str) and agent_pictures.TURN_RE.fullmatch(turn)):
             raise HubError('bad-request')
+        if not self.store(self._task_dir(space, task)).get(turn):
+            raise HubError('not-found')
         said = {ev.get('phase'): ev.get('stamps') or {} for ev in self.journal.replay(chat_id) if ev.get('type') == 'turn' and ev.get('id') == turn}
         return {'start': said.get('start'), 'end': said.get('end')}
 
@@ -629,20 +631,28 @@ class Hub:
             got = self._picture_meta(meta)
             if got is None:
                 raise HubError('bad-request')
-            saved = self.journal.replay(chat_id)
-            said = {ev.get('phase'): ev.get('stamps') or {} for ev in saved if ev.get('type') == 'turn' and ev.get('id') == turn}
-            start, end = said.get('start', {}).get(got['it']), said.get('end', {}).get(got['it'])
-            held = agent_pictures.path(task_dir, before)
-            if held is None or not os.path.isfile(held):
+            row = self.store(task_dir).get(turn)
+            if not row:
                 raise HubError('not-found')
-            if start is None or end is None or start == end or got['before'] != start or got['after'] != end:
-                raise HubError('stale')
-            n = sum(1 for ev in saved if ev.get('type') == 'picture' and ev.get('turn') == turn)
-            after = f'chg-{turn}-a{min(n, 9)}.jpg'
-            agent_pictures.save(task_dir, after, raw)
-            self._replay(e)                                   # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
-            e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
-                   'pins': got['pins'], 'total': got['total'], 'box': got['box'], 'selector': got['selector'], 'state': got['state'], 'hash': got['hash']})
+            with self._pictures:
+                saved = self.journal.replay(chat_id)
+                # Один рядок `picture` на хід: відповідь, що загубилась дорогою, другої картки не дає.
+                if any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in saved):
+                    raise HubError('stale')
+                said = {ev.get('phase'): ev.get('stamps') or {} for ev in saved if ev.get('type') == 'turn' and ev.get('id') == turn}
+                start, end = said.get('start', {}).get(got['it']), said.get('end', {}).get(got['it'])
+                held = agent_pictures.path(task_dir, before)
+                if held is None or not os.path.isfile(held):
+                    raise HubError('not-found')
+                if start is None or end is None or start == end or got['before'] != start or got['after'] != end:
+                    raise HubError('stale')
+                after = f'chg-{turn}-a0.jpg'
+                agent_pictures.save(task_dir, after, raw)
+                self._replay(e)                               # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
+                # Скільки пінів у ходу, знає сервер, а не вікно: злити в один хід могли з двох вікон.
+                e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
+                       'pins': got['pins'], 'total': len(row.get('pins') or []), 'box': got['box'], 'selector': got['selector'], 'state': got['state'],
+                       'hash': got['hash']})
             with self._lock:
                 while turn in self._awaiting:
                     self._awaiting.remove(turn)

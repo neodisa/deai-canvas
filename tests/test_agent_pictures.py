@@ -12,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
 
+import agent_batch     # noqa: E402
 import agent_hub       # noqa: E402
 import agent_pictures  # noqa: E402
 import agent_routes    # noqa: E402
@@ -110,11 +111,14 @@ class FilesTest(unittest.TestCase):
 
 
 class HubTest(Base):
-    def turn(self, stamps=((1.5, 2.5),)):
+    def turn(self, stamps=((1.5, 2.5),), pins=()):
         """Хід, що змінив ітерацію `v1`: відбиток хоста різний на старті й у кінці."""
         hub = self.make('turn_text')
         said = [stamps[0][0], stamps[0][1]]
         self.host.stamps = lambda space, task: {'v1': said.pop(0) if len(said) > 1 else said[0]}
+        if pins:
+            self.host.pins = [{'id': p, 'text': 'x'} for p in pins]
+            hub.store(self.host.task_dir('s', 't')).add(list(pins))
         t = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t['id']))
         cid = hub.current_chat('s', 't')
@@ -175,15 +179,39 @@ class HubTest(Base):
         row = self.rows(hub, cid)[0]
         self.assertEqual(row['task'], 't')
         self.assertEqual((row['state'], row['hash']), ('step=2', '#x'))
-        self.assertEqual((row['turn'], row['before'], row['after'], row['pins'], row['total'], row['it']), (tid, f'chg-{tid}-b.jpg', f'chg-{tid}-a0.jpg', 2, 3, 'v1'))
+        self.assertEqual((row['turn'], row['before'], row['after'], row['pins'], row['total'], row['it']), (tid, f'chg-{tid}-b.jpg', f'chg-{tid}-a0.jpg', 2, 0, 'v1'))
         self.assertEqual(self.files(), [f'chg-{tid}-a0.jpg', f'chg-{tid}-b.jpg'])
 
-    def test_a_second_after_gets_a_new_name_so_no_window_shows_the_old_bytes(self):
+    def test_one_picture_row_per_turn_a_second_after_is_refused(self):
         hub, cid, tid = self.turn()
         self.held(tid)
         hub.picture('s', 't', cid, tid, 'after', url(), self.META)
-        hub.picture('s', 't', cid, tid, 'after', url(), self.META)
-        self.assertEqual([r['after'] for r in self.rows(hub, cid)], [f'chg-{tid}-a0.jpg', f'chg-{tid}-a1.jpg'])
+        self.refused('stale', cid, tid, 'after', url(JPEG + b'again'), self.META)
+        self.assertEqual([r['after'] for r in self.rows(hub, cid)], [f'chg-{tid}-a0.jpg'])
+        self.assertEqual(self.files(), [f'chg-{tid}-a0.jpg', f'chg-{tid}-b.jpg'])
+
+    def test_two_afters_at_once_make_one_row(self):
+        hub, cid, tid = self.turn()
+        self.held(tid)
+        save, got = agent_pictures.save, []
+
+        def slow(*a):
+            time.sleep(0.2)
+            save(*a)
+
+        def post():
+            try:
+                got.append(hub.picture('s', 't', cid, tid, 'after', url(), self.META))
+            except agent_hub.HubError as ex:
+                got.append(str(ex))
+
+        with mock.patch.object(agent_pictures, 'save', slow):
+            windows = [threading.Thread(target=post) for _ in range(2)]
+            for w in windows:
+                w.start()
+            for w in windows:
+                w.join(10)
+        self.assertEqual((sorted(map(str, got)), len(self.rows(hub, cid))), (['stale', "{'stored': True}"], 1))
 
     def test_a_pair_from_other_content_makes_no_card(self):
         hub, cid, tid = self.turn()
@@ -311,6 +339,19 @@ class HubTest(Base):
                 w.join(10)
         self.assertEqual(sorted(map(str, got)), ['stale', "{'stored': True}"])
 
+    def test_the_total_of_the_row_is_the_turns_own_count_of_pins_not_the_windows(self):
+        hub, cid, tid = self.turn(pins=('c-1', 'c-2', 'c-3'))
+        self.held(tid)
+        hub.picture('s', 't', cid, tid, 'after', url(), dict(self.META, total=99))
+        self.assertEqual(self.rows(hub, cid)[0]['total'], 3)
+
+    def test_a_turn_gone_from_the_store_has_no_stamps_to_ask_for(self):
+        hub, cid, tid = self.turn()
+        with mock.patch.object(agent_batch.BatchStore, 'get', lambda store, t: None):
+            with self.assertRaises(agent_hub.HubError) as got:
+                hub.turn_stamps('s', 't', cid, tid)
+        self.assertEqual(got.exception.code, 'not-found')
+
     def test_before_of_a_turn_is_refused_to_another_conversation(self):
         hub = self.make('long_perm')
         t = self.running('s', 't')
@@ -341,7 +382,7 @@ class HubTest(Base):
     def test_the_stamps_of_a_turn_are_read_from_the_journal_of_its_conversation(self):
         hub, cid, tid = self.turn()
         self.assertEqual(agent_routes.get_turn(hub, 's', 't', cid, tid), (200, {'start': {'v1': 1.5}, 'end': {'v1': 2.5}}))
-        self.assertEqual(agent_routes.get_turn(hub, 's', 't', cid, 't-000000000000'), (200, {'start': None, 'end': None}))
+        self.assertEqual(agent_routes.get_turn(hub, 's', 't', cid, 't-000000000000'), (404, {'error': 'not-found'}))
         self.assertEqual(agent_routes.get_turn(hub, 's', 't', cid, '../x')[0], 400)
         self.assertEqual(agent_routes.get_turn(hub, 's', 't', 'a-000000000000', tid)[0], 404)
 

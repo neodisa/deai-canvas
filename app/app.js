@@ -10725,7 +10725,7 @@ const turnShot = createTurnShot({
   post: (e, body) => agmClient.taskPost(e.task, 'picture', body),
   pictureData: async (e) => {
     const res = await fetch(`/t/${encodeURIComponent(e.task)}/api/local-shots/chg-${e.turn}-b.jpg`);
-    if (!res.ok) throw Object.assign(new Error('not-found'), { code: 'not-found' });
+    if (!res.ok) throw Object.assign(new Error('not-found'), { code: res.status === 404 ? 'not-found' : 'away' });
     const blob = await res.blob();
     return new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = fail; r.readAsDataURL(blob); });
   },

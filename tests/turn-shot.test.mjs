@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { LIFE_MS, SNAPSHOT_MAX, TRIES, createTurnShot, pictureAddress, pictureState, takeSnapshot } from "../app/turn-shot.js";
+import { LIFE_MS, MAX_AGE_MS, SNAPSHOT_MAX, TRIES, createTurnShot, pictureAddress, pictureState, takeSnapshot } from "../app/turn-shot.js";
 import { shoot } from "../app/shot-driver.js";
 import { cleanShot } from "../app/shot-wire.js";
 import { tagPath } from "../app/turn-picture.js";
@@ -66,11 +66,11 @@ function world({ life, far: withFar = false, call } = {}) {
     seed: () => 7,
     life: w.life,
     call: w.call,
-    stamp: () => (w.hang ? new Promise(() => {}) : Promise.resolve(w.stamp)),
+    stamp: () => (w.hang ? new Promise(() => {}) : w.down === "stamp" ? Promise.reject(new Error("away")) : Promise.resolve(w.stamp)),
     frames,
-    turnStamps: async (e) => { w.asked.push([e.task, e.chat, e.turn]); return w.saidBy?.[e.turn] || w.said; },
+    turnStamps: async (e) => { w.asked.push([e.task, e.chat, e.turn]); if (w.down === "said") throw Object.assign(new Error("no"), { code: w.code }); return w.saidBy?.[e.turn] || w.said; },
     post: async (entry, body) => { if (w.gate && body.side === "before") await w.gate; if (w.hangPost) await new Promise(() => {}); if (w.refuse) throw Object.assign(new Error("no"), { code: w.refuse }); w.posted.push(body); },
-    pictureData: async () => { w.onPicture?.(); if (w.data) return w.data(); return w.posted.find((p) => p.side === "before")?.dataUrl ?? pic("Buy"); },
+    pictureData: async (e) => { if (w.down === "data" && (!w.downTurn || w.downTurn === e.turn)) throw new Error("away"); w.onPicture?.(); if (w.data) return w.data(); return w.posted.find((p) => p.side === "before")?.dataUrl ?? pic("Buy"); },
     visible: () => w.seen,
     report: (n) => { w.pairsLeft = n; },
     now: () => w.time,
@@ -101,7 +101,7 @@ test("обидві картинки — з чистого кадру того ж
   assert.deepEqual(w.loaded[0], ["/t/a/commented?it=v1&page=main&tab=2&bare=1&shot=1#x", 1000, 700]);
   assert.equal(w.closed, 2, "кадр прибрано після кожної картинки");
   const { meta } = w.posted[1];
-  assert.deepEqual([meta.before, meta.after, meta.it, meta.page, meta.width, meta.pins, meta.total, meta.selector], [1000, 2000, "v1", "main", 1000, 1, 1, "body > button:nth-of-type(1)"]);
+  assert.deepEqual([meta.before, meta.after, meta.it, meta.page, meta.width, meta.pins, "total" in meta, meta.selector], [1000, 2000, "v1", "main", 1000, 1, false, "body > button:nth-of-type(1)"]);
   assert.deepEqual([meta.state, meta.hash], ["tab=2", "#x"]);
   assert.equal(left(w), 0);
 });
@@ -317,12 +317,12 @@ test("у «стало» якоря нема — пару забуто одраз
   assert.deepEqual([w.loaded.length, left(w)], [2, 0]);
 });
 
-test("у картку йде число пінів, що в кадрі, і число пінів ходу", async () => {
+test("у картку йде число пінів, що в кадрі; число пінів ходу знає сервер", async () => {
   const w = world({ far: true });
   await send(w, ["c-1", "c-2"]);
   turned(w);
   await w.shot.tick();
-  assert.deepEqual([w.posted[1].meta.pins, w.posted[1].meta.total], [1, 2]);
+  assert.equal(w.posted[1].meta.pins, 1);
 });
 
 test("оболонка не під `localhost` — пари не заводяться, сховища не читаються", async () => {
@@ -405,13 +405,77 @@ test("«було» нової відправки йде перед «стало�
   assert.equal(w.loaded.length, 2);
 });
 
-test("друге повідомлення в той самий хід черги додає свої піни до числа пінів ходу", async () => {
-  const w = world({ far: true });
-  await send(w, ["c-1"]);
-  await send(w, ["c-2"]);
+test("десять відправок у той самий хід черги беруть одне «було»", async () => {
+  const w = world();
+  for (let i = 0; i < 10; i++) await send(w);
+  assert.deepEqual([w.loaded.length, sides(w), left(w)], [1, ["before"], 1]);
+});
+
+test("відправка, що не вдалась, «було» не бере й «стало» інших пар не тримає", async () => {
+  const w = world();
+  await send(w);
+  await w.shot.sending(["c-1"]).sent(undefined, "a-1");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(w.loaded.length, 1);
   turned(w);
   await w.shot.tick();
-  assert.equal(w.posted[1].meta.total, 2);
+  assert.deepEqual(sides(w), ["before", "after"]);
+});
+
+test("відповідь відправки, що не прийшла за межу, «було» не тримає: його беруть і без неї", async () => {
+  const w = world({ call: 20 });
+  const pending = w.shot.sending(["c-1"]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(w.loaded.length, 1);
+  await pending.sent({ id: TURN }, "a-1");
+  assert.deepEqual(sides(w), ["before"]);
+});
+
+test("невдале запитання про відбитки — не промах: сервера нема кілька секунд, а картка все одно є", async () => {
+  for (const what of ["said", "data", "stamp", "look"]) {
+    const w = world();
+    await send(w);
+    turned(w);
+    const capture = w.capture;                                 // «look»: відбиток перестають віддавати вже під час кадру
+    if (what === "look") w.capture = (win, box) => { w.down = "stamp"; return capture(win, box); }; else w.down = what;
+    for (let i = 0; i < TRIES + 2; i++) await w.shot.tick();
+    assert.deepEqual([sides(w), left(w)], [["before"], 1], what);
+    w.down = ""; w.capture = capture;
+    await w.shot.tick();
+    assert.deepEqual([sides(w), left(w)], [["before", "after"], 0], what);
+  }
+});
+
+test("відповідь «нема такого» про відбитки кінчає пару одразу; шість годин кінчають її й без відповіді", async () => {
+  for (const code of ["no-chat", "not-found"]) {
+    const w = world();
+    await send(w);
+    Object.assign(w, { down: "said", code });
+    await w.shot.tick();
+    assert.equal(left(w), 0, code);
+  }
+  for (const down of ["said", ""]) {
+    const w = world();
+    await send(w);
+    w.down = down;
+    w.time = 1_000_000 + MAX_AGE_MS - 5000;                     // пара заведена о 1 000 000
+    await w.shot.tick();
+    assert.equal(left(w), 1, `ще не час ${down}`);
+    w.time += 10000;
+    await w.shot.tick();
+    assert.equal(left(w), 0, `шість годин ${down}`);
+  }
+});
+
+test("пара, чиє «було» не віддають, не тримає наступні", async () => {
+  const w = world();
+  await send(w);
+  await w.shot.sending(["c-1"]).sent({ id: "t-000000000002" }, "a-1");
+  turned(w);
+  Object.assign(w, { down: "data", downTurn: TURN });
+  await w.shot.tick();
+  await w.shot.tick();
+  assert.deepEqual([w.posted.filter((b) => b.side === "after").map((b) => b.turn), left(w)], [["t-000000000002"], 1]);
 });
 
 test("знятий із черги хід забуває пару разом зі знімком одразу; чужий id нічого не чіпає", async () => {

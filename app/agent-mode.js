@@ -614,8 +614,9 @@ export function createAgentMode({
           if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
           /* «Було» знімається паралельно: відправка його не чекає (C2). */
           const shot = turnShot?.sending(name === "retry" ? [...st.batch.pending, data.pin] : st.batch.pending);
-          const reply = await client.taskPost(task, "send", body);
-          shot?.sent(reply?.turn, at.chat);
+          let reply = null;
+          try { reply = await client.taskPost(task, "send", body); }
+          finally { shot?.sent(reply?.turn, at.chat); }              // і коли відправка впала: «було» на неї не чекає
           if (elements.length && !reply?.turn?.command) contexts.sent(key, elements);   // команда елементів не бере: чипи зникають, лише коли сервер не назвав хід командою
           else if (elements.length) contexts.abort(key, elements);
         } catch (e) {

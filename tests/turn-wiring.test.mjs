@@ -13,7 +13,7 @@ function controller(turnShot, { reply = { turn: { id: T } }, queued = [] } = {})
     machineGet: async () => ({ state: "ready", ready: true }),
     machinePost: async () => ({}),
     taskGet: async (_t, p) => (p === "chats" ? { chats: [], current: "c1", way: "inside" } : { pending: ["p1"], turns: queued }),
-    taskPost: async (_t, p, b) => { posts.push([p, b]); return p === "send" ? reply : {}; },
+    taskPost: async (_t, p, b) => { posts.push([p, b]); if (p !== "send") return {}; return typeof reply === "function" ? reply() : reply; },
     stream: () => () => {},
   };
   return { c: createAgentMode({ client, task: "a", space: "S", sleep: async () => {}, turnShot }), posts };
@@ -29,6 +29,18 @@ test("відправка знімає «було» паралельно й не 
   assert.deepEqual(seen, [["p1"], ["p1", "p9"]]);
   assert.deepEqual(done, [[T, "c1"], [T, "c1"]]);
   assert.equal(x.posts.filter(([p]) => p === "send").length, 2);
+});
+
+test("відправка, що впала, каже це картинці ходу: «було» на неї не чекає", async () => {
+  const done = [];
+  const x = controller({ sending: () => ({ sent: async (t) => { done.push(t); } }) }, { reply: () => Promise.reject(Object.assign(new Error("no"), { code: "net" })) });
+  await x.c.init();
+  await x.c.act("send").catch(() => {});
+  assert.deepEqual(done, [undefined]);
+});
+
+test("оболонка: збережене «було», якого не віддали, — «нема такого» лише на 404", () => {
+  assert.ok(APP.includes("if (!res.ok) throw Object.assign(new Error('not-found'), { code: res.status === 404 ? 'not-found' : 'away' });"));
 });
 
 /* Проводка в `app.js`: без неї все вище — мертвий код. */
