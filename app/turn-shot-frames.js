@@ -57,11 +57,11 @@ const pageOf = (path) => {
  * рамці, вона на місці й не перезавантажена, а тепер на `body`; був на елементі оболонки, а тепер у видимій рамці. Два останні — тільки без жесту, що
  * міг би таке зробити, і це здогад; останню не судять для `unjudged`. Решта переміщень — його власні чи оболонки. Жести чують на вікні, у фазі
  * перехоплення: раніше за обробники прототипу, що могли б їх спинити.
- * `caught(certain)` кличеться перед кожним поверненням фокуса, не більше `RETURNS` разів на картинку; `certain` — фокус був у самій прихованій рамці.
+ * `caught(certain)` кличеться перед кожним поверненням фокуса; поки `page()` каже, що кадр сторінки живий, — без межі, інакше не більше `RETURNS` разів на картинку; `certain` — фокус був у самій прихованій рамці.
  * → `stop()`; `stop.check()`; `stop.linger(ms)` — останню рамку прибрано, дивитись ще `ms`; `stop.again()` — нова картинка тим самим сторожем;
  * `stop.live()`.
  */
-export function watchFocus(win, { caught, now = () => win.performance.now() }) {
+export function watchFocus(win, { caught, page = () => false, now = () => win.performance.now() }) {
   const { document } = win;
   const heard = new Map();                                      // документ → вікно, на якому його слухають, і самі слухачі
   let gesture = -Infinity, out = -Infinity, checked = -Infinity, since = -Infinity;
@@ -120,9 +120,10 @@ export function watchFocus(win, { caught, now = () => win.performance.now() }) {
     checked = now();
     if (!document.hasFocus()) return;                                              // інший застосунок чи вікно: судити нема про що
     const cur = document.activeElement;
-    const why = returns < RETURNS ? theft(cur) : '';
+    const hunted = page();                                                         // кадр сторінки живий: ловлять без межі, бо після першого його вже нема
+    const why = hunted || returns < RETURNS ? theft(cur) : '';
     if (why) {
-      returns += 1;
+      if (!hunted) returns += 1;
       caught(why === 'sure');
       if (!restore()) cur?.blur?.();                                               // повертати нема куди: хоч забрати з прихованої
     } else if (cur && cur !== document.body && !isHidden(cur)) remember(cur);
@@ -158,7 +159,7 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   let prey = null, cooling = 0;                                // що означає крадіжка зараз: кадр сторінки живий чи щойно прибраний; `null` — лише кімната
   const caught = (certain) => { const act = prey; prey = null; act?.(certain); };
   const watching = async (job) => {
-    if (watch?.live()) watch.again(); else watch = watchFocus(win, { now, caught });
+    if (watch?.live()) watch.again(); else watch = watchFocus(win, { now, caught, page: () => !!prey?.frame });
     try { return await job(); } finally { watch.linger(TAIL_MS); }
   };
   const twin = () => (win.location.hostname === 'localhost' ? `http://127.0.0.1:${win.location.port}` : '');
@@ -199,6 +200,7 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
     if (watched) { watch.check(); win.clearTimeout(cooling); }   // останній погляд за попередню сторінку, поки вона ще в прикметі
     document.body.appendChild(el);
     if (watched) prey = mine = (certain) => { el.remove(); taken = true; blame(pageOf(path), certain); left = true; waiting?.reject(new Error('focus')); };
+    if (mine) mine.frame = true;
     if (watched) watch.check();                                  // з чим кадр уже застав набір: кадр може скінчитись раніше за тік
     try {
       const out = await job(ask);

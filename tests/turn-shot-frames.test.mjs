@@ -210,7 +210,7 @@ function desk() {
     clearTimeout: (w) => { const i = waiting.indexOf(w); if (i >= 0) waiting.splice(i, 1); } });
   return {
     log, document, win, doc, vis, hidden, composer, button, body, field, certain: [],
-    start() { return watchFocus(win, { now: () => at, caught: (certain) => { this.certain.push(certain); hidden.remove(); log.push("lost"); } }); },
+    start(more) { return watchFocus(win, { ...more, now: () => at, caught: (certain) => { this.certain.push(certain); hidden.remove(); log.push("lost"); } }); },
     /** Фокус перейшов на `el`, минув один тик. */
     to(el, ms = 10) { document.activeElement = el; at += ms; tick?.(); due(); },
     /** Час минув, а тік не настав: головний потік зайнятий (таймери, що визріли, однак спрацьовують). */
@@ -621,4 +621,30 @@ test("крадіжка під час кадру сторінки: картинк
   w.document.activeElement = composer;
   assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
   assert.equal(w.log[w.log.indexOf("focus:composer") - 1], `close:${PAGE}`);
+});
+
+test("кадр сторінки ловлять без межі: три повернення кімнат його не вичерпують, і його крадіжка їх не витрачає", async () => {
+  const composer = { tagName: "TEXTAREA", isConnected: true, focus() { w.document.activeElement = composer; } };
+  let grabs = RETURNS;
+  const w = world({
+    room: (el, m, say) => {
+      for (let k = 1; k <= grabs; k += 1) setTimeout(() => { w.document.activeElement = el; }, k * 25);
+      grabs = 0;                                                                  // перша кімната забирає всі три повернення ще до сторінки
+      setTimeout(() => say(el, { dc: "filled", nonce: m.nonce, ok: true }), 120);
+    },
+    page: (el) => { w.document.activeElement = el; },
+  });
+  w.document.activeElement = composer;
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
+  assert.equal(grabs, 0);
+  assert.equal(w.document.activeElement, composer);
+  const d = desk();
+  let page = true;
+  d.start({ page: () => page });
+  d.to(d.composer);
+  for (let i = 0; i < RETURNS + 2; i += 1) d.to(d.hidden);
+  assert.equal(d.catches(), RETURNS + 2);
+  page = false;
+  for (let i = 0; i < RETURNS + 2; i += 1) d.to(d.hidden);
+  assert.equal(d.catches(), RETURNS * 2 + 2);
 });
