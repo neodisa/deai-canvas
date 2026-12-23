@@ -70,7 +70,7 @@ function world({ life, far: withFar = false, call } = {}) {
     frames,
     turnStamps: async (e) => { w.asked.push([e.task, e.chat, e.turn]); if (w.down === "said") throw Object.assign(new Error("no"), { code: w.code }); return w.saidBy?.[e.turn] || w.said; },
     post: async (entry, body) => { if (w.gate && body.side === "before") await w.gate; if (w.hangPost) await new Promise(() => {}); if (w.refuse) throw Object.assign(new Error("no"), { code: w.refuse }); w.posted.push(body); },
-    pictureData: async (e) => { if (w.down === "data" && (!w.downTurn || w.downTurn === e.turn)) throw new Error("away"); w.onPicture?.(); if (w.data) return w.data(); return w.posted.find((p) => p.side === "before")?.dataUrl ?? pic("Buy"); },
+    pictureData: async (e) => { if (w.down === "data" && (!w.downTurn || w.downTurn === e.turn)) throw Object.assign(new Error("away"), { code: w.dataCode }); w.onPicture?.(); if (w.data) return w.data(); return w.posted.find((p) => p.side === "before")?.dataUrl ?? pic("Buy"); },
     visible: () => w.seen,
     report: (n) => { w.pairsLeft = n; },
     now: () => w.time,
@@ -535,4 +535,34 @@ test("на відбиток ітерації відповіли 4xx — пара
   Object.assign(early, { down: "stamp", status: 400 });
   await send(early);
   assert.deepEqual([left(early), sides(early)], [0, []]);
+});
+
+test("«було» на сервері вже нема (404) — пара скінчена; інша відмова — ні", async () => {
+  for (const [dataCode, stays] of [["not-found", 0], ["away", 1]]) {
+    const w = world();
+    await send(w);
+    turned(w);
+    Object.assign(w, { down: "data", dataCode });
+    await w.shot.tick();
+    assert.equal(left(w), stays, dataCode);
+  }
+});
+
+test("«стало», що не вийшло, — удар по парі, а не відправка", async () => {
+  const w = world();
+  await send(w);
+  turned(w);
+  w.miss = "time";
+  await w.shot.tick();
+  assert.deepEqual([sides(w), left(w)], [["before"], 1]);
+  for (let i = 1; i < TRIES; i++) await w.shot.tick();
+  assert.deepEqual([sides(w), left(w)], [["before"], 0]);
+});
+
+test("друге повідомлення в той самий хід другої пари не заводить, і на мить теж", async () => {
+  const w = world();
+  await send(w);
+  const again = w.shot.sending(["c-1"]).sent({ id: TURN }, "a-1");
+  assert.equal(left(w), 1);
+  await again;
 });

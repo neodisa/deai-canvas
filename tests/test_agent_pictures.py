@@ -355,6 +355,19 @@ class HubTest(Base):
         self.assertEqual((len(self.rows(hub, cid)), self.rows(hub, remembered)), (1, []))
         self.refused('stale', remembered, tid, 'after', url(), self.META)
 
+    def test_a_turn_gone_from_the_store_takes_no_card(self):
+        hub, cid, tid = self.turn()
+        self.held(tid)
+        with mock.patch.object(agent_batch.BatchStore, 'get', lambda store, t: None):
+            self.refused('not-found', cid, tid, 'after', url(), self.META)
+
+    def test_a_card_is_refused_when_the_conversation_the_turn_moved_to_is_being_deleted(self):
+        hub, cid, tid = self.turn()
+        remembered = hub.new_chat('s', 't')['id']
+        self.held(tid)
+        hub._entry('s', 't', cid).deleting = True
+        self.refused('no-chat', remembered, tid, 'after', url(), self.META)
+
     def test_a_turn_gone_from_the_store_has_no_stamps_to_ask_for(self):
         hub, cid, tid = self.turn()
         with mock.patch.object(agent_batch.BatchStore, 'get', lambda store, t: None):
