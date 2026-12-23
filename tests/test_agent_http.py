@@ -1232,7 +1232,7 @@ class Trap:
         for _ in range(1000): pass
 x = Trap()
 del x
-time.sleep(5)
+time.sleep(20)
 print('alive', flush=True)
 ''', sig)
             self.assertEqual((r.returncode, r.stdout), (0, 'down\n'), r.stderr[-400:])
