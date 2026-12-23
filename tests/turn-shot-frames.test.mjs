@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { GESTURE_MS, LOCK, SETTLE_MS, createShotFrames, watchFocus } from "../app/turn-shot-frames.js";
+import { GESTURE_MS, LOCK, SETTLE_MS, TAIL_MS, createShotFrames, watchFocus } from "../app/turn-shot-frames.js";
 import { ROOM_MARK } from "../app/shot-room.js";
 import { NEVER } from "../app/shot-wire.js";
 
@@ -195,6 +195,8 @@ test("сторінку вантажать лише після `filled` з `ok: t
 function desk() {
   const log = [];
   let at = 0, tick = null;
+  const waiting = [];
+  const due = () => { for (const w of waiting.splice(0)) if (w[0] <= at) w[1](); else waiting.push(w); };
   /* Жести чують на вікні: документ знає своє (`defaultView`); після перезавантаження це той самий обʼєкт вікна, але вже без слухачів. */
   const doc = (view = emitter()) => Object.assign(emitter(), { activeElement: null, defaultView: view });
   const node = (name, extra = {}) => ({ name, tagName: "DIV", isConnected: true, focus() { log.push(`focus:${name}`); }, blur() { log.push(`blur:${name}`); }, remove() { log.push(`remove:${name}`); }, ...extra });
@@ -203,12 +205,15 @@ function desk() {
   const hidden = node("hidden", { tagName: "IFRAME" });
   const composer = node("composer"), button = node("button"), body = node("body");
   const document = Object.assign(emitter(), { body, activeElement: composer, front: true, hasFocus() { return this.front; }, querySelectorAll: () => [vis, hidden] });
-  const win = Object.assign(emitter(), { document, setInterval: (f) => { tick = f; return 1; }, clearInterval: () => { tick = null; } });
+  const win = Object.assign(emitter(), { document, setInterval: (f) => { tick = f; return 1; }, clearInterval: () => { tick = null; },
+    setTimeout: (f, ms) => { waiting.push([at + ms, f]); return waiting.length; } });
   return {
     log, document, win, doc, vis, hidden, composer, button, body, field, certain: [],
     start() { return watchFocus(win, hidden, { now: () => at, lost: (certain) => { this.certain.push(certain); log.push("lost"); } }); },
     /** Фокус перейшов на `el`, минув один тик. */
-    to(el, ms = 10) { document.activeElement = el; at += ms; tick?.(); },
+    to(el, ms = 10) { document.activeElement = el; at += ms; tick?.(); due(); },
+    /** Час минув, а тік не настав: головний потік зайнятий (таймери, що визріли, однак спрацьовують). */
+    pass(ms) { at += ms; due(); },
     gesture(at_, e) { at_.fire(e.type, e); },
     live: () => !!tick,
   };
@@ -268,6 +273,7 @@ test("звичайний набір — не жест, і жест старий 
     const d = desk();
     d.start();
     d.gesture(d.win, e);
+    d.to(d.composer);                                         // сторож уже бачив стан після жесту: далі жест старий
     d.to(d.vis, ms);
     assert.ok(d.log.includes("lost"), `${e.key || e.type} ${ms}`);
   }
@@ -374,6 +380,121 @@ test("молодий документ виправдовує лише власн
     d.to(d.vis);
     assert.ok(d.log.includes("lost"), own?.tagName || "null");
   }
+});
+
+test("не крадіжка: потік заклинило між кліком і наступною перевіркою — жест після попередньої перевірки свій, хоч він і старший за межу", () => {
+  const d = desk();
+  d.start();
+  d.to(d.composer);
+  d.pass(1);
+  d.gesture(d.vis.contentDocument.defaultView, click);
+  d.to(d.vis, GESTURE_MS + 150);
+  d.to(d.vis, GESTURE_MS * 4);
+  assert.deepEqual(d.log, []);
+});
+
+test("пробіл — жест скрізь, крім текстового поля: там це набір", () => {
+  const space = (target, path) => ({ type: "keydown", key: " ", target, ...(path ? { composedPath: () => path } : {}) });
+  const excused = (e) => {
+    const d = desk();
+    d.start();
+    d.to(d.composer);
+    d.pass(1);
+    d.gesture(d.win, e);
+    d.to(d.vis);
+    return !d.log.includes("lost");
+  };
+  for (const [name, e] of [["кнопка", space({ tagName: "BUTTON" })], ["прапорець", space({ tagName: "INPUT", type: "checkbox" })],
+    ["кнопка-input", space({ tagName: "INPUT", type: "submit" })], ["body", space({ tagName: "BODY" })], ["без цілі", space(null)]]) assert.equal(excused(e), true, name);
+  for (const [name, e] of [["textarea", space({ tagName: "TEXTAREA" })], ["input", space({ tagName: "INPUT", type: "text" })],
+    ["пошук", space({ tagName: "INPUT", type: "search" })], ["contenteditable", space({ tagName: "DIV", isContentEditable: true })],
+    ["поле в тіньовому корені", space({ tagName: "DIV" }, [{ tagName: "TEXTAREA" }])]]) assert.equal(excused(e), false, name);
+});
+
+test("жест у ПЕРЕЗАВАНТАЖЕНІЙ видимій рамці чують: вікно те саме на вигляд, документ і слухачі — нові", () => {
+  const d = desk();
+  d.start();
+  const view = d.vis.contentDocument.defaultView;
+  view.on.pointerdown.clear();
+  d.vis.contentDocument = d.doc(view);
+  d.to(d.composer);
+  d.to(d.composer, GESTURE_MS * 4);
+  d.pass(1);
+  d.gesture(view, click);
+  d.to(d.vis);
+  assert.deepEqual(d.log, []);
+});
+
+test("сторож переживає кадр на 500 мс: крадіжка під час прибирання повертає фокус і рахується здогадом", () => {
+  const d = desk();
+  const stop = d.start();
+  d.to(d.composer);
+  stop.linger(TAIL_MS);
+  d.to(d.composer, TAIL_MS - 20);
+  d.to(d.vis);
+  assert.deepEqual([d.log.filter((l) => l !== "remove:hidden"), d.certain, d.live()], [["focus:composer", "lost"], [false], false]);
+  assert.equal(TAIL_MS, 500);
+});
+
+test("по 500 мс сторожа нема; до того його кінчає один останній погляд, навіть коли тік не настав", () => {
+  const over = desk();
+  const stop = over.start();
+  stop.linger(TAIL_MS);
+  over.to(over.composer, TAIL_MS);
+  assert.equal(over.live(), false);
+  over.to(over.vis);
+  assert.deepEqual(over.log, []);
+  const late = desk();
+  const tail = late.start();
+  tail.linger(TAIL_MS);
+  late.document.activeElement = late.vis;
+  late.pass(TAIL_MS);
+  assert.ok(late.log.includes("lost"));
+  const next = desk();
+  const before = next.start();
+  next.document.activeElement = next.vis;
+  before.end();
+  assert.deepEqual([next.log.includes("lost"), next.live()], [true, false]);
+  before.end();
+  assert.equal(next.log.filter((l) => l === "lost").length, 1);
+});
+
+/** Світ, у якому прибирання кадру сторінки забирає фокус із поля оболонки (`pagehide` → `parent.focus()`). */
+function pagehide() {
+  const log = [];
+  const composer = { tagName: "TEXTAREA", isConnected: true, focus() { log.push("focus:composer"); w.document.activeElement = composer; } };
+  const watches = new Set();
+  let most = 0, started = 0;
+  const w = world({ page: (el, m, say) => say(el, { dc: "miss", code: "anchor", nonce: m.nonce }), timers: {
+    setInterval: (f, ms) => { const id = setInterval(f, ms); watches.add(id); most = Math.max(most, watches.size); started += 1; return id; },
+    clearInterval: (id) => { watches.delete(id); clearInterval(id); },
+  } });
+  w.document.body.appendChild = ((real) => (el) => {
+    if (el.src.includes("commented")) {
+      w.document.activeElement = composer;
+      el.remove = ((gone) => () => { gone.call(el); w.document.activeElement = { tagName: "IFRAME" }; })(el.remove);
+    }
+    real(el);
+  })(w.document.body.appendChild.bind(w.document.body));
+  return { w, log, watches: () => [started, most] };
+}
+const settle = () => new Promise((r) => setTimeout(r, 40));
+
+test("`pagehide` прихованої сторінки: набір повернуто, знята картинка лишається доброю; друга така крадіжка — і сторінка на списку", async () => {
+  const { w, log } = pagehide();
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "anchor" });
+  await settle();
+  assert.deepEqual(log, ["focus:composer"]);
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "anchor" });
+  await settle();
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
+});
+
+test("новий кадр сторінки має свого сторожа, а попередній кінчається: двох водночас нема", async () => {
+  const { w, watches } = pagehide();
+  await w.api.take(ARGS, 2000);
+  await w.api.take({ ...ARGS, path: ARGS.path + "&it=other" }, 2000);
+  assert.deepEqual(watches(), [2, 1]);
 });
 
 test("крадіжка певна лише з фокусом у прихованій рамці; дві інші — здогад", () => {

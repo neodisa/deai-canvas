@@ -16,8 +16,14 @@ export const WATCH_MS = 10;
 export const GESTURE_MS = 250;
 /** Скільки після зміни документа видимої рамки її власний `focus()` не судять. */
 export const SETTLE_MS = 2000;
+/** Скільки сторож дивиться ще після того, як кадр прибрано: `pagehide` сторінки забирає фокус, поки її прибирають, а доходить це вже потім. */
+export const TAIL_MS = 500;
+/** Поле, де пробіл — це набір; на кнопці чи прапорці він натискає. */
+const typesInto = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA'
+  || (el.tagName === 'INPUT' && !['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit'].includes(el.type)));
 /** Жест, що може перенести фокус; звичайний набір тексту жестом не є. */
-const gestureKey = (e) => e.type === 'pointerdown' || e.key === 'Tab' || e.key === 'Enter' || e.key === 'Escape' || e.metaKey || e.ctrlKey || e.altKey;
+const gestureKey = (e) => e.type === 'pointerdown' || e.key === 'Tab' || e.key === 'Enter' || e.key === 'Escape' || e.metaKey || e.ctrlKey || e.altKey
+  || (e.key === ' ' && !typesInto(e.composedPath?.()[0] ?? e.target));
 /** Елемент із фокусом, аж усередині відкритих тіньових коренів (поле коментатора живе в такому). */
 const focused = (doc) => {
   let at = doc?.activeElement;
@@ -47,12 +53,13 @@ const pageOf = (path) => {
  * замало, тож це опитування. Крадіжка лише три: фокус у прихованій рамці; був у видимій рамці, вона на місці й не перезавантажена, а тепер на `body`;
  * був на елементі оболонки, а тепер у видимій рамці. Два останні — тільки без жесту дизайнера, і це здогад; останню не судять для `unjudged`.
  * Решта переміщень — його власні чи оболонки. Жести чують на вікні, у фазі перехоплення: раніше за обробники прототипу, що могли б їх спинити.
- * `lost(certain)` кличеться один раз: рамку прибрано, фокус повернуто; `certain` — фокус був у самій прихованій рамці. → `stop()`.
+ * `lost(certain)` кличеться один раз: рамку прибрано, фокус повернуто; `certain` — фокус був у самій прихованій рамці.
+ * → `stop()`; `stop.linger(ms)` — кадр прибрано, дивитись ще `ms`; `stop.end()` — останній погляд і кінець.
  */
 export function watchFocus(win, hidden, { lost, now = () => win.performance.now() }) {
   const { document } = win;
   const heard = new Map();                                      // документ → вікно, на якому його слухають
-  let gesture = -Infinity, held = null, timer = 0;
+  let gesture = -Infinity, checked = -Infinity, since = -Infinity, held = null, timer = 0, ended = false;
   const touched = (e) => { if (gestureKey(e)) gesture = now(); };
   /* Видима рамка перезавантажується, коли агент пише: новий документ дістає слухачів тим самим тиком. */
   const listen = () => {
@@ -69,13 +76,16 @@ export function watchFocus(win, hidden, { lost, now = () => win.performance.now(
     held = { el, frame, doc, at: frame ? focused(doc) : null };
   };
   const stop = () => {
+    ended = true;
     win.clearInterval(timer);
     for (const at of heard.values()) { at.removeEventListener('pointerdown', touched, true); at.removeEventListener('keydown', touched, true); }
     heard.clear();
   };
   const theft = (cur) => {
     if (cur === hidden) return 'sure';
-    if (!held || !held.el.isConnected || now() - gesture <= GESTURE_MS) return '';
+    /* Жест свій і тоді, коли він старший за межу, але новіший за попередню перевірку: потік був зайнятий (повільний `mousedown` прототипу,
+     * завантажена машина), і це перше, що сторож бачить після кліку. */
+    if (!held || !held.el.isConnected || now() - gesture <= GESTURE_MS || gesture > since) return '';
     const nowhere = !cur || cur === document.body;
     if (held.frame) return nowhere && inner(held.el) === held.doc ? 'guess' : '';  // `parent.focus()`; перезавантаження рамки — не крадіжка
     return !nowhere && cur.tagName === 'IFRAME' && !unjudged(cur) ? 'guess' : '';  // `parent.frames[i].focus()`
@@ -90,6 +100,8 @@ export function watchFocus(win, hidden, { lost, now = () => win.performance.now(
   };
   const check = () => {
     listen();
+    since = checked;
+    checked = now();
     if (!document.hasFocus()) return;                                              // інший застосунок чи вікно: судити нема про що
     const cur = document.activeElement;
     const why = theft(cur);
@@ -103,6 +115,8 @@ export function watchFocus(win, hidden, { lost, now = () => win.performance.now(
   };
   check();
   timer = win.setInterval(check, WATCH_MS);
+  stop.end = () => { if (ended) return; check(); stop(); };
+  stop.linger = (ms) => { win.setTimeout(stop.end, ms); };
   return stop;
 }
 
@@ -113,6 +127,7 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   const stolen = new Set();                                    // сторінки, що забирали набір: у цьому вікні картинок для них більше нема
   const suspected = new Set();                                 // сторінки з однією здогаданою крадіжкою: друга — і вони на списку
   const blame = (page, certain) => { if (certain || suspected.has(page)) stolen.add(page); else suspected.add(page); };
+  let tail = null;                                             // сторож прибраного кадру, що ще дивиться: новий кадр сторінки його кінчає, двох не буває
   const twin = () => (win.location.hostname === 'localhost' ? `http://127.0.0.1:${win.location.port}` : '');
   /* Канвас, відкритий на `127.0.0.1`, забирає мітку кімнати: без розділення сховищ це те саме сховище, і тепер воно не тільки її. */
   if (win.location.hostname === '127.0.0.1') win.indexedDB?.deleteDatabase(ROOM_MARK);
@@ -147,17 +162,18 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
       send?.((message) => el.contentWindow.postMessage(message, origin));
     });
     el.src = origin + path;
-    let taken = false, stop = null;
+    let taken = false, watch = null;
+    if (watched) tail?.end();
     document.body.appendChild(el);
-    if (watched) stop = watchFocus(win, el, { now, lost: (certain) => { taken = true; blame(pageOf(path), certain); left = true; waiting?.reject(new Error('focus')); } });
+    if (watched) watch = watchFocus(win, el, { now, lost: (certain) => { taken = true; blame(pageOf(path), certain); left = true; waiting?.reject(new Error('focus')); } });
     try {
       const out = await job(ask);
       if (taken) throw new Error('focus');
       return out;
     } finally {
-      stop?.();
       win.removeEventListener('message', heard);
       el.remove();
+      if (watch) { watch.linger(TAIL_MS); tail = watch; }          // крадіжка тепер картинки не псує: вона вже знята, а сторінці — здогад
     }
   }
 
