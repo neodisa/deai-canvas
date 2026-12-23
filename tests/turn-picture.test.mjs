@@ -768,3 +768,62 @@ test("між пінами за замовчуванням — нова зада�
   try { await marksOf([body.children[0], body.children[1], body.children[2]], asWin(body), fp); } finally { globalThis.MessageChannel = Real; }
   assert.equal(tasks, 2);
 });
+
+/* Малий елемент (кнопка, посилання, чип) хешується з усіма нащадками: іконки бувають не лише `path`. */
+const ICONS = {
+  "спрайт `<use href>`": (i) => el("svg", {}, el("use", { href: `#${i}` })),
+  "спрайт `<use xlink:href>`": (i) => el("svg", {}, el("use", { "xlink:href": `#${i}` })),
+  "іконковий шрифт": (i) => el("i", { class: `icon-${i}` }),
+  "`<img src>`": (i) => el("img", { src: `${i}.svg` }),
+  "`d` контуру": (i) => el("svg", {}, el("path", { d: i })),
+};
+const withIcon = (make, i, ...label) => el("button", {}, make(i), ...label);
+
+test("будь-яка іконка: заголовки поміняли місцями — нема; лише перейменували — є; іконку на місці замінили — нема", () => {
+  for (const [kind, make] of Object.entries(ICONS)) {
+    const a = el("body", {}, block("Plans", withIcon(make, "trash")), block("Help", withIcon(make, "edit")));
+    const swapped = el("body", {}, block("Help", withIcon(make, "trash")), block("Plans", withIcon(make, "edit")));
+    assert.equal(findAgain(mark(a, pin(a)), swapped), null, `${kind}: поміняли місцями`);
+    const cart = (note, icon, ...label) => el("body", {}, block("Cart", withIcon(make, icon, ...label), el("p", {}, note)), block("Help", withIcon(make, "edit", "Ask")));
+    const one = cart("old", "trash", "Delete"), renamed = cart("new", "trash", "Remove");       // інше оточення: місце не вирішує, лише вигляд
+    assert.equal(findAgain(mark(one, pin(one)), renamed), pin(renamed), `${kind}: лише напис`);
+    assert.equal(findAgain(mark(one, pin(one)), cart("new", "edit", "Edit")), null, `${kind}: інша іконка`);
+    const bare = cart("old", "trash");
+    assert.equal(findAgain(mark(bare, pin(bare)), cart("old", "edit")), null, `${kind}: інша іконка на тому самому місці, без напису`);
+  }
+});
+
+test("позначки коментатора на нащадках і на самій картинці-піні: перші не рахуються, чужий `src` — інший елемент", () => {
+  const page1 = (cls, label) => el("body", {}, el("button", {}, el("i", { class: cls }), label), el("p", {}, "x"));
+  const a = page1("icon-a b", "Old");
+  const b = page1("b cl-hl icon-a cl-msel", "New");
+  assert.equal(findAgain(mark(a, a.children[0]), b), b.children[0]);
+  const img = (src) => el("body", {}, el("img", { src }), el("p", {}, "x"));
+  const c = img("a.png");
+  assert.equal(findAgain(mark(c, c.children[0]), img("b.png")), null);
+});
+
+test("дюжина нащадків — ще малий; секцію, в якій хід змінив і тексти, й іконки, знаходимо за місцем", () => {
+  const bars = (n, i) => Array.from({ length: n - 2 }, () => el("b", {})).concat(el("svg", {}, el("use", { href: `#${i}` })));
+  const page1 = (n, i) => el("body", {}, el("div", {}, ...bars(n, i)), el("p", {}, "x"));
+  const a = page1(12, "trash");
+  assert.equal(findAgain(mark(a, a.children[0]), page1(12, "edit")), null, "12 нащадків");
+  const c = page1(13, "trash"), d = page1(13, "edit");
+  assert.equal(findAgain(mark(c, c.children[0]), d), d.children[0], "13 нащадків");
+  const section = (title, say, icon) => el("section", {}, el("h2", {}, title), el("ul", {}, ...Array.from({ length: 6 }, (_, n) =>
+    el("li", {}, el("svg", {}, el("path", { d: `${icon}${n}` })), `${say} ${n}`))));
+  const e = el("body", {}, section("Plans", "Old", "M"), el("footer", {}, "f"));
+  const f = el("body", {}, section("Tariffs", "New", "Z"), el("footer", {}, "f"));
+  assert.equal(findAgain(mark(e, e.children[0]), f), f.children[0]);
+});
+
+test("великий елемент: власні класи, `href` і прямі дочірні теги — теж його вигляд", () => {
+  const big = (attrs, last = "b") => el("body", {}, el("a", attrs, ...Array.from({ length: 12 }, () => el("b", {})), el(last, {})), el("p", {}, "x"));
+  const a = big({ class: "card", href: "/a" });
+  const found = (now) => findAgain(mark(a, a.children[0]), now);
+  const same = big({ class: "card", href: "/a" });
+  assert.equal(found(same), same.children[0]);
+  assert.equal(found(big({ class: "tile", href: "/a" })), null, "клас");
+  assert.equal(found(big({ class: "card", href: "/b" })), null, "href");
+  assert.equal(found(big({ class: "card", href: "/a" }, "i")), null, "дочірні теги");
+});

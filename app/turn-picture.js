@@ -65,13 +65,20 @@ function context(el, root, text) {
   return q && text(q) !== own ? `${q.tagName}|${text(q).replace(own, '\u0001')}` : '';
 }
 
-/** Ознаки вигляду самого елемента, одним коротким хешем: перейменування їх лишає, нова кнопка чи інша іконка — ні. */
+/** Елемент не більший за дюжину нащадків — кнопка, посилання, чип: його вигляд — це й усе всередині. */
+const SMALL = 12;
+const classesOf = (el) => String(el.getAttribute('class') || '').split(/\s+/).filter((c) => c && c !== 'cl-hl' && c !== 'cl-msel').sort().join(' ');
+
+/** Ознаки вигляду елемента, одним коротким хешем: перейменування їх лишає, нова кнопка чи інша іконка — ні. У малого — кожен нащадок
+ *  (іконка буває спрайтом, шрифтом чи картинкою); у секції чи картки — лише власні атрибути й прямі дочірні теги, бо хід міняє їхні нутрощі. */
 function looks(el) {
-  const classes = String(el.getAttribute('class') || '').split(/\s+/).filter((c) => c && c !== 'cl-hl' && c !== 'cl-msel').sort().join(' ');
   const said = ['aria-label', 'title', 'name', 'type', 'href', 'role'].map((n) => el.getAttribute(n) ?? '');
-  const inside = [arr(el.children).map((c) => c.tagName).join(), arr(el.querySelectorAll('path')).map((p) => p.getAttribute('d')).join(';')];
+  const all = arr(el.querySelectorAll('*'));
+  const inside = all.length <= SMALL
+    ? [el, ...all].map((e) => [e.tagName, classesOf(e), ...['href', 'xlink:href', 'src', 'd'].map((n) => e.getAttribute(n) ?? '')].join('\u0002'))
+    : [arr(el.children).map((c) => c.tagName).join()];
   let h = 5381;
-  for (const ch of [classes, ...said, ...inside].join('\u0001')) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
+  for (const ch of [classesOf(el), ...said, ...inside].join('\u0001')) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
   return h.toString(36);
 }
 
