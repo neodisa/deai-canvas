@@ -20,6 +20,7 @@ import { activity, shownOf, bridgeDenied, crashed, groupRows, queueKey, queueWhy
 import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
 import { limitNote } from "./limit-note.js";
 import { ringHTML } from "./agent-ring.js";
+import { pictureHTML } from "./turn-card.js";
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
 export const LOGIN_CMD = "claude auth login";
@@ -412,6 +413,7 @@ export function messageHTML(row, ctx = {}) {
       return `<div class="agc-turn agc-turn--err" role="alert">${esc(tr(own(ERROR_KEYS, row.errKind, "agmErrProtocol")))}`
       + `${row.errKind === "gone" && !row.replay ? buttonHTML({ label: tr("agmDelete"), kind: "line", size: "sm", attrs: 'data-agm-act="chat-delete-ask"' }) : ""}</div>`;
     case "silent": return silentCardHTML(row);
+    case "picture": return pictureHTML(row, tr);
     case "compacted": return compactedHTML();
     default: return "";
   }
