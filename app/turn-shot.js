@@ -16,6 +16,8 @@ export const MAX_AGE_MS = 6 * 3600 * 1000;
 /** Сховища й cookie разом, у знаках: більше — картки нема. */
 export const SNAPSHOT_MAX = 2 * 1024 * 1024;
 const HOPELESS = ['stale', 'not-found', 'no-chat', 'bad-request', 'too-large'];
+/** Сервер відповів на відбиток ітерації відмовою (4xx): ні її, ні задачі вже нема, і чекати нема чого. */
+const REFUSED = Symbol('refused');
 
 /** Шлях чистої копії сторінки, що в рамці: той самий шлях, запит і хеш, без шару й інспектора (`bare=1`), з водієм кадру (`shot=1`), із задачею в
  *  префіксі. Не `/commented` (прототип переписав адресу, сирий файл) — `null`: таку сторінку заново не відкрити. */
@@ -86,9 +88,10 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
   /** Одна картинка з чистого кадру. `want` — відбиток, якому вона мусить належати (`null` — будь-який, але сталий).
    *  → відповідь кадру з `stamp` · `{never}` — цій парі вже не бути · `{miss}` — не вийшло цього разу · `{lost}` — сервер не сказав відбиток. */
   async function shoot(e, job, want) {
-    const ask = () => within(stamp(e), life).catch(() => LOST);
+    const ask = () => within(stamp(e), life).catch((err) => (err?.status >= 400 && err.status < 500 ? REFUSED : LOST));
     const first = await ask();
     if (first === LOST) return { lost: true };
+    if (first === REFUSED) return { never: 'stamp' };
     if (typeof first !== 'number') return { miss: true };
     if (want !== null && first !== want) return { never: 'stamp' };
     const { local, session, cookie } = e.snapshot;

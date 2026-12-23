@@ -66,7 +66,7 @@ function world({ life, far: withFar = false, call } = {}) {
     seed: () => 7,
     life: w.life,
     call: w.call,
-    stamp: () => (w.hang ? new Promise(() => {}) : w.down === "stamp" ? Promise.reject(new Error("away")) : Promise.resolve(w.stamp)),
+    stamp: () => (w.hang ? new Promise(() => {}) : w.down === "stamp" ? Promise.reject(Object.assign(new Error("away"), { status: w.status })) : Promise.resolve(w.stamp)),
     frames,
     turnStamps: async (e) => { w.asked.push([e.task, e.chat, e.turn]); if (w.down === "said") throw Object.assign(new Error("no"), { code: w.code }); return w.saidBy?.[e.turn] || w.said; },
     post: async (entry, body) => { if (w.gate && body.side === "before") await w.gate; if (w.hangPost) await new Promise(() => {}); if (w.refuse) throw Object.assign(new Error("no"), { code: w.refuse }); w.posted.push(body); },
@@ -516,4 +516,23 @@ test("хід скінчився, а «було» ще зберігається: 
   await sent;
   await w.shot.tick();
   assert.deepEqual(sides(w), ["before", "after"]);
+});
+
+test("на відбиток ітерації відповіли 4xx — пара скінчена одразу; 5xx і мовчання — ні, хоч би під час якого кроку", async () => {
+  for (const what of ["stamp", "look"]) {
+    for (const [status, stays] of [[400, 0], [404, 0], [499, 0], [500, 1], [503, 1], [undefined, 1]]) {
+      const w = world();
+      await send(w);
+      turned(w);
+      const capture = w.capture;
+      w.status = status;
+      if (what === "look") w.capture = (win, box) => { w.down = "stamp"; return capture(win, box); }; else w.down = what;
+      await w.shot.tick();
+      assert.deepEqual([left(w), sides(w)], [stays, ["before"]], `${what} ${status}`);
+    }
+  }
+  const early = world();                                       // і на першому знімку, «було»
+  Object.assign(early, { down: "stamp", status: 400 });
+  await send(early);
+  assert.deepEqual([left(early), sides(early)], [0, []]);
 });
