@@ -594,9 +594,11 @@ class Hub:
         self._entry(space, task, chat_id)
         if not (isinstance(turn, str) and agent_pictures.TURN_RE.fullmatch(turn)):
             raise HubError('bad-request')
-        if not self.store(self._task_dir(space, task)).get(turn):
+        row = self.store(self._task_dir(space, task)).get(turn)
+        if not row:
             raise HubError('not-found')
-        said = {ev.get('phase'): ev.get('stamps') or {} for ev in self.journal.replay(chat_id) if ev.get('type') == 'turn' and ev.get('id') == turn}
+        # Розмова ходу — та, що в пачці ЗАРАЗ: повідомлення з іншого вікна переносить хід, а це вікно памʼятає свою.
+        said = {ev.get('phase'): ev.get('stamps') or {} for ev in self.journal.replay(row.get('chat') or chat_id) if ev.get('type') == 'turn' and ev.get('id') == turn}
         return {'start': said.get('start'), 'end': said.get('end')}
 
     def picture(self, space, task, chat_id, turn, side, data_url, meta=None):
@@ -634,8 +636,11 @@ class Hub:
             row = self.store(task_dir).get(turn)
             if not row:
                 raise HubError('not-found')
+            e = self._entry(space, task, row.get('chat') or chat_id)      # картка лягає в розмову, де хід тепер (`turn_stamps`)
+            if e.deleting:
+                raise HubError('no-chat')
             with self._pictures:
-                saved = self.journal.replay(chat_id)
+                saved = self.journal.replay(e.id)
                 # Один рядок `picture` на хід: відповідь, що загубилась дорогою, другої картки не дає.
                 if any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in saved):
                     raise HubError('stale')

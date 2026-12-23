@@ -345,6 +345,16 @@ class HubTest(Base):
         hub.picture('s', 't', cid, tid, 'after', url(), dict(self.META, total=99))
         self.assertEqual(self.rows(hub, cid)[0]['total'], 3)
 
+    def test_a_turn_that_moved_to_another_conversation_is_read_and_carded_where_it_is_now(self):
+        """Вікно памʼятає розмову своєї відправки, а повідомлення з іншого вікна перенесло хід: відбитки й картка — за розмовою ходу."""
+        hub, cid, tid = self.turn()
+        remembered = hub.new_chat('s', 't')['id']
+        self.assertEqual(hub.turn_stamps('s', 't', remembered, tid), {'start': {'v1': 1.5}, 'end': {'v1': 2.5}})
+        self.held(tid)
+        self.assertEqual(hub.picture('s', 't', remembered, tid, 'after', url(), self.META), {'stored': True})
+        self.assertEqual((len(self.rows(hub, cid)), self.rows(hub, remembered)), (1, []))
+        self.refused('stale', remembered, tid, 'after', url(), self.META)
+
     def test_a_turn_gone_from_the_store_has_no_stamps_to_ask_for(self):
         hub, cid, tid = self.turn()
         with mock.patch.object(agent_batch.BatchStore, 'get', lambda store, t: None):
