@@ -493,17 +493,34 @@ test("охоронця в кадрі нема — про полотно не з�
   assert.equal(await why(el("canvas", { rect: at, context: "offscreen" })), "webgl");
 });
 
-test("яку маску знімок полагодить — те саме правило, що в самому ремонті", () => {
-  const cases = [{}, ICON, { ...ICON, maskRepeat: "repeat" }, { ...ICON, maskRepeat: "repeat", maskSize: "100% 100%" }, { ...ICON, maskImage: 'url("https://cdn.example/i.svg")' },
-    { ...ICON, maskImage: 'url("data:image/png;base64,AA")' }, { ...ICON, maskImage: 'url("#m")' }, { ...ICON, maskMode: "luminance" }, { ...ICON, borderTopWidth: "2px" },
-    { ...ICON, boxShadow: "red 0px 0px 2px" }, { ...ICON, maskOrigin: "content-box", paddingTop: "2px" }, { ...ICON, maskClip: "text" }, { ...ICON, backgroundImage: 'url("/b.png")' },
-    { ...ICON, maskImage: 'url("/a.svg"), url("/b.svg")' }];
-  for (const cs of cases) {
-    for (const node of [el("span"), el("span", {}, "x"), el("img"), el("span", {}, el("i"))]) {
-      assert.equal(!!maskIcon(node, cs, "http://canvas.test/p/", "http://canvas.test"), !!capture(node, cs, "http://canvas.test/p/", "http://canvas.test"), node.tagName + JSON.stringify(cs));
-    }
+test("яку маску знімок полагодить — те саме правило, що в самому ремонті: одна таблиця крізь обидві копії", () => {
+  const H = "http://canvas.test", BASE = `${H}/p/`;
+  const ok = (cs, want = `${H}/i.svg`) => [{ ...ICON, ...cs }, want];
+  const no = (cs) => [{ ...ICON, ...cs }, null];
+  const web = { maskImage: undefined, maskRepeat: undefined, maskSize: undefined, webkitMaskImage: ICON.maskImage, webkitMaskRepeat: "no-repeat", webkitMaskSize: "contain" };
+  const table = [
+    ok({}), ok(web), ok({ maskImage: 'url("i.svg")' }, `${BASE}i.svg`), ok({ maskImage: 'url("data:image/png;base64,AA")' }, "data:image/png;base64,AA"),
+    ok({ maskImage: String.raw`url("data:image/svg+xml,<svg a=\"1\"/>")` }, new URL('data:image/svg+xml,<svg a="1"/>').href),
+    ok({ maskImage: String.raw`url("data:text/plain,a\\b\26 c")` }, new URL(String.raw`data:text/plain,a\b&c`).href),
+    ok({ maskRepeat: "repeat", maskSize: "100% 100%" }), ok({ maskOrigin: "content-box" }), ok({ paddingLeft: "4px" }),
+    ok({ maskClip: "border-box", maskOrigin: "border-box", backgroundImage: "none", boxShadow: "none", maskMode: "match-source", borderTopWidth: "0px" }),
+    ok({ maskRepeat: undefined, webkitMaskRepeat: "no-repeat" }),
+    no({ maskImage: "none" }), no({ maskImage: "linear-gradient(black, transparent)" }), no({ maskImage: 'url("/a.svg"), url("/b.svg")' }),
+    no({ maskImage: 'url("https://cdn.example/i.svg")' }), no({ maskImage: 'url("#m")' }), no({ maskImage: 'url("http://[")' }), no({ maskRepeat: "repeat" }),
+    no({ maskMode: "luminance" }), no({ maskClip: "text" }), no({ backgroundImage: 'url("/b.png")' }), no({ boxShadow: "red 0px 0px 2px" }),
+    ...["Top", "Right", "Bottom", "Left"].map((side) => no({ [`border${side}Width`]: "1px" })),
+    ...["Top", "Right", "Bottom", "Left"].map((side) => no({ maskOrigin: "content-box", [`padding${side}`]: "2px" })),
+  ];
+  for (const [cs, want] of table) {
+    assert.equal(capture(el("span"), cs, BASE, H), want, `ремонт: ${JSON.stringify(cs)}`);
+    assert.equal(maskIcon(el("span"), cs, BASE, H), want, `картка: ${JSON.stringify(cs)}`);
   }
-  assert.ok(maskIcon(el("span"), ICON, "http://canvas.test/p/", "http://canvas.test"));
+  const nodes = [...["img", "input", "textarea", "select", "canvas", "video", "iframe", "svg"].map((tag) => el(tag)), el("span", {}, "x"), el("span", {}, el("i"))];
+  for (const node of nodes) {
+    assert.equal(capture(node, ICON, BASE, H), null, `ремонт: ${node.tagName}`);
+    assert.equal(maskIcon(node, ICON, BASE, H), null, `картка: ${node.tagName}`);
+  }
+  for (const both of [capture, maskIcon]) assert.equal(both(el("span", {}, "   "), ICON, BASE, H), `${H}/i.svg`, "самі пробіли — не вміст");
 });
 
 /* «Сам один»: плутати не було з чим — тоді й тепер. Хід часто міняє два місця сторінки, і за текстом чи оточенням елемент уже не впізнати. */

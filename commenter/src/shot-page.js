@@ -298,9 +298,11 @@ export function maskIcon(el, cs, base, origin) {
   if (cs.maskMode === 'luminance' || !all(cs.maskClip, 'border-box') || !all(cs.backgroundImage, 'none') || !all(cs.boxShadow, 'none')) return null;
   const edge = (p) => ['Top', 'Right', 'Bottom', 'Left'].some((s) => num(cs[p.replace('*', s)]));
   if (edge('border*Width') || (!all(cs.maskOrigin, 'border-box') && edge('padding*'))) return null;
+  // Обчислене значення екранує лапки й `\` (а керівні символи — шістнадцятково): без цього значок із `data:`-SVG у лапках не вантажиться.
+  const address = m[1].replace(/\\(?:([0-9a-f]{1,6}) ?|(.))/gi, (_, hex, ch) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : ch));
   try {
-    const url = new URL(m[1], base);
-    return !m[1].startsWith('#') && (url.protocol === 'data:' || url.origin === origin) ? url.href : null;
+    const url = new URL(address, base);
+    return !address.startsWith('#') && (url.protocol === 'data:' || url.origin === origin) ? url.href : null;
   } catch (e) { return null; }
 }
 
