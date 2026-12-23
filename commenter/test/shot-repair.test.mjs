@@ -265,7 +265,8 @@ test("маску своєї адреси беруть у режимі CORS, data
 
 test("маска, що не довантажилась за строк, елемент без розміру, незнаний розмір чи позиція — ні полотна, ні змін", async () => {
   const slow = world();
-  slow.doc.defaultView.Image = class { constructor() { Object.assign(this, { complete: false, naturalWidth: 48, naturalHeight: 48 }); } decode() { return new Promise(() => {}); } };
+  slow.doc.defaultView.Image = class { constructor() { Object.assign(this, { complete: false, naturalWidth: 48, naturalHeight: 48 }); }
+    decode() { return String(this.src).startsWith("data:") ? Promise.resolve() : new Promise(() => {}); } };
   const el = icon(slow, {});
   await repair(slow, el, { wait: 20 });
   assert.deepEqual([el.set, slow.canvases.length], [{}, 0]);
@@ -278,10 +279,8 @@ test("маска, що не довантажилась за строк, елем
 
 test("збій на одному елементі не відпускає знімок, поки решта ще ремонтується", async () => {
   const w = world();
-  const bad = w.node("SPAN", null);                                   // стиль не читається — ремонт цього елемента кидає
+  const bad = photo(w, { objectFit: "cover" }, { decode: () => { throw new Error("boom"); } });   // ремонт цього елемента кидає
   const good = photo(w, { objectFit: "cover" }, { complete: false, decode: () => new Promise((ok) => setTimeout(ok, 15)) });
-  const read = w.doc.defaultView.getComputedStyle;
-  w.doc.defaultView.getComputedStyle = (n) => { if (n === bad) throw new Error("boom"); return read(n); };
   await repair(w, w.node("DIV", box(), { children: [bad, good] }));
   assert.match(good.src, /^data:/);
 });
@@ -357,4 +356,12 @@ test("кодування — поза головним потоком (`toBlob`)
       assert.equal(img.src, want);
     }
   } finally { globalThis.FileReader = Real; }
+});
+
+test("елемент, стиль якого не читається, не зупиняє ремонт решти", async () => {
+  const w = world(), bad = w.node("SPAN", null), good = photo(w, { objectFit: "cover" });
+  const read = w.doc.defaultView.getComputedStyle;
+  w.doc.defaultView.getComputedStyle = (n) => { if (n === bad) throw new Error("boom"); return read(n); };
+  await repair(w, w.node("DIV", box(), { children: [bad, good] }));
+  assert.match(good.src, /^data:/);
 });

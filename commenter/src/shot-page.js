@@ -214,7 +214,6 @@ async function within(promise, until) {
 
 /** Картинка клона намальована й розпакована (`drawImage` не чекатиме розпакування в головному потоці). `false` — не чіпати. */
 async function ready(img, until) {
-  if (img.complete && !img.naturalWidth) return false;
   return (await within(img.decode().then(() => !!img.naturalWidth), until)) === true;
 }
 
@@ -248,7 +247,7 @@ function sheet(doc, w, h, scale) {
  *  потоці: PNG великого фото в `toDataURL` — сотні мілісекунд завмерлої сторінки. */
 async function printed(canvas, until) {
   if (typeof canvas.toBlob !== 'function') {
-    try { return canvas.toDataURL('image/png'); } catch (e) { return null; }
+    return canvas.toDataURL('image/png');
   }
   const blob = await within(new Promise((res) => canvas.toBlob(res, 'image/png')), until);
   if (!blob) return null;
@@ -281,7 +280,7 @@ function roundOff(g, cs, w, h, W, H, side) {
 /** `object-fit`, крім `fill`: html2canvas розтягує картинку на весь вміст. У клоні вона стає вже намальованою — того самого розміру. */
 async function repairFit(img, doc, scale, until) {
   const view = doc.defaultView, cs = view.getComputedStyle(img), fit = cs.objectFit;
-  if (!fit || fit === 'fill' || !(await ready(img, until))) return;
+  if (!(await ready(img, until))) return;
   const { width, height } = cs, position = cs.objectPosition;
   if (!/px$/.test(width) || !/px$/.test(height)) return;
   const side = {};
@@ -348,7 +347,6 @@ function maskSize(value, W, H, nw, nh) {
 async function repairMask(el, doc, scale, until) {
   const view = doc.defaultView, cs = view.getComputedStyle(el);
   const url = maskIcon(el, cs, doc.baseURI, view.location.origin);
-  if (!url) return;
   const image = new view.Image();
   if (!url.startsWith('data:')) image.crossOrigin = 'anonymous';          // маску браузер і сам бере в режимі CORS: той самий запис кешу
   image.src = url;
