@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { LEVELS, MARGIN, anchorIn, clipped, flaky, seen, blockers, chainOf, differs, findAgain, markOf, planAfter, planBefore, regionOf, selectorOf, settled, tagPath, textAnchor, themeOf } from "../app/turn-picture.js";
+import { LEVELS, MARGIN, MARK_MS, marksOf, anchorIn, clipped, flaky, seen, blockers, chainOf, differs, findAgain, markOf, planAfter, planBefore, regionOf, selectorOf, settled, tagPath, textAnchor, themeOf } from "../app/turn-picture.js";
 import { maskIcon as capture } from "../commenter/src/shot-page.js";
 import { maskIcon } from "../app/turn-picture.js";
 import { el, fingerprint, page } from "./turn-picture-dom.mjs";
@@ -542,7 +542,7 @@ const iconButton = () => el("button", {}, el("svg", {}));
 
 test("значок без підпису в секції із заголовком: секцію видно за заголовком, а в ній він один — і тоді, коли вище додано секцію", () => {
   const a = el("body", {}, section("Cart", iconButton()), section("Help", iconButton()));
-  const b = el("body", {}, section("News", iconButton()), section("Cart", iconButton()), section("Help", iconButton()));
+  const b = el("body", {}, section("News"), section("Cart", iconButton()), section("Help", iconButton()));
   assert.equal(found(a, b, (x) => x.children[0].children[2]), b.children[1].children[2]);
   assert.equal(found(a, b, (x) => x.children[1].children[2]), b.children[2].children[2]);
 });
@@ -631,4 +631,97 @@ test("ефект господаря тіньового дерева накрив
   inner.parentElement = null;
   inner.root = { nodeType: 11, host };
   assert.equal(await why(host), "filter");
+});
+
+/* «Сам один» відповідає, лише коли знайдений ще й виглядає так само, а сторінка тримає стільки ж таких елементів. */
+const drawn = (d, attrs = {}) => el("button", attrs, el("svg", {}, el("path", { d })));
+const block = (title, ...kids) => el("section", {}, el("h2", {}, title), ...kids);
+const pin = (body) => body.children[0].children[1];
+
+test("чотири випадки ревʼю: заголовки поміняли місцями, обгорнутий заголовок, прибрана кнопка й додана інша — нема; єдиний h1 іншого вигляду — можна", () => {
+  const a = el("body", {}, block("Plans", drawn("M1")), block("Help", drawn("M2")));
+  assert.equal(findAgain(mark(a, pin(a)), el("body", {}, block("Help", drawn("M1")), block("Plans", drawn("M2")))), null);
+  const div = (...k) => el("div", {}, ...k), btn = (t) => el("button", {}, t);
+  const c = el("body", {}, div(div(el("h2", {}, "Team"), el("p", {}, "text"), div(btn("Invite")))), div(btn("Other"), btn("More")));
+  const d = el("body", {}, div(div(div(el("h2", {}, "Team"), btn("Export")), el("p", {}, "new"), div(btn("Invite people")))), div(btn("Other"), btn("More")));
+  assert.equal(findAgain(mark(c, c.children[0].children[0].children[2].children[0]), d), null);
+  const e = el("body", {}, div(el("p", {}, "Danger"), btn("Delete")), div(el("p", {}, "List")));
+  const f = el("body", {}, div(el("p", {}, "Danger zone moved")), div(el("p", {}, "List"), btn("Export CSV")));
+  assert.equal(findAgain(mark(e, e.children[0].children[1]), f), null);
+  const g = el("body", {}, el("h1", {}, "Dashboard"), el("p", {}, "x")), h = el("body", {}, el("div", {}, el("h1", {}, "Settings")));
+  assert.equal(findAgain(mark(g, g.children[0]), h), h.children[0].children[0]);
+});
+
+test("власні ознаки елемента мають збігтися: кожна окремо", () => {
+  const page1 = (attrs, ...kids) => el("body", {}, el("button", attrs, ...(kids.length ? kids : ["Old"])));
+  const moved = (attrs, ...kids) => el("body", {}, el("button", attrs, ...(kids.length ? kids : ["New"])), el("p", {}, "x"));
+  const same = { class: "b primary", title: "t", name: "n", type: "submit", href: "/a", role: "tab" };
+  const a = page1(same);
+  const b = moved({ ...same, class: "primary  b cl-hl cl-msel" });
+  assert.equal(findAgain(mark(a, a.children[0]), b), b.children[0], "перейменування, інший порядок класів і наведення коментатора");
+  for (const k of Object.keys(same)) assert.equal(findAgain(mark(a, a.children[0]), moved({ ...same, [k]: "other" })), null, k);
+  const l = page1({ "aria-label": "row 1" });
+  assert.equal(findAgain(mark(l, l.children[0]), moved({ "aria-label": "row 2" })), null, "aria-label із номером імʼям не є, але ознакою вигляду є");
+  const i = page1({}, el("i", {}), "Old"), j = moved({}, el("b", {}), "New");
+  assert.equal(findAgain(mark(i, i.children[0]), j), null, "інші дочірні теги");
+  const k = el("body", {}, drawn("M1")), m = el("body", {}, drawn("M2"));
+  assert.equal(findAgain(mark(k, k.children[0]), m), null, "інша іконка");
+});
+
+test("на сторінці має бути стільки ж таких елементів, і старий текст не сидить на іншому", () => {
+  const a = el("body", {}, block("Cart", el("button", {}, "Buy")), block("Help", el("button", {}, "Ask")));
+  const more = el("body", {}, block("Cart", el("button", {}, "Order"), el("p", {}, "new")), block("Help", el("button", {}, "Ask")), block("New", el("button", {}, "Go")));
+  assert.equal(findAgain(mark(a, pin(a)), more), null, "одним більше");
+  assert.equal(findAgain(mark(a, pin(a)), el("body", {}, block("Cart", el("button", {}, "Order"), el("p", {}, "new")))), null, "одним менше");
+  const twins = el("body", {}, block("Cart", el("button", {}, "Buy")), block("Help", el("button", {}, "Buy")));
+  const moved = el("body", {}, block("Cart", el("button", {}, "Order")), block("Help", el("button", {}, "Buy")));
+  assert.equal(findAgain(mark(twins, pin(twins)), moved), null, "старий напис і далі на іншій кнопці: можливо, переїхала та сама");
+});
+
+test("єдиний на сторінці: те саме місце — чи тег, якого на сторінці буває один", () => {
+  const wrapped = (tag, ...first) => el("body", {}, ...first, el("div", {}, el(tag, {}, "New words")));
+  for (const tag of ["h1", "main", "nav", "header", "footer", "form", "aside"]) {
+    const a = el("body", {}, el(tag, {}, "Old words"), el("p", {}, "x")), b = wrapped(tag);
+    assert.equal(findAgain(mark(a, a.children[0]), b), b.children[0].children[0], tag);
+  }
+  const a = el("body", {}, el("button", {}, "Old words"), el("p", {}, "x"));
+  assert.equal(findAgain(mark(a, a.children[0]), wrapped("button")), null, "кнопка переїхала — невідомо, чи та");
+});
+
+test("заголовки читаються й домів не більше трьох, найближчих", () => {
+  let node = el("button", {}, "Buy");
+  for (let n = 0; n < 6; n++) node = el(`x-${n}`, {}, el("h2", {}, `Title ${n}`), node);
+  const a = el("body", {}, node);
+  let leaf = a;
+  while (leaf.tagName !== "BUTTON") leaf = leaf.children[leaf.children.length - 1];
+  const homes = mark(a, leaf).homes;
+  assert.deepEqual([homes.length, homes[0].tag], [3, "x-0"]);
+});
+
+const sheet = (n) => el("body", {}, ...Array.from({ length: n }, (_, i) => el("p", { rect: [0, 0, 10, 10] }, `row ${i}`)));
+const asWin = (body) => page(body);
+
+test("мітки однієї відправки: ланцюжки пінів, між пінами — хід сторінки", async () => {
+  const body = sheet(3);
+  let turns = 0;
+  const got = await marksOf([body.children[0], body.children[2]], asWin(body), fp, { turn: async () => { turns += 1; } });
+  assert.deepEqual([got.why, got.chains.length, turns], ["", 2, 1]);
+  assert.deepEqual(got.chains[1], chainOf(body.children[2], asWin(body), fp));
+});
+
+test("мітки не вкладаються в бюджет чи сторінка завелика — `too-big`; час ходу сторінки в бюджет не йде", async () => {
+  const body = sheet(50);
+  let clock = 0;
+  const now = () => clock;
+  const ticking = () => (clock += 1);
+  assert.equal(MARK_MS, 150);
+  assert.deepEqual(await marksOf([body.children[0]], asWin(body), fp, { now: ticking, budget: 20 }), { why: "too-big" }, "питаємо між елементами");
+  assert.ok(clock < 30, `спинились одразу: ${clock}`);
+  clock = 0;
+  const slow = await marksOf([body.children[0], body.children[1]], asWin(body), fp, { now, budget: 20, turn: async () => { clock += 1000; } });
+  assert.equal(slow.why, "");
+  clock = 0;
+  const over = await marksOf([body.children[0], body.children[1]], asWin(body), (n, r) => { clock += 15; return fp(n, r); }, { now, budget: 20, turn: async () => {} });
+  assert.deepEqual(over, { why: "too-big" }, "бюджет один на всю відправку");
+  assert.deepEqual(await marksOf([], asWin(sheet(4001)), fp), { why: "too-big" });
 });

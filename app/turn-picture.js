@@ -4,6 +4,8 @@ export const MARGIN = 24;
 export const MIN_W = 320;
 export const MIN_H = 180;
 export const MAX_ELEMENTS = 4000;
+/** Скільки праці коштують мітки однієї відправки: вони знімаються на сторінці, на яку дивиться дизайнер. */
+export const MARK_MS = 150;
 export const QUIET_MS = 500;
 /** Скільки предків піна памʼятається: не знайдено сам елемент — якорем стане найближчий знайдений. */
 export const LEVELS = 6;
@@ -63,13 +65,49 @@ function context(el, root, text) {
   return q && text(q) !== own ? `${q.tagName}|${text(q).replace(own, '\u0001')}` : '';
 }
 
+/** Ознаки вигляду самого елемента, одним коротким хешем: перейменування їх лишає, нова кнопка чи інша іконка — ні. */
+function looks(el) {
+  const classes = String(el.getAttribute('class') || '').split(/\s+/).filter((c) => c && c !== 'cl-hl' && c !== 'cl-msel').sort().join(' ');
+  const said = ['aria-label', 'title', 'name', 'type', 'href', 'role'].map((n) => el.getAttribute(n) ?? '');
+  const inside = [arr(el.children).map((c) => c.tagName).join(), arr(el.querySelectorAll('path')).map((p) => p.getAttribute('d')).join(';')];
+  let h = 5381;
+  for (const ch of [classes, ...said, ...inside].join('\u0001')) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
+  return h.toString(36);
+}
+
+/** Один пошук чи одна відправка на одній сторінці: текст кожного вузла читається раз, заголовки й переліки за тегом — раз. `check` кидає,
+ *  коли вийшов строк: його питають між елементами. */
+function session(root, check = () => {}) {
+  const tags = new Map(), contexts = new Map(), text = reader();
+  let titles;
+  const s = {
+    root, text, check,
+    all: (tag) => { if (!tags.has(tag)) tags.set(tag, all(root, tag)); return tags.get(tag); },
+    context: (el) => { if (!contexts.has(el)) { check(); contexts.set(el, context(el, root, text)); } return contexts.get(el); },
+    /** Заголовки сторінки за їхнім текстом. */
+    titled: (title) => {
+      if (!titles) {
+        titles = new Map();
+        for (const tag of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) for (const h of s.all(tag)) { const t = text(h); titles.set(t, [...(titles.get(t) || []), h]); }
+      }
+      return titles.get(title) || [];
+    },
+  };
+  return s;
+}
+
 /** Відбиток елемента на момент відправки. `fingerprint` — той, що в коментатора (`CommentLayer._algo`): з нього tag, стабільний id, текст і шлях. */
-export function markOf(el, root, fingerprint) {
-  const fp = fingerprint(el, root), text = reader(), own = text(el), c = all(root, fp.tag);
-  const twins = c.filter((e) => text(e) === own), ctx = context(el, root, text);
-  const ids = named(c, fp.stableId).length;
-  return { tag: fp.tag, stableId: fp.stableId || null, ids, text: own, path: fp.path, ctx, twins: twins.length, exact: twins.filter((e) => context(e, root, text) === ctx).length,
-    around: c.filter((e) => context(e, root, text) === ctx).length, alone: c.length === 1, homes: homesOf(el, root, fingerprint, text) };
+export function markOf(el, root, fingerprint, s = session(root)) {
+  const fp = fingerprint(el, root), own = s.text(el), c = s.all(fp.tag), ctx = s.context(el);
+  let twins = 0, exact = 0, around = 0;
+  for (const e of c) {
+    s.check();
+    const near = s.context(e) === ctx;
+    if (near) around += 1;
+    if (s.text(e) === own) { twins += 1; if (near) exact += 1; }
+  }
+  return { tag: fp.tag, stableId: fp.stableId || null, ids: named(c, fp.stableId).length, text: own, path: fp.path, ctx, twins, exact, around, count: c.length,
+    looks: looks(el), homes: homesOf(el, s, fingerprint) };
 }
 
 const ID_READ = {
@@ -89,72 +127,82 @@ function named(c, stableId) {
   return read && (kind === 'cid' || !NUMBERED.test(want)) ? c.filter((e) => read(e) === want) : [];
 }
 
-const headings = (root) => ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].flatMap((tag) => all(root, tag));
-
 /** Предок `tag` заголовка з текстом `title`, коли такий заголовок на сторінці один: найближчий, тож заголовок вкладеного блоку зовнішній не називає. */
-function headed(root, tag, title, text) {
-  const same = headings(root).filter((h) => text(h) === title);
+function headed(s, tag, title) {
+  const same = s.titled(title);
   return same.length === 1 ? same[0].closest(tag) : null;
 }
 
+/** Скільки відомих предків памʼятає мітка: найближчих. */
+const HOMES = 3;
+
 /** Предки, відомі самі по собі, в яких елемент — єдиний свого тега, від найближчого: за ознакою, за тим, що вони самі одні, чи за заголовком.
  *  Номер серед сусідів не ознака: блок, вставлений вище, зсунув би всі. */
-function homesOf(el, root, fingerprint, text) {
+function homesOf(el, s, fingerprint) {
   const tag = el.tagName.toLowerCase(), homes = [];
-  for (let n = el.parentElement; n && n !== root && all(n, tag).length === 1; n = n.parentElement) {
-    const at = n.tagName.toLowerCase(), peers = all(root, at), sign = fingerprint(n, root).stableId;
+  for (let n = el.parentElement; n && n !== s.root && homes.length < HOMES && all(n, tag).length === 1; n = n.parentElement) {
+    s.check();
+    const at = n.tagName.toLowerCase(), peers = s.all(at);
+    /* Відбиток коментатора читає все піддерево: лише для предка, який має з чого зробити ознаку. */
+    const sign = Object.values(ID_READ).some((read) => read(n)) ? fingerprint(n, s.root).stableId : null;
     if (named(peers, sign).length === 1) homes.push({ tag: at, sign });
     if (peers.length === 1) homes.push({ tag: at });
-    for (const h of headings(n)) {
-      const title = text(h);
-      if (title && headed(root, at, title, text) === n) homes.push({ tag: at, title });
+    for (const h of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].flatMap((x) => all(n, x))) {
+      const title = s.text(h);
+      if (title && headed(s, at, title) === n) homes.push({ tag: at, title });
     }
   }
-  return homes;
+  return homes.slice(0, HOMES);
 }
 
-/** «Сам один»: плутати не було з чим ні тоді, ні тепер — єдиний свого тега на сторінці чи в предку, якого знайдено. Перший знайдений предок
- *  вирішує: чого в ньому нема, того з дальшого не беремо. */
-function alone(mark, c, root, text) {
-  if (mark.alone && c.length === 1) return c[0];
+/** Теги, яких на сторінці буває один: такий можна впізнати й на іншому місці. */
+const ONCE = ['h1', 'main', 'nav', 'header', 'footer', 'form', 'aside'];
+
+/** «Сам один»: плутати не було з чим ні тоді, ні тепер — єдиний свого тега на сторінці чи в предку, якого знайдено. Відповідає, лише коли таких
+ *  елементів на сторінці стільки ж, знайдений виглядає так само, а старий текст не сидить на іншому. Перший знайдений предок вирішує: чого в ньому
+ *  нема, того з дальшого не беремо. */
+function alone(mark, c, s) {
+  if (c.length !== mark.count) return null;
+  const same = (el) => (looks(el) === mark.looks && !(mark.text && c.some((o) => o !== el && s.text(o) === mark.text)) ? el : null);
+  if (mark.count === 1 && (ONCE.includes(mark.tag) || tagPath(c[0], s.root).join('>') === mark.path.join('>'))) return same(c[0]);
   for (const home of mark.homes) {
     let found;
-    if (home.title) found = headed(root, home.tag, home.title, text);
+    if (home.title) found = headed(s, home.tag, home.title);
     else {
-      const peers = all(root, home.tag), by = home.sign ? named(peers, home.sign) : peers;
+      const peers = s.all(home.tag), by = home.sign ? named(peers, home.sign) : peers;
       found = by.length === 1 ? by[0] : null;
     }
     if (!found) continue;
     const inside = all(found, mark.tag);
-    return inside.length === 1 ? inside[0] : null;
+    return inside.length === 1 ? same(inside[0]) : null;
   }
   return null;
 }
 
 /** Той самий елемент у новому документі, або `null`: краще нічого, ніж не той. */
 export function findAgain(mark, root) {
-  const c = all(root, mark.tag);
+  const s = session(root), c = s.all(mark.tag);
   if (mark.ids === 1) {                                          // ознака рахується, лише коли на відправці була тільки в нього
     const by = named(c, mark.stableId);
     if (by.length === 1) return by[0];
     if (by.length > 1) return null;
   }
-  const text = reader();
-  return byText(mark, c, root, text) || alone(mark, c, root, text);
+  return byText(mark, c, s) || alone(mark, c, s);
 }
 
 /** За текстом і тим, що навколо. */
-function byText(mark, c, root, text) {
+function byText(mark, c, s) {
+  const { root, text } = s;
   if (!mark.text) return null;
   const same = c.filter((e) => text(e) === mark.text);
-  const exact = same.filter((e) => context(e, root, text) === mark.ctx);
+  const exact = same.filter((e) => s.context(e) === mark.ctx);
   const atPath = (e) => tagPath(e, root).join('>') === mark.path.join('>');
   if (exact.length > 1 && exact.length === mark.exact) return exact.find(atPath) || null;    // однакові близнюки: за місцем
   if (exact.length === 1 && mark.exact === 1) return exact[0];     // з двох однакових лишився один — невідомо, котрий
   if (same.length === 1 && mark.twins === 1) return same[0];
   if (same.length) return null;
   const at = c.filter(atPath);                                  // за місцем — лише коли таке оточення мав один елемент
-  return mark.around === 1 && at.length === 1 && context(at[0], root, text) === mark.ctx ? at[0] : null;
+  return mark.around === 1 && at.length === 1 && s.context(at[0]) === mark.ctx ? at[0] : null;
 }
 
 /** Бокс елемента в координатах документа. */
@@ -324,10 +372,40 @@ export function settled(win, now, changedAt) {
 const shown = (el, win) => { const b = docBox(el, win); return b.w > 0 && b.h > 0 ? b : null; };
 
 /** Відбитки елемента й його предків нижче `body` (сам елемент — перший). */
-export function chainOf(el, win, fingerprint) {
+export function chainOf(el, win, fingerprint, s = session(win.document.body)) {
   const root = win.document.body, out = [];
-  for (let n = el; n && n !== root && out.length < LEVELS; n = n.parentElement) out.push({ mark: markOf(n, root, fingerprint) });
+  for (let n = el; n && n !== root && out.length < LEVELS; n = n.parentElement) out.push({ mark: markOf(n, root, fingerprint, s) });
   return out;
+}
+
+/** Нова задача, а не мікрозадача: сторінка встигає відповісти дизайнерові. */
+const breathe = () => new Promise((res) => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => { channel.port1.close(); res(); };
+  channel.port2.postMessage(0);
+});
+
+/** Мітки однієї відправки: ланцюжок кожного елемента з `elements`, між ними — хід сторінки. Праці разом не більше `budget` мс і сторінка не
+ *  більша за ту, що бере `blockers`: інакше `{why: 'too-big'}` — картки не буде. → `{why: '', chains}`. */
+export async function marksOf(elements, win, fingerprint, { budget = MARK_MS, now = () => performance.now(), turn = breathe } = {}) {
+  const root = win.document.body, chains = [], late = new Error('too-big');
+  if (root.querySelectorAll('*').length > MAX_ELEMENTS) return { why: 'too-big' };
+  let left = budget, until = 0;
+  const s = session(root, () => { if (now() > until) throw late; });
+  for (const el of elements) {
+    if (chains.length) await turn();
+    const from = now();
+    until = from + left;
+    try {
+      chains.push(chainOf(el, win, fingerprint, s));
+      s.check();
+    } catch (e) {
+      if (e !== late) throw e;
+      return { why: 'too-big' };
+    }
+    left -= now() - from;
+  }
+  return { why: '', chains };
 }
 
 /** Якір: найнижчий рівень ланцюжка (із `levels`), елемент якого ЗНАЙДЕНО. Вище підіймаємось лише коли елемента нема, і не далі за предка на висоту
