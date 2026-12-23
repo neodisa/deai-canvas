@@ -88,6 +88,13 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
 - **Context ring.** Left of the model and mode buttons: how full the conversation's context is, with «Стиснути зараз» and «Стискати автоматично». Switching the latter off
   affects only the processes Deai starts; your Claude Code settings are read, never written.
 
+### Додано: картка «Що змінилось»
+- **What a turn changed, as a picture.** When a turn of the agent changed the page you sent it from, the conversation gets a card with that place before and after: switch between the two, open
+  either one larger, or press «Показати на макеті» to go there. A turn that changed nothing you can see gets no card, and neither does one whose picture could not be taken; a missing card is not an error.
+  The pictures are taken on a hidden copy of the page and stay on this machine. Working while they are taken is safe: the copy cannot take your caret or your typing, and it cannot change the state of the page you look at.
+  For this the canvas keeps one empty hidden page open, about 110 MB in Chromium. Not yet: cards for pages other than the open one, for pages above 4000 elements, for a turn that waited in the queue while the
+  page changed, and for a canvas opened by another address than `localhost`.
+
 ### Змінено: розмови й контекст
 - A message sent while another conversation of the same task has a turn waiting now queues its own turn; it no longer moves that turn to your conversation.
 - The options of the agent's question and the queue line are easier to read and to reach from the keyboard.

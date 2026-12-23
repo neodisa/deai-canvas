@@ -2143,15 +2143,18 @@ class StreamJson(Base):
         for task in ('a', 'b', 'c'):
             t = hub.send('s', task, 'go')
             self.assertTrue(wait_for(lambda: self.turn_state('s', task, t['id']) == 'running'))
-        real = agent_runner.Chat.close
+        real, together, met = agent_runner.Chat.close, threading.Barrier(3, timeout=20), []
 
-        def slow(chat, reason='closed'):
-            time.sleep(0.5)
+        def meet(chat, reason='closed'):
+            try:
+                together.wait()                  # пройти можна лише втрьох водночас: по черзі перший дочекається тайм-ауту й зламає барʼєр усім
+                met.append(chat)
+            except threading.BrokenBarrierError:
+                pass
             return real(chat, reason)
-        with mock.patch.object(agent_runner.Chat, 'close', slow):
-            t0 = time.monotonic()
+        with mock.patch.object(agent_runner.Chat, 'close', meet):
             hub.close_all('shutdown')
-        self.assertLess(time.monotonic() - t0, 1.2, 'три чати по 0,5 с — разом, а не по черзі')
+        self.assertEqual(len(met), 3, 'три чати закриваються разом, а не по черзі')
 
     def test_a_cancel_releases_the_bridge_request_that_waits_for_the_designer(self):
         hub = self.make('long_perm')

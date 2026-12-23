@@ -822,6 +822,13 @@ test("друге завантаження рамки тримача — її к�
   assert.equal(host.kids.length, 2);
 });
 
+test("свіжих рамок тримача після другого завантаження — щонайбільше три, далі жодної", () => {
+  const w = world();
+  const [host] = w.holders;
+  for (let i = 0; i < 6; i++) { const frame = host.kids.at(-1); if (frame.gone) break; frame.fire("load"); frame.fire("load"); }
+  assert.deepEqual([host.kids.length, host.kids.map((f) => f.gone)], [4, [true, true, true, true]]);
+});
+
 test("не під `localhost` тримача нема", () => {
   for (const host of ["127.0.0.1", "example.com"]) assert.equal(world({ host }).holders.length, 0, host);
   assert.deepEqual(Object.keys(world().api).sort(), ["can", "take"]);
