@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { GESTURE_MS, LOCK, RETURNS, SETTLE_MS, TAIL_MS, createShotFrames, watchFocus } from "../app/turn-shot-frames.js";
+import { GESTURE_MS, LOCK, SETTLE_MS, TAIL_MS, createShotFrames, watchFocus } from "../app/turn-shot-frames.js";
 import { ROOM_MARK } from "../app/shot-room.js";
 import { NEVER } from "../app/shot-wire.js";
 
@@ -199,7 +199,7 @@ function desk() {
   const due = () => { for (const w of waiting.splice(0)) if (w[0] <= at) w[1](); else waiting.push(w); };
   /* Жести чують на вікні: документ знає своє (`defaultView`); після перезавантаження це той самий обʼєкт вікна, але вже без слухачів. */
   const doc = (view = emitter()) => Object.assign(emitter(), { activeElement: null, defaultView: view });
-  const node = (name, extra = {}) => ({ name, tagName: "DIV", isConnected: true, focus() { log.push(`focus:${name}`); }, blur() { log.push(`blur:${name}`); }, remove() { log.push(`remove:${name}`); }, ...extra });
+  const node = (name, extra = {}) => ({ name, tagName: "DIV", isConnected: true, focus() { log.push(`focus:${name}`); if (!this.dead) document.activeElement = this; }, blur() { log.push(`blur:${name}`); }, remove() { log.push(`remove:${name}`); }, ...extra });
   const field = node("field");
   const vis = node("vis", { tagName: "IFRAME", contentDocument: Object.assign(doc(), { activeElement: field }), contentWindow: { focus: () => log.push("window:vis") } });
   const hidden = node("hidden", { tagName: "IFRAME", dataset: { turnShot: "" } });
@@ -317,7 +317,7 @@ test("не крадіжка: переміщення на певний елеме
 
 test("новий документ видимої рамки дістає слухачів тим самим тиком; зупинка їх знімає", () => {
   const d = desk();
-  const stop = d.start();
+  const watch = d.start();
   const view = d.vis.contentDocument.defaultView;
   view.on.pointerdown.clear();                                  // нове вікно під тим самим обʼєктом: слухачів на ньому нема
   d.vis.contentDocument = d.doc(view);
@@ -325,7 +325,7 @@ test("новий документ видимої рамки дістає слу�
   d.gesture(view, click);
   d.to(d.vis);
   assert.deepEqual(d.log, []);
-  stop();
+  watch.stop();
   assert.deepEqual([view.on.pointerdown.size, view.on.focus.size, d.win.on.keydown.size, d.live()], [0, 0, 0, false]);
 });
 
@@ -473,17 +473,59 @@ test("з видимої рамки на `body` веде лише жест в о�
   for (const [where, e] of [["frame", click], ["frame", key(" ")], ["frame", key("x")], ["shell", key("x")]]) assert.equal(excused(where, e), false, `${where} ${e.key || e.type}`);
 });
 
-test("три повернення за картинку, четвертого нема; нова картинка тим самим сторожем — знову три", () => {
+test("лічби повернень нема: кожну крадіжку, після якої фокус вернувся, повертають знов", () => {
   const d = desk();
-  const stop = d.start();
+  d.start();
   d.to(d.composer);
-  for (let i = 0; i < 5; i += 1) d.to(d.hidden);
-  assert.equal(d.catches(), RETURNS);
-  assert.equal(RETURNS, 3);
-  stop.again();
-  d.to(d.composer);
-  d.to(d.hidden);
-  assert.equal(d.catches(), RETURNS + 1);
+  for (let i = 0; i < 6; i += 1) d.to(d.hidden);
+  assert.equal(d.catches(), 6);
+});
+
+test("фокус не вернувся (поле сховане чи вимкнене) — місце забуто: та сама крадіжка не повторюється", () => {
+  const d = desk();
+  d.start();
+  d.composer.dead = true;
+  for (let i = 0; i < 6; i += 1) d.to(d.vis);
+  assert.equal(d.catches(), 1);
+  assert.equal(d.log.filter((l) => l === "focus:composer").length, 1);
+  assert.ok(!d.log.includes("blur:vis"));                     // видиму рамку, в якій фокус опинився, не чіпають
+});
+
+test("рамка, документ якої не прочитати (панель модуля): перехід фокуса в неї не судять, а з неї на `body` — судять", () => {
+  for (const contentDocument of [null, undefined]) {
+    const d = desk();
+    d.vis.contentDocument = contentDocument;
+    d.start();
+    d.to(d.composer);
+    d.to(d.vis);
+    assert.equal(d.catches(), 0, String(contentDocument));
+    d.to(d.body, GESTURE_MS * 4);
+    assert.equal(d.catches(), 1, String(contentDocument));
+  }
+  const closed = desk();
+  Object.defineProperty(closed.vis, "contentDocument", { get() { throw new Error("cross-origin"); } });
+  closed.start();
+  closed.to(closed.vis);
+  assert.equal(closed.catches(), 0);
+});
+
+test("клік у видиму рамку, пізніший за жест оболонки, скасовує його для `body`; жест оболонки після кліку — ні", () => {
+  const run = (first, then) => {
+    const d = desk();
+    d.start();
+    d.to(d.composer);
+    const view = d.vis.contentDocument.defaultView;
+    const at = { shell: [d.win, key("Enter")], frame: [view, click] };
+    d.gesture(...at[first]);
+    d.pass(100);
+    d.gesture(...at[then]);
+    d.document.activeElement = d.vis;
+    d.gesture(view, { type: "focus" });
+    d.to(d.body, 50);
+    return d.catches();
+  };
+  assert.equal(run("shell", "frame"), 1);
+  assert.equal(run("frame", "shell"), 0);
 });
 
 test("повертати нема куди — фокус хоч забрано з прихованої рамки", () => {
@@ -494,12 +536,12 @@ test("повертати нема куди — фокус хоч забрано 
   assert.ok(d.log.includes("blur:hidden"));
 });
 
-test("по 500 мс сторожа нема: останній погляд навіть коли тік не настав; `again` кінець скасовує", () => {
+test("по 500 мс сторожа нема: останній погляд навіть коли тік не настав; `stay` кінець скасовує", () => {
   const over = desk();
-  const stop = over.start();
-  stop.linger(TAIL_MS);
+  const watch = over.start();
+  watch.linger(TAIL_MS);
   over.to(over.composer, TAIL_MS);
-  assert.deepEqual([over.live(), stop.live()], [false, false]);
+  assert.deepEqual([over.live(), watch.live()], [false, false]);
   over.to(over.vis);
   assert.deepEqual(over.log, []);
   const late = desk();
@@ -511,7 +553,7 @@ test("по 500 мс сторожа нема: останній погляд на�
   const kept = desk();
   const next = kept.start();
   next.linger(TAIL_MS);
-  next.again();
+  next.stay();
   kept.to(kept.composer, TAIL_MS * 2);
   assert.equal(kept.live(), true);
   assert.equal(TAIL_MS, 500);
@@ -530,7 +572,7 @@ function pagehide() {
   w.document.body.appendChild = ((real) => (el) => {
     if (el.src.includes("commented")) {
       w.document.activeElement = composer;
-      el.remove = ((gone) => () => { gone.call(el); w.document.activeElement = { tagName: "IFRAME" }; })(el.remove);
+      el.remove = ((gone) => () => { gone.call(el); w.document.activeElement = { tagName: "IFRAME", contentDocument: { activeElement: null } }; })(el.remove);
     }
     real(el);
   })(w.document.body.appendChild.bind(w.document.body));
@@ -573,7 +615,7 @@ test("здогадана крадіжка губить лише цю карти�
   const composer = { tagName: "TEXTAREA", isConnected: true, focus() {} };
   let grab = true;
   const w = world({ page: (el, m, say) => {
-    if (grab) w.document.activeElement = { tagName: "IFRAME" };
+    if (grab) w.document.activeElement = { tagName: "IFRAME", contentDocument: { activeElement: null } };
     else say(el, { dc: "miss", code: "anchor", nonce: m.nonce });
   } });
   w.document.body.appendChild = ((real) => (el) => { w.document.activeElement = composer; real(el); })(w.document.body.appendChild.bind(w.document.body));
@@ -621,30 +663,4 @@ test("крадіжка під час кадру сторінки: картинк
   w.document.activeElement = composer;
   assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
   assert.equal(w.log[w.log.indexOf("focus:composer") - 1], `close:${PAGE}`);
-});
-
-test("кадр сторінки ловлять без межі: три повернення кімнат його не вичерпують, і його крадіжка їх не витрачає", async () => {
-  const composer = { tagName: "TEXTAREA", isConnected: true, focus() { w.document.activeElement = composer; } };
-  let grabs = RETURNS;
-  const w = world({
-    room: (el, m, say) => {
-      for (let k = 1; k <= grabs; k += 1) setTimeout(() => { w.document.activeElement = el; }, k * 25);
-      grabs = 0;                                                                  // перша кімната забирає всі три повернення ще до сторінки
-      setTimeout(() => say(el, { dc: "filled", nonce: m.nonce, ok: true }), 120);
-    },
-    page: (el) => { w.document.activeElement = el; },
-  });
-  w.document.activeElement = composer;
-  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
-  assert.equal(grabs, 0);
-  assert.equal(w.document.activeElement, composer);
-  const d = desk();
-  let page = true;
-  d.start({ page: () => page });
-  d.to(d.composer);
-  for (let i = 0; i < RETURNS + 2; i += 1) d.to(d.hidden);
-  assert.equal(d.catches(), RETURNS + 2);
-  page = false;
-  for (let i = 0; i < RETURNS + 2; i += 1) d.to(d.hidden);
-  assert.equal(d.catches(), RETURNS * 2 + 2);
 });
