@@ -181,6 +181,37 @@ class AgentHttp(Http):
             self.assertEqual(r.status, 200)
             self.assertNotIn('deai-ui', html, dest)
 
+    def test_no_worker_script_for_the_root_or_the_app_on_127(self):
+        """Заголовок `Service-Worker: script` несе лише браузер, коли реєструє воркер. Найширший його обсяг — тека скрипта."""
+        for rel in ('w.js', os.path.join('own', 'w.js')):
+            p = os.path.join(self.a_dir, 'iterations', 'it1', rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write('self.x = 1')
+
+        def get(path, host='127.0.0.1', worker=True):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            head = {'Host': f'{host}:{self.port}', 'Referer': f'http://{host}:{self.port}/t/a/it-assets/it1/main/index.html'}
+            if worker:
+                head['Service-Worker'] = 'script'
+            conn.request('GET', path, headers=head)
+            r = conn.getresponse()
+            r.read()
+            self.assertIsNone(r.getheader('Service-Worker-Allowed'), path)      # ширшого за теку обсягу прототипові не дає ніщо
+            return r.status
+
+        for path in ('/w.js', '/w.js?v=1', '//w.js', '/%77.js', '/own/../w.js', '/own%2F..%2Fw.js', '/app/w.js', '/app//w.js', '/%61pp/w.js', '//app/w.js',
+                     '/app%2Fw.js', '/t/a/w.js'):
+            self.assertEqual(get(path), 403, path)
+        self.assertEqual(get('/w.js', worker=False), 200, 'той самий файл без реєстрації воркера віддається')
+        self.assertEqual(get('/w.js', host='localhost'), 200, 'на localhost прототип і так свого походження')
+        for path in ('/app/sw.js', '/it-assets/it1/w.js', '/t/a/it-assets/it1/w.js', '/own/w.js'):
+            self.assertEqual(get(path), 200, path)
+        for name in os.listdir(os.path.join(os.path.dirname(serve.__file__))):
+            if name.endswith('.py'):
+                with open(os.path.join(os.path.dirname(serve.__file__), name), encoding='utf-8') as f:
+                    self.assertNotIn("'Service-Worker-Allowed'", f.read(), name)
+
     def test_app_without_the_slash_is_not_served_as_the_shell(self):
         r, html = self.shell('/app', headers=self.document)        # відносні адреси оболонки зламались би: лише `/app/` і `/app/index.html`
         self.assertNotIn('deai-ui', html)

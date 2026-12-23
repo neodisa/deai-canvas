@@ -18,6 +18,7 @@ import itertools
 import json
 import math
 import os
+import posixpath
 import re
 import secrets
 import shlex
@@ -1245,6 +1246,16 @@ def _shot_framers(port):
     """Хто має право вставити в себе прихований кадр знімка (C2): лише оболонка на `localhost` цього порту. Кадр вантажиться з `127.0.0.1`, тож для
     браузера це інший сайт; чужа сторінка на іншому локальному порту рамкою його не відкриє."""
     return f'frame-ancestors http://localhost:{port}'
+
+
+def _worker_refused(headers, path):
+    """Чи відмовити в скрипті воркера (C2): лише на `127.0.0.1` (там живуть приховані сторінки) й лише з теки `/` чи `/app` — найширший обсяг воркера
+    це тека його скрипта, а `Service-Worker-Allowed` ми не шлемо. Виняток — власний `/app/sw.js`. Шлях — розкодований і зведений так само, як його
+    читає роздача. Заголовок `Service-Worker` ставить тільки браузер."""
+    if headers.get('Service-Worker') != 'script' or (headers.get('Host') or '').rsplit(':', 1)[0] != '127.0.0.1':
+        return False
+    name = '/' + posixpath.normpath(unquote(path.split('?', 1)[0].split('#', 1)[0])).lstrip('/')
+    return name != '/app/sw.js' and posixpath.dirname(name) in ('/', '/app')
 
 
 def _iteration_stamps(task_dir):
@@ -12152,6 +12163,9 @@ def make_server(port=0):
             # Задача запиту береться ТУТ, раз на запит: `super().do_GET()` нижче
             # вдруге її не бере (префікс уже знято з `self.path`).
             if not self._take_task():
+                return
+            if _worker_refused(self.headers, self.path):     # раніше за будь-яку роздачу, і за запасну з Referer теж
+                self.send_error(403, 'worker script refused')
                 return
             m = re.match(r'^/it-assets/([\w-]+)/(.+)$', self.path)
             if m:

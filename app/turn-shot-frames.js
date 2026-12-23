@@ -193,7 +193,7 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
    * нього, повторів нема. */
   /* Живе в ЗАКРИТОМУ тіньовому корені нашого елемента: такої рамки нема серед дочірніх навігацій документа (`parent.frames`, `length`, імена), тож
    * сторінка знімка її не бачить. Мітка й `inert` — на господарі: саме його називає `document.activeElement`, коли фокус усередині. Друге завантаження
-   * означає, що рамку кудись перевели: геть, на її місце свіжа. */
+   * означає, що рамку кудись перевели: геть, на її місце свіжа — але не більш як тричі. */
   function hold() {
     if (!twin()) return;
     const host = document.createElement('div');
@@ -202,10 +202,11 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
     host.dataset.turnHold = '';
     host.style.cssText = STYLE;
     const root = host.attachShadow({ mode: 'closed' });
+    let spare = 3;
     const put = () => {
       const frame = unseen();
       let loads = 0;
-      frame.addEventListener('load', () => { loads += 1; if (loads === 2) { frame.remove(); put(); } });
+      frame.addEventListener('load', () => { loads += 1; if (loads === 2) { frame.remove(); if (spare-- > 0) put(); } });
       frame.style.cssText = STYLE;
       frame.src = `${twin()}/app/shot-hold.html`;
       root.appendChild(frame);
