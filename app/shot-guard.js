@@ -2,7 +2,9 @@
  * Кадр живе під іншим імʼям того самого сервера (`127.0.0.1`, а оболонка на `localhost`): для браузера це інший сайт, і до сховищ, каналів, воркерів і
  * рамки на екрані він не дістає сам собою. Тут лишилось те, чого інший сайт не дає: копія `document.cookie` (cookie в чужій рамці не працюють),
  * однакові в обох завантаженнях `Math.random` і годинник, нотатки для знімка (що не завантажилось, вид полотен, час останньої зміни DOM, невдалий
- * виклик на `localhost`), вимкнений звук, жодного нового запису в історії й жодного фокуса. Збій тут коштує картки й нічого більше: без `__dcChanged` кадр не знімають.
+ * виклик на `localhost`), вимкнений звук, жодного нового запису в історії. Фокус: корінь інертний, модальний діалог теж, `window.focus` порожній — звичайними
+ * викликами сторінка набір не забирає. Це не повна гарантія: вкладена рамка чи скрипт, що знімає `inert`, можуть це обійти, тож остання сітка — в оболонці.
+ * Збій тут коштує картки й нічого більше: без `__dcChanged` кадр не знімають.
  * Зерно, годинник і cookie пари канвас кладе в імʼя рамки; охоронець читає його й стирає раніше за будь-який скрипт сторінки. */
 (function (w) {
   var Real = w.Date, realNow = Real.now.bind(Real), clock = realNow;              // `clock` — годинник, який бачить сторінка
@@ -17,6 +19,7 @@
      корінь інертний ще до її першого скрипта. Модальний діалог виходить з-під інертного кореня, тож стає інертним сам. На малюнок це не впливає. */
   var root = w.document.documentElement;
   if (root) root.inert = true;
+  w.focus = function () {};                                                           // `inert` на вікно не діє
   var dialog = w.HTMLDialogElement && w.HTMLDialogElement.prototype;
   if (dialog && dialog.showModal) {
     var show = dialog.showModal;
@@ -172,9 +175,10 @@
   var watch = function () { watcher.observe(w.document, { subtree: true, childList: true, attributes: true, characterData: true }); };
   watch();
   /* Знімок сам додає й прибирає вузли (html2canvas): на його час спостереження вимкнене. Та сторінка тим часом живе (ремонт знімка пускає її
-     між картинками), тож після знімка `body` порівнюється з тим, яким був: свої вузли знімок уже прибрав, різниця — зміна сторінки. */
+     між картинками), тож після знімка весь документ порівнюється з тим, яким був (клас на `html`, стиль у `head` — теж): свої вузли знімок уже прибрав,
+     різниця — зміна сторінки. */
   var held = null;
-  var html = function () { return w.document.body ? w.document.body.innerHTML : ''; };
+  var html = function () { return w.document.documentElement ? w.document.documentElement.outerHTML : ''; };
   w.__dcPause = function () { if (watcher.takeRecords().length) mark(); watcher.disconnect(); held = html(); };
   w.__dcResume = function () { if (held !== null && html() !== held) mark(); held = null; watch(); };
 })(window);

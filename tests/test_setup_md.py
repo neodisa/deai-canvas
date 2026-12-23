@@ -75,6 +75,11 @@ class SetupMd(unittest.TestCase):
         line = next(l for l in self.md.splitlines() if 'POST /api/demo-task' in l)
         self.assertIn('"reuse": true', line)
 
+    def test_the_link_for_a_person_says_localhost(self):
+        step = self.md[self.md.index('### 11. Open the canvas'):self.md.index('### 12.')]
+        self.assertIn('http://localhost:<port>/app/', step, 'порт названої адреси, але `localhost`')
+        self.assertNotIn('<api>/app/`', step.split('another computer')[0])
+
     def test_api_address_follows_the_prompt(self):
         self.assertIn('http://127.0.0.1:8765', self.md)
         self.assertRegex(self.md, r'address (named )?in the prompt|prompt names')

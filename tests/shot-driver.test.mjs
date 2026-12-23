@@ -148,7 +148,7 @@ function talk({ top = false } = {}) {
   const parent = { postMessage: (data, origin) => sent.push([data, origin]) };
   const win = { location: { port: "8766" }, addEventListener: (t, f) => listeners.push([t, f]), requestAnimationFrame: () => 1, setInterval: () => 1, clearInterval() {} };
   win.parent = top ? win : parent;
-  const say = async (data, { source = parent, origin = "http://localhost:8766" } = {}) => { for (const [t, f] of listeners) if (t === "message") await f({ data, source, origin }); };
+  const say = async (data, { source = parent, origin = "http://localhost:8766", isTrusted = true } = {}) => { for (const [t, f] of listeners) if (t === "message") await f({ data, source, origin, isTrusted }); };
   return { win, sent, say, listeners };
 }
 
@@ -159,6 +159,7 @@ test("водій відповідає лише батьківській стор
   await x.say({ dc: "shoot", nonce: "n", job: 1 }, { source: {} });
   await x.say({ dc: "shoot", nonce: "n", job: 2 }, { origin: "http://127.0.0.1:8766" });
   await x.say({ dc: "other", nonce: "n" });
+  await x.say({ dc: "shoot", nonce: "n", job: 5 }, { isTrusted: false });      // подію, яку зробив скрипт самої сторінки, водій не слухає
   assert.deepEqual(jobs, []);
   await x.say({ dc: "shoot", nonce: "n", job: 3 });
   await x.say({ dc: "shoot", nonce: "m", job: 4 });
@@ -241,4 +242,19 @@ test("`looked` доходить до оболонки тим самим nonce щ
   await startDriver(x.win, { ready: async () => {}, run: async (job, looked) => { looked(); return { dc: "shot", full: "p" }; } });
   await x.say({ dc: "shoot", nonce: "n", job: 1 });
   assert.deepEqual(x.sent.slice(1), [[{ dc: "looked", nonce: "n" }, "http://localhost:8766"], [{ dc: "shot", full: "p", nonce: "n" }, "http://localhost:8766"]]);
+});
+
+test("водій не дає кадру дрімати, поки йде знімок, і спиняє це після — і після збою теж", async () => {
+  for (const fails of [false, true]) {
+    const x = talk(), timers = new Set(), frames = [];
+    x.win.requestAnimationFrame = (f) => frames.push(f);
+    x.win.setInterval = (f, ms) => { timers.add(ms); return ms; };
+    x.win.clearInterval = (id) => timers.delete(id);
+    let during;
+    await startDriver(x.win, { ready: async () => {}, run: async () => { during = [[...timers], frames.length]; if (fails) throw new Error("x"); return { dc: "shot" }; } });
+    assert.equal(timers.size, 0, "до команди — нічого");
+    await x.say({ dc: "shoot", nonce: "n", job: 1 });
+    frames.shift()?.();
+    assert.deepEqual([during, [...timers], frames.length], [[[50], 1], [], 0]);
+  }
 });

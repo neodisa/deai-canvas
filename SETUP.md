@@ -79,8 +79,10 @@ and two pins — to try Overview, comments and the inspector without an agent.
 
 ### 11. Open the canvas
 
-If the icon is installed: `open -a "Design Canvas"`. Otherwise: `open http://localhost:8765/app/` — or `<api>/app/` when the
-prompt named another address (the icon opens `localhost` too, so the browser keeps one set of preferences).
+If the icon is installed: `open -a "Design Canvas"`. Otherwise: `open http://localhost:8765/app/`. When the prompt named another
+address on this computer, keep its port and still say `localhost`: `open http://localhost:<port>/app/`. A link for a person always
+says `localhost` here: the before and after pictures of a turn exist only under it, the icon opens it too, and the browser keeps one
+set of preferences. Only for a canvas on another computer use `<api>/app/`.
 
 ### 12. The last message
 

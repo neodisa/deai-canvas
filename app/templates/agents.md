@@ -7,8 +7,8 @@ iterations and leaves comments. This block is generated and replaced when Deai C
 
 ## First: check this guide
 
-The canvas runs on this computer at `http://127.0.0.1:8765` (the interface is at `/app/`). If the canvas runs on another
-port, use the address shown in the designer's browser instead of `8765` in every URL below. Before your first canvas call
+The canvas runs on this computer at `http://127.0.0.1:8765` for your calls; the link for the designer is `http://localhost:8765/app/`.
+If the canvas runs on another port, use the port of the address shown in the designer's browser instead of `8765` in every URL below. Before your first canvas call
 in a session, run `curl -sG http://127.0.0.1:8765/api/agent-guide --data-urlencode "path=$PWD" -d have={guide}` (in
 Windows PowerShell write `curl.exe`). It says whether this guide is current and gives the live state: Deai version, the
 space and its id, the current task, enabled modules. When this file is out of date it also gives the current guide:

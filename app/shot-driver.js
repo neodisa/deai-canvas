@@ -99,6 +99,7 @@ export function startDriver(win, { ready, run }) {
   const shell = `http://localhost:${win.location.port}`;
   let taken = false;
   win.addEventListener('message', async (e) => {
+    if (!e.isTrusted) return;                                                      // `message`, зроблений скриптом самої сторінки, — не оболонка
     if (e.source !== win.parent || e.origin !== shell || e.data?.dc !== 'shoot' || taken) return;
     taken = true;                                                                  // кадр одноразовий: один знімок
     const awake = keepAwake(win);

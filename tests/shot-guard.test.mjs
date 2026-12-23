@@ -210,15 +210,26 @@ test("перехід тієї ж сторінки дістає ті самі з�
 
 test("зміна сторінки під час знімка помітна після нього; знімок, що прибрав своє, — ні", () => {
   const { w } = run();
-  w.document.body = { innerHTML: "<p>a</p>" };
+  w.document.documentElement = { outerHTML: "<html><head></head><body><p>a</p></body></html>" };
   w.__dcChanged = 0;
   w.__dcPause();
   w.__dcResume();
   assert.equal(w.__dcChanged, 0);
-  w.__dcPause();
-  w.document.body.innerHTML = "<p>b</p>";
-  w.__dcResume();
-  assert.ok(w.__dcChanged > 0);
+  /* Клас на `html` чи `body` і стиль у `head` — теж зміна сторінки: порівнюється весь документ. */
+  for (const next of ["<html><head></head><body><p>b</p></body></html>", '<html class="dark"><head></head><body><p>b</p></body></html>', '<html class="dark"><head><style>p{}</style></head><body><p>b</p></body></html>']) {
+    w.__dcChanged = 0;
+    w.__dcPause();
+    w.document.documentElement.outerHTML = next;
+    w.__dcResume();
+    assert.ok(w.__dcChanged > 0, next);
+  }
+});
+
+test("`window.focus` у прихованій сторінці нічого не робить", () => {
+  let taken = 0;
+  const { w } = run({ more: { focus: () => { taken += 1; } } });
+  w.focus();
+  assert.equal(taken, 0);
 });
 
 test("прихована сторінка не бере фокус: корінь інертний, а модальний діалог стає інертним до показу", () => {
