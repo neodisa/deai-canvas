@@ -377,6 +377,36 @@ class ContextView(Base):
         self.assertEqual((hub2._entries[cid].chat.spec.ctx, hub2._entries[cid].chat.spec.items), (told, items))
 
 
+class Remembered(Base):
+    """Індекс чатів не записався (диск повний): памʼятаємо лише те, що лягло, тож наступний хід пише знову."""
+
+    def test_what_did_not_reach_the_index_is_written_with_the_next_turn(self):
+        hub = self.make('turn_text')
+        self.host.context = lambda space: ContextView.pack(None, '/w/a')
+        real, broken, refused = hub.index.update, [True], []
+
+        def update(chat_id, **fields):
+            if broken[0] and set(fields) & {'sessionId', 'ctx', 'items', 'always'}:
+                refused.append(sorted(fields))
+                raise OSError('disk full')
+            return real(chat_id, **fields)
+        hub.index.update = update
+        first = hub.send('s', 't', 'go')['id']
+        self.assertTrue(self.finished('s', 't', first))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        cid = hub.current_chat('s', 't')
+        hub._drained(hub._entries[cid])
+        self.assertTrue(refused, 'запис справді не вдався')
+        self.assertFalse(hub.index.get(cid).get('ctx'))
+        broken[0] = False
+        second = hub.send('s', 't', 'again')['id']
+        self.assertTrue(self.finished('s', 't', second))
+        self.assertTrue(wait_for(lambda: hub.index.get(cid).get('ctx')))
+        row = hub.index.get(cid)
+        self.assertEqual(row['sessionId'], hub._entries[cid].chat.spec.session_id)
+        self.assertEqual(row['ctx'], hub._entries[cid].chat.spec.ctx)
+
+
 class Persistence(Base):
     def test_the_session_id_and_preview_are_stored_and_a_second_hub_reopens_the_chat_with_resume_and_the_journal(self):
         hub = self.make('turn_text')

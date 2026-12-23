@@ -459,21 +459,20 @@ class Hub:
         правил — дизайнера питали б знову те, що він уже дозволив."""
         if e.chat is None:
             return
+        def keep(key, value):
+            self.index.update(e.id, **{key: value})
+            e.row[key] = value                # памʼятаємо лише записане: запис, що не вдався, повторить наступна подія
         sess = e.chat.spec.session_id
         if sess and e.row.get('sessionId') != sess:
-            e.row['sessionId'] = sess
-            self.index.update(e.id, sessionId=sess)
+            keep('sessionId', sess)
         spec = e.chat.spec                    # що розмові сказано: підпис вибору й правил і сказане про кожен пункт
         if spec.ctx != (e.row.get('ctx') or ''):
-            e.row['ctx'] = spec.ctx
-            self.index.update(e.id, ctx=spec.ctx)
+            keep('ctx', spec.ctx)
         if spec.items != e.row.get('items'):
-            e.row['items'] = spec.items
-            self.index.update(e.id, items=spec.items)
+            keep('items', spec.items)
         always = e.chat.always()
         if always != sorted(e.row.get('always') or []):
-            e.row['always'] = always
-            self.index.update(e.id, always=always)
+            keep('always', always)
 
     def _sink(self, e, kind, payload):
         """Приймач подій `Chat`. Runner викликає його ПІД своїм реентерабельним замком подій (`open`, `run_turn`, зміни стану, обробник виходу), тож він
