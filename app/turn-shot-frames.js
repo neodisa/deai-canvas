@@ -33,8 +33,9 @@ const focused = (doc) => {
 const isHidden = (el) => el?.dataset?.turnShot !== undefined;
 /** Рамка оболонки з доступним документом — чи `null`: чужу не читаємо. */
 const inner = (el) => { try { return el.contentDocument || null; } catch { return null; } };
-/** Видима рамка, про перехід фокуса В яку судити не можна: чужа (панель модуля — пісочниця, жестів у ній не чути); клік у вбудоване на ній не чути;
- *  а сторінка, що вантажиться чи щойно змінилась, фокусує своє поле сама. Вік документа — від його переходу. */
+/** Те, про перехід фокуса В що судити не можна: усе, що не рамка з читаним документом (зокрема панель модуля — пісочниця, жестів у ній не чути);
+ *  рамка, на якій клацнули у вбудоване (того кліку не чути); сторінка, що вантажиться чи щойно змінилась і фокусує своє поле сама. Вік документа —
+ *  від його переходу. */
 const unjudged = (el) => {
   const doc = inner(el);
   if (!doc) return true;
@@ -61,8 +62,8 @@ const pageOf = (path) => {
  * Друга й третя — здогад. Жест свіжий `GESTURE_MS`, або довше, якщо сторож його ще не бачив. Решта переміщень — власні дизайнера чи оболонки.
  * «Місце» — де фокус був востаннє (не `body`); клік у видиму рамку, за яким фокус туди дійшов, стає місцем одразу, не чекаючи тика.
  * Спіймавши, кличе `caught(certain)` і повертає фокус на місце. Не вернувся (сховане, вимкнене, нема) — місце забуто, і крадіжка не повторюється.
- * → `{look, linger(ms), stay, live, stop}`: поглянути зараз; останню рамку прибрано — дивитись ще `ms` і скінчити; нова картинка тим самим сторожем; чи ще
- * дивиться; останній погляд і кінець.
+ * → `{look, linger(ms), stay, live}`: поглянути зараз; останню рамку прибрано — дивитись ще `ms`, поглянути востаннє й скінчити; нова картинка тим самим
+ * сторожем; чи ще дивиться.
  */
 export function watchFocus(win, { caught, now = () => win.performance.now() }) {
   const { document } = win;
@@ -106,13 +107,12 @@ export function watchFocus(win, { caught, now = () => win.performance.now() }) {
     if (!place?.el.isConnected) return '';
     /* Новіший за попередній погляд — свіжий, хоч і старший за межу: потік був зайнятий (повільний `mousedown` прототипу, завантажена машина). */
     const fresh = (at) => now() - at <= GESTURE_MS || at > before;
-    const nowhere = !cur || cur === document.body;
-    if (place.el.tagName === 'IFRAME') return nowhere && !fresh(toBody) && inner(place.el) === place.doc ? 'guess' : '';   // `parent.focus()`
-    return !nowhere && cur.tagName === 'IFRAME' && !fresh(intoFrame) && !unjudged(cur) ? 'guess' : '';                   // `parent.frames[i].focus()`
+    if (place.el.tagName === 'IFRAME') return cur === document.body && !fresh(toBody) && inner(place.el) === place.doc ? 'guess' : '';   // `parent.focus()`
+    return !fresh(intoFrame) && !unjudged(cur) ? 'guess' : '';                                                           // `parent.frames[i].focus()`
   };
   /** Повернути фокус на місце. → чи вернувся. */
   const giveBack = () => {
-    if (!place?.el.isConnected) return false;
+    if (!place) return false;
     const { el, inside } = place;
     el.focus({ preventScroll: true });
     if (el.tagName === 'IFRAME') {
@@ -141,7 +141,6 @@ export function watchFocus(win, { caught, now = () => win.performance.now() }) {
   const end = () => {
     ended = true;
     win.clearInterval(timer);
-    win.clearTimeout(ending);
     for (const [at, on] of heard.values()) for (const [type, f] of Object.entries(on)) at.removeEventListener(type, f, true);
     heard.clear();
   };
@@ -153,8 +152,7 @@ export function watchFocus(win, { caught, now = () => win.performance.now() }) {
     look,
     stay,
     live: () => !ended,
-    linger: (ms) => { stay(); ending = win.setTimeout(() => { look(); end(); }, ms); },
-    stop: () => { look(); end(); },
+    linger: (ms) => { ending = win.setTimeout(() => { look(); end(); }, ms); },
   };
 }
 
@@ -191,34 +189,32 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
     el.dataset.turnShot = '';
     if (name) el.name = name;
     el.style.cssText = `${STYLE};width:${width}px;height:${height}px`;
-    let waiting = null, loads = 0, left = false;
+    let waiting = null, loads = 0, left = '';        // `left` — чому від рамки вже нема чого чекати: пішла на інший документ чи забрала набір
     const heard = (e) => {
       if (!waiting || e.source !== el.contentWindow || e.origin !== origin) return;
       if (waiting.match(e.data)) { const { resolve } = waiting; waiting = null; resolve(e.data); }
     };
     el.addEventListener('load', () => {
       loads += 1;
-      if (loads > 1) { left = true; waiting?.reject(new Error('gone')); }
+      if (loads > 1) { left = 'gone'; waiting?.reject(new Error(left)); }
     });
     win.addEventListener('message', heard);
     const ask = (match, ms, send) => new Promise((resolve, reject) => {
-      if (left) { reject(new Error('gone')); return; }
+      if (left) { reject(new Error(left)); return; }
       const timer = win.setTimeout(() => { waiting = null; reject(new Error('time')); }, Math.max(0, ms));
       waiting = { match, resolve: (v) => { win.clearTimeout(timer); resolve(v); }, reject: (err) => { win.clearTimeout(timer); waiting = null; reject(err); } };
       send?.((message) => el.contentWindow.postMessage(message, origin));
     });
     el.src = origin + path;
-    let taken = false, mine = null;
+    let mine = null;
     if (watched) { watch.look(); win.clearTimeout(tail); }       // останній погляд за попередню сторінку, поки відповідає ще вона
     document.body.appendChild(el);
     if (watched) {
-      accuse = mine = (certain) => { el.remove(); taken = true; blame(pageOf(path), certain); left = true; waiting?.reject(new Error('focus')); };
+      accuse = mine = (certain) => { el.remove(); blame(pageOf(path), certain); left = 'focus'; waiting?.reject(new Error(left)); };
       watch.look();                                              // з чим кадр застав набір: він може скінчитись раніше за тік
     }
     try {
-      const out = await job(ask);
-      if (taken) throw new Error('focus');
-      return out;
+      return await job(ask);
     } finally {
       win.removeEventListener('message', heard);
       el.remove();
