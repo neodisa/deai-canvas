@@ -28,8 +28,11 @@ function world({ host = "localhost", page, room, decodes = true, held = false, s
     querySelectorAll: () => [],
     activeElement: null,
     body: { appendChild(el) { if (el.dataset.turnHold !== undefined) { holders.push(el); el.remove = () => { el.gone = true; }; return; } frames.push(el); log.push(`open:${el.src}`); queueMicrotask(() => { el.fire("load"); start(el); }); } },
-    createElement: () => {
-      const el = Object.assign(emitter(), { attrs: {}, dataset: {}, style: {}, setAttribute(k, v) { this.attrs[k] = v; }, blur() {}, remove() { log.push(`close:${this.src}`); } });
+    createElement: (tag) => {
+      const el = Object.assign(emitter(), { tag, attrs: {}, dataset: {}, style: {}, attachShadow({ mode }) {
+        this.mode = mode; this.kids = [];
+        return { appendChild: (kid) => { this.kids.push(kid); kid.remove = () => { kid.gone = true; }; } };
+      }, setAttribute(k, v) { this.attrs[k] = v; }, blur() {}, remove() { log.push(`close:${this.src}`); } });
       el.contentWindow = { postMessage: (data, origin) => { el.sent = [data, origin]; log.push(`say:${data.dc}`); queueMicrotask(() => answer(el, data)); } };
       return el;
     },
@@ -788,19 +791,35 @@ test("одна сторінка відповідає раз: `pagehide` спій
   assert.deepEqual(await t.w.api.take(ARGS, 2000), { miss: "anchor" });
 });
 
-test("тримач: одна порожня рамка іншого імені стоїть від самого старту оболонки й переживає картинку, крадіжку й стирання", async () => {
+test("тримач: одна порожня рамка іншого імені в закритому тіньовому корені — від старту оболонки й попри картинку, крадіжку й стирання", async () => {
   let grab = false;
-  const w = world({ page: (el, m, say) => { if (grab) w.document.activeElement = el; else say(el, { dc: "miss", code: "anchor", nonce: m.nonce }); } });
+  const w = world({ page: (el, m, say) => { if (grab) w.document.activeElement = w.holders[0]; else say(el, { dc: "miss", code: "anchor", nonce: m.nonce }); } });
   assert.deepEqual([w.holders.length, w.frames.length], [1, 0]);
-  const [holder] = w.holders;
-  assert.equal(holder.src, "http://127.0.0.1:8766/app/shot-hold.html");
-  assert.deepEqual([holder.attrs.sandbox, holder.attrs.inert, holder.attrs["aria-hidden"], holder.tabIndex], ["allow-scripts allow-same-origin", "", "true", -1]);
-  assert.equal(holder.dataset.turnShot, undefined, "картинка, що йде, — не він");
-  assert.match(holder.style.cssText, /opacity\(0\)/);
+  const [host] = w.holders;
+  assert.deepEqual([host.tag, host.mode, host.src, host.kids.length], ["div", "closed", undefined, 1]);
+  assert.deepEqual([host.attrs.inert, host.attrs["aria-hidden"], host.dataset.turnHold, host.dataset.turnShot], ["", "true", "", undefined]);
+  assert.match(host.style.cssText, /opacity\(0\)/);
+  const [frame] = host.kids;
+  assert.deepEqual([frame.tag, frame.src, frame.name, frame.dataset], ["iframe", "http://127.0.0.1:8766/app/shot-hold.html", undefined, {}]);
+  assert.deepEqual([frame.attrs.sandbox, frame.attrs.inert, frame.tabIndex], ["allow-scripts allow-same-origin", "", -1]);
   await w.api.take(ARGS, 2000);
   grab = true;
   assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
-  assert.deepEqual([w.holders.length, holder.gone], [1, undefined]);
+  assert.deepEqual([w.holders.length, host.kids.length, host.gone, frame.gone], [1, 1, undefined, undefined]);
+});
+
+test("друге завантаження рамки тримача — її кудись перевели: геть, і на її місце свіжа", () => {
+  const w = world();
+  const [host] = w.holders;
+  const [first] = host.kids;
+  first.fire("load");
+  assert.deepEqual([host.kids.length, first.gone], [1, undefined]);
+  first.fire("load");
+  assert.deepEqual([host.kids.length, first.gone], [2, true]);
+  const fresh = host.kids[1];
+  assert.deepEqual([fresh.src, fresh.gone], [first.src, undefined]);
+  fresh.fire("load");
+  assert.equal(host.kids.length, 2);
 });
 
 test("не під `localhost` тримача нема", () => {

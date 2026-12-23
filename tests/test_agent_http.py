@@ -265,7 +265,7 @@ class AgentHttp(Http):
         self.assertEqual(framers('/t/a/commented?it=it1&page=main&bare=1&shot=1'), (200, f"{only}; frame-src 'none'; object-src 'none'"),
                          'кадр вставить лише оболонка на localhost')
         self.assertEqual(framers('/app/shot-room.html'), (200, only))
-        self.assertEqual(framers('/app/shot-hold.html'), (200, only), 'тримач — теж лише для оболонки на localhost')
+        self.assertEqual(framers('/app/shot-hold.html'), (200, f"default-src 'none'; {only}"), 'тримач: лише для оболонки на localhost, і нічого в собі не виконує')
         for path in ('/t/a/commented?it=it1&page=main&bare=1', '/commented?it=it1&page=main', '/app/shot-room.js'):
             self.assertEqual(framers(path), (200, None), path)
         self.assertNotIn('__dcChanged', body('it=it1&page=main&bare=1')[1])

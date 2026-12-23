@@ -178,27 +178,41 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   if (win.location.hostname === '127.0.0.1') win.indexedDB?.deleteDatabase(ROOM_MARK);
 
   /** Невидима рамка без кліків, фокуса й діалогів; `mark` — ключ `dataset`, яким її впізнають. */
-  const unseen = (mark) => {
+  const unseen = () => {
     const el = document.createElement('iframe');
     el.setAttribute('aria-hidden', 'true');
     el.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     el.setAttribute('allow', "autoplay 'none'");
     el.setAttribute('inert', '');
     el.tabIndex = -1;
-    el.dataset[mark] = '';
     return el;
   };
   /* Тримач: Chromium забирає фокус у видимій рамці щоразу, коли вантажиться рамка іншого імені, а процесу для цього імені ще немає. Порожня рамка, жива
    * стільки ж, скільки вікно, тримає процес. Ставиться на старті оболонки, доки у видимій рамці нема куди клацати; не стала — перша картинка як без
    * нього, повторів нема. */
+  /* Живе в ЗАКРИТОМУ тіньовому корені нашого елемента: такої рамки нема серед дочірніх навігацій документа (`parent.frames`, `length`, імена), тож
+   * сторінка знімка її не бачить. Мітка й `inert` — на господарі: саме його називає `document.activeElement`, коли фокус усередині. Друге завантаження
+   * означає, що рамку кудись перевели: геть, на її місце свіжа. */
   let held = false;
   function hold() {
     if (held || !twin()) return;
     held = true;
-    const holder = unseen('turnHold');
-    holder.style.cssText = STYLE;
-    holder.src = `${twin()}/app/shot-hold.html`;
-    document.body.appendChild(holder);
+    const host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.setAttribute('inert', '');
+    host.dataset.turnHold = '';
+    host.style.cssText = STYLE;
+    const root = host.attachShadow({ mode: 'closed' });
+    const put = () => {
+      const frame = unseen();
+      let loads = 0;
+      frame.addEventListener('load', () => { loads += 1; if (loads === 2) { frame.remove(); put(); } });
+      frame.style.cssText = STYLE;
+      frame.src = `${twin()}/app/shot-hold.html`;
+      root.appendChild(frame);
+    };
+    put();
+    document.body.appendChild(host);
   }
   hold();                                                    // КОЛИ ставити тримач — лише цей рядок
 
@@ -206,7 +220,8 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
    *  викликається одразу після підписки. Друге завантаження — сторінка пішла на документ без нашого водія. */
   async function inFrame(path, { width = 10, height = 10, name = '', watched = false }, job) {
     const origin = twin();
-    const el = unseen('turnShot');
+    const el = unseen();
+    el.dataset.turnShot = '';
     if (name) el.name = name;
     el.style.cssText = `${STYLE};width:${width}px;height:${height}px`;
     let waiting = null, loads = 0, left = '';        // `left` — чому від рамки вже нема чого чекати: пішла на інший документ чи забрала набір

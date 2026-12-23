@@ -7062,7 +7062,9 @@ class Handler(SimpleHTTPRequestHandler):
         # цей рядок і `_headers_buffer` більше нема — перевірте руками, чи не
         # повернувся подвійний заголовок (issue Task 2, коміт bc56e67).
         if getattr(self, 'path', '').split('?')[0] in ('/app/shot-room.html', '/app/shot-hold.html'):      # кімната прихованого кадру й тримач (C2)
-            self.send_header('Content-Security-Policy', _shot_framers(self.server.server_address[1]))
+            framers = _shot_framers(self.server.server_address[1])
+            # Тримач — порожня сторінка: нічого в ній не виконується й не вантажиться.
+            self.send_header('Content-Security-Policy', f"default-src 'none'; {framers}" if 'shot-hold' in self.path else framers)
         buf = getattr(self, '_headers_buffer', [])
         if not any(h.lower().startswith(b'cache-control:') for h in buf):
             self.send_header('Cache-Control', 'no-cache')
