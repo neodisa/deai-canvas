@@ -725,3 +725,46 @@ test("мітки не вкладаються в бюджет чи сторінк
   assert.deepEqual(over, { why: "too-big" }, "бюджет один на всю відправку");
   assert.deepEqual(await marksOf([], asWin(sheet(4001)), fp), { why: "too-big" });
 });
+
+test("дім: єдиний у ньому тоді й тепер, і сам дім — один", () => {
+  const two = el("body", {}, el("section", {}, el("h2", {}, "Cart"), el("button", {}, "Buy"), el("button", {}, "More")), el("div", {}));
+  const one = el("body", {}, el("section", {}, el("h2", {}, "Cart"), el("button", {}, "Order")), el("div", {}, el("button", {}, "Else")));
+  assert.equal(findAgain(mark(two, pin(two)), one), null, "тоді в домі їх було два");
+  const a = el("body", {}, block("Cart", el("button", {}, "Buy")), block("Help", el("button", {}, "Ask")));
+  const crowded = el("body", {}, el("section", {}, el("h2", {}, "Cart"), el("button", {}, "Order"), el("button", {}, "Other")), block("Help"));
+  assert.equal(findAgain(mark(a, pin(a)), crowded), null, "тепер у домі їх два");
+  const card = (note, say) => el("article", {}, el("p", {}, note), el("button", {}, say));
+  const c = el("body", {}, card("Old note", "Buy"), el("div", {}, el("button", {}, "Ask")));
+  const d = el("body", {}, card("New note", "Order"), el("article", {}), el("div", {}, el("button", {}, "Ask")));
+  assert.equal(findAgain(mark(c, pin(c)), d), null, "домів стало два");
+});
+
+test("бюджет питають між елементами: близнюки й предки; після останнього кроку — теж; чужа помилка не `too-big`", async () => {
+  const asked = async (body, target) => {
+    let n = 0;
+    await marksOf([target], asWin(body), fp, { now: () => { n += 1; return 0; } });
+    return n;
+  };
+  const flat = sheet(60);
+  assert.ok(await asked(flat, flat.children[0]) >= 60, "по разу на близнюка");
+  let deep = el("button", {}, "Buy");
+  const leaf = deep;
+  for (let n = 0; n < 40; n++) deep = el(`x-${n}`, {}, deep);
+  const spare = Array.from({ length: 40 }, (_, n) => el(`x-${n}`, {}));
+  assert.ok(await asked(el("body", {}, deep, ...spare), leaf) >= 40, "по разу на предка");
+  let clock = 0;
+  const slowLast = el("body", {}, el("p", {}, "a"));
+  const get = slowLast.children[0].getAttribute.bind(slowLast.children[0]);
+  slowLast.children[0].getAttribute = (name) => { if (name === "role") clock += 100; return get(name); };
+  assert.deepEqual(await marksOf([slowLast.children[0]], asWin(slowLast), fp, { now: () => clock, budget: 20 }), { why: "too-big" });
+  await assert.rejects(marksOf([flat.children[0]], asWin(flat), () => { throw new Error("boom"); }), /boom/);
+});
+
+test("між пінами за замовчуванням — нова задача", async () => {
+  const Real = globalThis.MessageChannel;
+  let tasks = 0;
+  globalThis.MessageChannel = class extends Real { constructor() { super(); tasks += 1; } };
+  const body = sheet(3);
+  try { await marksOf([body.children[0], body.children[1], body.children[2]], asWin(body), fp); } finally { globalThis.MessageChannel = Real; }
+  assert.equal(tasks, 2);
+});

@@ -83,7 +83,7 @@ function session(root, check = () => {}) {
   const s = {
     root, text, check,
     all: (tag) => { if (!tags.has(tag)) tags.set(tag, all(root, tag)); return tags.get(tag); },
-    context: (el) => { if (!contexts.has(el)) { check(); contexts.set(el, context(el, root, text)); } return contexts.get(el); },
+    context: (el) => { if (!contexts.has(el)) contexts.set(el, context(el, root, text)); return contexts.get(el); },
     /** Заголовки сторінки за їхнім текстом. */
     titled: (title) => {
       if (!titles) {
