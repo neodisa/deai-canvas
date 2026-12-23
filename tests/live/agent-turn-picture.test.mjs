@@ -8,12 +8,12 @@
  * Оболонка відкрита на `localhost`, прихований кадр вантажиться з `127.0.0.1` того самого сервера.
  */
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { P, addPin, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
+import { COUNTER, P, addPin, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
 import { waitBarReady } from "./_spaces-kit.mjs";
 
 const CARD_PORT_BASE = 17100;
@@ -48,6 +48,7 @@ const LOADFOCUS_PORT_BASE = 22200;
 const WINDOWS_PORT_BASE = 22300;
 const DATA_PORT_BASE = 22400;
 const BADGE_PORT_BASE = 22500;
+const MODULE_PORT_BASE = 22600;
 
 /* Прапори Playwright, що роблять браузер НЕ таким, як у людини: розділення сховищ і гальмування фону вимкнені. Рядок мусить збігтися дослівно —
    інакше прапор лишиться, і тест 7 (дані дизайнера на `127.0.0.1` мусять пережити знімок) це покаже. */
@@ -515,10 +516,61 @@ const THIEVES = {
 const HARMLESS = new Set(["window.focus()|поле оболонки", "window.focus()|поле видимої сторінки", "parent.focus()|поле оболонки", "parent.frames[0].focus()|поле видимої сторінки"]);
 const thief = (way) => `<h1>title</h1><textarea id="t"></textarea><script>if (location.hostname === "127.0.0.1") addEventListener("load", () => setTimeout(() => { ${way} }, 500))</script>`;
 const hiddenPage = 'iframe[data-turn-shot][src*="shot=1"]';
+/** Прилади випадку 19: поки він зелений, нічого не друкують; на падінні кажуть, де був фокус, куди пішли літери, що вантажилось і що зробив сторож.
+ *  Подія кожного документа (оболонка, видима й прихована рамки) летить у Node одразу, тож знятий кадр свого не забирає з собою. */
+async function watched(context) {
+  const lines = [];
+  await context.exposeBinding("__dcEv", (_, line) => { lines.push(line); });
+  await context.addInitScript(() => {
+    const id = Math.random().toString(36).slice(2, 6);
+    const ours = location.hostname === "localhost";
+    const who = () => `${window === top ? "shell" : ours ? "visible" : "hidden"}:${location.pathname.split("/").slice(-2).join("/")}#${id}`;
+    const tag = (el) => (!el || !el.tagName ? (el === window ? "window" : el === document ? "document" : String(el && el.nodeName))
+      : el.tagName + (el.id ? `#${el.id}` : "") + (el.dataset?.agmAct ? `[${el.dataset.agmAct}]` : "") + (el.hasAttribute?.("data-turn-shot") ? "[turn-shot]" : ""));
+    const active = () => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a; };
+    const say = (what) => { try { window.__dcEv?.(`${Date.now()} ${who()} ${what} | active=${tag(active())} hasFocus=${document.hasFocus()}`)?.catch?.(() => {}); } catch { /* кадр уже знято */ } };
+    for (const type of ["focus", "blur", "pointerdown", "keydown", "load", "pagehide", "DOMContentLoaded"]) {
+      addEventListener(type, (e) => {
+        if ((type === "load") && e.target !== document && e.target !== window && e.target?.tagName !== "IFRAME") return;
+        say(`${type} ${tag(e.composedPath?.()[0] ?? e.target)}`);
+      }, true);
+    }
+    say("start");
+    if (!ours) return;
+    const by = () => (new Error().stack.split("\n").slice(3).map((l) => l.trim().replace(/https?:\/\/[^/]+/, "")).find((l) => l.includes("/app/")) ?? "");
+    for (const [proto, name] of [[HTMLElement.prototype, "focus"], [HTMLElement.prototype, "blur"], [Element.prototype, "remove"]]) {
+      const real = proto[name];
+      proto[name] = function (...a) { if (name !== "remove" || this.hasAttribute?.("data-turn-shot")) say(`call ${name}() on ${tag(this)} ${by()}`); return real.apply(this, a); };
+    }
+    const realWin = window.focus.bind(window);
+    window.focus = () => { say(`call window.focus() ${by()}`); return realWin(); };
+    new MutationObserver((list) => {
+      for (const m of list) for (const [sign, nodes] of [["+", m.addedNodes], ["-", m.removedNodes]]) for (const n of nodes) if (n.tagName === "IFRAME") say(`${sign}iframe ${tag(n)} ${(n.getAttribute("src") ?? "").slice(0, 60)}`);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  return lines;
+}
+/** Звіт падіння: де фокус зараз і все, що сталось, з однаковими сусідніми рядками в один. */
+async function story(page, lines) {
+  const now = await page.evaluate(() => {
+    const tag = (el) => (el ? el.tagName + (el.id ? `#${el.id}` : "") + (el.dataset?.agmAct ? `[${el.dataset.agmAct}]` : "") : "null");
+    const d = document.querySelector("#frame").contentDocument, t = d?.querySelector("#t");
+    return { shell: tag(document.activeElement), shellHas: document.hasFocus(), visible: tag(d?.activeElement), visibleHas: d?.hasFocus(), caret: t?.selectionStart, value: t?.value.length };
+  });
+  const t0 = Number(lines[0]?.split(" ")[0] ?? 0), out = [];
+  for (const line of lines) {
+    const [at, ...rest] = line.split(" "), text = rest.join(" ");
+    const last = out[out.length - 1];
+    if (last?.text === text) last.n += 1; else out.push({ at: Number(at) - t0, text, n: 1 });
+  }
+  return `${JSON.stringify(now)}\n${out.map((e) => `${e.at} ${e.text}${e.n > 1 ? ` ×${e.n}` : ""}`).join("\n")}`;
+}
+
 /** Пін, відправка на сторінці з `body`; не чекає на «було». */
 async function sent(t, base, body) {
   const kit = await boot(t, base, "perm_two_writes");
   writeFileSync(file(kit.dirs), HEAD + body);
+  const lines = await watched(kit.context);
   await kit.page.reload();
   await inFrame(kit.page).locator("h1").waitFor();
   await openInside(kit.page);
@@ -527,21 +579,22 @@ async function sent(t, base, body) {
   const posts = [];
   kit.page.on("request", (r) => { if (r.url().endsWith("/api/agent/picture")) posts.push(r.postDataJSON().side); });
   await send(kit.page).click();
-  return { ...kit, posts };
+  return { ...kit, posts, lines };
 }
 
 for (const [name, way] of Object.entries(THIEVES)) {
   for (const where of ["поле оболонки", "поле видимої сторінки"]) {
     const harmless = HARMLESS.has(`${name}|${where}`);
     test(`19: крадій (${name}), набір у ${where}: щонайбільше одна літера мимо, ${harmless ? "забирати нема чого — «було» є" : "кадр прибрано, «було» нема"}`, async (t) => {
-      const { page, posts } = await sent(t, THEFT_PORT_BASE, thief(way));
+      const { page, posts, lines } = await sent(t, THEFT_PORT_BASE, thief(way));
       const target = where === "поле оболонки" ? field(page) : inFrame(page).locator("#t");
       await target.click();
       for (let i = 0; i < 60; i++) { await page.keyboard.type("x"); await page.waitForTimeout(60); }
       const got = (await target.inputValue()).length;
-      assert.ok(got >= 59, `дійшло ${got} з 60`);
+      if (got < 59) assert.fail(`дійшло ${got} з 60\n${await story(page, lines)}`);
       await page.waitForTimeout(10000);
-      assert.deepEqual([posts, await page.locator(hiddenPage).count()], [harmless ? ["before"] : [], 0]);
+      const seen = [posts, await page.locator(hiddenPage).count()], want = [harmless ? ["before"] : [], 0];
+      if (JSON.stringify(seen) !== JSON.stringify(want)) assert.fail(`${JSON.stringify(seen)} замість ${JSON.stringify(want)}\n${await story(page, lines)}`);
     });
   }
 }
@@ -671,6 +724,60 @@ test("25: бейдж «Не відкрита» видно лише на інші
     return [card.scrollWidth - card.clientWidth, [...card.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > edge + 0.5).map((el) => el.className)];
   });
   assert.deepEqual(out, [0, []]);
+});
+
+/** Панель модуля в пісочниці (чужа рамка без `allow-same-origin`): клік у неї оболонка не чує, а документ її не прочитати. */
+function writeModule(spacePath) {
+  const d = path.join(spacePath, "modules", "probe-mod");
+  mkdirSync(path.join(d, "panel"), { recursive: true });
+  writeFileSync(path.join(d, "module.json"), JSON.stringify({ api: 2, id: "probe-mod", name: "Probe module (test)", version: "1.0.0", roles: [],
+    tools: [{ id: "probe", label: "Probe", icon: "task", panel: "panel/index.html" }] }));
+  writeFileSync(path.join(d, "server.py"), 'def check(ctx):\n    return {"ok": True, "detail": "probe"}\n');
+  writeFileSync(path.join(d, "panel", "index.html"), '<!doctype html><html><head><meta charset="utf-8"></head><body class="dk-panel"><textarea id="in"></textarea></body></html>');
+}
+async function trustAndEnable(url) {
+  const st = await (await fetch(`${url}/api/module-trust?space=studio&id=probe-mod`)).json();
+  const json = { "Content-Type": "application/json" };
+  const tr = await fetch(`${url}/api/module-trust`, { method: "POST", headers: { ...json, Origin: url, "Sec-Fetch-Site": "same-origin" },
+    body: JSON.stringify({ space: "studio", id: "probe-mod", hash: st.trust.hash }) });
+  assert.equal(tr.status, 200, `довіра: ${await tr.text()} · ${JSON.stringify(st)}`);
+  const en = await (await fetch(`${url}/api/module-enable`, { method: "POST", headers: json, body: JSON.stringify({ space: "studio", id: "probe-mod", settings: {} }) })).json();
+  assert.equal(en.ok, true);
+}
+
+test("26: клік із чату в панель модуля, поки знімається картинка: набране там доходить, картка є", async (t) => {
+  const kit = await bootOn(browser, t, MODULE_PORT_BASE, "perm_two_writes", ["t1"], { DEAI_TRUST_CONFIRM: "yes" }, { place: null });
+  const { page, dirs, server } = kit;
+  writeModule(server.spaces[0].path);
+  await trustAndEnable(kit.ip);
+  await page.reload();
+  await waitBarReady(page, 15000);
+  await inFrame(page).locator("h1").waitFor();
+  const posts = [];
+  page.on("request", (r) => { if (r.url().endsWith("/api/agent/picture")) posts.push(r.postDataJSON().side); });
+  const chat = page.locator('#hud .ds-island__top [data-agm="composer"] .ds-reply__ta');
+  await page.locator(COUNTER).click();                           // перший раз — композер над острівцем: він лишається поряд із панеллю модуля
+  await chat.waitFor({ timeout: 20000 });
+  await page.locator('#isl-tools [data-act="modtool"]').click();
+  const inPanel = page.frameLocator("#mod-panel iframe").locator("#in");
+  await inPanel.waitFor({ timeout: 15000 });
+  await chat.fill("bigger title");
+  await chat.press("Enter");
+  await page.locator(hiddenPage).waitFor({ state: "attached" });
+  await chat.click();
+  await page.waitForTimeout(600);                                // попередній жест уже старий
+  assert.equal(await page.locator(hiddenPage).count(), 1, "кадр живий");
+  await inPanel.click();
+  for (let i = 0; i < 20; i++) { await page.keyboard.type("x"); await page.waitForTimeout(60); }
+  assert.equal((await inPanel.inputValue()).length, 20);
+  await until(page, () => posts.length);
+  assert.deepEqual(posts, ["before"]);
+  await page.locator('#hud [data-agm-act="place"][data-place="panel"]').click();
+  await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
+  writeFileSync(file(dirs), HEAD + "<h1 style='color:#c00'>changed</h1>");
+  await finishTurn(page);
+  await page.locator(`${P} .agc-shot`).waitFor({ timeout: 40000 });
+  assert.deepEqual(posts, ["before", "after"]);
 });
 
 guardRealDeai();
