@@ -202,11 +202,15 @@ test("спалах піна не ховає елемент із доведено
   /* `:where` — специфічність 0, як у звичайного класу сторінки нижче за клас: з `#q` колишній клас спалаху програвав би, і вади не було б. */
   await page.addStyleTag({ content: ":where(#q){opacity:0;box-shadow:0 0 0 2px rgb(0,0,255);animation:enter .2s forwards}@keyframes enter{to{opacity:1}}" });
   await page.waitForFunction(() => getComputedStyle(document.querySelector("#q")).opacity === "1");
-  const look = () => page.evaluate(() => {
-    const el = document.querySelector("#q"), cs = getComputedStyle(el), own = el.getAnimations().filter((a) => a.animationName === "enter");
-    return { opacity: cs.opacity, shadow: cs.boxShadow, outline: cs.outlineStyle, own: own.map((a) => [a.playState, a.startTime]) };
+  /* Міряємо ПОЧАТОК вхідної, а не `playState`: непрозорість 1 видно на кадр раніше, ніж анімація зветься `finished`. Перезапуск — це інший початок. */
+  const look = () => page.evaluate(async () => {
+    const el = document.querySelector("#q"), own = el.getAnimations().filter((a) => a.animationName === "enter");
+    await Promise.all(own.map((a) => a.ready));
+    const cs = getComputedStyle(el);
+    return { opacity: cs.opacity, shadow: cs.boxShadow, outline: cs.outlineStyle, own: own.map((a) => a.startTime) };
   });
   const before = await look();
+  assert.equal(before.own.length, 1, "вхідна є: є чий початок порівнювати");
   await page.evaluate(() => window.CommentLayer.focus("b-same"));
   await page.waitForTimeout(150);
   const during = await look();
