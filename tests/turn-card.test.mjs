@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { setLang } from "../app/i18n.js";
 import { applyEvent, newChat, partsFor } from "../app/agent-chat-model.js";
 import { chatHTML } from "../app/agent-views.js";
-import { attachPictures, markPictures, pictureUrl } from "../app/turn-card.js";
+import { attachPictures, findAndFlash, flashElement, markPictures, pictureUrl } from "../app/turn-card.js";
 import { createClient } from "../app/agent-client.js";
 
 setLang("en");
@@ -31,7 +31,7 @@ test("новіша картинка того ж ходу замінює попе
 test("розмітка: назва, «Було / Стало» зі «Стало» першим, дві картинки, «Показати на макеті»", () => {
   const html = chatHTML(chat(...turn(T), picture()));
   assert.match(html, /class="agc-shot" data-turn="t-000000000001" data-it="v1" data-page="main" data-v="after" aria-label="What changed"/);
-  assert.match(html, /data-agm-act="shot-zoom" data-turn="t-000000000001" aria-label="What changed"/);
+  assert.match(html, /data-agm-act="shot-zoom" data-turn="t-000000000001" aria-label="What changed: After · v1 \/ main"/);
   assert.match(html, /<span class="ds-badge ds-badge--sm" data-shot-off hidden>Not open<\/span>/);
   assert.match(html, /aria-checked="false"[^>]*data-value="before"[\s\S]*aria-checked="true"[^>]*data-value="after"/);
   assert.ok(html.includes(`src="/t/a%20b/api/local-shots/chg-${T}-b.jpg"`) && html.includes(`src="/t/a%20b/api/local-shots/chg-${T}-a0.jpg"`));
@@ -95,6 +95,9 @@ test("«Показати на макеті» з іншої сторінки чи
   assert.match(fn, /const state = stateFromHash\(row\.state\);/);
   assert.match(fn, /st: stateToHash\(state\)/);
   assert.match(fn, /pictureUrl\(row\.task, side\)/);
+  assert.match(fn, /if \(row\.selector\) flashSelector\(row\.selector, row\.it, row\.page, region\);\s*else region\(\);/);
+  const flash = app.slice(app.indexOf("function flashSelector("), app.indexOf("setInterval(pollAgentShow"));
+  assert.match(flash, /findAndFlash\(sel, \{ doc: \(\) => frame\.contentDocument, here: \(\) => picked === it && pickedPage === page, flash: \(el\) => flashElement\(el, SHOW_OUTLINE\), missed \}\)/);
 });
 
 test("бейдж «Не відкрита» — коли на екрані інша сторінка; без кому показати картинку вона не кнопка", () => {
@@ -156,4 +159,62 @@ test("рамка картинки має пропорцію самої карт�
     assert.equal(got?.[1], want, JSON.stringify(box) ?? "без box");
     assert.equal((got[2].match(/<img data-side=/g) || []).length, 2);
   }
+});
+
+/** Елемент макета й годинник, яким керує тест. */
+function outlined() {
+  const timers = new Map();
+  let id = 0;
+  const win = { setTimeout: (f) => { timers.set(++id, f); return id; }, clearTimeout: (t) => timers.delete(t) };
+  const el = { style: { outline: "1px dotted red", outlineOffset: "0px" }, seen: 0, scrollIntoView() { this.seen += 1; } };
+  return { el, win, fire: () => { for (const [k, f] of [...timers]) { timers.delete(k); f(); } }, pending: () => timers.size };
+}
+
+test("«Показати на макеті» двічі поспіль: одне відновлення на елемент, і повертається те, що було ДО першого обведення", () => {
+  const x = outlined();
+  flashElement(x.el, "3px solid gold", 2000, x.win);
+  flashElement(x.el, "3px solid gold", 2000, x.win);
+  assert.deepEqual([x.pending(), x.el.style.outline, x.el.seen], [1, "3px solid gold", 2]);
+  x.fire();
+  assert.deepEqual([x.el.style.outline, x.el.style.outlineOffset], ["1px dotted red", "0px"]);
+  x.el.style.outline = "none";                                 // сторінка змінила своє: наступне обведення памʼятає вже це
+  flashElement(x.el, "3px solid gold", 2000, x.win);
+  x.fire();
+  assert.equal(x.el.style.outline, "none");
+});
+
+test("елемента піна вже нема — кажуть про це (картка прокрутить до ділянки): за секунду на завантаженій сторінці, за 5 с на тій, що вантажиться", async () => {
+  const run = async ({ found = -1, readyState = "complete", missed = true, leave = 99, bad = false }) => {
+    const out = { tries: 0, flashed: 0, missed: 0 };
+    const doc = { readyState, querySelector: () => { if (bad) throw new Error("bad selector"); return out.tries - 1 === found ? { id: "el" } : null; } };
+    await findAndFlash("#x", { doc: () => doc, here: () => out.tries < leave, flash: () => { out.flashed += 1; }, sleep: async () => { out.tries += 1; },
+      ...(missed ? { missed: () => { out.missed += 1; } } : {}) });
+    return [out.tries, out.flashed, out.missed];
+  };
+  assert.deepEqual(await run({}), [4, 0, 1]);
+  assert.deepEqual(await run({ found: 2 }), [3, 1, 0]);
+  assert.deepEqual(await run({ readyState: "loading" }), [20, 0, 1]);
+  assert.deepEqual(await run({ readyState: "loading", found: 10 }), [11, 1, 0]);
+  assert.deepEqual(await run({ missed: false }), [20, 0, 0], "показ від агента чекає всі 5 с і мовчить");
+  assert.deepEqual(await run({ leave: 3 }), [3, 0, 0], "пішли з цієї сторінки — нічого не робити");
+  assert.deepEqual(await run({ bad: true }), [1, 0, 1]);
+});
+
+test("зчитувач екрана: кожна кнопка картки каже, яку картинку й якої картки; видимого тексту не додано", () => {
+  setLang("uk");
+  const html = chatHTML(chat(...turn(T), picture()));
+  assert.match(html, /data-agm-act="shot-zoom" data-turn="t-000000000001" aria-label="Що змінилось: Стало · v1 \/ main" data-label-before="Що змінилось: Було · v1 \/ main" data-label-after="Що змінилось: Стало · v1 \/ main"/);
+  assert.match(html, /aria-label="Показати на макеті · v1 \/ main" data-agm-act="shot-show"|data-agm-act="shot-show"[^>]*aria-label="Показати на макеті · v1 \/ main"/);
+  setLang("en");
+});
+
+test("перемикач «Було / Стало» міняє й назву кнопки-картинки", () => {
+  const pic = { dataset: { labelBefore: "b", labelAfter: "a" }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const card = { dataset: { turn: "t-00000000000c", v: "after" }, querySelector: (q) => (q === ".agc-shot__pic" ? pic : {}), querySelectorAll: () => [] };
+  let change;
+  attachPictures({ querySelectorAll: () => [card] }, new Map(), {}, (_s, { onChange }) => { change = onChange; return { select() {} }; });
+  change("before");
+  assert.equal(pic.attrs["aria-label"], "b");
+  change("after");
+  assert.equal(pic.attrs["aria-label"], "a");
 });

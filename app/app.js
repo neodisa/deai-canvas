@@ -55,7 +55,7 @@ import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds,
 import { pinTones } from './pin-tones.js';
 import { createTurnShot } from './turn-shot.js';
 import { createShotFrames } from './turn-shot-frames.js';
-import { attachPictures, markPictures, pictureUrl } from './turn-card.js';
+import { attachPictures, findAndFlash, flashElement, markPictures, pictureUrl } from './turn-card.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
@@ -4409,8 +4409,9 @@ async function agmShot(el) {
     frameHash = row.hash ? { it: row.it, page: row.page, hash: row.hash } : null;
     await navigating(() => goTo({ ...curLoc(), it: row.it, p: row.page, st: stateToHash(state), h: null, m: null, v: null }));
   }
-  if (row.selector) flashSelector(row.selector, row.it, row.page);
-  else { try { frame.contentWindow.scrollTo({ top: Math.max(0, row.box.y - 24), behavior: 'smooth' }); } catch (e) { /* рамки нема */ } }
+  const region = () => { try { frame.contentWindow.scrollTo({ top: Math.max(0, row.box.y - 24), behavior: 'smooth' }); } catch (e) { /* рамки нема */ } };
+  if (row.selector) flashSelector(row.selector, row.it, row.page, region);
+  else region();
 }
 /* Клік по `[data-agm-act]`: чат веде `agentHost`, композер — свій вузол (де б він не стояв: у панелі всередині `agentHost` чи над острівцем). Подвійного кроку нема: хост пропускає все, що в композері. */
 const CARD_ACTS = new Set(['perm', 'ask-accept', 'ask-decline']);
@@ -10654,21 +10655,9 @@ async function agentShowGo(s) {
 /** Контур, яким агент показує елемент: той самий, що спалах `cl-el-flash` коментатора, але інлайном — коментатора в кадрі може
    й не бути (сторінка без коментарів). */
 const SHOW_OUTLINE = '3px solid #FBBC55';
-/** Обвести елемент макета на 2 с; кадр ще вантажиться — пробуємо до 5 с; невалідний селектор чи нічого не знайдено — тихо. */
-async function flashSelector(sel, it, page) {
-  for (let i = 0; i < 20; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    if (picked !== it || pickedPage !== page) return;
-    let el = null;
-    try { el = frame.contentDocument?.querySelector(sel); } catch (e) { return; }
-    if (el) {
-      const was = [el.style.outline, el.style.outlineOffset];
-      el.scrollIntoView({ block: 'center' });
-      el.style.outline = SHOW_OUTLINE; el.style.outlineOffset = '2px';
-      setTimeout(() => { [el.style.outline, el.style.outlineOffset] = was; }, 2000);
-      return;
-    }
-  }
+/** Обвести елемент макета на 2 с; не знайшовся — `missed()`, а без нього тихо. */
+function flashSelector(sel, it, page, missed) {
+  return findAndFlash(sel, { doc: () => frame.contentDocument, here: () => picked === it && pickedPage === page, flash: (el) => flashElement(el, SHOW_OUTLINE), missed });
 }
 setInterval(pollAgentShow, VIEW_TICK_MS);
 /** Чи є в рамці щось, що перезавантаження знищило б: відкритий інспектор
