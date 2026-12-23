@@ -18,6 +18,8 @@ export const GESTURE_MS = 250;
 export const SETTLE_MS = 2000;
 /** Скільки сторож дивиться ще після того, як кадр прибрано: `pagehide` сторінки забирає фокус, поки її прибирають, а доходить це вже потім. */
 export const TAIL_MS = 500;
+/** Скільки разів за одну картинку повертати фокус: із тим, хто має на нього право, без кінця не борються. */
+export const RETURNS = 3;
 /** Поле, де пробіл — це набір; на кнопці чи прапорці він натискає. */
 const typesInto = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA'
   || (el.tagName === 'INPUT' && !['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit'].includes(el.type)));
@@ -30,6 +32,7 @@ const focused = (doc) => {
   while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
   return at;
 };
+const isHidden = (el) => el?.dataset?.turnShot !== undefined;
 /** Рамка оболонки з доступним документом — чи `null`: чужу не читаємо. */
 const inner = (el) => { try { return el.contentDocument || null; } catch { return null; } };
 /** Видима рамка, про перехід фокуса в яку судити не можна: клік у вбудоване на ній не чути, а сторінка, що вантажиться чи щойно змінилась, фокусує
@@ -49,74 +52,98 @@ const pageOf = (path) => {
 };
 
 /**
- * Сторож набору, доки живе прихований кадр сторінки `hidden`. Сам `inert` цього не тримає (`window.focus()`, вкладена рамка, `parent.focus()`), а подій
- * замало, тож це опитування. Крадіжка лише три: фокус у прихованій рамці; був у видимій рамці, вона на місці й не перезавантажена, а тепер на `body`;
- * був на елементі оболонки, а тепер у видимій рамці. Два останні — тільки без жесту дизайнера, і це здогад; останню не судять для `unjudged`.
- * Решта переміщень — його власні чи оболонки. Жести чують на вікні, у фазі перехоплення: раніше за обробники прототипу, що могли б їх спинити.
- * `lost(certain)` кличеться один раз: рамку прибрано, фокус повернуто; `certain` — фокус був у самій прихованій рамці.
- * → `stop()`; `stop.linger(ms)` — кадр прибрано, дивитись ще `ms`; `stop.end()` — останній погляд і кінець.
+ * Сторож набору на всю картинку: кімната, сторінка, прибирання. Приховане — кожна жива рамка з `data-turn-shot`. Сам `inert` набору не тримає
+ * (`window.focus()`, вкладена рамка, `parent.focus()`), а подій замало, тож це опитування. Крадіжка лише три: фокус у прихованій рамці; був у видимій
+ * рамці, вона на місці й не перезавантажена, а тепер на `body`; був на елементі оболонки, а тепер у видимій рамці. Два останні — тільки без жесту, що
+ * міг би таке зробити, і це здогад; останню не судять для `unjudged`. Решта переміщень — його власні чи оболонки. Жести чують на вікні, у фазі
+ * перехоплення: раніше за обробники прототипу, що могли б їх спинити.
+ * `caught(certain)` кличеться перед кожним поверненням фокуса, не більше `RETURNS` разів на картинку; `certain` — фокус був у самій прихованій рамці.
+ * → `stop()`; `stop.check()`; `stop.linger(ms)` — останню рамку прибрано, дивитись ще `ms`; `stop.again()` — нова картинка тим самим сторожем;
+ * `stop.live()`.
  */
-export function watchFocus(win, hidden, { lost, now = () => win.performance.now() }) {
+export function watchFocus(win, { caught, now = () => win.performance.now() }) {
   const { document } = win;
-  const heard = new Map();                                      // документ → вікно, на якому його слухають
-  let gesture = -Infinity, checked = -Infinity, since = -Infinity, held = null, timer = 0, ended = false;
-  const touched = (e) => { if (gestureKey(e)) gesture = now(); };
+  const heard = new Map();                                      // документ → вікно, на якому його слухають, і самі слухачі
+  let gesture = -Infinity, out = -Infinity, checked = -Infinity, since = -Infinity;
+  let held = null, went = null, returns = 0, timer = 0, last = 0, ended = false;
+  /* `gesture` — будь-який жест: він може перенести фокус У видиму рамку. `out` — лише той, що може забрати його з неї на `body` оболонки: жест у вікні
+   * самої оболонки або клавіша, крім пробілу без модифікаторів; `pointerdown` у рамці цього не вміє. */
+  const shell = (e) => { if (gestureKey(e)) out = gesture = now(); };
+  const listeners = (el, doc) => (el ? {
+    pointerdown: () => { gesture = now(); went = { doc, at: gesture }; },
+    keydown: (e) => {
+      if (!gestureKey(e)) return;
+      gesture = now();
+      if (e.key !== ' ' || e.metaKey || e.ctrlKey || e.altKey) out = gesture;
+    },
+    /* Дизайнер клацнув у рамку, і фокус туди дійшов: це вже його місце, навіть коли воно зникне раніше за наступну перевірку. */
+    focus: () => { if (went?.doc === doc && now() - went.at <= GESTURE_MS) held = { el, frame: true, doc, at: focused(doc) }; },
+  } : { pointerdown: shell, keydown: shell });
   /* Видима рамка перезавантажується, коли агент пише: новий документ дістає слухачів тим самим тиком. */
   const listen = () => {
-    for (const doc of [document, ...[...document.querySelectorAll('iframe')].filter((el) => el !== hidden).map(inner)]) {
-      const at = doc === document ? win : doc?.defaultView;
+    for (const el of [null, ...[...document.querySelectorAll('iframe')].filter((f) => !isHidden(f))]) {
+      const doc = el ? inner(el) : document;
+      const at = el ? doc?.defaultView : win;
       if (!at || heard.has(doc)) continue;                        // ключ — документ: вікно рамки після перезавантаження те саме на вигляд, але без слухачів
-      heard.set(doc, at);
-      at.addEventListener('pointerdown', touched, true);
-      at.addEventListener('keydown', touched, true);
+      const on = listeners(el, doc);
+      heard.set(doc, [at, on]);
+      for (const [type, f] of Object.entries(on)) at.addEventListener(type, f, true);
     }
   };
   const remember = (el) => {
     const frame = el.tagName === 'IFRAME', doc = frame ? inner(el) : null;
     held = { el, frame, doc, at: frame ? focused(doc) : null };
   };
-  const stop = () => {
-    ended = true;
-    win.clearInterval(timer);
-    for (const at of heard.values()) { at.removeEventListener('pointerdown', touched, true); at.removeEventListener('keydown', touched, true); }
-    heard.clear();
-  };
   const theft = (cur) => {
-    if (cur === hidden) return 'sure';
+    if (isHidden(cur)) return 'sure';
+    if (!held || !held.el.isConnected) return '';
     /* Жест свій і тоді, коли він старший за межу, але новіший за попередню перевірку: потік був зайнятий (повільний `mousedown` прототипу,
      * завантажена машина), і це перше, що сторож бачить після кліку. */
-    if (!held || !held.el.isConnected || now() - gesture <= GESTURE_MS || gesture > since) return '';
+    const fresh = (at) => now() - at <= GESTURE_MS || at > since;
     const nowhere = !cur || cur === document.body;
-    if (held.frame) return nowhere && inner(held.el) === held.doc ? 'guess' : '';  // `parent.focus()`; перезавантаження рамки — не крадіжка
-    return !nowhere && cur.tagName === 'IFRAME' && !unjudged(cur) ? 'guess' : '';  // `parent.frames[i].focus()`
+    if (held.frame) return nowhere && !fresh(out) && inner(held.el) === held.doc ? 'guess' : '';  // `parent.focus()`; перезавантаження — не крадіжка
+    return !fresh(gesture) && !nowhere && cur.tagName === 'IFRAME' && !unjudged(cur) ? 'guess' : '';  // `parent.frames[i].focus()`
   };
   const restore = () => {
-    if (!held || !held.el.isConnected) return;
+    if (!held || !held.el.isConnected) return false;
     held.el.focus({ preventScroll: true });
-    if (!held.frame) return;
+    if (!held.frame) return true;
     held.el.contentWindow?.focus();
     held.at?.blur?.();
     held.at?.focus?.({ preventScroll: true });
+    return true;
   };
   const check = () => {
+    if (ended) return;
     listen();
     since = checked;
     checked = now();
     if (!document.hasFocus()) return;                                              // інший застосунок чи вікно: судити нема про що
     const cur = document.activeElement;
-    const why = theft(cur);
+    const why = returns < RETURNS ? theft(cur) : '';
     if (why) {
-      stop();
-      hidden.remove();
-      restore();
-      lost(why === 'sure');
-    } else if (cur && cur !== document.body) remember(cur);
+      returns += 1;
+      caught(why === 'sure');
+      if (!restore()) cur?.blur?.();                                               // повертати нема куди: хоч забрати з прихованої
+    } else if (cur && cur !== document.body && !isHidden(cur)) remember(cur);
     else held = null;                                                              // пішов на `body` сам: повертати нема куди
+  };
+  const stop = () => {
+    ended = true;
+    win.clearInterval(timer);
+    win.clearTimeout(last);
+    for (const [at, on] of heard.values()) for (const [type, f] of Object.entries(on)) at.removeEventListener(type, f, true);
+    heard.clear();
   };
   check();
   timer = win.setInterval(check, WATCH_MS);
-  stop.end = () => { if (ended) return; check(); stop(); };
-  stop.linger = (ms) => { win.setTimeout(stop.end, ms); };
+  stop.check = check;
+  stop.live = () => !ended;
+  stop.linger = (ms) => {
+    win.clearTimeout(last);
+    last = win.setTimeout(() => { check(); stop(); }, ms);                         // останній погляд і кінець
+  };
+  stop.again = () => { win.clearTimeout(last); returns = 0; };
   return stop;
 }
 
@@ -127,7 +154,13 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   const stolen = new Set();                                    // сторінки, що забирали набір: у цьому вікні картинок для них більше нема
   const suspected = new Set();                                 // сторінки з однією здогаданою крадіжкою: друга — і вони на списку
   const blame = (page, certain) => { if (certain || suspected.has(page)) stolen.add(page); else suspected.add(page); };
-  let tail = null;                                             // сторож прибраного кадру, що ще дивиться: новий кадр сторінки його кінчає, двох не буває
+  let watch = null;                                            // один на картинку; наступна, почата за 500 мс, бере того самого
+  let prey = null, cooling = 0;                                // що означає крадіжка зараз: кадр сторінки живий чи щойно прибраний; `null` — лише кімната
+  const caught = (certain) => { const act = prey; prey = null; act?.(certain); };
+  const watching = async (job) => {
+    if (watch?.live()) watch.again(); else watch = watchFocus(win, { now, caught });
+    try { return await job(); } finally { watch.linger(TAIL_MS); }
+  };
   const twin = () => (win.location.hostname === 'localhost' ? `http://127.0.0.1:${win.location.port}` : '');
   /* Канвас, відкритий на `127.0.0.1`, забирає мітку кімнати: без розділення сховищ це те саме сховище, і тепер воно не тільки її. */
   if (win.location.hostname === '127.0.0.1') win.indexedDB?.deleteDatabase(ROOM_MARK);
@@ -162,10 +195,11 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
       send?.((message) => el.contentWindow.postMessage(message, origin));
     });
     el.src = origin + path;
-    let taken = false, watch = null;
-    if (watched) tail?.end();
+    let taken = false, mine = null;
+    if (watched) { watch.check(); win.clearTimeout(cooling); }   // останній погляд за попередню сторінку, поки вона ще в прикметі
     document.body.appendChild(el);
-    if (watched) watch = watchFocus(win, el, { now, lost: (certain) => { taken = true; blame(pageOf(path), certain); left = true; waiting?.reject(new Error('focus')); } });
+    if (watched) prey = mine = (certain) => { el.remove(); taken = true; blame(pageOf(path), certain); left = true; waiting?.reject(new Error('focus')); };
+    if (watched) watch.check();                                  // з чим кадр уже застав набір: кадр може скінчитись раніше за тік
     try {
       const out = await job(ask);
       if (taken) throw new Error('focus');
@@ -173,7 +207,10 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
     } finally {
       win.removeEventListener('message', heard);
       el.remove();
-      if (watch) { watch.linger(TAIL_MS); tail = watch; }          // крадіжка тепер картинки не псує: вона вже знята, а сторінці — здогад
+      if (mine && prey === mine) {                                 // крадіжка тепер картинки не псує: вона вже знята, а сторінці — здогад
+        prey = () => blame(pageOf(path), false);
+        cooling = win.setTimeout(() => { watch.check(); prey = null; }, TAIL_MS);
+      }
     }
   }
 
@@ -211,7 +248,7 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
     if (!twin()) return { miss: 'look' };
     if (stolen.has(pageOf(path))) return { miss: 'focus' };
     try {
-      return await locks.request(LOCK, { signal: win.AbortSignal.timeout(lockMs) }, async () => {
+      return await locks.request(LOCK, { signal: win.AbortSignal.timeout(lockMs) }, () => watching(async () => {
         const end = Date.now() + ms;
         const left = () => end - Date.now();
         note(true);
@@ -234,14 +271,14 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
         } finally {
           await wipe();
         }
-      });
+      }));
     } catch { return { miss: 'busy' }; }
   }
 
   /* Без нотатки на старті не вантажиться нічого. */
   let left = false;
   try { left = win.localStorage.getItem(NOTE) === '1'; } catch { /* так само */ }
-  if (left && twin()) locks.request(LOCK, {}, wipe).catch(() => {});
+  if (left && twin()) locks.request(LOCK, {}, () => watching(wipe)).catch(() => {});
 
   return { take, can: () => !!twin() };
 }
