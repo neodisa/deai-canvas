@@ -32,6 +32,19 @@ function bases() {
   return out;
 }
 
+/* Оболонка на `localhost`: Chromium пробує `[::1]` першим, а сервер слухає лише `127.0.0.1`. Коли порт лежить у діапазоні вихідних зʼєднань (macOS і
+ * Windows — з 49152, Linux — з 32768), ядро часом дає вихідний порт, рівний порту сервера: сокет зʼєднується сам із собою, замість модуля приходить
+ * власний запит (`ERR_INVALID_HTTP_RESPONSE`), і канвас не піднімається. Це не повільна машина: межу очікування не підіймати, а порт брати нижчий. */
+const SELF_CONNECT_FROM = 32768;
+const OPENS_LOCALHOST = /replace\(\s*["']127\.0\.0\.1["']\s*,\s*["']localhost["']\s*\)|goto\([^)]*localhost/;
+
+test("живий файл, що відкриває оболонку на `localhost`, тримає всі бази портів нижче 32768", () => {
+  const files = readdirSync(LIVE).filter((x) => x.endsWith(".test.mjs") && OPENS_LOCALHOST.test(readFileSync(path.join(LIVE, x), "utf8")));
+  assert.ok(files.includes("agent-turn-picture.test.mjs"), "свідок: регексп бачить відкриття на `localhost`");
+  const high = bases().filter((b) => files.includes(b.file) && b.port + 99 >= SELF_CONNECT_FROM).map((b) => `${b.file}:${b.name} ${b.port}`);
+  assert.deepEqual(high, [], `порт із діапазону вихідних зʼєднань:\n${high.join("\n")}`);
+});
+
 test("бази портів живих тестів не перетинаються", () => {
   const all = bases();
   // Свідок: зламаний регексп знайшов би нуль баз і тест зеленів би на порожнечі.

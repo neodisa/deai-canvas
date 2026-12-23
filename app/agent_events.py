@@ -261,7 +261,7 @@ class Normaliser:
             res = {}                                              # копію робить `_clean` нижче: джерело (стан пінів у хабі) потім міняється, а подія вже лежить у кільці
         ev = {'type': 'turn', 'phase': 'end', 'stopReason': p.get('stopReason'), 'error': p.get('error'), 'cancelled': bool(p.get('cancelled')),
               'id': p.get('id'), 'state': p.get('state'), 'results': res}
-        for k in ('usage', 'cost', 'denials', 'contextWindow'):
+        for k in ('usage', 'cost', 'denials', 'contextWindow', 'stamps'):
             if k in p:
                 ev[k] = p[k]
         self._emit(_clean(ev))

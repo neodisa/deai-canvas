@@ -101,6 +101,16 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   removed, and a file shared through git is left alone. A settings or client file that git does not track goes into the local exclude list. No folder becomes a working directory of an agent; «Запуск агента» is unchanged. A settings file that could not be written is said in the section. The folders and skills are stored on this machine only and never
   go into a publication; the instructions travel with `AGENTS.md`. The «Тут» way does not use it yet.
 
+### Виправлено: знімки пінів
+- **The picture that goes to the agent with a pin now looks like the page.** It was blank while an entrance animation played, and white on white for a dark
+  transparent element. Looping, paused, scroll-driven and script-made animations are caught as they look at that moment, and a full-size gradient or a dark page behind the element is kept. The library that
+  takes the picture now ships with Deai, so it works without the CDN.
+- **Showing a pin no longer hides what it points at.** An element with an entrance animation vanished while its pin flashed and then played its entrance again; the flash now runs on top of the page's own animations.
+- **A picture cropped with `object-fit` is no longer stretched in the shot.** `cover`, `contain`, `none`, `scale-down` and `object-position` look as on the screen, rounded corners included. A picture from another site stays as before.
+- **An icon coloured through a CSS mask is no longer a filled square in the shot** (one picture of the page's own origin or a `data:` address, drawn once).
+- **Web components are no longer blank in the shot.** What is inside an open shadow root is drawn; very large shadow trees count towards the same size limit as the rest of the page.
+- **Taking a pin's picture no longer freezes the page.** Pictures are repaired one at a time within 1.5 s; what does not fit stays as before. A pin that is found only because it is alone must now also look the same.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover

@@ -509,7 +509,7 @@ same project) and the browser adapter uploads the screenshot of a pin to
 uploaded screenshot. The bucket and its policies are yours to create (details in the module README).
 Since 0.35.0 a pin without a screenshot is never silent: the commenter writes the reason to `meta.shotMiss` (`too-big`,
 `no-lib`, `timeout`, `render`, `detached`, `upload`), the panel shows «Без знімка: …» and `inbox.py` prints `↳ без знімка: <reason>`.
-A host that cannot reach the CDN for `html2canvas` can point the commenter at its own copy with the option `shotLib`.
+The commenter takes `html2canvas` from the file that ships beside it (`app/vendor/`, and `comment-layer/` in a published preview), with the CDN as the last resort; a host that has neither can point it at its own copy with the option `shotLib`.
 
 **The legacy (LIGA) space** keeps the address and the **public** key of its shared Supabase in its
 `supabase-comments` record (the address in the settings, the key as a secret) — the migration of

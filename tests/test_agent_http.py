@@ -216,6 +216,90 @@ class AgentHttp(Http):
         h = {k: v for k, v in self.hdr.items() if k != 'Sec-Fetch-Site'}
         self.assertEqual(self.call('GET', '/api/agent/runtime', headers=h)[0], 403)
 
+    def test_the_picture_route_has_its_own_ceiling(self):
+        """Картинка ходу — сотні КіБ: її маршрут приймає до `PICTURE_BODY_MAX`, решта — ні."""
+        big = {'dataUrl': 'x' * (serve.AGENT_BODY_MAX * 4)}
+        self.assertNotEqual(self.call('POST', '/t/a/api/agent/picture', big)[0], 413)
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.putrequest('POST', '/t/a/api/agent/picture')
+        for k, v in dict(self.hdr, **{'Content-Type': 'application/json', 'Content-Length': str(agent_routes.PICTURE_BODY_MAX + 1)}).items():
+            conn.putheader(k, v)
+        conn.endheaders()
+        self.assertEqual(conn.getresponse().status, 413)
+
+    def test_a_picture_without_the_token_is_refused_before_its_body_is_read(self):
+        """Токен — раніше за тіло: невпізнаний виклик не змушує вичитувати 3 МіБ (тіла тут не шлемо взагалі)."""
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.putrequest('POST', '/t/a/api/agent/picture')
+        for k, v in dict({k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}, **{'Content-Type': 'application/json', 'Content-Length': str(agent_routes.PICTURE_BODY_MAX)}).items():
+            conn.putheader(k, v)
+        conn.endheaders()
+        r = conn.getresponse()
+        self.assertEqual((r.status, json.loads(r.read())['error']), (403, 'ui-token'))
+
+    def test_the_page_for_a_picture_is_the_bare_mockup_with_the_guard_first(self):
+        """`bare=1&shot=1`: жодного шару чи інспектора, охоронець кадру раніше за будь-який скрипт сторінки; без `bare` прапорець не діє."""
+        def body(query):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            conn.request('GET', '/t/a/commented?' + query)
+            r = conn.getresponse()
+            return r.status, r.read().decode('utf-8')
+        st, html = body('it=it1&page=main&bare=1&shot=1')
+        self.assertEqual(st, 200)
+        self.assertTrue(html[html.index('<script'):].startswith('<script>/* Охоронець'), 'перший скрипт сторінки — охоронець')
+        self.assertNotIn('comment-layer', html)
+        for part in ('this.muted = true', 'A.prototype.resume', 'w.name = \'\';', 'H.pushState = H.replaceState', 'w.__dcPause'):      # охоронець — увесь файл
+            self.assertIn(part, html)
+        driver = '<script type="module" src="/app/shot-driver.js"></script>'
+        self.assertIn('})(window);\n</script>' + driver, html, 'водій — одразу після охоронця')
+        self.assertNotIn(driver, body('it=it1&page=main&bare=1')[1])
+
+        def framers(path):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            conn.request('GET', path)
+            r = conn.getresponse()
+            r.read()
+            return r.status, r.getheader('Content-Security-Policy')
+        only = f'frame-ancestors http://localhost:{self.port}'
+        # Сторінка знімка ще й не вантажить вкладених сторінок: вони забирали б набір у дизайнера й ходили б на чужі сервери вдруге.
+        self.assertEqual(framers('/t/a/commented?it=it1&page=main&bare=1&shot=1'), (200, f"{only}; frame-src 'none'; object-src 'none'"),
+                         'кадр вставить лише оболонка на localhost')
+        self.assertEqual(framers('/app/shot-room.html'), (200, only))
+        self.assertEqual(framers('/app/shot-hold.html'), (200, f"default-src 'none'; {only}"), 'тримач: лише для оболонки на localhost, і нічого в собі не виконує')
+        for path in ('/t/a/commented?it=it1&page=main&bare=1', '/commented?it=it1&page=main', '/app/shot-room.js'):
+            self.assertEqual(framers(path), (200, None), path)
+        self.assertNotIn('__dcChanged', body('it=it1&page=main&bare=1')[1])
+        self.assertNotIn('__dcChanged', body('it=it1&page=main&shot=1')[1])
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)       # сторінка з шаром (поточна задача): прапорець без `bare` не діє
+        conn.request('GET', '/commented?it=it1&page=main&shot=1')
+        r = conn.getresponse()
+        layered = r.read().decode('utf-8')
+        self.assertEqual(r.status, 200)
+        self.assertIn('comment-layer', layered)
+        self.assertNotIn('__dcChanged', layered)
+        # Охоронець — одразу після доктайпу НА ПОЧАТКУ документа (чи на самому початку): тегів не шукаємо, тож ні коментар, ні атрибут, ні рядок скрипта його не зіб'ють.
+        for lead, rest in (('<!DOCTYPE html>', '<html><head lang="x"><script>p()</script></head><body><header></header></body></html>'),
+                           ('<!doctype html>', '<!-- <head> --><html><head></head><body><script>p()</script></body></html>'),
+                           ('\ufeff\n <!-- <!doctype x> <script> --> <!DOCTYPE html>', '<html><body></body></html>'),
+                           ('<?xml version="1.0"?>\n<!x></ y></><!--><!---><!-- a --!><!DOCTYPE html>', '<html></html>'),
+                           ('<!DOCTYPE html>', '<html lang="uk" class="dark"><body data-t="<head>"><script>var s = "<head><!-- <script>"</script></body></html>'),
+                           ('', '<html><body><header></header><script src="a.js"></script></body></html>'),
+                           ('', '<!-- <!doctype html> --><p>p</p>'),
+                           ('\ufeff', '<html></html>'),
+                           ('', '\xa0<!DOCTYPE html><p></p>'),                      # NBSP — для парсера вже текст, доктайп після нього не діє
+                           ('', '<p></p><!DOCTYPE html>'),
+                           ('', '</p><!DOCTYPE html>')):                             # справжній тег-закриття: доктайп після нього теж не діє
+            out = serve._with_shot_guard(lead + rest)
+            self.assertTrue(out.startswith(lead + '<script>/* Охоронець'), repr(out[:120]))
+            self.assertTrue(out.endswith('</script>' + rest), repr(rest))
+        os.makedirs(os.path.join(self.a_dir, '.dc-local-shots'), exist_ok=True)      # картинка картки читається з теки ЗАДАЧІ з адреси
+        with open(os.path.join(self.a_dir, '.dc-local-shots', 'chg-t-000000000001-b.jpg'), 'wb') as f:
+            f.write(b'\xff\xd8\xff')
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.request('GET', '/t/a/api/local-shots/chg-t-000000000001-b.jpg')
+        r = conn.getresponse()
+        self.assertEqual((r.status, r.read()), (200, b'\xff\xd8\xff'))
+
     def test_body_over_the_cap_is_413(self):
         conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
         body = b'{"text":"' + b'x' * (serve.AGENT_BODY_MAX + 10) + b'"}'

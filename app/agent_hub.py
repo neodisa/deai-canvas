@@ -4,6 +4,7 @@ Hub не знає про HTTP і про serve.py: усе, що йому потр
 задачу; не більше `MAX_LIVE` процесів і ходів на машині — четвертий хід чекає в черзі й стартує сам. Кожен чат — один процес `claude`
 (`agent_runner.Chat`); події чату нормалізуються в `agent_events`, пишуться в кільце й у журнал (`agent_journal`).
 """
+import collections
 import os
 import queue
 import sys
@@ -15,6 +16,7 @@ import agent_bridge
 import agent_context
 import agent_events
 import agent_journal
+import agent_pictures
 import agent_policy
 import agent_runner
 import agent_stream
@@ -99,6 +101,8 @@ class Hub:
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
+        self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
+        self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
         self._reason = {}               # turn id → 'slot' | 'task'
         self._running = {}              # (space, task) → turn id
         self._recovered = set()
@@ -394,12 +398,15 @@ class Hub:
                 raise HubError('busy')                                 # хід призначено чи чекає в черзі: видалення зараз лишило б слот зайнятим чи запустило б процес мертвого чату
             e.deleting = True
         try:
-            self.store(self._task_dir(space, task)).forget_chat(chat_id)   # тексти й елементи її ходів не лишаються у файлі пачки; спершу вони, бо збій тут лишає розмову цілою
+            task_dir = self._task_dir(space, task)                     # один раз: тека, що зникне далі, не лишає розмову ні живою, ні видаленою
+            turns = {ev.get('id') for ev in self.journal.replay(chat_id) if ev.get('type') == 'turn'}      # до видалення журналу: лише він знає ходи розмови
+            self.store(task_dir).forget_chat(chat_id)                  # тексти й елементи її ходів не лишаються у файлі пачки; спершу вони, бо збій тут лишає розмову цілою
         except Exception:
             e.deleting = False
             raise
         self._close(chat, 'deleted')
         self._stop_worker(e)                                           # черга подій дорозібрана ДО видалення журналу: інакше він з'явиться знову
+        agent_pictures.drop(task_dir, turns)
         self.index.delete(chat_id)
         self.journal.delete(chat_id)                                   # журнал і журнал stderr процесу — наші; транскрипт `claude` не наш і лишається
         for name in (f'agent-{chat_id}.log', f'agent-{chat_id}.log.1'):
@@ -583,6 +590,122 @@ class Hub:
         except Exception:  # noqa: BLE001 — серцебиття не валить чат
             pass
 
+    # ---------- картинки ходу (C2) ----------
+
+    def _stamps(self, e):
+        """Відбитки вмісту всіх ітерацій задачі — на старті й у кінці ходу: вікно порівнює з ними документ, який знімає. Хост без них — ходи без картинок."""
+        try:
+            read = getattr(self.host, 'stamps', None)
+            return dict(read(e.space, e.task)) if read else {}
+        except Exception:  # noqa: BLE001 — без відбитків картки нема, хід іде
+            return {}
+
+    @staticmethod
+    def _picture_meta(meta):
+        """Перевірені поля знімка від вікна: `None`, коли хоч одне не того вигляду."""
+        num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e12
+        if not isinstance(meta, dict):
+            return None
+        box = meta.get('box')
+        if not (isinstance(box, dict) and all(num(box.get(k)) for k in ('x', 'y', 'w', 'h'))):
+            return None
+        if not all(isinstance(meta.get(k), str) and len(meta[k]) <= 80 for k in ('it', 'page', 'theme')):
+            return None
+        if not (num(meta.get('width')) and num(meta.get('before')) and num(meta.get('after'))):
+            return None
+        pins = meta.get('pins')
+        count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1000 else 0
+        selector = meta.get('selector')
+        return {'it': meta['it'], 'page': meta['page'], 'theme': meta['theme'], 'width': meta['width'], 'before': meta['before'], 'after': meta['after'],
+                'pins': count(pins),
+                'box': {k: box[k] for k in ('x', 'y', 'w', 'h')},
+                'selector': selector if isinstance(selector, str) and len(selector) <= 500 else '',
+                **{k: meta[k] if isinstance(meta.get(k), str) and len(meta[k]) <= 500 else '' for k in ('state', 'hash')}}
+
+    def _pending(self, task_dir):
+        """Ходи, чиє «стало» ще попереду: ті, що йдуть чи чекають у черзі, і останній закінчений хід кожної розмови (вікно віддає «стало» вже після кінця)."""
+        last = {t.get('chat'): t['id'] for t in self.store(task_dir).snapshot()['turns'] if t['state'] not in agent_batch.LIVE}
+        with self._lock:
+            return {q['turn'] for q in self._queue} | {e.turn_id for e in self._entries.values() if e.turn_id} | set(last.values()) | set(self._awaiting)
+
+    def turn_stamps(self, space, task, chat_id, turn):
+        """Відбитки ходу з журналу розмови: вікно знає, коли хід почався й скінчився, навіть коли ця розмова не на екрані.
+        `end: None` — хід ще йде. `HubError`: `no-chat`, `bad-request`, `not-found` — ходу вже нема в пачці (знятий із черги в іншому вікні)."""
+        self._entry(space, task, chat_id)
+        if not (isinstance(turn, str) and agent_pictures.TURN_RE.fullmatch(turn)):
+            raise HubError('bad-request')
+        row = self.store(self._task_dir(space, task)).get(turn)
+        if not row:
+            raise HubError('not-found')
+        # Розмова ходу — та, що в пачці ЗАРАЗ: повідомлення з іншого вікна переносить хід, а це вікно памʼятає свою.
+        said = {ev.get('phase'): ev.get('stamps') or {} for ev in self.journal.replay(row['chat']) if ev.get('type') == 'turn' and ev.get('id') == turn}
+        return {'start': said.get('start'), 'end': said.get('end')}
+
+    def picture(self, space, task, chat_id, turn, side, data_url, meta=None):
+        """Картинка ходу від вікна, що його відправило. `before` лише зберігається; `after` разом із переліком полів стає рядком розмови `picture`,
+        коли відбитки «було» і «стало» збігаються з тими, що записано на старті й у кінці ходу. `HubError`: `no-chat`, `not-found`, `bad-request`,
+        `too-large`, `stale` (пара неправдива: картки не буде)."""
+        e = self._entry(space, task, chat_id)
+        if not (isinstance(turn, str) and agent_pictures.TURN_RE.fullmatch(turn)) or side not in ('before', 'after'):
+            raise HubError('bad-request')
+        task_dir = self._task_dir(space, task)
+        try:
+            raw = agent_pictures.decode(data_url)
+            if e.deleting:
+                raise HubError('no-chat')
+            before = f'chg-{turn}-b.jpg'
+            if side == 'before':
+                row = self.store(task_dir).get(turn)
+                if not row or row.get('chat') != chat_id:
+                    raise HubError('not-found')
+                # «Було» пишеться один раз: лишається те, що лягло першим, бо «стало» того вікна зроблене саме під нього. Хід із рядком `picture` нового теж
+                # не бере. Кінець ходу не перешкода: короткий хід закінчується раніше, ніж «було» доходить, а що знято до правок, доводять відбитки
+                # (`got['before'] != start` нижче).
+                with self._pictures:
+                    if os.path.isfile(agent_pictures.path(task_dir, before) or '') \
+                            or any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in self.journal.replay(chat_id)):
+                        raise HubError('stale')
+                    agent_pictures.save(task_dir, before, raw)
+                with self._lock:
+                    self._awaiting.append(turn)
+                agent_pictures.prune(task_dir, pending=self._pending(task_dir))
+                return {'stored': True}
+            got = self._picture_meta(meta)
+            if got is None:
+                raise HubError('bad-request')
+            row = self.store(task_dir).get(turn)
+            if not row:
+                raise HubError('not-found')
+            e = self._entry(space, task, row['chat'])      # картка лягає в розмову, де хід тепер (`turn_stamps`)
+            if e.deleting:
+                raise HubError('no-chat')
+            with self._pictures:
+                saved = self.journal.replay(e.id)
+                # Один рядок `picture` на хід: відповідь, що загубилась дорогою, другої картки не дає.
+                if any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in saved):
+                    raise HubError('stale')
+                said = {ev.get('phase'): ev.get('stamps') or {} for ev in saved if ev.get('type') == 'turn' and ev.get('id') == turn}
+                start, end = said.get('start', {}).get(got['it']), said.get('end', {}).get(got['it'])
+                held = agent_pictures.path(task_dir, before)
+                if held is None or not os.path.isfile(held):
+                    raise HubError('not-found')
+                if start is None or end is None or start == end or got['before'] != start or got['after'] != end:
+                    raise HubError('stale')
+                after = f'chg-{turn}-a0.jpg'
+                agent_pictures.save(task_dir, after, raw)
+                self._replay(e)                               # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
+                # Скільки пінів у ходу, знає сервер, а не вікно: злити в один хід могли з двох вікон.
+                e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
+                       'pins': got['pins'], 'total': len(row.get('pins') or []), 'box': got['box'], 'selector': got['selector'], 'state': got['state'],
+                       'hash': got['hash']})
+            with self._lock:
+                while turn in self._awaiting:
+                    self._awaiting.remove(turn)
+            agent_pictures.prune(task_dir, pending=self._pending(task_dir))
+            return {'stored': True}
+        except ValueError as ex:
+            raise HubError(str(ex) if str(ex) in ('bad-request', 'too-large') else 'bad-request')
+
     # ---------- відправка ----------
 
     def send(self, space, task, text='', chat_id=None, context=None):
@@ -726,7 +849,7 @@ class Hub:
             if turn.get('command'):
                 said['command'] = agent_events.COMMAND_HINTS.get(turn['command'], '')    # ключ підказки, а не назва: веб за ним пише «Стискаю розмову»
             e.put(said)
-            e.put({'type': 'turn', 'phase': 'start', 'id': turn['id']})
+            e.put({'type': 'turn', 'phase': 'start', 'id': turn['id'], 'stamps': self._stamps(e)})
             e.last_text, e.last_mid = '', None
             if not turn.get('command') and not (self.index.get(e.id) or {}).get('title'):
                 self.index.update(e.id, title=turn['text'] or (sent[0].get('text') if sent else '') or '')
@@ -805,7 +928,8 @@ class Hub:
             pins = []
         turn = store.finish(payload.get('id') or e.turn_id, pins, outcome) or {}
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
-        return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {})
+        # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
+        return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e))
 
     def _release_dropped(self, e):
         """Кінець ходу чату, що вже зупинений, відкинуто (`_sink`), тож `_finish` не прийде: слот задачі віддаємо тут, і лише якщо він ще ЦЬОГО ходу (пізній

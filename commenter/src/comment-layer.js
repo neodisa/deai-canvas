@@ -20,6 +20,7 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 import { aimCursorCss } from './aim-cursor.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
+import { realBackground, shippedLib, libSources, freezeEndless, holdEndless, repairClone, FLASH_ID } from './shot-page.js';
 import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
 
 (function (global) {
@@ -1072,8 +1073,6 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       hl.textContent = '.cl-hl{outline:2px solid #FBBC55 !important;outline-offset:2px;cursor:crosshair !important}'
         + '.cl-msel{outline:2px solid #FBBC55 !important;outline-offset:2px;box-shadow:0 0 0 4px rgba(251,188,85,.22) !important}'
         + 'body.cl-shift{margin-right:372px !important;transition:margin-right .2s ease}'
-        + '@keyframes cl-el-flash{0%{outline:3px solid #FBBC55;outline-offset:2px;box-shadow:0 0 0 4px rgba(251,188,85,.4)}100%{outline:3px solid transparent;box-shadow:none}}'
-        + '.cl-el-flash{animation:cl-el-flash 1.5s ease}'
         // Frozen: hold the host page still so carousels / auto-dismissing toasts don't
         // run away mid-comment. Light-DOM selector only — our own UI lives in a shadow
         // root and keeps animating.
@@ -1594,6 +1593,71 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       return { url: null, failed: true };
     },
 
+    // Бібліотека знімка: джерела по черзі (`libSources`), 8 с на весь пошук; жодне не відповіло — `null`.
+    async _shotLib() {
+      const until = Date.now() + 8000;
+      for (const url of libSources(shotLibSrc(this.opts && this.opts.shotLib), SHOT_LIB, SHOT_CDN)) {
+        const left = until - Date.now();
+        if (left <= 0) break;
+        const libP = loadShotLib(url);
+        try {
+          const lib = await raceTimeout(libP, left);
+          if (lib === SHOT_TIMEOUT) dropShotLib(url, libP); else if (typeof lib === 'function') return lib;
+        } catch (e) { /* наступне джерело */ }
+      }
+      return null;
+    },
+
+    // Порядок, спільний для обох знімків (піна й ділянки): тло з `under`, заморозка живої сторінки, у клоні спершу `clonedRoot` (рамка цілі),
+    // тоді значення анімацій, кольори й ремонт того, чого бібліотека не малює; мітки з живої сторінки знімаються одразу після клону. `clonedRoot(doc, el)` повертає вузол, чиї
+    // кольори переписати, або `null`, коли в клоні нема чого готувати. Кидає те саме, що й бібліотека.
+    async _rasterize(h2c, node, under, options, skip, clonedRoot) {
+      const toRgba = canvasColorConverter(document);
+      let ground = '#ffffff';
+      try {
+        const prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        ground = realBackground(under, (n) => getComputedStyle(n), toRgba, prefersDark);
+      } catch (e) { /* білий, як було */ }
+      let still = { apply() {}, undo() {} };
+      const onclone = (doc, el) => {
+        const root = clonedRoot(doc, el);
+        if (!root) return;
+        // Спершу значення анімацій, яких клон не доведе сам, бо серед них теж бувають сучасні кольори; потім переходи в клоні вимкнути, а
+        // color-mix/oklab/oklch… переписати в rgba — html2canvas їх не розбирає.
+        try { still.apply(doc); } catch (e) { /* збій заморозки не губить знімок, що вдався б і так */ }
+        try { normalizeClone(doc, root, toRgba); } catch (e) { /* те саме для нормалізації */ }
+        // Ділянка знімка в координатах вікна клона: ремонт не витрачає строк на те, чого в кадрі нема. Знімок елемента її не має: там це сама ціль.
+        const view = doc.defaultView;
+        const area = options.width ? { left: options.x - (view.scrollX || 0), top: options.y - (view.scrollY || 0), width: options.width, height: options.height } : undefined;
+        return repairClone(doc, root, { scale: options.scale, area }).catch(() => { /* без ремонту знімок такий, як був */ });
+      };
+      try {
+        try { still = freezeEndless(document, (n) => getComputedStyle(n)); } catch (e) { /* без заморозки, як було */ }
+        let walked = false;
+        const run = h2c(node, { ...options, backgroundColor: ground, ignoreElements: (n) => { walked = true; return skip(n); }, onclone });
+        /* 1.4.1 обходить і клонує документ синхронно, ще в цьому виклику: мітки з живої сторінки знімаються одразу. Інша збірка, що обхід
+           відклала (`walked` ще хибний), отримає їх цілими, а зніме `finally`. */
+        if (walked) still.undo();
+        return await raceTimeout(run, 8000);
+      } finally { still.undo(); }
+    },
+
+    // Картинка ділянки сторінки для картки «Що змінилось» (C2), лише в прихованому кадрі: `box` — у координатах документа. `{ full }` або `{ miss }`.
+    async _captureRegion(box) {
+      try {
+        const h2c = await this._shotLib();
+        if (!h2c) return { miss: 'no-lib' };
+        try { holdEndless(document); } catch (e) { /* без спільної миті два погляди не зійдуться, і картки не буде */ }
+        const canvas = await this._rasterize(h2c, document.documentElement, document.body,
+          { x: box.x, y: box.y, width: box.w, height: box.h, scale: shotScale(box.w, box.h, window.devicePixelRatio), useCORS: true, logging: false },
+          (n) => !!n.hasAttribute && (n.hasAttribute('data-comment-layer') || n.hasAttribute('data-canvas-inspector')),
+          (doc) => doc.body);
+        if (canvas === SHOT_TIMEOUT) return { miss: 'timeout' };
+        if (!canvas) return { miss: 'render' };
+        return { full: await canvasToJpegDataUrl(fitCanvas(canvas, SHOT_FULL_MAX), 0.85) };
+      } catch (e) { return { miss: 'render' }; }
+    },
+
     // target = an element. Element renders are the only html2canvas path that
     // stays faithful across pages; coordinate-cropped document renders drift.
     // Повертає `{ shot }` або `{ miss: код }` (too-big | no-lib | timeout | render | detached).
@@ -1603,33 +1667,26 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         target = liftSvgTarget(target);   // іконка-SVG → її HTML-предок (html2canvas не знаходить клон SVG-цілі); лише для знімка
         if (!target || target.nodeType !== 1 || !target.isConnected) return { miss: 'detached' };
         const trim = svgTrim(target);
-        if (target.getElementsByTagName('*').length - trim.dropped > SHOT_MAX_NODES) return { miss: 'too-big' };
-        const libSrc = shotLibSrc(this.opts && this.opts.shotLib);
-        let h2c;
-        const libP = loadShotLib(libSrc);
-        try {
-          const lib = await raceTimeout(libP, 8000);   // свій бюджет 8 с — не їсть бюджет рендеру
-          if (lib === SHOT_TIMEOUT) { dropShotLib(libSrc, libP); return { miss: 'no-lib' }; }
-          h2c = lib;
-        } catch (e) { return { miss: 'no-lib' }; }
-        if (typeof h2c !== 'function') return { miss: 'no-lib' };
+        const inside = [...target.getElementsByTagName('*')];
+        if (inside.length + shadowNodes([target, ...inside]) - trim.dropped > SHOT_MAX_NODES) return { miss: 'too-big' };
+        const h2c = await this._shotLib();
+        if (!h2c) return { miss: 'no-lib' };
         if (!target.isConnected) return { miss: 'detached' };   // поки вантажилась бібліотека, ціль могли прибрати
         const r = target.getBoundingClientRect();
-        const base = { backgroundColor: '#ffffff', scale: shotScale(r.width, r.height, window.devicePixelRatio), useCORS: true, logging: false };
+        const base = { scale: shotScale(r.width, r.height, window.devicePixelRatio), useCORS: true, logging: false };
         if (picked.classList) picked.classList.remove('cl-hl');
         target.classList.remove('cl-hl');            // don't bake the hover outline into the shot
         // Без сусідів розкладка цілі в клоні може попливти (flex:1, grid, space-between) — фіксуємо її бокс.
-        const onclone = (doc, el) => {
-          if (!el || !el.style) return;
+        const clonedRoot = (doc, el) => {
+          if (!el || !el.style) return null;
           const set = (n, v) => el.style.setProperty(n, v, 'important');
           set('width', r.width + 'px'); set('height', r.height + 'px'); set('box-sizing', 'border-box');
           set('flex', '0 0 auto'); set('max-width', 'none'); set('min-width', '0'); set('max-height', 'none');
-          // Переходи в клоні вимкнути, сучасні кольори (color-mix/oklab/oklch…) переписати в rgba — html2canvas їх не розбирає.
-          try { normalizeClone(doc, el, canvasColorConverter(document)); } catch (e) { /* збій нормалізації не губить знімок, що вдався б і так */ }
+          return el;
         };
         let canvas;
         try {
-          canvas = await raceTimeout(h2c(target, { ...base, ignoreElements: shotScope(target, trim.roots), onclone }), 8000);
+          canvas = await this._rasterize(h2c, target, target.parentElement || target, base, shotScope(target, trim.roots), clonedRoot);
         } catch (e) { return { miss: 'render' }; }
         if (canvas === SHOT_TIMEOUT) return { miss: 'timeout' };
         if (!canvas) return { miss: 'render' };
@@ -1848,9 +1905,20 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         return false;
       }
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      el.classList.remove('cl-el-flash'); void el.offsetWidth; el.classList.add('cl-el-flash');
-      setTimeout(() => el.classList.remove('cl-el-flash'), 1500);
+      this._flash(el);
       return true;
+    },
+
+    /** Спалах елемента сторінки. Не клас з `animation`: той замінив би власну анімацію елемента (вхід з `opacity:0` — і блок зникав на
+     *  1,5 с, а потім входив знову). Тінь ДОДАЄТЬСЯ до сторінкової (`composite: 'add'`), контур на час спалаху замінюється. */
+    _flash(el) {
+      for (const a of this._flashes || []) a.cancel();
+      this._flashes = [];
+      const timing = { duration: 1500, easing: 'ease', id: FLASH_ID };
+      try {
+        this._flashes.push(el.animate([{ outline: '3px solid #FBBC55', outlineOffset: '2px' }, { outline: '3px solid transparent' }], timing));
+        this._flashes.push(el.animate([{ boxShadow: '0 0 0 4px rgba(251,188,85,.4)' }, { boxShadow: 'none' }], { ...timing, composite: 'add' }));
+      } catch (e) { /* старий рушій без неявних кадрів чи `composite` — без спалаху */ }
     },
 
     // Full-screen preview of a comment's screenshot; click anywhere (or Esc) to close.
@@ -2769,7 +2837,8 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
   const SHOT_MAX_NODES = 1500;
   // SVG-вузли найдорожчі для клонування html2canvas (~10 мс кожен) — окремий ліміт.
   const SHOT_MAX_SVG = 300;
-  const SHOT_CDN = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+  const SHOT_CDN = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';   // останній запас
+  const SHOT_LIB = shippedLib(typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '');   // читається лише під час виконання самого тега
   const SHOT_TIMEOUT = {};   // відрізняє таймаут від порожнього результату
   // Розміри знімка: рендер min(DPR, 2) у межах стелі пікселів полотна; мініатюра (inline) і повний (у сховище) — вписані в квадрат.
   const SHOT_MAX_PX = 6000000;
@@ -2852,6 +2921,16 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
     e.p.catch(() => { dropShotLib(src, e.p); });
     _shotLibs.set(url, e);
     return e.p;
+  }
+  // Скільки вузлів у відкритих тіньових деревах цих елементів (і глибше): бібліотека клонує й їх.
+  function shadowNodes(elements) {
+    let n = 0;
+    for (const el of elements) {
+      if (!el.shadowRoot) continue;
+      const inside = [...el.shadowRoot.querySelectorAll('*')];
+      n += inside.length + shadowNodes(inside);
+    }
+    return n;
   }
   // Обрізка SVG: найзовнішні `svg` у цілі в порядку документа лишаються, поки сума SVG-елементів ≤ SHOT_MAX_SVG;
   // решта — «порожні» корені (нащадки не йдуть у знімок, сам корінь тримає бокс).

@@ -400,7 +400,7 @@ test("c: static-publish → /published/<простір>/<задача>/ — пр
 
   /* Що лягло на диск: шар і ЛИШЕ файли адаптера, збірка модуля (`build: module`), приватного токена ніде. */
   const out = path.join(home, "deai-published", SPACE, TASK);
-  assert.deepEqual(readdirSync(path.join(out, "comment-layer")).sort(), ["adapter.js", "comment-layer.min.js"],
+  assert.deepEqual(readdirSync(path.join(out, "comment-layer")).sort(), ["adapter.js", "comment-layer.min.js", "html2canvas.LICENSE.txt", "html2canvas.min.js"],
     "у comment-layer/ не те, що оголошено в `client` + шар ядра");
   assert.equal(JSON.parse(readFileSync(path.join(out, "manifest.json"), "utf8")).build, "module", "збірка не позначена як модульна");
   const inner = readFileSync(path.join(out, "it1", "holovna", "index.html"), "utf8");
@@ -459,10 +459,13 @@ test("c: static-publish → /published/<простір>/<задача>/ — пр
 /* ── d: створення піна в інтерфейсі ────────────────────────────────────────────────────────────────── */
 
 test("d: пін, створений у сторінці каналу project, потрапляє в сервіс модуля й зʼявляється в другому вікні без перезавантаження", async (t) => {
-  /* Шар коментатора при створенні піна підтягує `html2canvas` з jsDelivr (знімок «до» в `meta.shot`; уже було до модулів).
-     Підміняємо порожнім скриптом: на мережу не виходить, знімка нема — і це не заважає коментарю (шар «м'яко» падає). */
+  /* Шар коментатора при створенні піна бере `html2canvas` із файла поруч із собою (`app/vendor`), а CDN — останній запас. Тут файл
+     поруч відповідає 404, тож видно саме запас: CDN підмінено порожнім скриптом (на мережу не виходить, знімка нема — і це не
+     заважає коментарю, шар «м'яко» падає). */
   const env = await boot(t, { stub: [CDN] });
   const { page, url, memo, outside, stubbed } = env;
+  const beside = [];
+  await env.context.route("**/app/vendor/html2canvas.min.js", (r) => { beside.push(r.request().url()); return r.fulfill({ status: 404, body: "" }); });
   const seed = await seedPin(env);
 
   /* Сторінка каналу напряму (її малює оболонка в рамці): ввімкнути коментування `c`, клік по заголовку, текст, «Зберегти». */
@@ -512,6 +515,7 @@ test("d: пін, створений у сторінці каналу project, п
   assert.deepEqual(got.ids.sort(), [seed.id, row.id].sort());
   assert.deepEqual(stubbed, [`https://${CDN}/npm/html2canvas@1.4.1/dist/html2canvas.min.js`],
     "єдиний звернений поза localhost ресурс — html2canvas шару коментатора (і той підмінено)");
+  assert.equal(beside.length, 1, "спершу питали файл поруч із шаром");
   assert.deepEqual(outside, [], `запити за межі машини:\n${outside.join("\n")}`);
 });
 

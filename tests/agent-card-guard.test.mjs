@@ -23,6 +23,14 @@ function shell() {
   return { ...s, agm, chat, card, click };
 }
 
+test("картинка ходу, що прийшла пізно, зсуває відкриту картку — утримання", () => {
+  const s = shell(), id = "t-000000000001";
+  for (const ev of [{ type: "user", text: "a", turn: id }, { type: "turn", phase: "start", id }, { type: "turn", phase: "end", id, results: {} }]) applyEvent(s.chat, ev);
+  s.stamp(0); s.card("a"); s.stamp(10000);
+  applyEvent(s.chat, { type: "picture", turn: id }); s.stamp(20000);
+  assert.equal(s.click("a", 20100), false); assert.equal(s.click("a", 20000 + GUARD_MS), true);
+});
+
 test("дві відкриті картки: клік відповів на другу — той самий курсор на першій ще GUARD_MS нічого не дозволяє", () => {
   const s = shell();
   s.stamp(0); s.card("a"); s.stamp(10000); s.card("b"); s.stamp(20000);

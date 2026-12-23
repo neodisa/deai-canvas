@@ -14,7 +14,7 @@ import agent_store
 
 CAP = 5 * 1024 * 1024
 #: Події, що йдуть у журнал.
-KEPT = frozenset({'user', 'turn', 'text', 'thought', 'tool', 'plan', 'usage', 'config', 'error', 'silent', 'compacted'})
+KEPT = frozenset({'user', 'turn', 'text', 'thought', 'tool', 'plan', 'usage', 'config', 'error', 'silent', 'compacted', 'picture'})
 #: Службові поля кільця: у журнал не йдуть (на відтворенні кільце видасть свої).
 DROP = ('seq', 'chat', 'replay')
 
@@ -101,7 +101,7 @@ class Journal:
         """Події чату від найстарішої; зіпсований рядок (обрив запису) пропускається."""
         out = []
         try:
-            with open(self.path(chat), encoding='utf-8') as f:
+            with open(self.path(chat), encoding='utf-8', errors='replace') as f:      # обрив посеред літери псує свій рядок, не весь журнал
                 for ln in f:
                     try:
                         ev = json.loads(ln)

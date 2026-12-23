@@ -83,7 +83,7 @@ init({ host: { onAdd(id),        // створено коментар (звич�
 Додатково з 0.35.0 (усе необовʼязкове; без цих опцій і без поля `replies` розмітка й поведінка ті самі, що були — це охороняє золотий тест):
 
 ```js
-init({ shotLib: 'https://example.com/html2canvas.min.js',   // власна копія html2canvas для хостів із CSP; без неї — CDN
+init({ shotLib: 'https://example.com/html2canvas.min.js',   // власна копія html2canvas; без неї — файл поруч із бандлом, далі CDN
        host: { onReply(commentId, replyId),   // створено відповідь: лунає ДО першого onChange з нею (превʼю так позначає «свою»)
                theme(),                       // → { <токен>: значення } для форм
                labels() }})                   // → підписи форми; див. нижче
@@ -99,7 +99,7 @@ init({ shotLib: 'https://example.com/html2canvas.min.js',   // власна ко
   шару без змін.
 - **`host.labels()`** → `{ placeholder, cancel, submit, target, quote, area, multiTitle, clear, placeholderLocal, placeholderProject, submitLocal, submitProject }`; `target`/`area` — шаблони з `{tag}`
   і `{text}`, `quote` — з `{text}`, `multiTitle` — з `{n}`; відсутній ключ — англійський текст; значення виводяться як текст.
-- **`shotLib`** — адреса копії `html2canvas`: `http(s):`, протокол-відносна чи відносна; інше (`javascript:`, `data:`) ігнорується, і береться CDN.
+- **`shotLib`** — адреса копії `html2canvas`: `http(s):`, протокол-відносна чи відносна; інше (`javascript:`, `data:`) ігнорується. Далі по черзі: `html2canvas.min.js` поруч із `comment-layer.min.js`, потім CDN; на весь пошук 8 с.
 - **Контекст піна фіксується в момент вибору цілі** (клік, виділення тексту, відпускання миші для «Області», перший елемент «Кількох»):
   `url`, `route`, `version`, `viewport`, відбиток і знімок HTML — а не в момент збереження.
 - **Сторінка піна в режимі хоста** визначається скоупом піна (ітерація й сторінка з `meta.version`), а не `meta.route`.

@@ -13,7 +13,7 @@ export const MAX_RECONNECTS = 8;
 /** Потік, що пів хвилини лежить у прихованій вкладці, закривається (браузер дає лише 6 зʼєднань на адресу на всі вкладки); видимою вкладка відкриває його знову. */
 export const HIDDEN_PARK_MS = 30000;
 /** Типи подій, на які `EventSource` має слухачів: кадр типу, якого тут нема, браузер мовчки губить (перевіряє тест проти джерел сервера). */
-export const EVENT_TYPES = ["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "config", "usage", "commands", "plan", "silent", "closed", "history", "reset", "compacted"];   // `title` A2 не шле (назву чату дає хаб рядком чату)
+export const EVENT_TYPES = ["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "config", "usage", "commands", "plan", "silent", "closed", "history", "reset", "compacted", "picture"];   // `title` A2 не шле (назву чату дає хаб рядком чату)
 
 export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = () => {}, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), doc = typeof document !== "undefined" ? document : null }) {
   const token = readToken();

@@ -90,6 +90,14 @@ export function applyEvent(chat, ev) {
     case "commands": chat.commands = arr(ev.commands).filter((c) => c && typeof c.name === "string").map((c) => ({ name: c.name, description: String(c.description || ""), hint: typeof c.hint === "string" ? c.hint : "" })); break;
     case "closed": chat.stateSeen = true; chat.state = "closed"; chat.closedReason = String(ev.reason || "closed"); break;     // `task-moved` — тихе перевідкриття (рядка в чаті нема)
     case "silent": push({ kind: "silent", minutes: ev.minutes | 0, dismissed: false }); break;
+    /* Картинка ходу (C2) приходить пізніше за підсумок, а стоїть під СВОЇМ підсумком; новіша картинка того ж ходу замінює попередню. Підсумку нема (історія обрізана) — картки нема. */
+    case "picture": {
+      const row = { kind: "picture", task: String(ev.task || ""), turn: ev.turn, total: ev.total | 0, before: ev.before, after: ev.after, pins: ev.pins | 0, it: ev.it, page: ev.page, box: obj(ev.box), selector: String(ev.selector || ""), state: String(ev.state || ""), hash: String(ev.hash || "") };
+      const old = chat.rows.findIndex((r) => r.kind === "picture" && r.turn === ev.turn);
+      const end = chat.rows.findIndex((r) => r.kind === "turnEnd" && r.turn === ev.turn);
+      if (old >= 0) chat.rows.splice(old, 1, row); else if (ev.turn && end >= 0) chat.rows.splice(end + 1, 0, row);
+      break;
+    }
     default: break;
   }
   return chat;
@@ -99,7 +107,7 @@ export function applyEvent(chat, ev) {
  * Які частини панелі міняє подія SSE: `chat` (історія), `composer` (кнопки, меню, пачка). Подія, що нічого не малює (`title`, `commands`, `plan`),
  * не перемальовує нічого: інакше кожна з них стирала б недообрану картку питання (радіо, свій текст).
  */
-const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset", "compacted"]);
+const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset", "compacted", "picture"]);
 const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user", "usage", "compacted"]);   // `usage` — рядок про ліміт плану (B3a) і кільце контексту; `compacted` — кільце
 export const partsFor = (type) => [...(CHAT_EVENTS.has(type) ? ["chat"] : []), ...(COMPOSER_EVENTS.has(type) ? ["composer"] : [])];
 
