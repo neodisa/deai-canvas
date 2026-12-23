@@ -30,8 +30,10 @@ const inner = (el) => { try { return el.contentDocument || null; } catch { retur
  *  своє поле сама. Вік документа — від його переходу. */
 const unjudged = (el) => {
   const doc = inner(el);
-  if (!doc) return false;
-  if (['IFRAME', 'OBJECT', 'EMBED'].includes(focused(doc)?.tagName)) return true;
+  const own = doc && focused(doc);
+  /* Сама рамка без нічого свого у фокусі (`body`) — не сторінка взяла фокус, а прийшли ззовні (`parent.frames[0].focus()`): таке судять завжди. */
+  if (!own || own === doc.body || own === doc.documentElement) return false;
+  if (['IFRAME', 'OBJECT', 'EMBED'].includes(own.tagName)) return true;
   return (doc.readyState || 'complete') !== 'complete' || doc.defaultView?.performance?.now() < SETTLE_MS;
 };
 /** Сторінка за адресою кадру: відбитки стану, насіння й хеш її не розрізняють. */

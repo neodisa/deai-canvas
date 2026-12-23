@@ -365,6 +365,17 @@ test("жести чують на вікні у фазі перехоплення
   assert.deepEqual(phases, [["pointerdown", true], ["keydown", true], ["pointerdown", true], ["keydown", true]]);
 });
 
+test("молодий документ виправдовує лише власний фокус сторінки: фокус на `body` чи ніде — це прийшли ззовні", () => {
+  const body = { tagName: "BODY" }, root = { tagName: "HTML" };
+  for (const own of [body, root, null]) {
+    const d = desk();
+    d.start();
+    Object.assign(d.vis.contentDocument, { readyState: "loading", activeElement: own, body, documentElement: root });
+    d.to(d.vis);
+    assert.ok(d.log.includes("lost"), own?.tagName || "null");
+  }
+});
+
 test("крадіжка певна лише з фокусом у прихованій рамці; дві інші — здогад", () => {
   const sure = desk();
   sure.start();
