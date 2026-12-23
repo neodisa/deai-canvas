@@ -66,7 +66,7 @@ async function bootOn(on, ...a) {
   const kit = await bootKit(on, ...a);
   kit.ip = kit.server.url;
   /* Набір сіє місце панелі в КОЖНУ рамку, і кімната побачила б чуже сховище; у браузері людини цього нема. */
-  await kit.context.addInitScript(() => { if (location.pathname === "/app/shot-room.html") localStorage.removeItem("dc-agent-place"); });
+  await kit.context.addInitScript(() => { if (["/app/shot-room.html", "/app/shot-hold.html"].includes(location.pathname)) localStorage.removeItem("dc-agent-place"); });
   await kit.page.goto(`${kit.server.url.replace("127.0.0.1", "localhost")}/app/`);
   await waitBarReady(kit.page, 15000);
   return kit;

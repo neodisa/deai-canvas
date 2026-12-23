@@ -19,7 +19,7 @@ const emitter = () => {
 
 /** Оболонка з рамками. `page(frame, message, say)` грає сторінку кадру; `room` — кімнату. Усе, що сталось, — у `log`. */
 function world({ host = "localhost", page, room, decodes = true, held = false, stored = {}, timers } = {}) {
-  const log = [], frames = [];
+  const log = [], frames = [], holders = [];
   const win = emitter();
   win.indexedDB = { deleteDatabase: (name) => log.push(`drop:${name}`) };
   const store = new Map(Object.entries(stored));
@@ -27,7 +27,7 @@ function world({ host = "localhost", page, room, decodes = true, held = false, s
     hasFocus: () => true,
     querySelectorAll: () => [],
     activeElement: null,
-    body: { appendChild(el) { frames.push(el); log.push(`open:${el.src}`); queueMicrotask(() => { el.fire("load"); start(el); }); } },
+    body: { appendChild(el) { if (el.dataset.turnHold !== undefined) { holders.push(el); el.remove = () => { el.gone = true; }; return; } frames.push(el); log.push(`open:${el.src}`); queueMicrotask(() => { el.fire("load"); start(el); }); } },
     createElement: () => {
       const el = Object.assign(emitter(), { attrs: {}, dataset: {}, style: {}, setAttribute(k, v) { this.attrs[k] = v; }, blur() {}, remove() { log.push(`close:${this.src}`); } });
       el.contentWindow = { postMessage: (data, origin) => { el.sent = [data, origin]; log.push(`say:${data.dc}`); queueMicrotask(() => answer(el, data)); } };
@@ -56,7 +56,7 @@ function world({ host = "localhost", page, room, decodes = true, held = false, s
   Object.assign(win, { document, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }, location: { hostname: host, port: "8766" }, navigator: {}, setTimeout, clearTimeout, setInterval, clearInterval, performance, AbortSignal, ...timers,
     Image: class { get naturalWidth() { return 1; } async decode() { if (!decodes) throw new Error("bad"); } } });
   const api = createShotFrames({ win, locks, nonce: () => `n${++ids}`, lockMs: held ? 30 : undefined });
-  return { api, log, frames, win, document, store };
+  return { api, log, frames, holders, win, document, store };
 }
 const ARGS = { path: "/t/a/commented?bare=1&shot=1", width: 1000, height: 700, boot: { seed: 7, at: 5, cookie: "a=1" },
   snapshot: { local: [["k", "v"]], session: [] }, job: { side: "before", want: {} } };
@@ -786,4 +786,33 @@ test("одна сторінка відповідає раз: `pagehide` спій
   await after(100);
   grab = false;
   assert.deepEqual(await t.w.api.take(ARGS, 2000), { miss: "anchor" });
+});
+
+test("тримач: одна порожня рамка іншого імені стоїть від самого старту оболонки й переживає картинку, крадіжку й стирання", async () => {
+  let grab = false;
+  const w = world({ page: (el, m, say) => { if (grab) w.document.activeElement = el; else say(el, { dc: "miss", code: "anchor", nonce: m.nonce }); } });
+  assert.deepEqual([w.holders.length, w.frames.length], [1, 0]);
+  const [holder] = w.holders;
+  assert.equal(holder.src, "http://127.0.0.1:8766/app/shot-hold.html");
+  assert.deepEqual([holder.attrs.sandbox, holder.attrs.inert, holder.attrs["aria-hidden"], holder.tabIndex], ["allow-scripts allow-same-origin", "", "true", -1]);
+  assert.equal(holder.dataset.turnShot, undefined, "картинка, що йде, — не він");
+  assert.match(holder.style.cssText, /opacity\(0\)/);
+  await w.api.take(ARGS, 2000);
+  grab = true;
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
+  assert.deepEqual([w.holders.length, holder.gone], [1, undefined]);
+});
+
+test("не під `localhost` тримача нема", () => {
+  for (const host of ["127.0.0.1", "example.com"]) assert.equal(world({ host }).holders.length, 0, host);
+});
+
+test("фокус у тримачі — крадіжка, як у будь-якій прихованій рамці; слухачів він не дістає", () => {
+  const d = desk();
+  Object.assign(d.hidden, { dataset: { turnHold: "" }, contentDocument: d.doc() });
+  d.start();
+  assert.equal(d.hidden.contentDocument.defaultView.on.keydown, undefined);
+  d.to(d.composer);
+  d.to(d.hidden);
+  assert.deepEqual(d.certain, [true]);
 });

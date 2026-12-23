@@ -7061,7 +7061,7 @@ class Handler(SimpleHTTPRequestHandler):
         # відкату разом із цим коментарем як компенсацію: якщо колись побачите
         # цей рядок і `_headers_buffer` більше нема — перевірте руками, чи не
         # повернувся подвійний заголовок (issue Task 2, коміт bc56e67).
-        if getattr(self, 'path', '').split('?')[0] == '/app/shot-room.html':      # кімната прихованого кадру (C2)
+        if getattr(self, 'path', '').split('?')[0] in ('/app/shot-room.html', '/app/shot-hold.html'):      # кімната прихованого кадру й тримач (C2)
             self.send_header('Content-Security-Policy', _shot_framers(self.server.server_address[1]))
         buf = getattr(self, '_headers_buffer', [])
         if not any(h.lower().startswith(b'cache-control:') for h in buf):

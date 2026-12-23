@@ -30,7 +30,8 @@ const focused = (doc) => {
   while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
   return at;
 };
-const isHidden = (el) => el?.dataset?.turnShot !== undefined;
+/** Прихована для сторожа: кадр картинки (`data-turn-shot`) чи тримач (`data-turn-hold`). */
+const isHidden = (el) => el?.dataset?.turnShot !== undefined || el?.dataset?.turnHold !== undefined;
 /** Рамка оболонки з доступним документом — чи `null`: чужу не читаємо. */
 const inner = (el) => { try { return el.contentDocument || null; } catch { return null; } };
 /** Те, про перехід фокуса В що судити не можна: усе, що не рамка з читаним документом (зокрема панель модуля — пісочниця, жестів у ній не чути);
@@ -52,7 +53,7 @@ const pageOf = (path) => {
 };
 
 /**
- * Сторож набору: поки живуть приховані кадри знімка (кожна рамка з `data-turn-shot`), дивиться щотику, чи не забрано в дизайнера фокус. Сам `inert`
+ * Сторож набору: поки живуть приховані кадри знімка (кожна рамка з `data-turn-shot` і тримач), дивиться щотику, чи не забрано в дизайнера фокус. Сам `inert`
  * цього не тримає (`window.focus()`, вкладена рамка, `parent.focus()`), а подій замало, тож це опитування. Крадіжок три:
  *  1. фокус у прихованій рамці — певна;
  *  2. був у видимій рамці (вона на місці й не перезавантажена), а тепер на `body` оболонки, і не було жесту, що це вміє: жесту у вікні самої оболонки чи
@@ -176,17 +177,32 @@ export function createShotFrames({ win, locks = win.navigator.locks, nonce = () 
   /* Канвас, відкритий на `127.0.0.1`, забирає мітку кімнати: без розділення сховищ це те саме сховище, і тепер воно не тільки її. */
   if (win.location.hostname === '127.0.0.1') win.indexedDB?.deleteDatabase(ROOM_MARK);
 
-  /** Рамка з іншого імені, живе, доки йде `job(ask)`. `ask(match, ms, send)` чекає повідомлення від САМЕ цієї рамки з її походження; `send(post)`
-   *  викликається одразу після підписки. Друге завантаження — сторінка пішла на документ без нашого водія. */
-  async function inFrame(path, { width = 10, height = 10, name = '', watched = false }, job) {
-    const origin = twin();
+  /** Невидима рамка без кліків, фокуса й діалогів; `mark` — ключ `dataset`, яким її впізнають. */
+  const unseen = (mark) => {
     const el = document.createElement('iframe');
     el.setAttribute('aria-hidden', 'true');
     el.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     el.setAttribute('allow', "autoplay 'none'");
     el.setAttribute('inert', '');
     el.tabIndex = -1;
-    el.dataset.turnShot = '';
+    el.dataset[mark] = '';
+    return el;
+  };
+  /* Тримач: Chromium забирає фокус у видимій рамці щоразу, коли вантажиться рамка іншого імені, а процесу для цього імені ще немає. Порожня рамка, жива
+   * стільки ж, скільки вікно, тримає процес. Ставиться на старті оболонки, доки у видимій рамці нема куди клацати; не стала — перша картинка як без
+   * нього, повторів нема. */
+  if (twin()) {
+    const holder = unseen('turnHold');
+    holder.style.cssText = STYLE;
+    holder.src = `${twin()}/app/shot-hold.html`;
+    document.body.appendChild(holder);
+  }
+
+  /** Рамка з іншого імені, живе, доки йде `job(ask)`. `ask(match, ms, send)` чекає повідомлення від САМЕ цієї рамки з її походження; `send(post)`
+   *  викликається одразу після підписки. Друге завантаження — сторінка пішла на документ без нашого водія. */
+  async function inFrame(path, { width = 10, height = 10, name = '', watched = false }, job) {
+    const origin = twin();
+    const el = unseen('turnShot');
     if (name) el.name = name;
     el.style.cssText = `${STYLE};width:${width}px;height:${height}px`;
     let waiting = null, loads = 0, left = '';        // `left` — чому від рамки вже нема чого чекати: пішла на інший документ чи забрала набір
