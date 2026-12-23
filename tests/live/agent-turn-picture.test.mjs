@@ -100,6 +100,15 @@ test("1: картка «Що змінилось» — дві різні карт
   const card = page.locator(`${P} .agc-shot`);
   await card.waitFor({ timeout: 30000 });
   assert.equal(await card.getAttribute("data-v"), "after");
+  /* Назву видно: її колір — колір тексту ДС, а не успадкований від панелі (темний на темній картці). */
+  assert.deepEqual(await card.locator(".agc-shot__h>span").first().evaluate((el) => {
+    const ink = document.createElement("i");
+    ink.style.color = "var(--ds-fg-1)";
+    el.parentElement.append(ink);
+    const out = getComputedStyle(el).color === getComputedStyle(ink).color;
+    ink.remove();
+    return out;
+  }), true);
   const shots = await card.locator("img").evaluateAll((imgs) => Promise.all(imgs.map(async (i) => ({ w: (await i.decode(), i.naturalWidth), src: i.getAttribute("src") }))));
   assert.equal(shots.length, 2);
   assert.ok(shots.every((s) => s.w > 0));

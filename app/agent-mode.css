@@ -108,7 +108,7 @@ div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-turn{display:flex;gap:var(--ds-g-3);flex-wrap:wrap;margin:var(--ds-g-3) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-turn--err{color:var(--ds-fg-1)}
 /* Картка ходу «Що змінилось» (C2, прототип `pm-result`). Коробка картинки сталої висоти: перемикання «Було / Стало» нічого нижче не зсуває. */
-.agc-shot{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5);padding:var(--ds-g-4);border:1px solid var(--ds-line-1);border-radius:var(--ds-r-3);background:var(--ds-bg-raised);min-width:0}
+.agc-shot{color:var(--ds-fg-1);display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5);padding:var(--ds-g-4);border:1px solid var(--ds-line-1);border-radius:var(--ds-r-3);background:var(--ds-bg-raised);min-width:0}
 .agc-shot[hidden],.agc-shot [hidden]{display:none}
 .agc-shot__h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-3);font-weight:var(--ds-fw-2)}
 .agc-shot__h>span:first-child{flex:1 1 9em;min-width:0;overflow-wrap:anywhere}
