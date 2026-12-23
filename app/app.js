@@ -53,6 +53,8 @@ import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
 import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
 import { pinTones } from './pin-tones.js';
+import { createTurnShot } from './turn-shot.js';
+import { createShotFrames } from './turn-shot-frames.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
@@ -3654,6 +3656,7 @@ function agmEnsure() {
     openedChats: agmOpened, onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
+    turnShot,
     contexts: agmContextStore,
     drafts: agmDraftStore,
     onLostText: (text) => agmLostText(key, text) });                                    // задачу змінили, поки відправка йшла, і вона не вдалась
@@ -10674,6 +10677,30 @@ function reloadFrame() {
   try { frame.contentWindow.location.reload(); } catch (e) { frame.src = frame.src; }
 }
 frame.addEventListener('load', () => dropNotice('frame-changed'));
+/* Картка «Що змінилось» (C2): обидві картинки — з чистого прихованого кадру; тут лише те, що відкрито, відбиток, журнал ходу й запис. */
+const turnShot = createTurnShot({
+  page: () => {
+    if (mode === 'canvas' || homeOpen || !picked || !currentTaskId) return null;
+    try {
+      const win = frame.contentWindow;
+      return win?.document?.body ? { space: spaceNow().id, task: currentTaskId, it: picked, page: pickedPage || '', win } : null;
+    } catch (e) { return null; }
+  },
+  stamp: async (e) => (await api(`/t/${encodeURIComponent(e.task)}/api/it-stamp?it=${encodeURIComponent(e.it)}`))?.stamp,
+  turnStamps: (e) => agmClient.taskGet(e.task, `turn?chat=${encodeURIComponent(e.chat)}&turn=${encodeURIComponent(e.turn)}`),
+  post: (e, body) => agmClient.taskPost(e.task, 'picture', body),
+  pictureData: async (e) => {
+    const res = await fetch(`/t/${encodeURIComponent(e.task)}/api/local-shots/chg-${e.turn}-b.jpg`);
+    if (!res.ok) throw Object.assign(new Error('not-found'), { code: 'not-found' });
+    const blob = await res.blob();
+    return new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = fail; r.readAsDataURL(blob); });
+  },
+  frames: createShotFrames({ win: window }),                      // знімають на іншому імені сервера: для браузера це інший сайт
+  visible: () => document.visibilityState === 'visible',
+  space: () => spaceNow()?.id ?? null,
+  report: (n) => { document.body.dataset.turnPairs = String(n); },        // скільки пар ще чекають (видно живому тесту й у DevTools)
+});
+setInterval(() => { turnShot.tick(); }, STAMP_EVERY_MS);
 setInterval(async () => {
   if (!shouldPollStamp({ mode, picked, visible: document.visibilityState === 'visible', home: homeOpen })) return;
   const it = picked, pg = pickedPage || '';

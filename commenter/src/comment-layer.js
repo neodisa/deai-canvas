@@ -20,7 +20,7 @@ import { audiencesHTML, notifyAudience } from './audiences.js';
 import { aimCursorCss } from './aim-cursor.js';
 import { shotScope } from './shot-scope.js';
 import { liftSvgTarget, normalizeClone, canvasColorConverter } from './shot-colors.js';
-import { realBackground, shippedLib, libSources, freezeEndless, repairClone, FLASH_ID } from './shot-page.js';
+import { realBackground, shippedLib, libSources, freezeEndless, holdEndless, repairClone, FLASH_ID } from './shot-page.js';
 import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
 
 (function (global) {
@@ -1608,6 +1608,56 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
       return null;
     },
 
+    // Порядок, спільний для обох знімків (піна й ділянки): тло з `under`, заморозка живої сторінки, у клоні спершу `clonedRoot` (рамка цілі),
+    // тоді значення анімацій, кольори й ремонт того, чого бібліотека не малює; мітки з живої сторінки знімаються одразу після клону. `clonedRoot(doc, el)` повертає вузол, чиї
+    // кольори переписати, або `null`, коли в клоні нема чого готувати. Кидає те саме, що й бібліотека.
+    async _rasterize(h2c, node, under, options, skip, clonedRoot) {
+      const toRgba = canvasColorConverter(document);
+      let ground = '#ffffff';
+      try {
+        const prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        ground = realBackground(under, (n) => getComputedStyle(n), toRgba, prefersDark);
+      } catch (e) { /* білий, як було */ }
+      let still = { apply() {}, undo() {} };
+      const onclone = (doc, el) => {
+        const root = clonedRoot(doc, el);
+        if (!root) return;
+        // Спершу значення анімацій, яких клон не доведе сам, бо серед них теж бувають сучасні кольори; потім переходи в клоні вимкнути, а
+        // color-mix/oklab/oklch… переписати в rgba — html2canvas їх не розбирає.
+        try { still.apply(doc); } catch (e) { /* збій заморозки не губить знімок, що вдався б і так */ }
+        try { normalizeClone(doc, root, toRgba); } catch (e) { /* те саме для нормалізації */ }
+        // Ділянка знімка в координатах вікна клона: ремонт не витрачає строк на те, чого в кадрі нема. Знімок елемента її не має: там це сама ціль.
+        const view = doc.defaultView;
+        const area = options.width ? { left: options.x - (view.scrollX || 0), top: options.y - (view.scrollY || 0), width: options.width, height: options.height } : undefined;
+        return repairClone(doc, root, { scale: options.scale, area }).catch(() => { /* без ремонту знімок такий, як був */ });
+      };
+      try {
+        try { still = freezeEndless(document, (n) => getComputedStyle(n)); } catch (e) { /* без заморозки, як було */ }
+        let walked = false;
+        const run = h2c(node, { ...options, backgroundColor: ground, ignoreElements: (n) => { walked = true; return skip(n); }, onclone });
+        /* 1.4.1 обходить і клонує документ синхронно, ще в цьому виклику: мітки з живої сторінки знімаються одразу. Інша збірка, що обхід
+           відклала (`walked` ще хибний), отримає їх цілими, а зніме `finally`. */
+        if (walked) still.undo();
+        return await raceTimeout(run, 8000);
+      } finally { still.undo(); }
+    },
+
+    // Картинка ділянки сторінки для картки «Що змінилось» (C2), лише в прихованому кадрі: `box` — у координатах документа. `{ full }` або `{ miss }`.
+    async _captureRegion(box) {
+      try {
+        const h2c = await this._shotLib();
+        if (!h2c) return { miss: 'no-lib' };
+        try { holdEndless(document); } catch (e) { /* без спільної миті два погляди не зійдуться, і картки не буде */ }
+        const canvas = await this._rasterize(h2c, document.documentElement, document.body,
+          { x: box.x, y: box.y, width: box.w, height: box.h, scale: shotScale(box.w, box.h, window.devicePixelRatio), useCORS: true, logging: false },
+          (n) => !!n.hasAttribute && (n.hasAttribute('data-comment-layer') || n.hasAttribute('data-canvas-inspector')),
+          (doc) => doc.body);
+        if (canvas === SHOT_TIMEOUT) return { miss: 'timeout' };
+        if (!canvas) return { miss: 'render' };
+        return { full: await canvasToJpegDataUrl(fitCanvas(canvas, SHOT_FULL_MAX), 0.85) };
+      } catch (e) { return { miss: 'render' }; }
+    },
+
     // target = an element. Element renders are the only html2canvas path that
     // stays faithful across pages; coordinate-cropped document renders drift.
     // Повертає `{ shot }` або `{ miss: код }` (too-big | no-lib | timeout | render | detached).
@@ -1623,37 +1673,21 @@ import { fingerprint, findMatch, classify, MATCH_THRESHOLD } from './anchor.js';
         if (!h2c) return { miss: 'no-lib' };
         if (!target.isConnected) return { miss: 'detached' };   // поки вантажилась бібліотека, ціль могли прибрати
         const r = target.getBoundingClientRect();
-        let ground = '#ffffff';
-        try {
-          const prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          ground = realBackground(target.parentElement || target, (n) => getComputedStyle(n), canvasColorConverter(document), prefersDark);
-        } catch (e) { /* білий, як було */ }
-        const base = { backgroundColor: ground, scale: shotScale(r.width, r.height, window.devicePixelRatio), useCORS: true, logging: false };
+        const base = { scale: shotScale(r.width, r.height, window.devicePixelRatio), useCORS: true, logging: false };
         if (picked.classList) picked.classList.remove('cl-hl');
         target.classList.remove('cl-hl');            // don't bake the hover outline into the shot
         // Без сусідів розкладка цілі в клоні може попливти (flex:1, grid, space-between) — фіксуємо її бокс.
-        const onclone = (doc, el) => {
-          if (!el || !el.style) return;
+        const clonedRoot = (doc, el) => {
+          if (!el || !el.style) return null;
           const set = (n, v) => el.style.setProperty(n, v, 'important');
           set('width', r.width + 'px'); set('height', r.height + 'px'); set('box-sizing', 'border-box');
           set('flex', '0 0 auto'); set('max-width', 'none'); set('min-width', '0'); set('max-height', 'none');
-          // Спершу значення анімацій без кінця, бо серед них теж бувають сучасні кольори; потім переходи в клоні вимкнути, а color-mix/oklab/oklch…
-          // переписати в rgba — html2canvas їх не розбирає.
-          try { still.apply(doc); } catch (e) { /* збій заморозки не губить знімок, що вдався б і так */ }
-          try { normalizeClone(doc, el, canvasColorConverter(document)); } catch (e) { /* те саме для нормалізації */ }
-          return repairClone(doc, el, { scale: base.scale }).catch(() => { /* без ремонту знімок такий, як був */ });
+          return el;
         };
-        let canvas, still = { apply() {}, undo() {} };
+        let canvas;
         try {
-          try { still = freezeEndless(document, (n) => getComputedStyle(n)); } catch (e) { /* без заморозки, як було */ }
-          const scope = shotScope(target, trim.roots);
-          let walked = false;
-          const run = h2c(target, { ...base, ignoreElements: (node) => { walked = true; return scope(node); }, onclone });
-          /* 1.4.1 обходить і клонує документ синхронно, ще в цьому виклику: мітки з живої сторінки знімаються одразу. Інша збірка, що обхід
-             відклала (`walked` ще хибний), отримає їх цілими, а зніме `finally`. */
-          if (walked) still.undo();
-          canvas = await raceTimeout(run, 8000);
-        } catch (e) { return { miss: 'render' }; } finally { still.undo(); }
+          canvas = await this._rasterize(h2c, target, target.parentElement || target, base, shotScope(target, trim.roots), clonedRoot);
+        } catch (e) { return { miss: 'render' }; }
         if (canvas === SHOT_TIMEOUT) return { miss: 'timeout' };
         if (!canvas) return { miss: 'render' };
         const thumb = fitCanvas(canvas, SHOT_THUMB_MAX).toDataURL('image/jpeg', 0.7);   // мініатюра: inline у `meta.shot`

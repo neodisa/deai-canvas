@@ -1,0 +1,330 @@
+/* Приховані кадри з боку оболонки (C2): замок на всі три кадри, стирання після будь-якого кінця, повернення фокуса, перевірка картинки. */
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { GESTURE_MS, LOCK, createShotFrames, watchFocus } from "../app/turn-shot-frames.js";
+import { ROOM_MARK } from "../app/shot-room.js";
+import { NEVER } from "../app/shot-wire.js";
+
+const FULL = "data:image/jpeg;base64,AAAA";
+const emitter = () => {
+  const on = {};
+  return {
+    on,
+    addEventListener(t, f) { (on[t] ||= new Set()).add(f); },
+    removeEventListener(t, f) { on[t]?.delete(f); },
+    fire(t, e = {}) { for (const f of [...(on[t] || [])]) f(e); },
+  };
+};
+
+/** Оболонка з рамками. `page(frame, message, say)` грає сторінку кадру; `room` — кімнату. Усе, що сталось, — у `log`. */
+function world({ host = "localhost", page, room, decodes = true, held = false, stored = {}, timers } = {}) {
+  const log = [], frames = [];
+  const win = emitter();
+  win.indexedDB = { deleteDatabase: (name) => log.push(`drop:${name}`) };
+  const store = new Map(Object.entries(stored));
+  const document = Object.assign(emitter(), {
+    hasFocus: () => true,
+    querySelectorAll: () => [],
+    activeElement: null,
+    body: { appendChild(el) { frames.push(el); log.push(`open:${el.src}`); queueMicrotask(() => { el.fire("load"); start(el); }); } },
+    createElement: () => {
+      const el = Object.assign(emitter(), { attrs: {}, dataset: {}, style: {}, setAttribute(k, v) { this.attrs[k] = v; }, blur() {}, remove() { log.push(`close:${this.src}`); } });
+      el.contentWindow = { postMessage: (data, origin) => { el.sent = [data, origin]; log.push(`say:${data.dc}`); queueMicrotask(() => answer(el, data)); } };
+      return el;
+    },
+  });
+  const say = (el, data, { origin = "http://127.0.0.1:8766", source = el.contentWindow } = {}) => win.fire("message", { data, origin, source });
+  const isRoom = (el) => el.src.endsWith("shot-room.html");
+  const start = (el) => say(el, { dc: isRoom(el) ? "room" : "ready" });
+  const filled = (el, m) => say(el, { dc: "filled", nonce: m.nonce, ok: true });
+  const shot = (el, m) => say(el, { dc: "shot", nonce: m.nonce, full: FULL, box: { x: 0, y: 0, w: 1, h: 1 }, selector: "", resources: {}, rel: [], chain: [], inside: 0 });
+  const answer = (el, data) => (isRoom(el) ? (room || filled) : (page || shot))(el, data, say);
+  let ids = 0, queue = Promise.resolve();
+  const locks = {
+    request: (name, { signal }, job) => {
+      log.push(`lock:${name}`);
+      if (held) return new Promise((_, no) => {
+        const alive = setInterval(() => {}, 10);                       // таймер `AbortSignal.timeout` сам процес не тримає
+        signal.addEventListener("abort", () => { clearInterval(alive); no(new Error("abort")); });
+      });
+      const out = queue.then(job).finally(() => log.push("unlock"));
+      queue = out.catch(() => {});
+      return out;
+    },
+  };
+  Object.assign(win, { document, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) }, location: { hostname: host, port: "8766" }, navigator: {}, setTimeout, clearTimeout, setInterval, clearInterval, performance, AbortSignal, ...timers,
+    Image: class { get naturalWidth() { return 1; } async decode() { if (!decodes) throw new Error("bad"); } } });
+  const api = createShotFrames({ win, locks, nonce: () => `n${++ids}`, lockMs: held ? 30 : undefined });
+  return { api, log, frames, win, document, store };
+}
+const ARGS = { path: "/t/a/commented?bare=1&shot=1", width: 1000, height: 700, boot: { seed: 7, at: 5, cookie: "a=1" },
+  snapshot: { local: [["k", "v"]], session: [] }, job: { side: "before", want: {} } };
+const ROOM = "http://127.0.0.1:8766/app/shot-room.html", PAGE = "http://127.0.0.1:8766/t/a/commented?bare=1&shot=1";
+const opened = (w) => w.log.filter((l) => l.startsWith("open"));
+
+test("замок тримається всі три кадри: заповнити, зняти, стерти; кожен — нова рамка з адресою до вставки", async () => {
+  const w = world();
+  const got = await w.api.take(ARGS, 2000);
+  assert.deepEqual([got.full, got.miss], [FULL, undefined]);
+  assert.deepEqual(w.log, [`lock:${LOCK}`, `open:${ROOM}`, "say:fill", `close:${ROOM}`, `open:${PAGE}`, "say:shoot", `close:${PAGE}`,
+    `open:${ROOM}`, "say:fill", `close:${ROOM}`, "unlock"]);
+  const [fill, shot, wipe] = w.frames;
+  assert.deepEqual([fill.sent[0].local, wipe.sent[0].local, wipe.sent[0].session], [[["k", "v"]], [], []]);
+  assert.deepEqual([fill.sent[1], shot.sent[1]], ["http://127.0.0.1:8766", "http://127.0.0.1:8766"]);
+  assert.equal(shot.name, JSON.stringify(ARGS.boot));
+  assert.deepEqual([fill.name, wipe.name], [undefined, undefined]);
+  assert.deepEqual([shot.sent[0].dc, shot.sent[0].job.side, shot.sent[0].job.ms > 0], ["shoot", "before", true]);
+  assert.equal(JSON.stringify(shot.sent[0]).includes('"k"'), false, "знімок сховищ до сторінки повідомленням не йде");
+});
+
+test("рамка невидима, але жива: без кліків і фокуса, без діалогів і вікон", async () => {
+  const w = world();
+  await w.api.take(ARGS, 2000);
+  const el = w.frames[1];
+  assert.equal(el.style.cssText, "position:fixed;left:0;top:0;border:0;filter:opacity(0);pointer-events:none;z-index:-2147483647;width:1000px;height:700px");
+  assert.deepEqual([el.attrs.sandbox, el.attrs["aria-hidden"], el.attrs.inert, el.tabIndex, el.attrs.allow], ["allow-scripts allow-same-origin", "true", "", -1, "autoplay 'none'"]);
+});
+
+test("кадр сторінки завис — `time`, і сховище все одно стирається", async () => {
+  const w = world({ page: () => {} });
+  assert.deepEqual(await w.api.take(ARGS, 60), { miss: "time" });
+  assert.deepEqual(opened(w), [`open:${ROOM}`, `open:${PAGE}`, `open:${ROOM}`]);
+  assert.equal(w.log.at(-1), "unlock");
+});
+
+test("сторінка пішла на інший документ — `gone`; сховище стирається", async () => {
+  const w = world({ page: (el) => el.fire("load") });
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "gone" });
+  assert.equal(opened(w).length, 3);
+});
+
+test("кімната не заповнила — `room`, кадр сторінки не відкривається", async () => {
+  const w = world({ room: (el, m, say) => say(el, { dc: "filled", nonce: m.nonce, ok: false }) });
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "room" });
+  assert.equal(w.log.some((l) => l.includes("commented")), false);
+});
+
+test("чуже повідомлення не приймається: не та рамка, не те походження, не той nonce", async () => {
+  const w = world({ page: (el, m, say) => {
+    const fake = { dc: "miss", code: "look", nonce: m.nonce };
+    say(el, fake, { source: {} });
+    say(el, fake, { origin: "http://localhost:8766" });
+    say(el, { ...fake, nonce: "other" });
+    say(el, { dc: "miss", code: "anchor", nonce: m.nonce });
+  } });
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "anchor" });
+});
+
+test("рядок, що не розкодовується в картинку, не йде далі", async () => {
+  assert.deepEqual(await world({ decodes: false }).api.take(ARGS, 2000), { miss: "capture" });
+});
+
+test("замок зайнятий довше за межу — `busy`, жодного кадру", async () => {
+  const w = world({ held: true });
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "busy" });
+  assert.equal(w.frames.length, 0);
+});
+
+test("оболонка не під `localhost` — кадрів нема", async () => {
+  const w = world({ host: "127.0.0.1" });
+  assert.equal(w.api.can(), false);
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "look" });
+  assert.equal(w.frames.length, 0);
+  assert.equal(world().api.can(), true);
+});
+
+test("`looked` кадру сторінки кличе оболонку ще до відповіді; чужий nonce — ні", async () => {
+  const said = [];
+  const w = world({ page: (el, m, say) => {
+    say(el, { dc: "looked", nonce: "other" });
+    say(el, { dc: "looked", nonce: m.nonce });
+    said.push("answer");
+    say(el, { dc: "miss", code: "anchor", nonce: m.nonce });
+  } });
+  assert.deepEqual(await w.api.take({ ...ARGS, looked: () => said.push("looked") }, 2000), { miss: "anchor" });
+  assert.deepEqual(said, ["looked", "answer"]);
+});
+
+test("нотатка про заповнену кімнату стоїть, доки сховище не стерте; стерлось — зникає", async () => {
+  let during;
+  const w = world({ page: (el, m, say) => { during = [...w.store.keys()]; say(el, { dc: "miss", code: "anchor", nonce: m.nonce }); } });
+  await w.api.take(ARGS, 2000);
+  assert.deepEqual([during, [...w.store.keys()]], [["dc-shot-filled"], []]);
+  let filled = 0;
+  const bad = world({ room: (el, m, say) => say(el, { dc: "filled", nonce: m.nonce, ok: ++filled === 1 }) });
+  await bad.api.take(ARGS, 2000);
+  assert.deepEqual([...bad.store.keys()], ["dc-shot-filled"], "стерти не вдалось — нотатка лишається");
+});
+
+test("оболонка, що стартує з нотаткою, стирає під замком; без нотатки не вантажить нічого", async () => {
+  const w = world({ stored: { "dc-shot-filled": "1" } });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(w.log, [`lock:${LOCK}`, `open:${ROOM}`, "say:fill", `close:${ROOM}`, "unlock"]);
+  assert.deepEqual([w.frames[0].sent[0].local, [...w.store.keys()]], [[], []]);
+  const clean = world();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(clean.log, []);
+});
+
+test("чуже сховище: сторінку не відкривають, картці цієї пари не бути", async () => {
+  const w = world({ room: (el, m, say) => say(el, { dc: "filled", nonce: m.nonce, ok: false, foreign: true }) });
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "foreign" });
+  assert.equal(opened(w).includes(`open:${PAGE}`), false);
+  assert.ok(NEVER.includes("foreign"));
+});
+
+test("канвас на `127.0.0.1` забирає мітку кімнати; на `localhost` її не чіпає", () => {
+  assert.deepEqual(world({ host: "127.0.0.1" }).log, [`drop:${ROOM_MARK}`]);
+  assert.deepEqual(world().log, []);
+});
+
+test("сторінку вантажать лише після `filled` з `ok: true` і тим самим nonce: мовчання, збій чи чужа відповідь — кадру нема", async () => {
+  const answers = [() => {}, (el, m, say) => say(el, { dc: "filled", nonce: m.nonce, ok: false }),
+    (el, m, say) => say(el, { dc: "filled", nonce: m.nonce }), (el, m, say) => say(el, { dc: "filled", nonce: "other", ok: true }),
+    (el) => el.fire("load")];
+  for (const [i, room] of answers.entries()) {
+    const w = world({ room });
+    const got = await w.api.take(ARGS, 80);
+    assert.ok(got.miss, `відповідь ${i}`);
+    assert.equal(w.log.some((l) => l.includes("commented")), false, `відповідь ${i}`);
+  }
+});
+
+/** Оболонка для сторожа: видима рамка `vis` з полем, поле оболонки `composer` і кнопка; годинник і тік — руками. */
+function desk() {
+  const log = [];
+  let at = 0, tick = null;
+  const doc = () => Object.assign(emitter(), { activeElement: null });
+  const node = (name, extra = {}) => ({ name, tagName: "DIV", isConnected: true, focus() { log.push(`focus:${name}`); }, blur() { log.push(`blur:${name}`); }, remove() { log.push(`remove:${name}`); }, ...extra });
+  const field = node("field");
+  const vis = node("vis", { tagName: "IFRAME", contentDocument: Object.assign(doc(), { activeElement: field }), contentWindow: { focus: () => log.push("window:vis") } });
+  const hidden = node("hidden", { tagName: "IFRAME" });
+  const composer = node("composer"), button = node("button"), body = node("body");
+  const document = Object.assign(emitter(), { body, activeElement: composer, front: true, hasFocus() { return this.front; }, querySelectorAll: () => [vis, hidden] });
+  const win = { document, setInterval: (f) => { tick = f; return 1; }, clearInterval: () => { tick = null; } };
+  return {
+    log, document, vis, hidden, composer, button, body, field,
+    start() { return watchFocus(win, hidden, { now: () => at, lost: () => log.push("lost") }); },
+    /** Фокус перейшов на `el`, минув один тик. */
+    to(el, ms = 10) { document.activeElement = el; at += ms; tick?.(); },
+    gesture(doc_, e) { doc_.fire(e.type, e); },
+    live: () => !!tick,
+  };
+}
+const click = { type: "pointerdown" }, key = (k, more = {}) => ({ type: "keydown", key: k, ...more });
+
+test("крадіжка: фокус у прихованій рамці — її прибрано, поле оболонки повернуто, сторож став", () => {
+  const d = desk();
+  d.start();
+  d.to(d.composer);
+  d.to(d.hidden);
+  assert.deepEqual([d.log, d.live()], [["remove:hidden", "focus:composer", "lost"], false]);
+});
+
+test("крадіжка: з видимої рамки фокус пішов на `body` без жесту — назад у рамку й у те саме поле", () => {
+  const d = desk();
+  d.document.activeElement = d.vis;
+  d.start();
+  d.to(d.body);
+  assert.deepEqual(d.log, ["remove:hidden", "focus:vis", "window:vis", "blur:field", "focus:field", "lost"]);
+});
+
+test("крадіжка: з поля оболонки фокус опинився у видимій рамці без жесту", () => {
+  const d = desk();
+  d.start();
+  d.to(d.vis);
+  assert.deepEqual(d.log, ["remove:hidden", "focus:composer", "lost"]);
+});
+
+test("поле в тіньовому корені видимої рамки повертається саме воно", () => {
+  const d = desk();
+  const deep = { focus: () => d.log.push("focus:deep"), blur() {} };
+  d.vis.contentDocument.activeElement = { shadowRoot: { activeElement: deep }, focus: () => d.log.push("focus:host") };
+  d.document.activeElement = d.vis;
+  d.start();
+  d.to(d.hidden);
+  assert.deepEqual(d.log.filter((l) => l.startsWith("focus")), ["focus:vis", "focus:deep"]);
+});
+
+test("не крадіжка: клік, Tab, Enter, Escape, ⌘K — в оболонці чи у видимій рамці, і клік з поля в рамку й назад", () => {
+  const moves = [["composer", "vis", "shell", click], ["composer", "vis", "frame", click], ["vis", "body", "frame", click], ["composer", "vis", "shell", key("Tab")],
+    ["composer", "vis", "shell", key("Enter")], ["vis", "body", "frame", key("Escape")], ["composer", "vis", "shell", key("k", { metaKey: true })],
+    ["composer", "vis", "frame", key("k", { ctrlKey: true })], ["composer", "vis", "shell", key("k", { altKey: true })]];
+  for (const [from, to, where, e] of moves) {
+    const d = desk();
+    d.document.activeElement = d[from];
+    d.start();
+    d.gesture(where === "shell" ? d.document : d.vis.contentDocument, e);
+    d.to(d[to]);
+    d.to(d[to], GESTURE_MS * 4);
+    assert.deepEqual(d.log, [], `${from} → ${to} ${where} ${e.key || e.type}`);
+  }
+});
+
+test("звичайний набір — не жест, і жест старий понад межу вже не виправдовує", () => {
+  for (const [e, ms] of [[key("x"), 10], [click, GESTURE_MS + 10]]) {
+    const d = desk();
+    d.start();
+    d.gesture(d.document, e);
+    d.to(d.vis, ms);
+    assert.ok(d.log.includes("lost"), `${e.key || e.type} ${ms}`);
+  }
+});
+
+test("не крадіжка: переміщення на певний елемент оболонки, перемальовка прибрала кнопку з фокусом, перезавантаження видимої рамки, інший застосунок", () => {
+  const own = desk();
+  own.start();
+  own.to(own.button);
+  own.to(own.composer);
+  assert.deepEqual(own.log, []);
+  const repaint = desk();
+  repaint.document.activeElement = repaint.button;
+  repaint.start();
+  repaint.button.isConnected = false;
+  repaint.to(repaint.body);
+  repaint.to(repaint.vis);
+  assert.deepEqual(repaint.log, []);
+  const reload = desk();
+  reload.document.activeElement = reload.vis;
+  reload.start();
+  reload.vis.contentDocument = Object.assign(emitter(), { activeElement: null });
+  reload.to(reload.body);
+  reload.to(reload.body, GESTURE_MS * 4);
+  assert.deepEqual(reload.log, []);
+  const away = desk();
+  away.start();
+  away.document.front = false;
+  away.to(away.vis);
+  away.to(away.body);
+  assert.deepEqual(away.log, []);
+});
+
+test("новий документ видимої рамки дістає слухачів тим самим тиком; зупинка їх знімає", () => {
+  const d = desk();
+  const stop = d.start();
+  const fresh = Object.assign(emitter(), { activeElement: null });
+  d.vis.contentDocument = fresh;
+  d.to(d.composer);
+  d.gesture(fresh, click);
+  d.to(d.vis);
+  assert.deepEqual(d.log, []);
+  stop();
+  assert.deepEqual([fresh.on.pointerdown.size, d.document.on.keydown.size, d.live()], [0, 0, false]);
+});
+
+test("кадр, що забрав набір: картинки нема, кімнату стерто, і для цієї сторінки в цьому вікні кадрів більше нема", async () => {
+  const w = world({ page: (el) => { w.document.activeElement = el; } });
+  assert.deepEqual(await w.api.take(ARGS, 2000), { miss: "focus" });
+  assert.equal(w.log.filter((l) => l === `open:${ROOM}`).length, 2);
+  const before = w.log.length;
+  assert.deepEqual(await w.api.take({ ...ARGS, path: ARGS.path + "&st=other#h" }, 2000), { miss: "focus" });
+  assert.equal(w.log.length, before);
+});
+
+test("сторожа нема, поки живе лише кімната", async () => {
+  let ticks = 0;
+  const w = world({ timers: { setInterval: () => { ticks += 1; return 1; }, clearInterval() {} }, room: (el, m, say) => say(el, { dc: "filled", nonce: m.nonce, ok: false, foreign: true }) });
+  await w.api.take(ARGS, 2000);
+  assert.equal(ticks, 0);
+});

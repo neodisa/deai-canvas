@@ -4,6 +4,7 @@ Hub не знає про HTTP і про serve.py: усе, що йому потр
 задачу; не більше `MAX_LIVE` процесів і ходів на машині — четвертий хід чекає в черзі й стартує сам. Кожен чат — один процес `claude`
 (`agent_runner.Chat`); події чату нормалізуються в `agent_events`, пишуться в кільце й у журнал (`agent_journal`).
 """
+import collections
 import os
 import queue
 import sys
@@ -100,6 +101,7 @@ class Hub:
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
+        self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
         self._reason = {}               # turn id → 'slot' | 'task'
         self._running = {}              # (space, task) → turn id
         self._recovered = set()
@@ -583,7 +585,7 @@ class Hub:
         """Ходи, чиє «стало» ще попереду: ті, що йдуть чи чекають у черзі, і останній закінчений хід кожної розмови (вікно віддає «стало» вже після кінця)."""
         last = {t.get('chat'): t['id'] for t in self.store(task_dir).snapshot()['turns'] if t['state'] not in agent_batch.LIVE}
         with self._lock:
-            return {q['turn'] for q in self._queue} | {e.turn_id for e in self._entries.values() if e.turn_id} | set(last.values())
+            return {q['turn'] for q in self._queue} | {e.turn_id for e in self._entries.values() if e.turn_id} | set(last.values()) | set(self._awaiting)
 
     def turn_stamps(self, space, task, chat_id, turn):
         """Відбитки ходу з журналу розмови: вікно знає, коли хід почався й скінчився, навіть коли ця розмова не на екрані.
@@ -611,11 +613,13 @@ class Hub:
                 row = self.store(task_dir).get(turn)
                 if not row or row.get('chat') != chat_id:
                     raise HubError('not-found')
-                # «Було» на картці не міняється ніколи: хід, що скінчився чи вже має рядок `picture`, нового не бере.
-                if any(ev.get('turn') == turn if ev.get('type') == 'picture' else ev.get('type') == 'turn' and ev.get('id') == turn and ev.get('phase') == 'end'
-                       for ev in self.journal.replay(chat_id)):
+                # Картинка на картці не міняється ніколи: хід, що вже має рядок `picture`, нового «було» не бере. Кінець ходу не перешкода: короткий хід
+                # закінчується раніше, ніж «було» доходить, а що знято до правок, доводять відбитки (`got['before'] != start` нижче).
+                if any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in self.journal.replay(chat_id)):
                     raise HubError('stale')
                 agent_pictures.save(task_dir, before, raw)
+                with self._lock:
+                    self._awaiting.append(turn)
                 agent_pictures.prune(task_dir, pending=self._pending(task_dir))
                 return {'stored': True}
             got = self._picture_meta(meta)
@@ -635,6 +639,9 @@ class Hub:
             self._replay(e)                                   # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
             e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
                    'pins': got['pins'], 'total': got['total'], 'box': got['box'], 'selector': got['selector'], 'state': got['state'], 'hash': got['hash']})
+            with self._lock:
+                while turn in self._awaiting:
+                    self._awaiting.remove(turn)
             agent_pictures.prune(task_dir, pending=self._pending(task_dir))
             return {'stored': True}
         except ValueError as ex:

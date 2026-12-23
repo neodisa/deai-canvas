@@ -208,3 +208,78 @@ test("`onclone` чекає ремонт клона, а полотна ремон
   assert.equal(typeof returned?.then, "function");
   assert.deepEqual([sheets[0].width, sheets[0].height, img.src.startsWith("data:")], [200, 80, true]);
 });
+
+/** Сторінка прихованого кадру: темна схема, пульс і вхід через `element.animate()` на блоці, свій шар поверх. */
+function frameScene({ fails = false } = {}) {
+  const html = el({ backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none", colorScheme: "light dark" });
+  const body = el({ backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none" }, { parentElement: html });
+  const block = el({ animationName: "pulse", animationIterationCount: "infinite", getPropertyValue: () => "oklch(0.7 0.1 200)" }, { parentElement: body });
+  const seen = { paused: 0, finished: 0 };
+  const pulse = { animationName: "pulse", playState: "running", timeline: document.timeline, pause() { seen.paused += 1; },
+    effect: { target: block, getComputedTiming: () => ({ iterations: Infinity }), getKeyframes: () => [{ offset: 0, color: "red" }] } };
+  const entrance = { playState: "running", timeline: document.timeline, finish() { seen.finished += 1; },
+    effect: { target: block, getComputedTiming: () => ({ iterations: 1 }), getKeyframes: () => [{ offset: 0, opacity: "0" }] } };
+  animations.length = 0;
+  animations.push(pulse, entrance);
+  document.body = body; document.documentElement = html;
+  window.matchMedia = () => ({ matches: true });
+  window.html2canvas = (node, options) => {
+    if (fails) throw new Error("boom");
+    seen.node = node; seen.options = options; seen.held = [pulse.currentTime, seen.paused, seen.finished];
+    seen.skips = ["data-comment-layer", "data-canvas-inspector", "class"].map((name) => options.ignoreElements({ hasAttribute: (a) => a === name }));
+    const read = (n) => ({ getPropertyValue: (p) => n.set[p] || "" });
+    const clone = el({}), cloneBody = el({});
+    cloneBody.getElementsByTagName = () => { seen.repaired = (seen.repaired || 0) + 1; return []; };
+    const doc = { createElement: () => ({}), head: { appendChild() {} }, documentElement: clone, body: cloneBody, defaultView: { getComputedStyle: read },
+      querySelector: () => cloneBody, querySelectorAll: () => [] };
+    return new Promise((resolve) => { seen.finish = () => { options.onclone(doc, clone); seen.clone = cloneBody.set; resolve(canvasEl()); }; });
+  };
+  return { html, block, seen };
+}
+const restore = () => { delete document.body; delete document.documentElement; window.matchMedia = () => ({ matches: false }); };
+
+test("знімок ділянки: той самий порядок, що й у піна; темне полотно; анімації прихованого кадру стоять в одній миті", async () => {
+  const { html, block, seen } = frameScene();
+  const shot = layer()._captureRegion({ x: 10, y: 20, w: 300, h: 200 });
+  await settle();
+  assert.equal(seen.node, html);
+  assert.deepEqual([seen.options.x, seen.options.y, seen.options.width, seen.options.height], [10, 20, 300, 200]);
+  assert.equal(seen.options.backgroundColor, "rgb(18, 18, 18)");
+  assert.deepEqual(seen.held, [1000, 1, 1], "пульс на паузі в спільній миті, вхід доведено до кінця ще до знімка");
+  assert.deepEqual(seen.skips, [true, true, false]);
+  assert.deepEqual(Object.keys(block.attrs), [], "мітки з живої сторінки знято одразу після клону");
+  seen.finish();
+  assert.deepEqual(await shot, { full: "data:image/jpeg;base64,eA==" });
+  assert.equal(seen.repaired, 2, "вузли клона обходять двічі: нормалізація кольорів і ремонт — він і в знімку ділянки");
+  assert.equal(seen.clone["animation-name"], "none");
+  assert.equal(seen.clone.color, "rgba(1, 2, 3, 1)", "oklch з анімації переписано");
+  restore();
+});
+
+test("знімок ділянки без бібліотеки чи з кинутою бібліотекою каже, чому картинки нема, і міток не лишає", async () => {
+  const bad = frameScene({ fails: true });
+  assert.deepEqual(await layer()._captureRegion({ x: 0, y: 0, w: 10, h: 10 }), { miss: "render" });
+  assert.deepEqual(Object.keys(bad.block.attrs), []);
+  const none = Object.assign(layer(), { _shotLib: async () => null });
+  assert.deepEqual(await none._captureRegion({ x: 0, y: 0, w: 10, h: 10 }), { miss: "no-lib" });
+  restore();
+});
+
+test("знімок ділянки каже ремонтові ділянку: картинку поза нею не чіпають", async () => {
+  const { seen } = frameScene();
+  const outside = Object.assign(el({}), { tagName: "IMG", getBoundingClientRect: () => ({ left: 900, top: 900, width: 10, height: 10 }) });
+  const real = window.html2canvas;
+  window.html2canvas = (node, options) => real(node, { ...options, onclone: (doc, clone) => {
+    doc.body.getElementsByTagName = () => [outside];
+    const read = doc.defaultView.getComputedStyle;
+    doc.defaultView = { scrollX: 0, scrollY: 0, getComputedStyle: (n) => Object.assign(read(n), n === outside ? { objectFit: "cover" } : {}),
+      Image: function () { seen.probed = true; this.decode = async () => {}; } };
+    return options.onclone(doc, clone);
+  } });
+  const shot = layer()._captureRegion({ x: 10, y: 20, w: 300, h: 200 });
+  await settle();
+  seen.finish();
+  await shot;
+  assert.equal(seen.probed, undefined);
+  restore();
+});

@@ -705,7 +705,7 @@ test("мітки однієї відправки: ланцюжки пінів, �
   const body = sheet(3);
   let turns = 0;
   const got = await marksOf([body.children[0], body.children[2]], asWin(body), fp, { turn: async () => { turns += 1; } });
-  assert.deepEqual([got.why, got.chains.length, turns], ["", 2, 1]);
+  assert.deepEqual([got.why, got.chains.length, turns], ["", 2, 2]);
   assert.deepEqual(got.chains[1], chainOf(body.children[2], asWin(body), fp));
 });
 
@@ -766,7 +766,7 @@ test("між пінами за замовчуванням — нова зада�
   globalThis.MessageChannel = class extends Real { constructor() { super(); tasks += 1; } };
   const body = sheet(3);
   try { await marksOf([body.children[0], body.children[1], body.children[2]], asWin(body), fp); } finally { globalThis.MessageChannel = Real; }
-  assert.equal(tasks, 2);
+  assert.equal(tasks, 3);
 });
 
 /* Малий елемент (кнопка, посилання, чип) хешується з усіма нащадками: іконки бувають не лише `path`. */
@@ -826,4 +826,13 @@ test("великий елемент: власні класи, `href` і прям
   assert.equal(found(big({ class: "tile", href: "/a" })), null, "клас");
   assert.equal(found(big({ class: "card", href: "/b" })), null, "href");
   assert.equal(found(big({ class: "card", href: "/a" }, "i")), null, "дочірні теги");
+});
+
+test("мітки починаються з ходу сторінки: у самому виклику не читається нічого", async () => {
+  const body = el("body", {}, el("button", {}, "Buy"));
+  let read = 0;
+  const fp = fingerprint(tagPath);
+  const pending = marksOf([body.children[0]], page(body), (n, r) => { read += 1; return fp(n, r); });
+  assert.equal(read, 0);
+  assert.equal((await pending).chains.length, 1);
 });

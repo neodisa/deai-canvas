@@ -191,6 +191,24 @@ class HubTest(Base):
             self.refused('stale', cid, tid, 'after', url(), dict(self.META, **wrong))
         self.assertEqual(self.rows(hub, cid), [])
 
+    def test_a_late_before_is_stored_and_the_stamps_still_decide_about_the_card(self):
+        hub, cid, tid = self.turn()
+        self.assertEqual(hub.picture('s', 't', cid, tid, 'before', url()), {'stored': True})
+        self.refused('stale', cid, tid, 'after', url(), dict(self.META, before=2.5))
+        self.assertEqual(hub.picture('s', 't', cid, tid, 'after', url(), self.META), {'stored': True})
+        self.assertEqual(len(self.rows(hub, cid)), 1)
+        self.refused('stale', cid, tid, 'before', url())
+
+    def test_an_ended_turn_with_a_before_and_no_row_yet_stays_pending_for_pruning(self):
+        hub, cid, tid = self.turn()
+        hub.picture('s', 't', cid, tid, 'before', url())
+        later = hub.send('s', 't', 'more')
+        self.assertTrue(self.finished('s', 't', later['id']))
+        task_dir = self.host.task_dir('s', 't')
+        self.assertIn(tid, hub._pending(task_dir))
+        hub.picture('s', 't', cid, tid, 'after', url(), self.META)
+        self.assertNotIn(tid, hub._pending(task_dir))
+
     def test_a_turn_that_changed_nothing_in_the_iteration_makes_no_card(self):
         hub, cid, tid = self.turn(stamps=((2.5, 2.5),))
         self.held(tid)
@@ -247,7 +265,7 @@ class HubTest(Base):
         self.assertIsNone(hub.index.get(cid))
         self.assertEqual(self.files(), [])                                             # ходи знайдено, їхні картинки прибрано
 
-    def test_before_is_taken_while_the_turn_runs_and_never_after_it_ended_or_got_its_row(self):
+    def test_before_is_taken_until_the_turn_has_its_row(self):
         hub = self.make('long_perm')
         t = self.running('s', 't')
         cid = hub.current_chat('s', 't')
@@ -256,8 +274,9 @@ class HubTest(Base):
         hub.cancel('s', 't', cid)
         self.assertTrue(self.finished('s', 't', t['id']))
         self.assertTrue(wait_for(lambda: any(ev.get('type') == 'turn' and ev.get('phase') == 'end' for ev in hub.journal.replay(cid))))
-        self.refused('stale', cid, t['id'], 'before', url(JPEG + b'new'))
+        self.assertEqual(hub.picture('s', 't', cid, t['id'], 'before', url(JPEG + b'new')), {'stored': True})   # кінець ходу не перешкода
         hub.journal.append(cid, {'type': 'picture', 'turn': t['id']})
+        self.refused('stale', cid, t['id'], 'before', url(JPEG + b'late'))
         # рядок картки без кінця ходу в журналі (обрізаний журнал) — теж відмова
         with open(hub.journal.path(cid), encoding='utf-8') as f:
             kept = [ln for ln in f if '"phase":"end"' not in ln]
@@ -302,8 +321,7 @@ class HubTest(Base):
     def test_the_route_hands_the_fields_to_the_hub(self):
         hub, cid, tid = self.turn()
         body = {'chat': cid, 'turn': tid, 'side': 'before', 'dataUrl': url()}
-        self.assertEqual(agent_routes.post(hub, None, 's', 't', 'picture', body)[0], 409)         # хід уже скінчився
-        self.held(tid)
+        self.assertEqual(agent_routes.post(hub, None, 's', 't', 'picture', body)[0], 200)         # «було» скінченого ходу без рядка `picture` беруть
         self.assertEqual(agent_routes.post(hub, None, 's', 't', 'picture', dict(body, side='after', meta=dict(self.META, after=9)))[0], 409)
 
 

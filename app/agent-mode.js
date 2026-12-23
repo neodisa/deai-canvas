@@ -42,7 +42,7 @@ const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
   client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], openPins = () => null, snapMark = null, now = () => Date.now(),
-  contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
+  turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
     runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: { pending: [], turns: [], external: false, edited: [] }, text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
@@ -612,7 +612,10 @@ export function createAgentMode({
           if (!st.stop) await openStream();
           const body = { text, chat: at.chat, ...(elements.length ? { context: elements } : {}) };
           if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
+          /* «Було» знімається паралельно: відправка його не чекає (C2). */
+          const shot = turnShot?.sending(name === "retry" ? [...st.batch.pending, data.pin] : st.batch.pending);
           const reply = await client.taskPost(task, "send", body);
+          shot?.sent(reply?.turn, at.chat);
           if (elements.length && !reply?.turn?.command) contexts.sent(key, elements);   // команда елементів не бере: чипи зникають, лише коли сервер не назвав хід командою
           else if (elements.length) contexts.abort(key, elements);
         } catch (e) {
@@ -640,6 +643,7 @@ export function createAgentMode({
         const mine = queued();
         if (!mine) { await loadBatch().catch(swallow); break; }      // свого ходу в черзі вже нема: чужий × не знімає
         const r = await client.taskPost(task, "queue", { cancel: true, ...(mine && mine.chat ? { chat: mine.chat } : {}) });
+        turnShot?.cancelled(mine.id);                        // знятий хід картки не матиме: пара зі знімком сховищ не чекає
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
         if (back && Array.isArray(back.context) && key) contexts.restore(key, back.context);
         /* Зняту команду вертаємо лише в порожнє поле: перед набраним вона взяла б його собі як продовження. */

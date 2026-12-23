@@ -157,12 +157,19 @@ export function freezeEndless(doc, styleOf) {
   };
 }
 
-/** Мить, у якій завмирає кожна анімація без кінця в ПРИХОВАНОМУ кадрі: обидва завантаження мають показати ту саму. */
+/** Прихований кадр: обидва завантаження мають показати ту саму мить, скільки б кожне не чекало на знімок. Анімація без кінця стає на паузу
+ *  на `HELD_MS`; скінченна `element.animate()`, яку сторінка не спинила, доводиться до кінця (CSS-анімації й переходи доводить сам клон);
+ *  спинені сторінкою та прокрутні не чіпаються: їхню мить задає сторінка. */
 export const HELD_MS = 1000;
 export function holdEndless(doc) {
   for (const a of doc.getAnimations ? doc.getAnimations() : []) {
-    if (!a.effect || a.effect.getComputedTiming().iterations !== Infinity) continue;
-    try { a.pause(); a.currentTime = HELD_MS; } catch (e) { /* анімація на шкалі прокрутки: її час і так визначає прокрутка */ }
+    if (!a.effect) continue;
+    const endless = a.effect.getComputedTiming().iterations === Infinity;
+    const css = a.animationName !== undefined || a.transitionProperty !== undefined;
+    if (!endless && (css || a.timeline !== doc.timeline || a.playState === 'paused')) continue;
+    try {
+      if (endless) { a.pause(); a.currentTime = HELD_MS; } else a.finish();
+    } catch (e) { /* анімація на шкалі прокрутки (її час і так визначає прокрутка) чи з нульовою швидкістю */ }
   }
 }
 

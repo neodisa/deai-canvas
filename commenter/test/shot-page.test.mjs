@@ -200,11 +200,17 @@ test("власні змінні, `webkit*` і `cssFloat` пишуться в к�
   assert.deepEqual(el.set, values);
 });
 
-test("у прихованому кадрі кожна анімація без кінця стає на паузу в ту саму мить; скінченні не чіпаються", () => {
-  const anim = (iterations) => ({ paused: 0, currentTime: 5, pause() { this.paused += 1; }, effect: { getComputedTiming: () => ({ iterations }) } });
-  const endless = anim(Infinity), once = anim(1);
-  holdEndless({ getAnimations: () => [endless, once] });
-  assert.deepEqual([endless.paused, endless.currentTime, once.paused, once.currentTime], [1, HELD_MS, 0, 5]);
+test("у прихованому кадрі обидва завантаження показують ту саму мить: без кінця — пауза, скінченна element.animate() — кінець; решту не чіпаємо", () => {
+  const timeline = {};
+  const anim = (iterations, more = {}) => ({ paused: 0, finished: 0, currentTime: 5, timeline, playState: "running",
+    pause() { this.paused += 1; }, finish() { this.finished += 1; }, effect: { getComputedTiming: () => ({ iterations }) }, ...more });
+  const endless = anim(Infinity), script = anim(1), css = anim(1, { animationName: "in" }), move = anim(1, { transitionProperty: "opacity" });
+  const stopped = anim(1, { playState: "paused" }), scrolled = anim(1, { timeline: {} });
+  const stuck = anim(1, { finish() { throw new Error("rate 0"); } }), after = anim(1);
+  holdEndless({ timeline, getAnimations: () => [endless, script, css, move, stopped, scrolled, stuck, after] });
+  assert.deepEqual([endless.paused, endless.currentTime, endless.finished], [1, HELD_MS, 0]);
+  assert.deepEqual([script, css, move, stopped, scrolled, after].map((a) => a.finished), [1, 0, 0, 0, 0, 1]);
+  assert.deepEqual([script.paused, script.currentTime], [0, 5]);
 });
 
 test("спалах піна, що ще триває, знімок гасить ДО читання стилів: ні його контур, ні тінь не лягають у картинку", () => {

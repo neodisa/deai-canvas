@@ -400,7 +400,7 @@ export async function marksOf(elements, win, fingerprint, { budget = MARK_MS, no
   let left = budget, until = 0;
   const s = session(root, () => { if (now() > until) throw late; });
   for (const el of elements) {
-    if (chains.length) await turn();
+    await turn();                                             // і перед першим: клік «Надіслати» спершу показує свій наслідок
     const from = now();
     until = from + left;
     try {
