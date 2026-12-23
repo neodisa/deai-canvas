@@ -1226,7 +1226,8 @@ _DOCTYPE = re.compile(r'<!doctype[^>]*>', re.I)
 
 
 def _with_shot_guard(html):
-    """`app/shot-guard.js` тегом прихованого кадру знімка (C2): одразу після доктайпу на початку документа, а без нього — на самому початку (після BOM).
+    """`app/shot-guard.js` і водій `app/shot-driver.js` тегами прихованого кадру знімка (C2): одразу після доктайпу на початку документа, а без
+    нього — на самому початку (після BOM). Охоронець — звичайний скрипт (раніше за всі скрипти сторінки), водій — модуль (виконається після розбору).
     Парсер сам відкриє `<html>` і `<head>`, тож скрипт стоїть раніше за все на сторінці, і шукати теги не треба.
     Межа: атрибути власного `<head …>` сторінки в цьому кадрі губляться (однаково в обох завантаженнях, тож хибної різниці не буде)."""
     at = 1 if html.startswith('\ufeff') else 0
@@ -1237,7 +1238,13 @@ def _with_shot_guard(html):
     if doctype:
         at = doctype.end()
     with open(os.path.join(APP_DIR, 'shot-guard.js'), encoding='utf-8') as f:
-        return f'{html[:at]}<script>{f.read()}</script>{html[at:]}'
+        return f'{html[:at]}<script>{f.read()}</script><script type="module" src="/app/shot-driver.js"></script>{html[at:]}'
+
+
+def _shot_framers(port):
+    """Хто має право вставити в себе прихований кадр знімка (C2): лише оболонка на `localhost` цього порту. Кадр вантажиться з `127.0.0.1`, тож для
+    браузера це інший сайт; чужа сторінка на іншому локальному порту рамкою його не відкриє."""
+    return f'frame-ancestors http://localhost:{port}'
 
 
 def _iteration_stamps(task_dir):
@@ -7054,6 +7061,8 @@ class Handler(SimpleHTTPRequestHandler):
         # відкату разом із цим коментарем як компенсацію: якщо колись побачите
         # цей рядок і `_headers_buffer` більше нема — перевірте руками, чи не
         # повернувся подвійний заголовок (issue Task 2, коміт bc56e67).
+        if getattr(self, 'path', '').split('?')[0] == '/app/shot-room.html':      # кімната прихованого кадру (C2)
+            self.send_header('Content-Security-Policy', _shot_framers(self.server.server_address[1]))
         buf = getattr(self, '_headers_buffer', [])
         if not any(h.lower().startswith(b'cache-control:') for h in buf):
             self.send_header('Cache-Control', 'no-cache')
@@ -7948,8 +7957,9 @@ class Handler(SimpleHTTPRequestHandler):
                           html, count=1, flags=re.I)
         if not n:
             html = f'<base href="{base}">' + html
-        # `shot=1` (C2, лише разом із `bare=1`): охоронець кадру для знімка — раніше за будь-який скрипт сторінки.
-        if bare and q.get('shot', ['0'])[0] == '1':
+        # `shot=1` (C2, лише разом із `bare=1`): охоронець кадру для знімка — раніше за будь-який скрипт сторінки, і водій.
+        shot = bare and q.get('shot', ['0'])[0] == '1'
+        if shot:
             html = _with_shot_guard(html)
         # bare=1 — чистый макет без comment-layer (для замороженного обзору на холсте)
         if not bare:
@@ -8032,6 +8042,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
+        if shot:
+            self.send_header('Content-Security-Policy', _shot_framers(self.server.server_address[1]))
         self.end_headers()
         self.wfile.write(body)
 

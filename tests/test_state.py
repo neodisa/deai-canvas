@@ -285,7 +285,7 @@ class LocalUrl(unittest.TestCase):
         self.assertNotIn('/commented', line, 'адреса, що відповість 400')
         self.assertIn('ще 1: /t/beta/it-assets/it2/<id сторінки>/index.html', line,
                       'підказка про інші сторінки без префікса веде в поточну задачу')
-        self.assertIn('http://127.0.0.1:8766/app/', line)
+        self.assertIn('http://localhost:8766/app/', line, 'картинка ходу є лише в оболонці на localhost')
         self.assertIn('поточної задачі', line, 'не сказано, чиє це вікно канваса')
         # без назви — як було, і коментатор на місці
         plain = state.local_url_line(self.task, self.its, '', 8766)

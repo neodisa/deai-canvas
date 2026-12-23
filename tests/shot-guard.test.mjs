@@ -1,78 +1,32 @@
-/* Охоронець прихованого кадру (C2): сховища — копії, канали німі, зміни DOM рахуються. Браузерну половину доводить живий тест. */
+/* Охоронець прихованого кадру (C2): копія cookie, однакові зерно й годинник, нотатки для знімка, жодного запису в історії. Сховища, канали й
+ * воркери відділяє сам браузер (кадр — інший сайт): це доводить живий тест. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const SRC = readFileSync(new URL("../app/shot-guard.js", import.meta.url), "utf8");
 
-/* Справжнє сховище браузера тут — клас із методами на прототипі: охоронець підміняє саме їх. */
-function world() {
-  class Storage {
-    getItem(k) { return this.map.get(k) ?? null; }
-    setItem(k, v) { this.writes.push(k); this.map.set(k, v); }
-    removeItem(k) { this.writes.push(k); this.map.delete(k); }
-    clear() { this.writes.push("*"); this.map.clear(); }
-    key(i) { return [...this.map.keys()][i] ?? null; }
-    get length() { return this.map.size; }
-  }
-  const real = (entries = {}) => Object.assign(new Storage(), { map: new Map(Object.entries(entries)), writes: [] });
-  return { Storage, real };
-}
 /* Банка cookie браузера: акцесор на прототипі документа, як у справжньому. */
 function documents(cookies = "") {
   class Document { get cookie() { return this.jar ?? ""; } set cookie(v) { (this.writes ||= []).push(v); } addEventListener(t, f) { (this.listeners ||= {})[t] = f; } }
   return { Document, document: Object.assign(new Document(), { jar: cookies, writes: [] }) };
 }
-function run({ local, session, frame, cookies, more = {} } = {}) {
-  const { Storage, real } = world();
+function run({ frame, cookies, name, more = {} } = {}) {
   const { Document, document } = documents("live=1");
-  const snapshot = { local: Object.entries(local || {}), session: Object.entries(session || {}), cookie: cookies || "" };
   const observed = [], played = [], off = [];
   class Media { play() { played.push(this.muted); return "ok"; } }
-  class Channel { postMessage() { throw new Error("справжній канал"); } }
   class Audio { resume() { return "real"; } }
-  /* Справжні сховища й cookie кажуть ІНШЕ, ніж знімок: кадр їх не читає. */
-  const originals = { local: real({ live: "1" }), session: real({ live: "1" }) };
-  const w = { Storage, localStorage: originals.local, sessionStorage: originals.session, Date: class extends Date {}, Math: Object.create(Math),
-    frameElement: { dataset: frame || {}, dcSnapshot: snapshot },
+  const w = { Date: class extends Date {}, Math: Object.create(Math), URL,
+    name: name ?? JSON.stringify({ ...frame, cookie: cookies || "" }),
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe(t, o) { observed.push([this.fn, t, o]); } takeRecords() { return this.fn.pending || []; } disconnect() { off.push(1); } },
-    Document, document, location: { pathname: "/t/a/commented", origin: "http://c" }, HTMLMediaElement: Media, BroadcastChannel: Channel, AudioContext: Audio,
-    speechSynthesis: { speak: () => { throw new Error("голос"); } }, ...more };
+    Document, document: Object.assign(document, { baseURI: "http://127.0.0.1:8766/it-assets/v1/" }), location: { pathname: "/t/a/commented", origin: "http://c" },
+    HTMLMediaElement: Media, AudioContext: Audio, speechSynthesis: { speak: () => { throw new Error("голос"); } }, ...more };
   new Function("window", SRC)(w);
-  return { w, observed, played, off, Media, Audio, Storage, Document, ...originals };
+  return { w, observed, played, off, Media, Audio, Document };
 }
 
-test("копія сховища: видно те, що було; методи, length і key — як у справжнього; назад нічого не пишеться", () => {
-  const { w, local, session } = run({ local: { visits: "3", name: "Ann" }, session: { tab: "2" } });
-  const s = w.localStorage;
-  assert.deepEqual([s.getItem("visits"), s.length, s.key(1), s.key(9), w.sessionStorage.getItem("tab")], ["3", 2, "name", null, "2"]);
-  s.setItem("visits", 4);
-  s.removeItem("name");
-  w.sessionStorage.clear();
-  assert.deepEqual([s.getItem("visits"), s.getItem("name"), s.length, w.sessionStorage.length], ["4", null, 1, 0]);
-  assert.deepEqual([local.writes, session.writes, [...local.map]], [[], [], [["live", "1"]]]);
-  s.clear();
-  assert.equal(s.length, 0);
-});
-
-test("прості властивості: присвоєння, delete, in, Object.keys — теж лише в копії", () => {
-  const { w, local } = run({ local: { a: "1" } });
-  const s = w.localStorage;
-  s.foo = 1;
-  assert.deepEqual([s.foo, s.a, s.nothing, "foo" in s, "a" in s, "zzz" in s, "getItem" in s], ["1", "1", undefined, true, true, false, true]);
-  assert.deepEqual([Object.keys(s), { ...s }], [["a", "foo"], { a: "1", foo: "1" }]);
-  delete s.a;
-  Object.defineProperty(s, "b", { value: 2 });
-  assert.deepEqual([Object.keys(s), s.getItem("b"), s.getItem("a")], [["foo", "b"], "2", null]);
-  assert.deepEqual([local.writes, [...local.map]], [[], [["live", "1"]]]);
-});
-
-test("канал мовчить, звук вимкнений, зміни DOM позначаються", () => {
+test("звук вимкнений, зміни DOM позначаються", () => {
   const { w, observed, played, Media, Audio } = run();
-  const ch = new w.BroadcastChannel("x");
-  ch.postMessage("hi");
-  ch.close();
-  assert.equal(ch.name, "x");
   const m = new Media();
   assert.deepEqual([m.play(), played], ["ok", [true]]);
   const target = {};
@@ -83,27 +37,13 @@ test("канал мовчить, звук вимкнений, зміни DOM п�
   w.__dcChanged = 0;
   observed[0][0]();
   assert.ok(w.__dcChanged > 0);
+  assert.ok(Math.abs(w.__dcNow() - Date.now()) < 1000, "справжній годинник для водія");
   assert.deepEqual([observed[0][1] === w.document, observed[0][2].subtree, observed[0][2].attributes], [true, true, true]);
-});
-
-test("прототип Storage цього вікна працює з копією: допоміжний метод, виклик через call і підмінений setItem", () => {
-  const { w, local, Storage } = run({ local: { a: "1" } });
-  assert.ok(w.localStorage instanceof Storage);
-  Storage.prototype.getObj = function (k) { return JSON.parse(this.getItem(k)); };
-  assert.equal(w.localStorage.getObj("a"), 1);
-  Storage.prototype.setItem.call(w.localStorage, "b", 2);
-  assert.equal(w.localStorage.getItem("b"), "2");
-  const own = Storage.prototype.setItem, seen = [];
-  Storage.prototype.setItem = function (k, v) { seen.push(k); own.call(this, k, `[${v}]`); };
-  w.localStorage.setItem("c", 3);
-  w.sessionStorage.setItem("d", 4);
-  assert.deepEqual([seen, w.localStorage.getItem("c"), w.sessionStorage.getItem("d")], [["c", "d"], "[3]", "[4]"]);
-  assert.deepEqual([local.writes, [...local.map]], [[], [["live", "1"]]]);
 });
 
 test("той самий зерно — ті самі числа; годинник стартує з часу пари й далі йде; instanceof і нащадки справні", async () => {
   const at = Date.UTC(2020, 0, 2, 3, 4, 5);
-  const one = run({ frame: { seed: "7", at: String(at) } }).w, two = run({ frame: { seed: "7", at: String(at) } }).w, other = run({ frame: { seed: "8", at: String(at) } }).w;
+  const one = run({ frame: { seed: 7, at } }).w, two = run({ frame: { seed: 7, at } }).w, other = run({ frame: { seed: 8, at } }).w;
   const take = (w) => [w.Math.random(), w.Math.random(), w.Math.random()];
   const a = take(one);
   assert.deepEqual(a, take(two));
@@ -120,6 +60,7 @@ test("той самий зерно — ті самі числа; годинни�
   class Own extends D {}
   assert.ok(new Own() instanceof D && new D() instanceof D && new D().constructor === D);
   assert.ok(one.__dcChanged > at + 1000, "позначка зміни — справжнім годинником");
+  assert.ok(one.__dcNow() > at + 1000);
 });
 
 test("без значень пари годинник і випадковість справжні", () => {
@@ -136,17 +77,6 @@ test("на час знімка спостереження вимкнене, а �
   assert.deepEqual([off.length, w.__dcChanged > 0], [1, true]);
   w.__dcResume();
   assert.equal(observed.length, 2);
-});
-
-test("сховище не підмінилось — сторінка зупинена й порожня, кадр не позначений: жоден її скрипт не пише в справжні сховища", () => {
-  const { Storage, real } = world();
-  const w = Object.defineProperty({ Storage, Date, ...documents() }, "localStorage", { value: real(), configurable: false });
-  const done = [];
-  w.stop = () => done.push("stop");
-  w.document.documentElement = { replaceChildren: (...kids) => done.push(`empty:${kids.length}`) };
-  new Function("window", SRC)(w);
-  assert.equal(w.__dcChanged, undefined);
-  assert.deepEqual(done, ["stop", "empty:0"]);
 });
 
 test("cookie: те, що було, читається; записи й вилучення лишаються в копії, справжня банка не чує нічого", () => {
@@ -174,21 +104,11 @@ test("cookie чужого документа — його власні: копі
 
 test("строк, уже минулий за справжнім годинником, за годинником сторінки ще діє — і справжній банці він не шкодить", () => {
   const at = Date.UTC(2020, 0, 1);
-  const { w } = run({ cookies: "sid=abc", frame: { seed: "1", at: String(at) } });
+  const { w } = run({ cookies: "sid=abc", frame: { seed: 1, at } });
   const expires = new w.Date(w.Date.now() + 3600000).toUTCString();
   assert.ok(Date.parse(expires) < Date.now());
   w.document.cookie = `sid=fresh; expires=${expires}`;
   assert.deepEqual([w.document.cookie, w.document.writes, w.document.jar], ["sid=fresh", [], "live=1"]);
-});
-
-test("cookieStore сховано; акцесор cookie не підмінився — кадр не позначений", () => {
-  assert.equal(run({ more: { cookieStore: { set() {} } } }).w.cookieStore, undefined);
-  const { Storage, real } = world();
-  class Document {}
-  Object.defineProperty(Document.prototype, "cookie", { get: () => "", set() {}, configurable: false });
-  const w = { Storage, Date, localStorage: real(), sessionStorage: real(), Document, document: new Document() };
-  new Function("window", SRC)(w);
-  assert.equal(w.__dcChanged, undefined);
 });
 
 test("що завантажилось і що ні: картинки, стилі, скрипти, шрифти, тла з CSS; раз упала — упала", () => {
@@ -226,6 +146,51 @@ test("полотно: запамʼятовується вид першого с�
   assert.deepEqual(asked, [["nope", undefined], ["webgl2", opts], ["2d", undefined]]);
 });
 
+test("значення пари читаються з імені рамки, і скрипти сторінки їх уже не бачать; чуже імʼя — без значень", () => {
+  const { w } = run({ cookies: "a=1", frame: { seed: 7, at: 5 } });
+  assert.deepEqual([w.name, w.document.cookie], ["", "a=1"]);
+  const odd = run({ name: "target-frame" }).w;
+  assert.deepEqual([odd.name, odd.document.cookie, odd.Math.random === Math.random, odd.__dcChanged > 0], ["", "", true, true]);
+  assert.equal(run({ name: "null" }).w.document.cookie, "");
+});
+
+test("акцесор cookie не підмінився — кадр не позначений, і його не знімуть", () => {
+  class Document {}
+  Object.defineProperty(Document.prototype, "cookie", { get: () => "", set() {}, configurable: false });
+  const w = { Date, name: "", Document, document: new Document() };
+  assert.throws(() => new Function("window", SRC)(w));
+  assert.equal(w.__dcChanged, undefined);
+});
+
+test("історія: `pushState` діє як `replaceState`; перехід, що додав би запис, замінюється без запису", () => {
+  class History { pushState() { return "push"; } replaceState() { return "replace"; } }
+  const listeners = {}, replaced = [];
+  run({ more: { History, navigation: { addEventListener: (t, f) => { listeners[t] = f; } }, location: { pathname: "/commented", origin: "http://c", replace: (u) => replaced.push(u) } } });
+  assert.equal(new History().pushState(), "replace");
+  const go = (more) => { let stopped = false; listeners.navigate({ navigationType: "push", cancelable: true, destination: { url: "http://c/next" }, preventDefault: () => { stopped = true; }, ...more }); return stopped; };
+  assert.deepEqual([go({}), go({ navigationType: "replace" }), go({ navigationType: "traverse" }), go({ cancelable: false })], [true, false, false, false]);
+  assert.deepEqual(replaced, ["http://c/next"]);
+});
+
+test("невдалий виклик на `localhost` (fetch і XHR) позначає кадр; вдалий і на інше імʼя — ні", async () => {
+  class Xhr { open(method, url) { this.url = url; } addEventListener(t, f) { this[t] = f; } }
+  const make = () => run({ more: { fetch: (input) => (String(input.url ?? input).includes("ok") ? Promise.resolve("yes") : Promise.reject(new Error("cors"))), XMLHttpRequest: class extends Xhr {} } }).w;
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  for (const [input, foreign] of [["http://localhost:3000/api", true], [{ url: "http://localhost:3000/api" }, true], ["http://localhost:3000/ok", undefined], ["data.json", undefined], ["https://cdn.example/x", undefined]]) {
+    const w = make();
+    await w.fetch(input).catch(() => {});
+    await tick();
+    assert.equal(w.__dcForeign, foreign, JSON.stringify(input));
+  }
+  const w = make();
+  const near = new w.XMLHttpRequest(), far = new w.XMLHttpRequest();
+  near.open("GET", "http://localhost:3000/api");
+  far.open("GET", "/api");
+  assert.deepEqual([near.url, typeof near.error, far.error], ["http://localhost:3000/api", "function", undefined]);
+  near.error();
+  assert.equal(w.__dcForeign, true);
+});
+
 test("полотно, віддане воркеру, позначене", () => {
   class Canvas { getContext() { return null; } transferControlToOffscreen(x) { if (x === "no") throw new Error("InvalidStateError"); return { offscreen: true }; } }
   const { w } = run({ more: { HTMLCanvasElement: Canvas } });
@@ -233,4 +198,35 @@ test("полотно, віддане воркеру, позначене", () => 
   assert.deepEqual(c.transferControlToOffscreen(), { offscreen: true });
   assert.throws(() => bad.transferControlToOffscreen("no"), /InvalidStateError/);
   assert.deepEqual([w.__dcCanvas(c), w.__dcCanvas(bad)], ["offscreen", ""]);
+});
+
+test("перехід тієї ж сторінки дістає ті самі значення пари: імʼя рамки вертається на час переходу", () => {
+  const listeners = {};
+  const { w } = run({ cookies: "a=1", frame: { seed: 7, at: 5 }, more: { addEventListener: (t, f) => { listeners[t] = f; } } });
+  assert.equal(w.name, "");
+  listeners.pagehide();
+  assert.deepEqual(JSON.parse(w.name), { seed: 7, at: 5, cookie: "a=1" });
+});
+
+test("зміна сторінки під час знімка помітна після нього; знімок, що прибрав своє, — ні", () => {
+  const { w } = run();
+  w.document.body = { innerHTML: "<p>a</p>" };
+  w.__dcChanged = 0;
+  w.__dcPause();
+  w.__dcResume();
+  assert.equal(w.__dcChanged, 0);
+  w.__dcPause();
+  w.document.body.innerHTML = "<p>b</p>";
+  w.__dcResume();
+  assert.ok(w.__dcChanged > 0);
+});
+
+test("прихована сторінка не бере фокус: корінь інертний, а модальний діалог стає інертним до показу", () => {
+  const shown = [];
+  class Dialog { showModal(x) { shown.push([this.inert, x]); return "ok"; } }
+  const root = {};
+  const { document } = documents("live=1");
+  const { w } = run({ more: { HTMLDialogElement: Dialog, document: Object.assign(document, { baseURI: "http://127.0.0.1:8766/", documentElement: root }) } });
+  assert.equal(root.inert, true);
+  assert.deepEqual([new w.HTMLDialogElement().showModal(1), shown], ["ok", [[true, 1]]]);
 });

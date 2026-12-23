@@ -248,8 +248,23 @@ class AgentHttp(Http):
         self.assertEqual(st, 200)
         self.assertTrue(html[html.index('<script'):].startswith('<script>/* Охоронець'), 'перший скрипт сторінки — охоронець')
         self.assertNotIn('comment-layer', html)
-        for part in ('this.muted = true', 'A.prototype.resume', 'w.BroadcastChannel =', 'copy(snapshot.local)', 'w.__dcPause'):      # охоронець — увесь файл
+        for part in ('this.muted = true', 'A.prototype.resume', 'w.name = \'\';', 'H.pushState = H.replaceState', 'w.__dcPause'):      # охоронець — увесь файл
             self.assertIn(part, html)
+        driver = '<script type="module" src="/app/shot-driver.js"></script>'
+        self.assertIn('})(window);\n</script>' + driver, html, 'водій — одразу після охоронця')
+        self.assertNotIn(driver, body('it=it1&page=main&bare=1')[1])
+
+        def framers(path):
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            conn.request('GET', path)
+            r = conn.getresponse()
+            r.read()
+            return r.status, r.getheader('Content-Security-Policy')
+        only = f'frame-ancestors http://localhost:{self.port}'
+        self.assertEqual(framers('/t/a/commented?it=it1&page=main&bare=1&shot=1'), (200, only), 'кадр вставить лише оболонка на localhost')
+        self.assertEqual(framers('/app/shot-room.html'), (200, only))
+        for path in ('/t/a/commented?it=it1&page=main&bare=1', '/commented?it=it1&page=main', '/app/shot-room.js'):
+            self.assertEqual(framers(path), (200, None), path)
         self.assertNotIn('__dcChanged', body('it=it1&page=main&bare=1')[1])
         self.assertNotIn('__dcChanged', body('it=it1&page=main&shot=1')[1])
         conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)       # сторінка з шаром (поточна задача): прапорець без `bare` не діє
