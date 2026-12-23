@@ -47,6 +47,16 @@ const inspectorOn = (page) => page.evaluate(() => !!document.getElementById("fra
 /** Дії картки видно лише при наведенні (`.ag-act{display:none}`): наводимо й тиснемо справжнім кліком. */
 const act = async (card, sel) => { await card.hover(); await card.locator(sel).click(); };
 const writeLocal = (rows) => post("/api/local-comments", { comments: rows });
+/** Панель міняється одразу, а файл коментарів пише сервер услід: стан чекаємо, а не читаємо раз. */
+const waitStatus = async (page, id, want, ms = 8000) => {
+  const t0 = Date.now();
+  for (;;) {
+    const status = readLocalComments(page).find((x) => x.id === id)?.status;
+    if (status === want) return;
+    if (Date.now() - t0 > ms) assert.fail(`коментар ${id}: стан «${status}», а не «${want}», за ${ms} мс`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};
 
 test.before(async () => { await setupFlowFixture({ portBase: 57300 }); });
 test.after(async () => { await teardownFlowFixture(); });
@@ -77,10 +87,10 @@ test("1: пін, поставлений у «Макеті» (G — приціл)
   assert.deepEqual(await srcs(page), { flow: 0, pin: 1, team: 0, tuner: 0 }, "закритий пін лишається в джерелі: його видно в «Готово»");
   await page.click('#agent-panel [data-ag="fold-done"]');
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1);
-  assert.equal(readLocalComments(page).find((x) => x.id === c.id).status, "resolved");
+  await waitStatus(page, c.id, "resolved");
   await act(page.locator('#agent-panel .ag-it[data-src="pin"]').first(), "[data-reopen]");
   await page.waitForFunction(() => !document.querySelector('#agent-panel [data-ag="fold-done"]'));
-  assert.equal(readLocalComments(page).find((x) => x.id === c.id).status, "open");
+  await waitStatus(page, c.id, "open");
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1, "знову відкритий пін — у черзі");
   assert.deepEqual(page.__errors, []);
   await page.close();
