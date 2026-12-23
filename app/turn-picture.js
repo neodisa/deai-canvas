@@ -30,21 +30,46 @@ export function tagPath(el, root) {
   return path;
 }
 
-/** Що стоїть навколо: перший предок, чий текст більший за власний, із власним, заміненим на мітку. */
-function context(el) {
-  const own = norm(el.textContent);
+const UNSAID = ['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'];
+const OUR_MARKS = ['data-comment-layer', 'data-canvas-inspector', 'data-deai-marks'];
+
+/** Читач тексту сторінки: без скриптів, стилів, шаблонів і наших власних вузлів. Памʼятає прочитане — на один пошук. */
+function reader() {
+  const raws = new Map(), done = new Map();
+  const raw = (node) => {
+    let t = raws.get(node);
+    if (t === undefined) {
+      t = '';
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) t += c.textContent;
+        else if (c.nodeType === 1 && !UNSAID.includes(c.tagName.toUpperCase()) && !OUR_MARKS.some((a) => c.hasAttribute(a))) t += raw(c);
+      }
+      raws.set(node, t);
+    }
+    return t;
+  };
+  return (node) => {
+    let t = done.get(node);
+    if (t === undefined) done.set(node, t = norm(raw(node)));
+    return t;
+  };
+}
+
+/** Що стоїть навколо: перший предок не вище за `root` (body), чий текст більший за власний, із власним, заміненим на мітку; такого нема — порожньо. */
+function context(el, root, text) {
+  const own = text(el);
   let q = el.parentElement;
-  while (q && norm(q.textContent) === own) q = q.parentElement;
-  return q ? `${q.tagName}|${norm(q.textContent).replace(own, '\u0001')}` : '';
+  while (q && q !== root && text(q) === own) q = q.parentElement;
+  return q && text(q) !== own ? `${q.tagName}|${text(q).replace(own, '\u0001')}` : '';
 }
 
 /** Відбиток елемента на момент відправки. `fingerprint` — той, що в коментатора (`CommentLayer._algo`): з нього tag, стабільний id, текст і шлях. */
 export function markOf(el, root, fingerprint) {
-  const fp = fingerprint(el, root);
-  const twins = all(root, fp.tag).filter((e) => norm(e.textContent) === fp.text);
-  const ctx = context(el);
-  const ids = named(all(root, fp.tag), fp.stableId).length;
-  return { tag: fp.tag, stableId: fp.stableId || null, ids, text: fp.text, path: fp.path, ctx, twins: twins.length, exact: twins.filter((e) => context(e) === ctx).length };
+  const fp = fingerprint(el, root), text = reader(), own = text(el), c = all(root, fp.tag);
+  const twins = c.filter((e) => text(e) === own), ctx = context(el, root, text);
+  const ids = named(c, fp.stableId).length;
+  return { tag: fp.tag, stableId: fp.stableId || null, ids, text: own, path: fp.path, ctx, twins: twins.length, exact: twins.filter((e) => context(e, root, text) === ctx).length,
+    around: c.filter((e) => context(e, root, text) === ctx).length, alone: c.length === 1, homes: homesOf(el, root, fingerprint, text) };
 }
 
 const ID_READ = {
@@ -64,6 +89,48 @@ function named(c, stableId) {
   return read && (kind === 'cid' || !NUMBERED.test(want)) ? c.filter((e) => read(e) === want) : [];
 }
 
+const headings = (root) => ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].flatMap((tag) => all(root, tag));
+
+/** Предок `tag` заголовка з текстом `title`, коли такий заголовок на сторінці один: найближчий, тож заголовок вкладеного блоку зовнішній не називає. */
+function headed(root, tag, title, text) {
+  const same = headings(root).filter((h) => text(h) === title);
+  return same.length === 1 ? same[0].closest(tag) : null;
+}
+
+/** Предки, відомі самі по собі, в яких елемент — єдиний свого тега, від найближчого: за ознакою, за тим, що вони самі одні, чи за заголовком.
+ *  Номер серед сусідів не ознака: блок, вставлений вище, зсунув би всі. */
+function homesOf(el, root, fingerprint, text) {
+  const tag = el.tagName.toLowerCase(), homes = [];
+  for (let n = el.parentElement; n && n !== root && all(n, tag).length === 1; n = n.parentElement) {
+    const at = n.tagName.toLowerCase(), peers = all(root, at), sign = fingerprint(n, root).stableId;
+    if (named(peers, sign).length === 1) homes.push({ tag: at, sign });
+    if (peers.length === 1) homes.push({ tag: at });
+    for (const h of headings(n)) {
+      const title = text(h);
+      if (title && headed(root, at, title, text) === n) homes.push({ tag: at, title });
+    }
+  }
+  return homes;
+}
+
+/** «Сам один»: плутати не було з чим ні тоді, ні тепер — єдиний свого тега на сторінці чи в предку, якого знайдено. Перший знайдений предок
+ *  вирішує: чого в ньому нема, того з дальшого не беремо. */
+function alone(mark, c, root, text) {
+  if (mark.alone && c.length === 1) return c[0];
+  for (const home of mark.homes) {
+    let found;
+    if (home.title) found = headed(root, home.tag, home.title, text);
+    else {
+      const peers = all(root, home.tag), by = home.sign ? named(peers, home.sign) : peers;
+      found = by.length === 1 ? by[0] : null;
+    }
+    if (!found) continue;
+    const inside = all(found, mark.tag);
+    return inside.length === 1 ? inside[0] : null;
+  }
+  return null;
+}
+
 /** Той самий елемент у новому документі, або `null`: краще нічого, ніж не той. */
 export function findAgain(mark, root) {
   const c = all(root, mark.tag);
@@ -72,16 +139,22 @@ export function findAgain(mark, root) {
     if (by.length === 1) return by[0];
     if (by.length > 1) return null;
   }
-  if (!mark.text) return null;                                   // без тексту й без стабільного id відповіді нема
-  const same = c.filter((e) => norm(e.textContent) === mark.text);
-  const exact = same.filter((e) => context(e) === mark.ctx);
+  const text = reader();
+  return byText(mark, c, root, text) || alone(mark, c, root, text);
+}
+
+/** За текстом і тим, що навколо. */
+function byText(mark, c, root, text) {
+  if (!mark.text) return null;
+  const same = c.filter((e) => text(e) === mark.text);
+  const exact = same.filter((e) => context(e, root, text) === mark.ctx);
   const atPath = (e) => tagPath(e, root).join('>') === mark.path.join('>');
   if (exact.length > 1 && exact.length === mark.exact) return exact.find(atPath) || null;    // однакові близнюки: за місцем
   if (exact.length === 1 && mark.exact === 1) return exact[0];     // з двох однакових лишився один — невідомо, котрий
   if (same.length === 1 && mark.twins === 1) return same[0];
   if (same.length) return null;
-  const at = c.filter(atPath);
-  return at.length === 1 && context(at[0]) === mark.ctx ? at[0] : null;
+  const at = c.filter(atPath);                                  // за місцем — лише коли таке оточення мав один елемент
+  return mark.around === 1 && at.length === 1 && context(at[0], root, text) === mark.ctx ? at[0] : null;
 }
 
 /** Бокс елемента в координатах документа. */

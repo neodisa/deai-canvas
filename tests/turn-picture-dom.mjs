@@ -28,6 +28,8 @@ export function el(tag, attrs = {}, ...kids) {
     src: attrs.src, currentSrc: attrs.src, complete: attrs.complete !== false, loading: attrs.loading,
   };
   for (const k of kids) if (typeof k !== "string") { k.parentElement = node; node.children.push(k); }
+  node.nodeType = 1;
+  node.childNodes = kids.map((k) => (typeof k === "string" ? { nodeType: 3, textContent: k } : k));
   return node;
 }
 

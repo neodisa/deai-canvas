@@ -23,8 +23,9 @@ test("два елементи з тим самим id — відповіді н�
 });
 
 test("без тексту й без id — нема, хай би що стояло на тому ж місці", () => {
-  const a = el("body", {}, el("div", {}));
-  assert.equal(findAgain(mark(a, a.children[0]), el("body", {}, el("div", {}))), null);
+  const two = () => el("body", {}, el("div", {}), el("div", {}));
+  const a = two();
+  assert.equal(findAgain(mark(a, a.children[0]), two()), null);
 });
 
 test("однаковий напис у різних картках: розрізняє те, що навколо", () => {
@@ -58,8 +59,9 @@ test("на тому ж місці з тим самим оточенням інш
 });
 
 test("на тому ж місці, але й навколо інше — нема", () => {
-  const a = el("body", {}, el("div", {}, el("button", {}, "Buy"), el("span", {}, "Price")));
-  const b = el("body", {}, el("div", {}, el("button", {}, "Contact sales"), el("span", {}, "Terms")));
+  const help = () => el("div", {}, el("button", {}, "Help"));             // ні кнопка, ні блок не єдині на сторінці
+  const a = el("body", {}, el("div", {}, el("button", {}, "Buy"), el("span", {}, "Price")), help());
+  const b = el("body", {}, el("div", {}, el("button", {}, "Contact sales"), el("span", {}, "Terms")), help());
   assert.equal(findAgain(mark(a, a.children[0].children[0]), b), null);
 });
 
@@ -337,11 +339,12 @@ test("номер — не імʼя: id з лічильника, що діста�
 
 test("номер — не імʼя й для testid та підпису; data-comment-id пишуть навмисно — він лишається", () => {
   for (const name of ["data-testid", "aria-label"]) {
-    const a = el("body", {}, el("button", { [name]: "row 2" }));
-    assert.equal(findAgain(mark(a, a.children[0]), el("body", {}, el("button", { [name]: "row 2" }))), null, name);
+    const two = () => el("body", {}, el("button", { [name]: "row 2" }), el("button", {}));
+    const a = two();
+    assert.equal(findAgain(mark(a, a.children[0]), two()), null, name);
   }
-  const a = el("body", {}, el("button", { "data-comment-id": "c-12" }, "Buy"));
-  const b = el("body", {}, el("p", {}, "x"), el("button", { "data-comment-id": "c-12" }, "Order now"));
+  const a = el("body", {}, el("button", { "data-comment-id": "c-12" }, "Buy"), el("button", {}, "Help"));
+  const b = el("body", {}, el("p", {}, "x"), el("button", { "data-comment-id": "c-12" }, "Order now"), el("button", {}, "Help"));
   assert.equal(findAgain(mark(a, a.children[0]), b), b.children[1]);
 });
 
@@ -501,4 +504,114 @@ test("яку маску знімок полагодить — те саме пр
     }
   }
   assert.ok(maskIcon(el("span"), ICON, "http://canvas.test/p/", "http://canvas.test"));
+});
+
+/* «Сам один»: плутати не було з чим — тоді й тепер. Хід часто міняє два місця сторінки, і за текстом чи оточенням елемент уже не впізнати. */
+const site = ({ label = "Buy", para = "Old words", foot = "2026", title = "Plan", attrs = {} } = {}) => el("body", {},
+  el("section", {}, el("h2", {}, title), el("p", {}, para), el("button", attrs, label)), el("footer", {}, el("p", {}, foot)));
+const pinned = (body) => body.children[0].children[2];
+const found = (a, b, node = pinned) => findAgain(mark(a, node(a)), b);
+
+test("єдиний свого тега на сторінці знаходиться, хай би скільки місць змінив хід", () => {
+  for (const [was, now] of [[{}, { label: "Order", para: "New words" }], [{}, { label: "Order", foot: "2027" }], [{}, { label: "Order", title: "Pricing", para: "x", foot: "y" }],
+    [{ attrs: { id: "cta-2" } }, { attrs: { id: "cta-2" }, label: "Order", para: "New words" }]]) {
+    const a = site(was), b = site(now);
+    assert.equal(found(a, b), pinned(b), JSON.stringify(now));
+  }
+});
+
+const section = (title, ...more) => el("section", {}, el("h2", {}, title), el("p", {}, `about ${title}`), ...more);
+const iconButton = () => el("button", {}, el("svg", {}));
+
+test("значок без підпису в секції із заголовком: секцію видно за заголовком, а в ній він один — і тоді, коли вище додано секцію", () => {
+  const a = el("body", {}, section("Cart", iconButton()), section("Help", iconButton()));
+  const b = el("body", {}, section("News", iconButton()), section("Cart", iconButton()), section("Help", iconButton()));
+  assert.equal(found(a, b, (x) => x.children[0].children[2]), b.children[1].children[2]);
+  assert.equal(found(a, b, (x) => x.children[1].children[2]), b.children[2].children[2]);
+});
+
+test("відомий предок: власна ознака чи єдиний свого тега, найближчий — першим", () => {
+  const a = el("body", {}, el("div", { id: "cart" }, iconButton()), el("div", {}, iconButton()));
+  const b = el("body", {}, el("div", {}, iconButton()), el("div", {}, el("div", { id: "cart" }, iconButton())));
+  assert.equal(found(a, b, (x) => x.children[0].children[0]), b.children[1].children[0].children[0]);
+  const c = el("body", {}, el("nav", {}, iconButton()), el("div", {}, iconButton()));
+  const d = el("body", {}, el("div", {}, iconButton()), el("div", {}, el("nav", {}, iconButton())));
+  assert.equal(found(c, d, (x) => x.children[0].children[0]), d.children[1].children[0].children[0]);
+});
+
+const like = () => el("button", {}, "Like");
+
+test("«сам один» не вгадує: секція з такою самою кнопкою вище й нові заголовки; дві кнопки в секції; заголовок двічі", () => {
+  const a = el("body", {}, section("Reviews", like()));
+  assert.equal(found(a, el("body", {}, section("Fresh", like()), section("Opinions", like())), (x) => x.children[0].children[2]), null);
+  const c = el("body", {}, section("Cart", like()), section("Help", like()));
+  assert.equal(found(c, el("body", {}, section("Cart", like(), like()), section("Help", like())), (x) => x.children[0].children[2]), null, "дві в секції тепер");
+  const two = el("body", {}, section("Cart", iconButton(), iconButton()), section("Help", iconButton()));
+  assert.equal(found(two, el("body", {}, section("Cart", iconButton()), section("Help", iconButton())), (x) => x.children[0].children[2]), null, "дві в секції тоді");
+  const e = el("body", {}, section("Cart", iconButton()), section("Cart", iconButton()));
+  assert.equal(found(e, el("body", {}, section("Cart", iconButton()), section("Cart", iconButton())), (x) => x.children[0].children[2]), null, "заголовок двічі тоді");
+  const g = el("body", {}, section("Cart", iconButton()), section("Help", iconButton()));
+  assert.equal(found(g, el("body", {}, section("Cart", iconButton()), section("Cart", iconButton())), (x) => x.children[0].children[2]), null, "заголовок двічі тепер");
+});
+
+test("заголовок вкладеної секції не називає зовнішню, а прибраний елемент не підмінюється з дальшого предка", () => {
+  const outer = (title, mine, ...rest) => el("section", {}, el("section", {}, el("h2", {}, title), ...rest), ...(mine ? [iconButton()] : []));
+  const a = el("body", {}, outer("Inner", true), section("Other", iconButton()));
+  const b = el("body", {}, section("Other", iconButton()), el("section", {}, el("h2", {}, "Inner"), iconButton()));
+  assert.equal(found(a, b, (x) => x.children[0].children[1]), null);
+  const wrap = (...kids) => el("body", {}, el("main", {}, section("Cart", ...kids)), section("Help", iconButton()));
+  const c = wrap(iconButton());
+  const d = el("body", {}, el("main", {}, section("Cart"), iconButton()), section("Help", iconButton()));
+  assert.equal(found(c, d, (x) => x.children[0].children[0].children[2]), null, "секція є, а кнопки в ній нема");
+});
+
+test("рядки, однакові у всьому, крім значення, пересортовані: місце серед сусідів нічого не каже", () => {
+  const rows = (...values) => el("body", {}, el("ul", {}, ...values.map((v) => el("li", {}, el("span", {}, "Price"), el("b", {}, v)))));
+  const a = rows("10", "20"), b = rows("25", "15");
+  for (const n of [0, 1]) assert.equal(found(a, b, (x) => x.children[0].children[n].children[1]), null, `рядок ${n}`);
+});
+
+/* Що навколо — лише те, що на сторінці: не вище за body, без скриптів, стилів і наших панелей. */
+const whole = (css, ...body) => { const b = el("body", {}, ...body); el("html", {}, el("head", {}, el("title", {}, `макет ${css}`), el("style", {}, css)), b); return b; };      // назва сторінки — теж вище за body
+const noise = () => [el("div", { "data-comment-layer": "" }, "Коментарі 3"), el("div", { "data-canvas-inspector": "" }, "12px"), el("script", {}, "v=2"), el("noscript", {}, "no js"),
+  el("template", {}, "row"), el("div", { "data-deai-marks": "" }, "1")];
+
+test("єдиний заголовок сторінки: оточення порожнє — хоч би що мінялось у head, у наших панелях чи скриптах", () => {
+  const a = whole("h1{color:red}", el("h1", {}, "Welcome"));
+  const b = whole("h1{color:blue}", el("h1", {}, "Hello there"), ...noise());
+  assert.equal(mark(a, a.children[0]).ctx, "");
+  assert.equal(mark(b, b.children[0]).ctx, "");
+  assert.equal(findAgain(mark(a, a.children[0]), b), b.children[0]);
+});
+
+test("скрипт і стиль поруч чи всередині не міняють ані оточення, ані власного тексту", () => {
+  const card = (name, v) => el("div", {}, el("span", {}, name), el("button", {}, "Buy"), el("script", {}, `v=${v}`), el("style", {}, `.v${v}{}`));
+  const a = el("body", {}, card("Free", 1), card("Team", 1)), b = el("body", {}, card("Free", 2), card("Team", 2), ...noise());
+  assert.equal(findAgain(mark(a, a.children[1].children[1]), b), b.children[1].children[1]);
+  const m = mark(a, a.children[0]);
+  assert.deepEqual([m.text, m.ctx.includes("v=")], ["freebuy", false]);
+  assert.equal(findAgain(m, b), b.children[0], "секція зі стилем усередині");
+});
+
+test("два заголовки на такій сторінці, один переписано: за місцем — лише коли таке оточення мав один", () => {
+  const two = (first, ...rest) => whole("", el("h2", {}, first), el("h2", {}, "Team"), ...rest);
+  const a = two("Free"), b = two("Starter", ...noise());
+  assert.equal(findAgain(mark(a, a.children[0]), b), b.children[0]);
+  const rows = (x, y) => whole("", el("div", {}, el("i", {}, "Price"), el("h2", {}, x)), el("div", {}, el("i", {}, "Price"), el("h2", {}, y)));
+  const c = rows("10", "20");
+  assert.equal(findAgain(mark(c, c.children[0].children[1]), rows("25", "15")), null);
+});
+
+test("єдиний свого тега прямо в body, без жодного предка, переписаний разом із рештою", () => {
+  const a = el("body", {}, el("p", {}, "Old"), el("button", {}, "Buy"));
+  const b = el("body", {}, el("nav", {}, "Menu"), el("p", {}, "New"), el("button", {}, "Order"));
+  assert.equal(findAgain(mark(a, a.children[1]), b), b.children[2]);
+});
+
+test("ефект господаря тіньового дерева накриває, навіть коли його власний бокс ділянки не торкає", async () => {
+  const inner = el("div", { rect: at }), host = el("x-card", { rect: [0, 2000, 100, 100], style: { filter: "blur(1px)" } });
+  host.shadowRoot = el("root", {}, inner);
+  inner.parentElement = null;
+  inner.root = { nodeType: 11, host };
+  assert.equal(await why(host), "filter");
 });
