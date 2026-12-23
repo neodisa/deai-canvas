@@ -16,6 +16,14 @@ const gone = new Set();
 /** Чи файла справді нема: памʼятаємо лише відповідь сервера 404. Перезапуск канваса чи повільний диск — спробуємо на наступному малюванні. */
 const missing = (url) => fetch(url, { cache: 'no-store' }).then((r) => r.status === 404, () => false);
 
+/** Пропорція рамки картинки — самої картинки, щоб над і під нею не було порожнього; за межами 1.6–4.5 вона вписується (`contain`). Одна на обидві
+ *  сторони: перемикання нічого не зсуває. Без придатного `box` (старий чи побитий рядок) — 2. У розмітку йде лише число, пораховане тут. */
+function frameRatio(box) {
+  const { w, h } = box || {};
+  if (!(Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0)) return 2;
+  return Math.round(Math.min(4.5, Math.max(1.6, w / h)) * 1000) / 1000;
+}
+
 export function pictureHTML(row, tr) {
   const before = pictureUrl(row.task, row.before), after = pictureUrl(row.task, row.after);
   if (!before || !after || gone.has(row.turn)) return '';
@@ -25,7 +33,7 @@ export function pictureHTML(row, tr) {
   return `<section class="agc-shot" data-turn="${turn}" data-it="${esc(row.it)}" data-page="${esc(row.page)}" data-v="after" aria-label="${esc(title)}"><div class="agc-shot__h"><span>${esc(title)}</span>`
     + badgeHTML({ text: tr('agmShotOff'), tone: 'neutral', size: 'sm', attrs: 'data-shot-off hidden' })
     + segmentHTML({ label: title, size: 'sm', value: 'after', items: [{ value: 'before', label: tr('agmShotBefore') }, { value: 'after', label: tr('agmShotAfter') }] })
-    + `</div><button type="button" class="agc-shot__pic" data-agm-act="shot-zoom" data-turn="${turn}" aria-label="${esc(title)}">`
+    + `</div><button type="button" class="agc-shot__pic" data-agm-act="shot-zoom" data-turn="${turn}" aria-label="${esc(title)}" style="aspect-ratio:${frameRatio(row.box)}">`
     + `<img data-side="before" src="${before}" alt="${esc(tr('agmShotBefore'))}"><img data-side="after" src="${after}" alt="${esc(tr('agmShotAfter'))}"></button>`
     + `<div class="agc-shot__a">${buttonHTML({ label: tr('agmShotShow'), icon: 'eye', kind: 'line', size: 'sm', attrs: `data-agm-act="shot-show" data-turn="${turn}"` })}</div></section>`;
 }

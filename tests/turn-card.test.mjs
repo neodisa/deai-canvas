@@ -146,3 +146,14 @@ test("стилі картки: сховане лишається сховани�
   assert.match(css, /\.agc-shot__h\{[^}]*flex-wrap:wrap/);
   assert.match(css, /\.agc-shot__h>span:first-child\{flex:1 1 9em;min-width:0;overflow-wrap:anywhere\}/);
 });
+
+test("рамка картинки має пропорцію самої картинки, у межах 1.6–4.5; без придатного `box` — 2; обидві сторони в одній рамці", () => {
+  const frame = (box) => chatHTML(chat(...turn(T), picture(T, 0, { box }))).match(/<button type="button" class="agc-shot__pic"[^>]*style="aspect-ratio:([^"]*)"[^>]*>(.*?)<\/button>/);
+  for (const [box, want] of [[{ w: 1000, h: 100 }, "4.5"], [{ w: 100, h: 400 }, "1.6"], [{ w: 320, h: 180 }, "1.778"], [{ w: 600, h: 200 }, "3"],
+    [undefined, "2"], [{}, "2"], [{ w: "320", h: 180 }, "2"], [{ w: 320, h: "180" }, "2"], [{ w: 0, h: 10 }, "2"], [{ w: 10, h: 0 }, "2"],
+    [{ w: -10, h: 10 }, "2"], [{ w: 10, h: -10 }, "2"], [{ w: Infinity, h: 10 }, "2"], [{ w: 10, h: Infinity }, "2"], [{ w: '1" onclick="x', h: 1 }, "2"]]) {
+    const got = frame(box);
+    assert.equal(got?.[1], want, JSON.stringify(box) ?? "без box");
+    assert.equal((got[2].match(/<img data-side=/g) || []).length, 2);
+  }
+});
