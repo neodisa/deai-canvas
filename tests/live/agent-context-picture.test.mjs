@@ -8,7 +8,7 @@
  * Браузер — як у дизайнера (див. `agent-turn-picture.test.mjs`): оболонка на `localhost`, прихований кадр з `127.0.0.1`.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -31,7 +31,8 @@ const CLEAN = { CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", COPILOT_HOME: "" };
 const CHIP = `${P} .ag-ctxbar [data-agm-act="context"]`;
 const POP = "#ag-ctxpop";
 const CARD = `${P} .agc-shot`;
-const DONE = `${P} .agc-turn:not(.agc-turn--err)`;
+/* Кінець ходу: з пінами — їхні результати, без пінів — рядок «Готово». */
+const DONE = `${P} .agc-results, ${P} .agc-turn:not(.agc-turn--err)`;
 const PERM = `${P} .agc-card--perm:not(:has(.agc-card__done)) [data-agm-act="perm"]`;
 const HIDDEN = 'iframe[data-turn-shot][src*="shot=1"]';
 const LETTERS = 20;
@@ -204,9 +205,10 @@ test("c: інструкції й теки змінили при живому п�
   await page.locator('[data-act="settings"]').click();
   await page.locator('.set-nav [data-v="ctx"]').click();
   await page.locator("#ctx-notes").fill("Answer in two sentences");
-  const agents = path.join(entry(server).path, "AGENTS.md");
-  for (let i = 0; i < 100 && !readFileSync(agents, "utf8").includes("two sentences"); i++) await page.waitForTimeout(100);
-  assert.match(readFileSync(agents, "utf8"), /two sentences/);
+  const agents = path.join(entry(server).path, "AGENTS.md");     // файла ще нема: його створює перше збереження
+  const saved = () => (existsSync(agents) ? readFileSync(agents, "utf8") : "");
+  for (let i = 0; i < 100 && !saved().includes("two sentences"); i++) await page.waitForTimeout(100);
+  assert.match(saved(), /two sentences/);
   await page.locator('[data-act="settings"]').click();
   await inFrame(page).locator("#t").waitFor();
   if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
