@@ -79,6 +79,16 @@ class Marks(Base):
         self.assertFalse(cards.free_for_another(free, pin(True, False)))
         self.assertTrue(cards.held(mine, pin(True, False)), 'слово дизайнера картку не звільняє')
 
+    def test_a_task_is_listened_to_for_six_seconds_after_an_ask(self):
+        now = [100.0]
+        heard = cards.Listeners(clock=lambda: now[0])
+        self.assertFalse(heard.listening(self.dir))
+        heard.note(self.dir)
+        now[0] += 5.9
+        self.assertTrue(heard.listening(os.path.join(self.dir, '.')))
+        now[0] += 0.2
+        self.assertFalse(heard.listening(self.dir))
+
     def test_the_file_never_goes_into_the_history_of_the_mockup(self):
         self.assertIn(cards.CARDS_FILE, serve.TASK_IGNORE)
 

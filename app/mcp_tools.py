@@ -31,7 +31,7 @@ TEXT_MAX = 4000
 SHOOT_WAIT_S = 50
 #: Маршрути, які кличуть інструменти. Тест покриття: кожен описаний у `docs/agents/*.md` і жоден не з `_internal.txt`.
 ROUTES = ('/api/agent-state', '/api/agent-guide', '/api/tasks', '/api/task', '/api/shots', '/api/iteration', '/api/shoot',
-          '/api/shoot-progress', '/api/autosync', '/api/claude-status', '/api/agent-show', '/api/agent-handed', '/api/publish')
+          '/api/shoot-progress', '/api/autosync', '/api/claude-status', '/api/agent-show', '/api/agent-handed', '/api/agent-wait', '/api/publish')
 
 RO = {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}
 WR = {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}
@@ -542,6 +542,12 @@ class Tools:
         refs = self._pin_refs(tid, [str(args.get('id', ''))])      # до виклику: після нього пін уже може бути закритий
         res = self._inbox_run(['--task', tid, 'reply', str(args.get('id', '')), f'--text={args.get("text", "")}'])
         return dict(res, pins=refs)
+
+    def _wait_ask(self, sid, tid, **extra):
+        """Один запит «що далі» до канваса (`/api/agent-wait`)."""
+        st, d = self.canvas.call('POST', '/api/agent-wait', dict({'space': sid, 'task': tid, 'by': self.who}, **extra))
+        self._check(st, d, 'comments')
+        return d
 
     def t_comment_take(self, args):
         tid, ids = self._task(args), args.get('ids')

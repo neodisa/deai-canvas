@@ -7,10 +7,12 @@
 import json
 import os
 import re
+import time
 
 from atomic_io import atomic_write_json
 
 CARDS_FILE = '.dc-agent-cards.json'
+LISTEN_S = 6                            # запит не старший за це — хтось слухає (агент питає кожні 2 с)
 KEY_RE = re.compile(r'local:([\w.-]{1,64})')
 
 
@@ -100,3 +102,20 @@ def free_for_another(entry, pin):
 def held(entry, pin):
     """Картка в руках зовнішнього агента: взята, і він відтоді нічого в треді не сказав."""
     return bool(entry.get('taken')) and not asked_since(entry, pin)
+
+
+class Listeners:
+    """Коли агент, що чекає, востаннє питав про задачу. Лише памʼять канваса: після рестарту ніхто не слухає, доки не спитає."""
+
+    def __init__(self, clock=time.monotonic):
+        self._clock, self._seen = clock, {}
+
+    def note(self, task_dir):
+        self._seen[os.path.realpath(task_dir)] = self._clock()
+
+    def listening(self, task_dir):
+        at = self._seen.get(os.path.realpath(task_dir))
+        return at is not None and self._clock() - at < LISTEN_S
+
+
+LISTENERS = Listeners()

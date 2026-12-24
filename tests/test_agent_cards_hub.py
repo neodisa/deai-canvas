@@ -244,11 +244,11 @@ class Cancel(Base):
 
     def test_a_card_stopped_while_it_is_still_starting_is_never_sent(self):
         hub = self.hub_with_pins(log=True)
-        gate = threading.Event()
+        gate, entered = threading.Event(), threading.Event()
         real = hub._open
-        with mock.patch.object(hub, '_open', lambda e: (gate.wait(5), real(e))):
+        with mock.patch.object(hub, '_open', lambda e: (entered.set(), gate.wait(5), real(e))):
             turn = hub.send_cards('s', 't', [A])['turns'][0]
-            self.assertTrue(wait_for(lambda: hub._running.get(('s', 't')) == turn['id']))
+            self.assertTrue(entered.wait(5))
             self.assertEqual(self.turn_state('s', 't', turn['id']), 'queued')
             self.assertEqual(hub.cancel_card('s', 't', A), [A])
             self.assertEqual(self.states(), [(A, 'queued')], 'хід, що стартує, зі сховища не викидають: його скасовує «Стоп»')
@@ -308,6 +308,41 @@ class Outside(Base):
 
     def cards_file(self):
         return os.path.join(self.host.task_dir('s', 't'), '.dc-agent-cards.json')
+
+    def test_the_batch_answer_says_whether_somebody_listens(self):
+        hub = self.outside()
+        with mock.patch.object(agent_cards, 'LISTENERS', agent_cards.Listeners()):
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'nobody')
+            agent_cards.LISTENERS.note(self.host.task_dir('s', 't'))
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'listening')
+
+    def test_a_living_holder_from_another_task_will_ask_again(self):
+        hub = self.outside()
+        self.host.tasks = lambda space: ['t', 'u']
+        hub.send_cards('s', 'u', [A])
+        other = self.hub.store(self.host.task_dir('s', 'u'))
+        with mock.patch.object(agent_cards, 'LISTENERS', agent_cards.Listeners()):
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'nobody', 'віддано, та ще не взято')
+            other.wait_next(holder('one'), self.host.pins, 'q1')
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'busy')
+
+    def test_no_ps_runs_while_the_hub_lock_is_held(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        self.take('one', 'c-1')
+        under, real = [], agent_batch.subprocess.run
+
+        def run(*a, **k):
+            under.append(hub._lock._is_owned())
+            return real(*a, **k)
+        with mock.patch.object(agent_batch.subprocess, 'run', run):
+            hub.send_cards('s', 't', [B])
+            hub.set_way('s', 'inside')
+            hub.send_cards('s', 't', [C])
+            t = hub.send('s', 't', 'go')
+            self.assertTrue(self.all_over())
+        self.assertTrue(under and t)
+        self.assertNotIn(True, under)
 
     def test_hand_over_marks_cards_in_order_and_starts_no_turn(self):
         hub = self.outside()

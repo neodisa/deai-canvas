@@ -728,6 +728,7 @@ class Hub:
         chat_id = chat_id or self.current_chat(space, task) or self.new_chat(space, task)['id']
         e = self._entry(space, task, chat_id)
         pins = self.host.read_pins(space, task)
+        looked = store.looked()                                        # `ps` — не під замком вузла
         with self._lock:
             if e.deleting or self._entries.get(chat_id) is not e:      # розмову саме видаляють (чи вже видалили): під тим самим замком, що й черга
                 raise HubError('no-chat')
@@ -743,7 +744,7 @@ class Hub:
                 raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
             try:
                 extra = {'context': elements} if elements else {}          # чи це команда, вирішує сховище по тексту, який піде; команда елементів не бере
-                turn = store.queue(chat_id, text, sealed, pins=pins, **extra)
+                turn = looked.queue(chat_id, text, sealed, pins=pins, **extra)
             except agent_context.ContextError as err:           # злитий перелік понад межу: черга й пачка лишаються, як були
                 raise HubError(err.code)
             if not any(q['turn'] == turn['id'] for q in self._queue) and turn['id'] not in self._running.values():
@@ -802,20 +803,22 @@ class Hub:
         pins = list(found.values())
         stored = self.host.get_way(space)
         if self._way_of(stored) == 'outside':
+            looked = self.store(task_dir).looked()
             with self._lock:
                 self._same_way(space, stored)
-                handed, skipped = self._cards_step(lambda: self.store(task_dir).hand(cards, pins))
+                handed, skipped = self._cards_step(lambda: looked.hand(cards, pins))
             return {'turns': [], 'handed': handed, 'skipped': skipped}
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
         store = self.store(task_dir)
         chat_id = self._card_chat(space, task)
         e = self._entry(space, task, chat_id)
+        looked = store.looked()
         with self._lock:
             if e.deleting or self._entries.get(chat_id) is not e:
                 raise HubError('no-chat')
             self._same_way(space, stored)
-            turns, skipped = store.queue_cards(chat_id, cards, pins)
+            turns, skipped = looked.queue_cards(chat_id, cards, pins)
             self._options.update({t['id']: options for t in turns})
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()} for t in turns]
         self._pump()
@@ -1313,6 +1316,18 @@ class Hub:
 
     # ---------- огляд ----------
 
+    def listener(self, space, task):
+        """Чи чекає хтось на картки, для вікна: `listening` — цю задачу питають просто зараз; `busy` — не питають, але живий тримач картки простору
+        прийшов чеканням і спитає знову, коли доробить (вікно каже «У черзі»); `nobody`. Читає всі задачі простору й запускає `ps`: не під замком."""
+        if agent_cards.LISTENERS.listening(self._task_dir(space, task)):
+            return 'listening'
+        covered = {}
+        for tid in self.host.tasks(space):
+            d = self.host.task_dir(space, tid)
+            if d and agent_cards.handed(d):
+                covered[tid] = (d, self.host.read_pins(space, tid))
+        return 'busy' if agent_batch.returning(covered) else 'nobody'
+
     def batch_view(self, space, task):
         """Пачка задачі для UI: `pending`, живі ходи (`turns`, з `reason` черги: `slot` чи `task`), останній завершений (`last`), `edited` (піни,
         змінені після відправки; піни, що лишились у ході, повертаються в `pending` лише з його кінцем), `waitingFor` (у ході з `reason: 'task'`: `{chat, title}` чату, чий хід тримає задачу), `external` (у вікні дизайнера працює зовнішній агент). Пачку читання не поповнює."""
@@ -1322,7 +1337,8 @@ class Hub:
         live = [dict(t, reason=self._reason.get(t['id']), waitingFor=self._waiting_for(space, task, t['id'])) for t in snap['turns'] if t['state'] in agent_batch.LIVE]
         # хід-команда пінів не ніс, хід картки — не пачка чату: галочки попередньої пачки лишаються
         last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE and not t.get('command') and not t.get('card')), None)
-        return {'pending': snap['pending'], 'handed': self._handed_open(store, pins), 'turns': live, 'last': last, 'edited': store.edited(pins),
+        return {'pending': snap['pending'], 'handed': self._handed_open(store, pins), 'turns': live, 'last': last,
+                'listener': self.listener(space, task), 'edited': store.edited(pins),
                 'external': bool(self.host.external_working(space, task))}
 
     @staticmethod

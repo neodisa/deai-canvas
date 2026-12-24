@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import test_spaces_serve as base  # noqa: E402
 
 serve = base.serve
 import agent_batch  # noqa: E402
+import agent_cards  # noqa: E402
 import agent_show  # noqa: E402  (`app/` уже в sys.path через `serve`)
 import agent_state  # noqa: E402
 import agents_md  # noqa: E402
@@ -629,6 +631,101 @@ class Live(base.Fixture):
         res, _ = self.call('comment_take', tools=self.make(), ids=['aaaaaaaa-1'])
         self.assertEqual((res['data']['taken'], res['data']['refused']), (['aaaaaaaa-1'], {}))
         self.assertEqual(self.ok('comments')['comments'][0]['handed']['yours'], False)
+
+    def post_wait(self, **body):
+        data = dict({'space': self.p_id, 'task': 'x', 'by': {'who': 'me', 'pid': os.getpid(), 'pstart': ''}}, **body)
+        data = {k: v for k, v in data.items() if v is not None}
+        req = urllib.request.Request(f'http://127.0.0.1:{self.port}/api/agent-wait', method='POST', data=json.dumps(data).encode(),
+                                     headers={'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, None
+
+    def test_the_wait_route_gives_the_next_card_taken_and_hears_who_listens(self):
+        agent_cards.LISTENERS = agent_cards.Listeners()
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        self.assertFalse(agent_cards.LISTENERS.listening(self.x_dir))
+        st, d = self.post_wait()
+        self.assertEqual((st, d['card'], d['remaining']), (200, None, 0))
+        self.assertTrue(agent_cards.LISTENERS.listening(self.x_dir))
+        self.hand('bbbbbbbb-2', 'aaaaaaaa-1')
+        st, d = self.post_wait()
+        self.assertEqual((d['card']['id'], d['order'], d['remaining']), ('bbbbbbbb-2', 1, 1))
+        self.assertEqual(self.post_wait(release='bbbbbbbb-2')[1], {'ok': True, 'released': True})
+        self.assertEqual(self.post_wait()[1]['card']['id'], 'bbbbbbbb-2', 'звільнену дає знову')
+        for bad in ({'by': 'me'}, {'release': 5}, {'release': 'x' * 65}):
+            self.assertEqual(self.post_wait(**bad)[0], 400, bad)
+        self.assertEqual(self.post_wait(task='nope')[0], 404)
+
+    def second_task(self):
+        # ще одна задача простору `P` на час тесту
+        with open(self.p_file, encoding='utf-8') as fh:
+            before = fh.read()
+        cfg = json.loads(before)
+        y_dir = os.path.join(self.p_path, 'y')
+        os.makedirs(y_dir, exist_ok=True)
+        cfg['tasks']['y'] = {'title': 'Ігрек', 'dir': y_dir, 'track': 'tool'}
+        _write(self.p_file, cfg)
+
+        def back():
+            with open(self.p_file, 'w', encoding='utf-8') as fh:
+                fh.write(before)
+            shutil.rmtree(y_dir, ignore_errors=True)
+        self.addCleanup(back)
+        _write(os.path.join(y_dir, '.dc-local-comments.json'), [self.pin('yyyyyyyy-1', 'В іншій задачі')])
+        return y_dir
+
+    def test_without_a_task_the_wait_covers_the_whole_space(self):
+        agent_cards.LISTENERS = agent_cards.Listeners()
+        y_dir = self.second_task()
+        self.pins(self.pin('aaaaaaaa-1'))
+        agent_batch.BatchStore(y_dir, clock=lambda: 1).hand(['local:yyyyyyyy-1'], [self.pin('yyyyyyyy-1')])     # віддана давно
+        self.hand('aaaaaaaa-1')
+        third = os.path.join(self.p_path, 'z-nothing')
+        os.makedirs(third, exist_ok=True)
+        self.addCleanup(shutil.rmtree, third, True)
+        cfg = json.loads(open(self.p_file, encoding='utf-8').read())
+        cfg['tasks']['z'] = {'title': 'Порожня', 'dir': third, 'track': 'tool'}
+        _write(self.p_file, cfg)
+        import agent_counts
+        read, real = [], agent_counts.read_local
+        with mock.patch.object(agent_counts, 'read_local', lambda task: (read.append(task['dir']), real(task))[1]):
+            first = self.post_wait(task=None)[1]
+        self.assertNotIn(third, read, 'піни задачі, де нічого не віддано, не читаємо')
+        self.assertTrue(agent_cards.LISTENERS.listening(third))
+        self.assertEqual((first['task'], first['card']['id'], first['remaining']), ('x', 'aaaaaaaa-1', 1), 'спершу відкрита на канвасі, хоч віддана пізніше')
+        second = self.post_wait(task=None)[1]
+        self.assertEqual((second['task'], second['card']['id'], second['remaining']), ('y', 'yyyyyyyy-1', 0))
+        self.assertTrue(agent_cards.LISTENERS.listening(self.x_dir) and agent_cards.LISTENERS.listening(y_dir))
+        self.assertEqual(self.post_wait(task='y', release='yyyyyyyy-1')[1], {'ok': True, 'released': True})
+        self.assertEqual(self.post_wait(task=None, release='yyyyyyyy-1')[0], 404)
+
+    def test_with_a_task_the_wait_stays_with_it(self):
+        agent_cards.LISTENERS = agent_cards.Listeners()
+        y_dir = self.second_task()
+        agent_batch.BatchStore(y_dir).hand(['local:yyyyyyyy-1'], [self.pin('yyyyyyyy-1')])
+        self.assertIsNone(self.post_wait()[1]['card'])
+        self.assertFalse(agent_cards.LISTENERS.listening(y_dir))
+        self.assertEqual(self.post_wait(task='y')[1]['card']['id'], 'yyyyyyyy-1')
+
+    def test_the_route_gives_a_lost_card_again_and_checks_the_numbers(self):
+        agent_cards.LISTENERS = agent_cards.Listeners()
+        y_dir = self.second_task()
+        agent_batch.BatchStore(y_dir).hand(['local:yyyyyyyy-1'], [self.pin('yyyyyyyy-1')])
+        self.pins(self.pin('aaaaaaaa-1'))
+        first = self.post_wait(task=None, ask='q1')[1]
+        self.assertEqual(first['task'], 'y')
+        again = self.post_wait(ask='q1')[1]                     # тепер чекає лише в `x`, а загублена — з `y`
+        self.assertEqual((again['task'], again['card']['id']), ('y', 'yyyyyyyy-1'))
+        for bad in ({'ask': 5}, {'ask': 'q' * 65}):
+            self.assertEqual(self.post_wait(**bad)[0], 400, bad)
+
+    def test_a_release_alone_is_not_listening(self):
+        agent_cards.LISTENERS = agent_cards.Listeners()
+        self.post_wait(release='aaaaaaaa-1')
+        self.assertFalse(agent_cards.LISTENERS.listening(self.x_dir))
 
     def test_an_answered_card_is_work_for_a_new_server(self):
         self.pins(self.pin('aaaaaaaa-1'))

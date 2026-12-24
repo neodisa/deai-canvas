@@ -57,6 +57,18 @@ The designer hands a comment over on the canvas, or asks for it in your window. 
 An open pin nobody handed over can be taken too. The answer is `{"taken": [ids], "refused": {id: "closed" | "canvas" | "taken"}}`
 (`canvas`: it waits or runs in the canvas agent; the MCP tool `comment_take` also answers `team` for a team comment, which needs no take). Then answer on the pin as always: `comment_reply` or `comment_resolve`.
 
+### Waiting for the next card
+
+    POST http://127.0.0.1:8765/api/agent-wait {"space": "<space-id>", "by": {...}}
+
+The canvas gives the next card of the space, already taken: `{"task": "<task-id>" | null, "card": <pin> | null, "order": n,
+"remaining": n}`. First the task open on the canvas, then the others by the time of the hand-over; `"task"` in the request keeps to
+one task. It is the next handed card nobody took, your own card the designer answered, or an answered card of an agent that is gone.
+A living agent keeps its card. Each ask marks every task it covers as listened to for 6 s; the batch answer says `listener`: `listening` (asked now), `busy` (a
+living holder that came through a wait will ask again) or `nobody`. `"ask": "<id>"` numbers the request; the asker keeps one number
+until a request is answered, and a card already taken under it is given again.
+`"task"` with `"release": "<pin id>"` gives back a card whose answer did not reach you. A card of an agent that is gone shows `gone` and waits for the designer.
+
 ## Show the designer a place
 
     POST http://127.0.0.1:8765/api/agent-show {"space": "<space-id>", "task": "<task-id>", "it": "itN", "page": "<page-id>", "comment": "<pin id>", "selector": "<css selector>"}
