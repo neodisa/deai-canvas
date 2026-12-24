@@ -19,6 +19,11 @@ NAME_RE = re.compile(r'^[\w-]+\Z')
 
 def read_local(task):
     """Локальні піни задачі (`<dir>/.dc-local-comments.json`): лише обʼєкти; нема файла, нечитний чи не список — `[]`."""
+    return read_local_checked(task) or []
+
+
+def read_local_checked(task):
+    """Те саме, але `None`, коли файл є й не прочитався чи в ньому не список: «не знаємо» — не те, що «пінів нема»."""
     path = os.path.join(task['dir'], LOCAL_FILE)
     try:
         if not os.path.isfile(path):
@@ -26,8 +31,8 @@ def read_local(task):
         with open(path, encoding='utf-8') as fh:
             data = json.load(fh)
     except (OSError, ValueError, RecursionError):
-        return []
-    return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else []
+        return None
+    return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else None
 
 
 def open_pins(pins):

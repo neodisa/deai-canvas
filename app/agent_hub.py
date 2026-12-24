@@ -13,6 +13,7 @@ import time
 
 import agent_batch
 import agent_bridge
+import agent_cards
 import agent_context
 import agent_events
 import agent_journal
@@ -34,6 +35,7 @@ STOP_ALL_ROUNDS = 3             # «Зупинити й оновити»: скі
 DRAIN_S = 3.0                   # скільки чекаємо, поки робочий потік чату розбере прийняті події
 PREVIEW_CHARS = 400
 WAYS = ('inside', 'outside')
+CARDS_MAX = 200                 # карток в одній віддачі
 
 
 class HubError(Exception):
@@ -100,6 +102,7 @@ class Hub:
         self._lock = threading.RLock()
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
+        self._options = {}              # хід картки → `{mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
         self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
@@ -718,7 +721,7 @@ class Hub:
             elements = agent_context.parse(context)             # до всього: відмова не заводить чату й не чіпає пачки
         except agent_context.ContextError as err:
             raise HubError(err.code)
-        if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued'), False):
+        if not snap['pending'] and not (text or '').strip() and not self._mergeable(snap):
             raise HubError('empty')
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
@@ -735,7 +738,7 @@ class Hub:
             # Ціна: `queue` пише файл пачки (fsync) під замком хаба; `ps` штампа процесу під замок не потрапляє — `own_stamp()` прогрівається в `__init__`.
             sealed = self._sealed(space, task, chat_id)
             snap = store.snapshot()
-            if not snap['pending'] and not (text or '').strip() and not next((not t.get('command') for t in reversed(snap['turns']) if t['state'] == 'queued' and t['id'] not in sealed), False):
+            if not snap['pending'] and not (text or '').strip() and not self._mergeable(snap, sealed):
                 raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
             try:
                 extra = {'context': elements} if elements else {}          # чи це команда, вирішує сховище по тексту, який піде; команда елементів не бере
@@ -746,6 +749,87 @@ class Hub:
                 self._queue.append({'turn': turn['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()})
         self._pump()
         return store.get(turn['id'])
+
+    @staticmethod
+    def _mergeable(snap, sealed=()):
+        """Чи є хід черги, у який зіллється відправка без тексту й пінів: той самий вибір, що в `BatchStore.queue` (далі картки не заглядаємо)."""
+        for t in reversed(snap['turns']):
+            if t['state'] != 'queued':
+                continue
+            if t.get('card'):
+                return False
+            if t['id'] not in sealed:
+                return not t.get('command')
+        return False
+
+    # ---------- картки ----------
+
+    def _card_chat(self, space, task):
+        """Розмова для ходів карток. Поки що поточна розмова задачі; власна розмова картки — наступна група."""
+        return self.current_chat(space, task) or self.new_chat(space, task)['id']
+
+    def send_cards(self, space, task, cards, mode='', model='', effort=''):
+        """Віддати картки: по ходу на кожну, у порядку переліку. Або всі, або жодна: невідомий ключ, піна нема чи він закритий — нічого не стає
+        в чергу. Картка, що вже чекає чи в роботі, пропускається. → `{'turns', 'skipped'}`.
+        `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`, `no-chat`."""
+        if self._updating:
+            raise HubError('updating')
+        task_dir = self._task_dir(space, task)
+        if not (isinstance(cards, list) and 0 < len(cards) <= CARDS_MAX and all(agent_cards.pin_of(k) for k in cards)):
+            raise HubError('bad-card')
+        options = {}
+        for key, value in (('mode', mode), ('model', model), ('effort', effort)):
+            if not value:
+                continue
+            if not (value in agent_policy.MODE_VALUES if key == 'mode' else agent_stream.VALUE_RE.fullmatch(value)):
+                raise HubError('bad-config')
+            options[key] = value
+        open_ids = {p.get('id') for p in self.host.read_pins(space, task) if isinstance(p, dict) and not agent_batch.is_resolved(p)}
+        missing = [k for k in cards if agent_cards.pin_of(k) not in open_ids]
+        if missing:
+            raise HubError('no-card', missing[0])
+        if not self.runtime.snapshot()['ready']:
+            raise HubError('runtime-not-ready')
+        store = self.store(task_dir)
+        chat_id = self._card_chat(space, task)
+        e = self._entry(space, task, chat_id)
+        with self._lock:
+            if e.deleting or self._entries.get(chat_id) is not e:
+                raise HubError('no-chat')
+            turns, skipped = store.queue_cards(chat_id, cards)
+            self._options.update({t['id']: options for t in turns})
+            self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()} for t in turns]
+        self._pump()
+        return {'turns': turns, 'skipped': skipped}
+
+    def options_of(self, turn_id):
+        """`{mode, model, effort}`, з якими віддано картку; не задано — `{}`."""
+        with self._lock:
+            return dict(self._options.get(turn_id) or {})
+
+    def cancel_card(self, space, task, card=None):
+        """Зняти картку `card` (`None` — усі картки задачі): хід із черги прибрати; хід, що йде, — скасувати, і лише коли він цієї картки.
+        → ключі, яких це торкнулось."""
+        if card is not None and not agent_cards.pin_of(card):
+            raise HubError('bad-card')
+        store = self.store(self._task_dir(space, task))
+        with self._lock:                  # увесь крок під замком хаба: поки він триває, наступний хід не призначається, тож «Стоп» не влучить у чужий
+            rid = self._running.get((space, task))
+            row = store.get(rid) if rid else None
+            out = store.cancel_card(card, {rid} if rid else ())
+            self._forget_queued(space, task, store)
+            mine = row is not None and bool(row.get('card')) and card in (None, row['card'])
+            if mine and self.cancel(space, task):
+                out.append(row['card'])
+        return out
+
+    def _forget_queued(self, space, task, store):
+        """Черга хаба — лише ходи, що й досі чекають у сховищі. Кличеться під замком хаба."""
+        waiting = {t['id'] for t in store.snapshot()['turns'] if t['state'] == 'queued'}
+        for q in [q for q in self._queue if (q['space'], q['task']) == (space, task) and q['turn'] not in waiting]:
+            self._queue.remove(q)
+            self._reason.pop(q['turn'], None)
+            self._options.pop(q['turn'], None)
 
     def _sealed(self, space, task, chat_id):
         """Запечатані для чату `chat_id` ходи задачі: хід у черзі, написаний в іншій розмові (текст лишається там, де його набрали), і хід, що вже
@@ -797,15 +881,46 @@ class Hub:
             e.put({'type': 'error', 'kind': kind})
         self._sink(e, 'turn_end', {'stopReason': 'error', 'error': (err or {}).get('kind') or kind, 'cancelled': False, 'id': turn_id})
 
+    def _card_over(self, item):
+        """Поки картка чекала, її пін закрили чи видалили: нічого не відправляється й процес не стартує. Закрита — `done`, видалена — хід зникає."""
+        try:
+            store = self.store(self._task_dir(item['space'], item['task']))
+            turn = store.get(item['turn'])
+            if not turn or turn['state'] != 'queued' or not turn.get('card'):
+                return False
+            pins = self.host.read_pins_checked(item['space'], item['task'])
+            pin = next((p for p in pins or () if isinstance(p, dict) and p.get('id') in turn['pins']), None)
+            if pins is None:                                        # не прочитали — не знаємо: хід не зникає, картка повертається з причиною
+                store.finish(item['turn'], None, 'done')
+            elif pin is None:
+                store.cancel_card(turn['card'])
+            elif agent_batch.is_resolved(pin):
+                store.finish(item['turn'], pins, 'done')
+            else:
+                return False
+        except Exception:  # noqa: BLE001 — не вдалося перевірити: хід іде звичайним шляхом, там ці помилки вже названі
+            return False
+        self._release(item['space'], item['task'], self._entries.get(item['chat']), item['turn'])
+        return True
+
+    def _pins_at_end(self, store, turn_id, space, task):
+        """Піни на кінець ходу. Для ходу картки — `None`, коли файл не прочитався."""
+        card = (store.get(turn_id) or {}).get('card')
+        return (self.host.read_pins_checked if card else self.host.read_pins)(space, task)
+
     def _abandon(self, item):
         """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, піни назад у пачку, слот вільний, черга рухається далі."""
+        self._options.pop(item['turn'], None)
         try:
-            self.store(self._task_dir(item['space'], item['task'])).finish(item['turn'], self.host.read_pins(item['space'], item['task']), 'failed')
+            store = self.store(self._task_dir(item['space'], item['task']))
+            store.finish(item['turn'], self._pins_at_end(store, item['turn'], item['space'], item['task']), 'failed')
         except Exception:  # noqa: BLE001
             pass
         self._release(item['space'], item['task'], None)
 
     def _start(self, item):
+        if self._card_over(item):
+            return
         try:
             e = self._entry(item['space'], item['task'], item['chat'])
         except HubError:
@@ -883,7 +998,8 @@ class Hub:
     def _cancel_unstarted(self, e, item):
         """Хід не стартував, бо хаб вимкнено чи чат зупинено: `cancelled`, піни назад у пачку, слот вільний. Без синку й без події в потік — процес не запускався."""
         try:
-            self.store(self._task_dir(item['space'], item['task'])).finish(item['turn'], self.host.read_pins(item['space'], item['task']), 'cancelled')
+            store = self.store(self._task_dir(item['space'], item['task']))
+            store.finish(item['turn'], self._pins_at_end(store, item['turn'], item['space'], item['task']), 'cancelled')
         except Exception:  # noqa: BLE001
             pass
         self._release(item['space'], item['task'], e, item['turn'])
@@ -922,9 +1038,9 @@ class Hub:
         except Exception as ex:  # noqa: BLE001 — збій коміту чи пушу не ховає результат ходу; в журнал іде лише імʼя винятку
             print(f'agent: turn-end sync {type(ex).__name__}', file=sys.stderr)
         try:
-            pins = self.host.read_pins(e.space, e.task)
-        except Exception:  # noqa: BLE001
-            pins = []
+            pins = self._pins_at_end(store, payload.get('id') or e.turn_id, e.space, e.task)
+        except Exception:  # noqa: BLE001 — читання впало: картка «не прочиталась», а не «видалена»
+            pins = None if (store.get(payload.get('id') or e.turn_id) or {}).get('card') else []
         turn = store.finish(payload.get('id') or e.turn_id, pins, outcome) or {}
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
@@ -943,6 +1059,7 @@ class Hub:
         """Слот задачі вільний: хід, що чекав задачу чи слот, стартує; «оновити, коли закінчать» іде, коли не лишилось нічого. `finished_turn` — хід, що
         закінчився: слот і ознаки чату знімаються лише за ним (новіший хід, якого `_pump` встиг призначити, не зачіпається), і ВСЕ під одним замком."""
         with self._lock:
+            self._options.pop(finished_turn, None)
             if finished_turn is None or self._running.get((space, task)) == finished_turn:
                 self._running.pop((space, task), None)
             if e is not None and e.turn_id == finished_turn:
@@ -979,9 +1096,10 @@ class Hub:
             got = store.cancel_queued({rid} if rid else (), **({} if chat is None else {'chat': chat}))             # хід, що вже стартує, — не те, що дизайнер щойно відправив
             if got:
                 self._reason.pop(got['id'], None)
-            # знімаємо лише скасований хід: в черзі не більше одного ходу задачі, тож це те саме, що раніше; коли скасовувати нічого, осиротілі записи задачі
-            # зникають, як і раніше
-            self._queue = [q for q in self._queue if not (q['space'] == space and q['task'] == task and (q['turn'] == got['id'] if got else chat is None))]
+            # знімаємо лише скасований хід; коли скасовувати нічого, осиротілі записи задачі зникають, а ходи карток у черзі лишаються
+            cards = {t['id'] for t in store.snapshot()['turns'] if t['state'] == 'queued' and t.get('card')}
+            self._queue = [q for q in self._queue if not (q['space'] == space and q['task'] == task
+                                                          and (q['turn'] == got['id'] if got else chat is None and q['turn'] not in cards))]
         return got
 
     def _drain(self, space, task):
@@ -995,7 +1113,20 @@ class Hub:
             if not got:
                 break
             taken.insert(0, got)
+        try:
+            self.cancel_card_queue(space, task)
+        except HubError:
+            pass
         return taken
+
+    def cancel_card_queue(self, space, task):
+        """Зняти з черги всі картки задачі, не чіпаючи ходу, що йде."""
+        store = self.store(self._task_dir(space, task))
+        with self._lock:
+            rid = self._running.get((space, task))
+            out = store.cancel_card(None, {rid} if rid else ())
+            self._forget_queued(space, task, store)
+        return out
 
     def stop_task(self, space, task, wait_s=10.0):
         """Задачу видаляють (A8a): черга знімається, хід, що йде, скасовується, процеси чатів задачі зупиняються — ДО того, як її тека піде
@@ -1145,7 +1276,8 @@ class Hub:
         pins = self.host.read_pins(space, task)
         snap = store.snapshot()
         live = [dict(t, reason=self._reason.get(t['id']), waitingFor=self._waiting_for(space, task, t['id'])) for t in snap['turns'] if t['state'] in agent_batch.LIVE]
-        last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE and not t.get('command')), None)   # хід-команда пінів не ніс: галочки попередньої пачки лишаються
+        # хід-команда пінів не ніс, хід картки — не пачка чату: галочки попередньої пачки лишаються
+        last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE and not t.get('command') and not t.get('card')), None)
         return {'pending': snap['pending'], 'turns': live, 'last': last, 'edited': store.edited(pins),
                 'external': bool(self.host.external_working(space, task))}
 

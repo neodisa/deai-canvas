@@ -85,6 +85,9 @@ class Host:
         self.reads.append(len(self.syncs))              # скільки автосинків було до цього читання: кінець ходу читає ПІСЛЯ синку
         return list(self.pins)
 
+    def read_pins_checked(self, space, task):
+        return None if getattr(self, 'unreadable', False) else self.read_pins(space, task)
+
     def mcp_servers(self, space):
         return []
 
