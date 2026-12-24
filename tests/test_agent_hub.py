@@ -85,6 +85,9 @@ class Host:
         self.reads.append(len(self.syncs))              # скільки автосинків було до цього читання: кінець ходу читає ПІСЛЯ синку
         return list(self.pins)
 
+    def read_pins_checked(self, space, task):
+        return None if getattr(self, 'unreadable', False) else self.read_pins(space, task)
+
     def mcp_servers(self, space):
         return []
 
@@ -763,7 +766,7 @@ class Slots(Base):
         free = []
         real = agent_batch.BatchStore.queue
 
-        def spy(store, chat, text, sealed=()):
+        def spy(store, chat, text, sealed=(), **kw):
             got = []
 
             def probe():                                   # інший потік: замок хаба тримає той, хто зараз у `queue`, тож узяти його не вдасться
@@ -775,7 +778,7 @@ class Slots(Base):
             th.start()
             th.join(5)
             free.extend(got)
-            return real(store, chat, text, sealed)
+            return real(store, chat, text, sealed, **kw)
         with mock.patch.object(agent_batch.BatchStore, 'queue', spy):
             t = hub.send('s', 't', 'go')
         self.assertEqual(free, [False], 'store.queue іде під замком хаба: інший потік його не бере')
@@ -1632,37 +1635,13 @@ class Way(Base):
         hub.set_way('s', 'outside')
         self.assertEqual(hub.batch_view('s', 't')['pending'], [])
 
-    def test_to_inside_takes_open_agent_pins(self):
+    def test_neither_the_switch_nor_the_first_look_puts_a_pin_into_the_chat(self):
         hub = self.make()
-        self.host.pins = [pin('c-1'), pin('c-2', status='resolved')]
+        self.host.pins = [pin('c-1'), pin('c-2')]
+        self.assertEqual(hub.batch_view('s', 't')['pending'], [], 'перший перегляд задачі')
         hub.set_way('s', 'outside')
         hub.set_way('s', 'inside')
-        self.assertEqual(hub.store(self.host.task_dir('s', 't')).snapshot()['pending'], ['c-1'])       # сам перехід, не перший перегляд задачі
-
-    def test_to_inside_does_not_take_back_a_pin_the_agent_already_asked_about(self):
-        hub = self.make()
-        st = hub.store(self.host.task_dir('s', 't'))
-        st.add(['c-1', 'c-2'])
-        t = st.queue('a', 'x')
-        st.mark_running(t['id'], {'c-1': 'fix', 'c-2': 'fix'})
-        st.finish(t['id'], [pin('c-1', agent_last=True), pin('c-2')], 'done')       # c-1: агент спитав; c-2: «назад» у пачку
-        hub.set_way('s', 'outside')
-        self.host.pins = [pin('c-1', agent_last=True), pin('c-2'), pin('c-3')]
-        hub.set_way('s', 'inside')
-        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-3'], 'c-2 лишився під «Зовні» звичайним відкритим, c-1 про питання агента')
-
-    def test_the_first_batch_view_in_inside_adopts_old_open_pins_once(self):
-        hub = self.make()
-        self.host.pins = [pin('c-1'), pin('c-2'), pin('c-3', status='resolved')]
-        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-1', 'c-2'])
-        hub.store(self.host.task_dir('s', 't')).remove(['c-1'])                    # × на чипі
-        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-2'], 'вдруге не усиновлює')
-
-    def test_batch_view_adopts_nothing_in_outside(self):
-        hub = self.make()
-        hub.set_way('s', 'outside')
-        self.host.pins = [pin('c-1')]
-        self.assertEqual(hub.batch_view('s', 't')['pending'], [])
+        self.assertEqual(hub.batch_view('s', 't')['pending'], [], 'перехід «Зовні» → «Тут»')
 
     def test_same_way_changes_nothing(self):
         hub = self.make()

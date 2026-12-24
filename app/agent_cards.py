@@ -1,0 +1,121 @@
+"""Картки режиму агента: ключ картки й позначки віддачі зовнішньому агентові в `<тека задачі>/.dc-agent-cards.json`. stdlib.
+
+Картка — це пін; у файли пінів нічого не додається. Окремий файл, бо старіший канвас переписує файл пачки без незнайомих ключів. Пише його тільки
+сервер, під замком пачки тієї ж задачі. Файл у `TASK_IGNORE`. Тека задачі доступна агентові на запис, тож усе прочитане перевіряється, а те, чому
+треба вірити (дозволи, режим ходу), тут не лежить.
+"""
+import json
+import os
+import re
+import time
+
+from atomic_io import atomic_write_json
+
+CARDS_FILE = '.dc-agent-cards.json'
+LISTEN_S = 6                            # запит не старший за це — хтось слухає (агент питає кожні 2 с)
+KEY_RE = re.compile(r'local:([\w.-]{1,64})')
+
+
+def pin_of(key):
+    """Id піна з ключа `local:<id>`; не ключ — `None`."""
+    m = KEY_RE.fullmatch(key) if isinstance(key, str) else None
+    return m.group(1) if m else None
+
+
+class Unreadable(OSError):
+    """Файл карток є, але не читається: переписати його означало б загубити віддані картки."""
+
+
+class NotWritten(OSError):
+    """Позначки не записались (диск повний, тека лише для читання): віддачі чи взяття не було."""
+
+
+def _int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def holder_ok(by):
+    """Хто взяв: `{who, pid, pstart}` — процес сервера MCP (pid і час його старту: за ними канвас зможе перевірити, чи він живий)."""
+    return (isinstance(by, dict) and isinstance(by.get('who'), str) and 0 < len(by['who']) <= 64 and _int(by.get('pid'))
+            and isinstance(by.get('pstart'), str) and len(by['pstart']) <= 64)
+
+
+def _entry(v):
+    """Позначка віддачі чи `None`, коли в ній хоч щось не того вигляду."""
+    if not (isinstance(v, dict) and _int(v.get('n')) and _int(v.get('at'))):
+        return None
+    t = v.get('taken')
+    if t is not None and not (isinstance(t, dict) and holder_ok(t.get('by')) and _int(t.get('at')) and _int(t.get('replies'))):
+        return None
+    if t is not None and 'ask' in t and not (isinstance(t['ask'], str) and len(t['ask']) <= 64):
+        t = {k: x for k, x in t.items() if k != 'ask'}
+    return {'n': v['n'], 'at': v['at'], 'taken': t}
+
+
+def read(task_dir):
+    """`{'handed', 'seq'}`. Файла нема — порожній; є, але не читається чи не того вигляду, — `None`: такий не переписуємо."""
+    try:
+        with open(os.path.join(task_dir, CARDS_FILE), encoding='utf-8') as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return {'handed': {}, 'seq': 0}
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get('handed'), dict):
+        return None
+    handed = {k: _entry(v) for k, v in d['handed'].items() if pin_of(k)}
+    handed = {k: v for k, v in handed.items() if v}
+    seq = d['seq'] if _int(d.get('seq')) else 0
+    return {'handed': handed, 'seq': max([seq] + [v['n'] for v in handed.values()])}
+
+
+def write(task_dir, doc):
+    atomic_write_json(os.path.join(task_dir, CARDS_FILE), {'v': 1, 'handed': doc['handed'], 'seq': doc['seq']}, indent=1)
+
+
+def handed(task_dir):
+    """`{ключ: {n, at, taken: None | {by, at, replies}}}`. Не читається — `{}`: нічого не віддано."""
+    doc = read(task_dir)
+    return {} if doc is None else doc['handed']
+
+
+def agent_replies(pin):
+    """Скільки відповідей агента в піна."""
+    rs = pin.get('replies') if isinstance(pin, dict) else None
+    return sum(1 for r in rs if isinstance(r, dict) and r.get('agent') is True) if isinstance(rs, list) else 0
+
+
+def asked_since(entry, pin):
+    """Чи відповів агент у треді ПІСЛЯ того, як картку взяли. Рахуємо відповіді, а не порівнюємо час: час відповіді — з точністю до хвилини."""
+    t = entry.get('taken')
+    return bool(t) and agent_replies(pin) > t['replies']
+
+
+def free_for_another(entry, pin):
+    """Чи може взяту картку забрати ІНШИЙ агент: той, хто тримає, відповів після взяття, а останнє слово в треді — дизайнерове. Самої відповіді агента
+    мало: «почав, працюю» не віддає роботу другому."""
+    rs = pin.get('replies') if isinstance(pin, dict) else None
+    last = rs[-1] if isinstance(rs, list) and rs else None
+    return asked_since(entry, pin) and not (isinstance(last, dict) and last.get('agent') is True)
+
+
+def held(entry, pin):
+    """Картка в руках зовнішнього агента: взята, і він відтоді нічого в треді не сказав."""
+    return bool(entry.get('taken')) and not asked_since(entry, pin)
+
+
+class Listeners:
+    """Коли агент, що чекає, востаннє питав про задачу. Лише памʼять канваса: після рестарту ніхто не слухає, доки не спитає."""
+
+    def __init__(self, clock=time.monotonic):
+        self._clock, self._seen = clock, {}
+
+    def note(self, task_dir):
+        self._seen[os.path.realpath(task_dir)] = self._clock()
+
+    def listening(self, task_dir):
+        at = self._seen.get(os.path.realpath(task_dir))
+        return at is not None and self._clock() - at < LISTEN_S
+
+
+LISTENERS = Listeners()

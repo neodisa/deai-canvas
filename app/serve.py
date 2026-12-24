@@ -55,6 +55,8 @@ import context_block  # блок контексту, з яким стартує 
 import context_launch  # контекст для агента «Тут» і відмітка про передачу «Зовні»
 import context_settings  # теки проєктів у `.claude/settings.local.json` простору (лише наші елементи)
 import claude_hook  # Stop-хук Claude Code простору: правки AI в історії без скіла власника (23.11.2026)
+import agent_batch  # пачка й віддані картки (`/api/agent-handed`)
+import agent_cards
 import agent_clients  # «Підключити» агентів: пакет хуків, сервера MCP і вказівника для кожного клієнта (план В)
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
@@ -243,7 +245,9 @@ TASK_IGNORE = ('publish/', '*.bak', '*.tmp', '.DS_Store', 'comments-for-ai*',
                # журнал правок флоу — особисте листування власника з агентом (Р18); `*.bak` уже вище, замок — dot-файл
                'flow-edits.json', '.flow-edits.lock', '.flow-edits.broken-*',
                # пачка й ходи режиму агента — робоче листування з агентом (0.44)
-               '.dc-agent-batch.json')
+               '.dc-agent-batch.json',
+               # віддані картки агента: те саме листування
+               '.dc-agent-cards.json')
 
 
 def ensure_task_gitignore(task_dir):
@@ -6386,6 +6390,7 @@ VIEWS = view_state.ViewStore()
 #: Прохання агента «показати дизайнерові місце»: одне на простір, 10 хвилин, у памʼяті. Тіло — кілька полів: ≤ 4 КіБ.
 SHOWS = agent_show.ShowStore()
 AGENT_SHOW_BODY_MAX = 4 * 1024
+AGENT_HANDED_BODY_MAX = 128 * 1024       # 200 id по 64 знаки, і кожен знак в JSON може стати шістьма
 
 
 def _team_waiting(sid, tid):
@@ -7391,7 +7396,7 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
                         '/api/module-trust', '/api/module-untrust', '/api/agents-md', '/api/agent-guide', '/api/agent-state',
-                        '/api/agent-show', '/api/demo-task', '/api/space-context', '/api/space-skills', '/api/space-find',
+                        '/api/agent-show', '/api/agent-handed', '/api/agent-wait', '/api/demo-task', '/api/space-context', '/api/space-skills', '/api/space-find',
                         '/api/space-instructions')
 
     #: Маршрути МАШИНИ (оновлення, відгук): потрібні саме тоді, коли щось зламано (порожня машина, битий реєстр, нечитабельний
@@ -9284,7 +9289,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
-                             '/api/view-state', '/api/agent-show', '/api/space-context', '/api/space-instructions') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
+                             '/api/view-state', '/api/agent-show', '/api/agent-handed', '/api/agent-wait', '/api/space-context', '/api/space-instructions') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -9333,6 +9338,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'agent-show body is too large')
+                return
+            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-wait',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'agent-wait body is too large')
+                return
+            if length > AGENT_HANDED_BODY_MAX and self.path in ('/api/agent-handed',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'agent-handed body is too large')
                 return
             if length > CONTEXT_BODY_MAX and self.path in ('/api/space-context', '/api/space-instructions'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'context body is too large')
@@ -9396,6 +9407,10 @@ class Handler(SimpleHTTPRequestHandler):
             self._view_state(payload)
         elif self.path == '/api/agent-show':
             self._agent_show_post(payload)
+        elif self.path == '/api/agent-handed':
+            self._agent_handed_post(payload)
+        elif self.path == '/api/agent-wait':
+            self._agent_wait_post(payload)
         elif self.path.startswith('/api/agent-state/'):
             self._agent_state_post(payload)
         elif self.path == '/api/pages-from-iterations':
@@ -11194,6 +11209,96 @@ class Handler(SimpleHTTPRequestHandler):
         v = VIEWS.latest()
         looking = v is not None and v[2] and v[0]['space'] == sid
         self._send_json({'ok': True, 'queued': True, 'designer': 'looking' if looking else 'not looking'})
+
+    def _outside_space(self, payload):
+        """Простір із тіла запиту зовнішнього агента; нема — відповідь уже надіслано, `None`."""
+        sid = payload.get('space')
+        entry = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None) if isinstance(sid, str) else None
+        if entry is None or spaces._is_implicit(entry):
+            self._space_error(404, 'unknown-space', 'unknown space')
+            return None
+        return entry
+
+    def _outside_task(self, payload):
+        """Задача з тіла `{space, task}`; нема — відповідь уже надіслано, `None`."""
+        entry = self._outside_space(payload)
+        if entry is None:
+            return None
+        tasks, _current = agent_state._tasks_of(entry)
+        tid = payload.get('task')
+        task = tasks.get(tid) if isinstance(tid, str) else None
+        if task is None or not isinstance(task.get('dir'), str):
+            self._space_error(404, 'unknown-task', f'unknown task: {tid}')
+            return None
+        return task
+
+    def _agent_handed_post(self, payload):
+        """`POST /api/agent-handed {space, task, ids, by}` — агент дизайнера (MCP) бере віддані картки. Писар один — канвас: два слухачі не візьмуть
+        ту саму. Відповідь — `{taken: [id], refused: {id: 'closed' | 'canvas' | 'taken'}}`."""
+        ids, by = payload.get('ids'), payload.get('by')
+        task = self._outside_task(payload)
+        if task is None:
+            return
+        if not (isinstance(ids, list) and 0 < len(ids) <= 200 and all(isinstance(i, str) and len(i) <= 64 for i in ids)
+                and agent_cards.holder_ok(by)):
+            self._send_json({'ok': False, 'error': 'bad-request'}, status=400)
+            return
+        try:
+            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, {k: by[k] for k in ('who', 'pid', 'pstart')},
+                                                                                        agent_counts.read_local(task))
+        except agent_cards.Unreadable:
+            self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
+            return
+        except agent_cards.NotWritten:
+            self._send_json({'ok': False, 'error': 'cards-unwritable'}, status=503)
+            return
+        self._send_json(dict(got, ok=True))
+
+    def _agent_wait_post(self, payload):
+        """`POST /api/agent-wait {space, task?, by}` — агент, що чекає: канвас дає наступну картку, вже взяту ним (`task`, `card`, `order`,
+        `remaining`), і памʼятає, які задачі слухають. Без `task` — усі задачі простору: спершу відкрита на канвасі, далі за часом віддачі. З
+        `release: <id>` (і `task`) — відповідь із карткою не дійшла, вона знову чекає. `ask` — номер запиту: агент тримає той самий, доки не
+        дістане відповіді, а взята картка його памʼятає й віддається знову."""
+        by, release, named = payload.get('by'), payload.get('release'), payload.get('task')
+        ask = payload.get('ask', '')
+        short = lambda x: isinstance(x, str) and len(x) <= 64            # noqa: E731
+        entry = self._outside_space(payload)
+        if entry is None:
+            return
+        tasks, current = agent_state._tasks_of(entry)
+        if named is not None or release is not None:
+            task = tasks.get(named) if isinstance(named, str) else None
+            if task is None or not isinstance(task.get('dir'), str):
+                self._space_error(404, 'unknown-task', f'unknown task: {named}')
+                return
+            covered = {named: task}
+        else:
+            covered = {k: v for k, v in tasks.items() if isinstance(v.get('dir'), str)}
+        if not agent_cards.holder_ok(by) or (release is not None and not short(release)) or not short(ask):
+            self._send_json({'ok': False, 'error': 'bad-request'}, status=400)
+            return
+        try:
+            if release is not None:
+                store = agent_batch.BatchStore(covered[named]['dir'], ignore=ensure_task_gitignore)
+                self._send_json({'ok': True, 'released': store.release(release, by['who'])})
+                return
+            for task in covered.values():
+                agent_cards.LISTENERS.note(task['dir'])
+            every = {k: v for k, v in tasks.items() if isinstance(v.get('dir'), str)} if ask else covered       # загублена могла бути з іншої задачі
+            found = {tid: (task['dir'], agent_counts.read_local(task)) for tid, task in every.items()
+                     if agent_cards.handed(task['dir']) or tid == named}                                       # піни читаємо лише там, де щось віддано
+            look = {tid: v for tid, v in found.items() if tid in covered}
+            first = agent_state.pick_task(VIEWS.latest(), entry['id'], tasks, current)
+            tid, pid, order, remaining = agent_batch.next_card(look, first, {k: by[k] for k in ('who', 'pid', 'pstart')}, ignore=ensure_task_gitignore,
+                                                                        ask=ask, everywhere=found)
+        except agent_cards.Unreadable:
+            self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
+            return
+        except agent_cards.NotWritten:
+            self._send_json({'ok': False, 'error': 'cards-unwritable'}, status=503)
+            return
+        card = next((p for p in found[tid][1] if p.get('id') == pid), None) if pid else None
+        self._send_json({'ok': True, 'task': tid, 'card': card, 'order': order, 'remaining': remaining})
 
     def _agent_show_get(self):
         """`GET /api/agent-show?space=<id>` — вкладка канваса питає, чи агент просить щось показати: `{show: {...} | null}`."""

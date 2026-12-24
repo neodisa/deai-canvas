@@ -1,0 +1,76 @@
+"""Маршрути карток `/api/agent/cards/*` через справжній `serve.py`."""
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import test_agent_http as hh  # noqa: E402
+import agent_batch  # noqa: E402
+import agent_hub  # noqa: E402
+from test_agent_http import wait_for  # noqa: E402
+
+setUpModule, tearDownModule = hh.setUpModule, hh.tearDownModule
+
+
+class CardRoutes(hh.Http):
+    def setUp(self):
+        super().setUp()
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump([{'id': 'c-1', 'text': 'fix', 'status': 'open', 'replies': [], 'meta': {'seq': 1}}], f)
+        self.addCleanup(os.remove, path)
+
+    def post(self, path, body):
+        return self.call('POST', f'/t/a/api/agent/{path}', body)
+
+    def test_send_runs_one_turn_per_card(self):
+        st, d = self.post('cards/send', {'cards': ['local:c-1'], 'mode': 'plan'})
+        self.assertEqual((st, [t['card'] for t in d['turns']], d['skipped']), (200, ['local:c-1'], []))
+        self.assertTrue(wait_for(lambda: os.path.isfile(os.path.join(self.a_dir, '.gitignore'))))
+        with open(os.path.join(self.a_dir, '.gitignore'), encoding='utf-8') as f:
+            self.assertIn('.dc-agent-cards.json', f.read().split())
+
+    def test_refusals_have_their_codes(self):
+        for body, code in (({'cards': ['c-1']}, (400, 'bad-card')), ({'cards': ['local:ghost']}, (404, 'no-card')),
+                           ({'cards': ['local:c-1'], 'mode': 'root'}, (400, 'bad-config')), ({}, (400, 'bad-card'))):
+            st, d = self.post('cards/send', body)
+            self.assertEqual((st, d['error']), code, body)
+
+    def test_cancel_wants_exactly_one_of_card_and_all(self):
+        for body in ({}, {'card': 'local:c-1', 'all': True}, {'all': 'yes'}, {'card': 5}):
+            st, d = self.post('cards/cancel', body)
+            self.assertEqual((st, d['error']), (400, 'bad-request'), body)
+        for body in ({'card': 'local:c-1'}, {'all': True}):
+            st, d = self.post('cards/cancel', body)
+            self.assertEqual((st, d['cancelled']), (200, []), body)
+
+    def test_the_refusals_of_the_hand_over_have_their_codes(self):
+        for code, status in (('cards-unreadable', 503), ('cards-unwritable', 503), ('pins-unreadable', 503), ('way-changed', 409)):
+            with mock.patch.object(agent_hub.Hub, 'send_cards', side_effect=agent_hub.HubError(code)):
+                st, d = self.post('cards/send', {'cards': ['local:c-1']})
+            self.assertEqual((st, d['error']), (status, code))
+
+    def test_the_chat_add_route_skips_what_an_outside_agent_holds(self):
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        with open(path, encoding='utf-8') as f:
+            pins = json.load(f)
+        for name in ('.dc-agent-cards.json', '.dc-agent-batch.json'):
+            self.addCleanup(lambda p=os.path.join(self.a_dir, name): os.path.exists(p) and os.remove(p))
+        agent_batch.BatchStore(self.a_dir).take(['c-1'], {'who': 'x', 'pid': os.getpid(), 'pstart': ''}, pins)
+        self.assertEqual(self.post('batch', {'add': ['c-1']}), (200, {'ok': True, 'pending': []}))
+        pins[0]['replies'] = [{'text': 'q?', 'agent': True}]
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(pins, f)
+        self.assertEqual(self.post('batch', {'add': ['c-1']}), (200, {'ok': True, 'pending': ['c-1']}), 'спитав — картка знову дизайнерова')
+
+    def test_the_card_routes_want_the_ui_token(self):
+        h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}
+        for path in ('cards/send', 'cards/cancel'):
+            self.assertEqual(self.call('POST', f'/t/a/api/agent/{path}', {}, h), (403, {'ok': False, 'error': 'ui-token'}), path)
+
+
+if __name__ == '__main__':
+    unittest.main()

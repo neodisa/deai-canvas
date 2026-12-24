@@ -1,0 +1,570 @@
+"""Картки у вузлі (`app/agent_hub.py`): віддача по одній, по ходу на картку, скасування за карткою, нічого зайвого в чаті."""
+import json
+import os
+import sys
+import threading
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import test_agent_hub as th  # noqa: E402
+from test_agent_hub import pin, wait_for  # noqa: E402
+import agent_batch  # noqa: E402
+import agent_cards  # noqa: E402
+import agent_hub  # noqa: E402
+
+A, B, C = 'local:c-1', 'local:c-2', 'local:c-3'
+
+
+class Base(th.Base):
+    def hub_with_pins(self, scenario='turn_text', **kw):
+        hub = self.make(scenario, **kw)
+        self.host.pins = [pin('c-1'), pin('c-2'), pin('c-3'), pin('c-4', status='resolved')]
+        return hub
+
+    def store(self):
+        return self.hub.store(self.host.task_dir('s', 't'))
+
+    def turns(self):
+        return self.store().snapshot()['turns']
+
+    def states(self):
+        return [(t.get('card'), t['state']) for t in self.turns()]
+
+    def all_over(self):
+        return wait_for(lambda: all(t['state'] not in ('queued', 'running') for t in self.turns()) and self.hub.busy() == 0)
+
+    def refused(self, call, code):
+        with self.assertRaises(agent_hub.HubError) as c:
+            call()
+        self.assertEqual(c.exception.code, code)
+        return c.exception
+
+    def working(self, *cards):
+        """Картки віддано, перша чекає запит дозволу (сценарій `long_perm`)."""
+        out = self.hub.send_cards('s', 't', list(cards))
+        first = out['turns'][0]['id']
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', first) == 'running'))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'waiting'))
+        return out['turns']
+
+
+class HandOver(Base):
+    def test_three_cards_run_as_three_turns_one_after_another(self):
+        hub = self.hub_with_pins(log=True)
+        self.store().add(['c-9'])
+        out = hub.send_cards('s', 't', [B, A, C])
+        self.assertEqual(([t['card'] for t in out['turns']], out['skipped']), ([B, A, C], []))
+        self.assertTrue(self.all_over())
+        said = [m for m in self.log_lines() if m['kind'] == 'user']
+        self.assertEqual(len(said), 3)
+        self.assertEqual([t['results'] for t in self.turns()], [{'c-2': 'back'}, {'c-1': 'back'}, {'c-3': 'back'}])
+        self.assertEqual(self.store().snapshot()['pending'], ['c-9'], 'чат лишився з тим, що в ньому було')
+
+    def test_all_or_none(self):
+        hub = self.hub_with_pins()
+        for cards, key in (([A, 'local:c-4'], 'local:c-4'), ([A, 'local:ghost'], 'local:ghost')):
+            self.assertEqual(self.refused(lambda: hub.send_cards('s', 't', cards), 'no-card').detail, key)
+        for junk in ([], 'local:c-1', [A, 'c-2'], None, [A] * 201):
+            self.refused(lambda: hub.send_cards('s', 't', junk), 'bad-card')
+        self.assertEqual((self.turns(), hub.index.list('s', 't')), ([], []), 'нічого не стало в чергу й чату не заведено')
+
+    def test_the_options_are_checked_and_kept_in_memory_only(self):
+        hub = self.hub_with_pins()
+        for kw in ({'mode': 'root'}, {'model': '--x'}, {'effort': 'a b'}):
+            self.refused(lambda: hub.send_cards('s', 't', [A], **kw), 'bad-config')
+    def test_a_changed_batch_file_does_not_change_the_options_of_a_queued_card(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        turn = hub.send_cards('s', 't', [B], mode='plan', model='opus')['turns'][0]
+        path = os.path.join(self.host.task_dir('s', 't'), '.dc-agent-batch.json')
+        with open(path, encoding='utf-8') as f:
+            doc = json.load(f)
+        self.assertFalse([k for t in doc['turns'] for k in ('mode', 'model', 'effort') if k in t], 'у файлі їх нема')
+        for t in doc['turns']:
+            t['mode'] = 'bypassPermissions'
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(doc, f)
+        self.assertEqual(hub.options_of(turn['id']), {'mode': 'plan', 'model': 'opus'})
+        self.assertEqual(hub.cancel_card('s', 't', B), [B])
+        self.assertEqual(hub.options_of(turn['id']), {}, 'знятий хід опцій не тримає')
+        hub.cancel_card('s', 't')
+
+    def test_a_card_resolved_while_it_waits_ends_without_a_send(self):
+        hub = self.hub_with_pins('long_perm', log=True)
+        first, second = self.working(A, B)
+        self.host.pins[1]['status'] = 'resolved'
+        hub.cancel_card('s', 't', A)
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.turn_state('s', 't', second['id']), self.turns()[-1]['results']), ('done', {'c-2': 'done'}))
+        self.assertEqual(len([m for m in self.log_lines() if m['kind'] == 'user']), 1, 'пішла лише перша картка')
+
+    def test_pins_that_cannot_be_read_do_not_empty_the_queue_without_a_word(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A, B, C)
+        self.host.unreadable, good = True, self.host.pins
+        self.host.pins = []
+        hub.cancel_card('s', 't', A)
+        self.assertTrue(self.all_over())
+        self.assertEqual([(t['card'], t['state'], t['reason']) for t in self.turns()],
+                         [(A, 'cancelled', 'stopped'), (B, 'partial', 'unreadable'), (C, 'partial', 'unreadable')])
+        self.assertEqual({tuple(t['results'].values()) for t in self.turns()}, {('back',)})
+        self.host.unreadable, self.host.pins = False, good
+
+    def test_a_card_is_not_called_deleted_when_the_read_at_its_end_blows_up(self):
+        hub = self.hub_with_pins()
+
+        real = self.host.read_pins_checked
+
+        def broken(space, task):
+            if threading.current_thread() is threading.main_thread():       # віддача читає піни ще справними
+                return real(space, task)
+            raise OSError('disk')
+        self.host.read_pins_checked = broken
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual([(t['results'], t['reason']) for t in self.turns()], [({'c-1': 'back'}, 'unreadable')])
+
+    def test_the_real_host_says_that_the_pins_were_not_read(self):
+        import agent_counts
+        self.hub_with_pins()
+        task = {'dir': self.host.task_dir('s', 't')}
+        path = os.path.join(task['dir'], agent_counts.LOCAL_FILE)
+        self.assertEqual(agent_counts.read_local_checked(task), [], 'файла нема — пінів нема')
+        for content in ('{nope', '{}'):
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(content)
+            self.assertEqual((agent_counts.read_local_checked(task), agent_counts.read_local(task)), (None, []), content)
+        os.remove(path)
+
+    def test_the_canvas_host_answers_none_for_pins_it_could_not_read(self):
+        import agent_host
+        host = object.__new__(agent_host.CanvasHost)
+        self.make()
+        task = {'dir': self.host.task_dir('s', 't')}
+        path = os.path.join(task['dir'], '.dc-local-comments.json')
+        with mock.patch.object(host, 'task', lambda s, t: task if t == 't' else None, create=True):
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('{nope')
+            self.assertEqual((host.read_pins('s', 't'), host.read_pins_checked('s', 't')), ([], None))
+            self.assertIsNone(host.read_pins_checked('s', 'gone'))
+            os.remove(path)
+            self.assertEqual(host.read_pins_checked('s', 't'), [])
+
+    def test_a_card_whose_pin_is_deleted_while_it_waits_leaves_no_turn(self):
+        hub = self.hub_with_pins('long_perm', log=True)
+        self.working(A, B)
+        del self.host.pins[1]
+        hub.cancel_card('s', 't', A)
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.states(), [(A, 'cancelled')])
+        self.assertEqual(len([m for m in self.log_lines() if m['kind'] == 'user']), 1)
+
+    def test_not_ready_and_updating(self):
+        hub = self.hub_with_pins()
+        hub.set_way('s', 'inside')                          # без вибору й без середовища простір був би «Зовні», і картку просто віддали б
+        hub.runtime.ready = False
+        self.refused(lambda: hub.send_cards('s', 't', [A]), 'runtime-not-ready')
+        hub.runtime.ready = True
+        hub.begin_update()
+        self.refused(lambda: hub.send_cards('s', 't', [A]), 'updating')
+        hub.end_update()
+
+    def test_pins_that_cannot_be_read_refuse_the_hand_over_by_name(self):
+        hub = self.hub_with_pins()
+        self.host.unreadable = True
+        self.refused(lambda: hub.send_cards('s', 't', [A]), 'pins-unreadable')
+        self.assertEqual(self.turns(), [])
+        self.host.unreadable = False
+
+    def test_an_empty_chat_send_is_still_refused_while_cards_wait(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        hub.send('s', 't', 'words')
+        hub.send_cards('s', 't', [B])
+        self.refused(lambda: hub.send('s', 't', '  '), 'empty')        # остання в черзі — картка: у хід чату перед нею порожнє не зливається
+        self.assertEqual(len(self.turns()), 3)
+        hub.runtime.ready = False
+        self.refused(lambda: hub.send('s', 't', '  '), 'empty')        # порожнє відмовляють першим, а не «середовище не готове»
+        hub.runtime.ready = True
+        hub.stop_all()
+
+    def test_the_chat_keeps_its_last_batch_when_a_card_finishes_after_it(self):
+        hub = self.hub_with_pins()
+        self.store().add(['c-1'])
+        chat_turn = hub.send('s', 't', 'go')
+        self.assertTrue(self.all_over())
+        hub.send_cards('s', 't', [B])
+        self.assertTrue(self.all_over())
+        self.assertEqual(hub.batch_view('s', 't')['last']['id'], chat_turn['id'])
+
+
+class Cancel(Base):
+    def test_a_queued_card_leaves_and_the_others_run(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A, B, C)
+        self.assertEqual(hub.cancel_card('s', 't', B), [B])
+        self.assertEqual(self.states(), [(A, 'running'), (C, 'queued')])
+        self.assertEqual(hub.busy(), 2)
+        hub.cancel_card('s', 't')
+
+    def test_the_working_card_is_stopped_and_the_next_one_starts(self):
+        hub = self.hub_with_pins('long_perm')
+        first, second = self.working(A, B)
+        self.assertEqual(hub.cancel_card('s', 't', A), [A])
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', first['id']) == 'cancelled'))
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', second['id']) == 'running'))
+        self.assertEqual((self.turns()[0]['reason'], self.store().snapshot()['pending']), ('stopped', []))
+        hub.cancel_card('s', 't')
+
+    def test_cancel_of_another_card_does_not_stop_the_working_one(self):
+        hub = self.hub_with_pins('long_perm')
+        first = self.working(A, B)[0]
+        self.assertEqual(hub.cancel_card('s', 't', C), [])
+        self.assertEqual(hub.cancel_card('s', 't', B), [B])
+        self.assertEqual(self.turn_state('s', 't', first['id']), 'running')
+        self.assertEqual(self.chat_of('s', 't').state, 'waiting')
+        hub.cancel_card('s', 't')
+
+    def test_a_working_chat_turn_is_not_stopped_by_cancel_all(self):
+        hub = self.hub_with_pins('long_perm')
+        t = self.running('s', 't', 'words')
+        hub.send_cards('s', 't', [A, B])
+        self.assertEqual(hub.cancel_card('s', 't'), [A, B])
+        self.assertEqual((self.turn_state('s', 't', t['id']), hub.busy()), ('running', 1))
+        hub.cancel('s', 't')
+
+    def test_cancel_all_stops_the_working_card_and_empties_the_queue(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A, B, C)
+        self.assertEqual(hub.cancel_card('s', 't'), [B, C, A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.states(), [(A, 'cancelled')])
+
+    def test_a_card_stopped_while_it_is_still_starting_is_never_sent(self):
+        hub = self.hub_with_pins(log=True)
+        gate, entered = threading.Event(), threading.Event()
+        real = hub._open
+        with mock.patch.object(hub, '_open', lambda e: (entered.set(), gate.wait(5), real(e))):
+            turn = hub.send_cards('s', 't', [A])['turns'][0]
+            self.assertTrue(entered.wait(5))
+            self.assertEqual(self.turn_state('s', 't', turn['id']), 'queued')
+            self.assertEqual(hub.cancel_card('s', 't', A), [A])
+            self.assertEqual(self.states(), [(A, 'queued')], 'хід, що стартує, зі сховища не викидають: його скасовує «Стоп»')
+            gate.set()
+            self.assertTrue(self.all_over())
+        self.assertEqual(self.turn_state('s', 't', turn['id']), 'cancelled')
+        self.assertEqual([m for m in self.log_lines() if m['kind'] == 'user'], [])
+
+    def test_junk_key_is_refused(self):
+        hub = self.hub_with_pins()
+        self.refused(lambda: hub.cancel_card('s', 't', 'c-1'), 'bad-card')
+
+    def test_the_cross_of_the_chat_queue_row_leaves_queued_cards_to_run(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A, B)
+        self.assertIsNone(hub.cancel_queue('s', 't'))
+        self.assertEqual((self.states(), hub.busy()), ([(A, 'running'), (B, 'queued')], 2))
+        hub.cancel_card('s', 't')
+
+    def test_stop_and_update_empties_the_cards_too(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A, B, C)
+        self.assertEqual(hub.stop_all(), [], 'у картки нема тексту, який треба вернути')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.states(), [(A, 'cancelled')])
+
+    def test_removing_the_task_empties_the_cards(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A, B)
+        self.assertTrue(hub.stop_task('s', 't'))
+        self.assertEqual(self.states(), [(A, 'cancelled')])
+
+
+def asked(i, *after):
+    """Пін, у треді якого агент спитав (а `after` — те, що дописано потім: `True` — агент, `False` — дизайнер)."""
+    p = pin(i)
+    p['replies'] = [{'text': 'q?', 'agent': True}] + [{'text': 'a', 'agent': a} for a in after]
+    return p
+
+
+def holder(who):
+    pid, started = agent_batch.own_stamp()
+    return {'who': who, 'pid': pid, 'pstart': started}            # живий процес: цей самий
+
+
+class Outside(Base):
+    def outside(self, scenario='turn_text'):
+        hub = self.hub_with_pins(scenario, log=True)
+        hub.set_way('s', 'outside')
+        return hub
+
+    def handed(self):
+        return [(x['card'], bool(x['taken'])) for x in self.store().handed()]
+
+    def take(self, who, *ids):
+        return self.store().take(list(ids), holder(who), self.host.pins)
+
+    def cards_file(self):
+        return os.path.join(self.host.task_dir('s', 't'), '.dc-agent-cards.json')
+
+    def test_the_batch_answer_says_whether_somebody_listens(self):
+        hub = self.outside()
+        with mock.patch.object(agent_cards, 'LISTENERS', agent_cards.Listeners()):
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'nobody')
+            agent_cards.LISTENERS.note(self.host.task_dir('s', 't'))
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'listening')
+
+    def test_a_living_holder_from_another_task_will_ask_again(self):
+        hub = self.outside()
+        self.host.tasks = lambda space: ['t', 'u']
+        hub.send_cards('s', 'u', [A])
+        other = self.hub.store(self.host.task_dir('s', 'u'))
+        with mock.patch.object(agent_cards, 'LISTENERS', agent_cards.Listeners()):
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'nobody', 'віддано, та ще не взято')
+            other.wait_next(holder('one'), self.host.pins, 'q1')
+            self.assertEqual(hub.batch_view('s', 't')['listener'], 'busy')
+
+    def test_no_ps_runs_while_the_hub_lock_is_held(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        self.take('one', 'c-1')
+        under, real = [], agent_batch.subprocess.run
+
+        def run(*a, **k):
+            under.append(hub._lock._is_owned())
+            return real(*a, **k)
+        with mock.patch.object(agent_batch.subprocess, 'run', run):
+            hub.send_cards('s', 't', [B])
+            hub.set_way('s', 'inside')
+            hub.send_cards('s', 't', [C])
+            t = hub.send('s', 't', 'go')
+            self.assertTrue(self.all_over())
+        self.assertTrue(under and t)
+        self.assertNotIn(True, under)
+
+    def test_hand_over_marks_cards_in_order_and_starts_no_turn(self):
+        hub = self.outside()
+        out = hub.send_cards('s', 't', [B, A])
+        self.assertEqual((out['handed'], out['turns'], out['skipped']), ([B, A], [], []))
+        self.assertEqual((self.handed(), self.turns(), hub.busy(), self.log_lines()), ([(B, False), (A, False)], [], 0, []))
+        self.assertEqual([x['card'] for x in hub.batch_view('s', 't')['handed']], [B, A])
+        again = hub.send_cards('s', 't', [A, C])
+        self.assertEqual((again['handed'], again['skipped']), ([C], [A]))
+
+    def test_it_needs_no_runtime(self):
+        hub = self.outside()
+        hub.runtime.ready = False
+        self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A])
+
+    def test_a_card_is_taken_by_one_listener_only(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        self.assertEqual(self.take('one', 'c-1'), {'taken': ['c-1'], 'refused': {}})
+        self.assertEqual(self.take('two', 'c-1'), {'taken': [], 'refused': {'c-1': 'taken'}})
+        self.assertEqual(self.take('one', 'c-1'), {'taken': ['c-1'], 'refused': {}})
+
+    def test_an_open_card_nobody_handed_can_be_taken_too(self):
+        hub = self.outside()
+        self.assertEqual(self.take('one', 'c-2', 'c-4', 'ghost'), {'taken': ['c-2'], 'refused': {'c-4': 'closed', 'ghost': 'closed'}})
+        self.assertEqual(self.handed(), [(B, True)])
+        self.assertEqual(self.take('two', 'c-2')['refused'], {'c-2': 'taken'})
+        self.assertEqual(hub.send_cards('s', 't', [B])['skipped'], [B])
+
+    def test_a_card_of_the_canvas_agent_is_not_taken(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A, B)
+        self.assertEqual(self.take('one', 'c-1', 'c-2')['refused'], {'c-1': 'canvas', 'c-2': 'canvas'})
+        hub.cancel_card('s', 't')
+
+    def test_a_card_the_agent_asked_about_can_be_handed_again_though_the_answer_is_in(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        self.take('one', 'c-1')
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+        hub.send_cards('s', 't', [B])
+        self.host.pins = [asked('c-1', False), pin('c-2')]
+        self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A])
+        self.assertEqual(self.handed(), [(B, False), (A, False)], 'віддана знову стає в кінець черги')
+        self.assertEqual(self.take('two', 'c-1'), {'taken': ['c-1'], 'refused': {}}, 'бере вже інший процес')
+
+    def test_a_question_asked_before_the_card_was_taken_does_not_free_it(self):
+        hub = self.outside()
+        self.host.pins[0] = asked('c-1', False)
+        hub.send_cards('s', 't', [A])
+        self.take('one', 'c-1')
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+
+    def test_here_an_answered_card_can_be_sent_too(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        self.take('one', 'c-1')
+        hub.set_way('s', 'inside')
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+        self.host.pins[0] = asked('c-1', False)
+        out = hub.send_cards('s', 't', [A])
+        self.assertEqual(([t['card'] for t in out['turns']], self.handed()), ([A], []))
+        self.all_over()
+
+    def test_the_chat_cannot_take_what_an_outside_agent_holds(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        self.take('one', 'c-1')
+        hub.set_way('s', 'inside')
+        self.assertEqual(self.store().add(['c-1', 'c-2'], self.host.pins), ['c-2'])
+        path = os.path.join(self.host.task_dir('s', 't'), '.dc-agent-batch.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump({'v': 2, 'pending': ['c-1', 'c-2'], 'turns': []}, f)
+        self.assertEqual(hub.send('s', 't', 'go')['pins'], ['c-2'])
+        self.all_over()
+        self.host.pins[0] = asked('c-1')
+        self.assertIn('c-1', self.store().add(['c-1'], self.host.pins), 'спитав — картка знову дизайнерова')
+        self.assertIn('c-1', hub.send('s', 't', 'go')['pins'], 'і чат її відправляє')
+        self.all_over()
+
+    def test_taking_drops_the_chip_of_the_chat(self):
+        self.outside()
+        self.store().add(['c-1', 'c-2'])
+        self.take('one', 'c-1')
+        self.assertEqual(self.store().snapshot()['pending'], ['c-2'])
+
+    def test_the_designer_takes_a_card_back_taken_or_not(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A, B, C])
+        self.take('one', 'c-1')
+        self.assertEqual(hub.cancel_card('s', 't', A), [A])
+        self.assertEqual(hub.cancel_card('s', 't'), [B, C])
+        self.assertEqual(self.handed(), [])
+
+    def test_stop_works_when_the_cards_file_cannot_be_read(self):
+        hub = self.hub_with_pins('long_perm')
+        first = self.working(A, B)[0]
+        with open(self.cards_file(), 'w', encoding='utf-8') as f:
+            f.write('x')
+        self.assertEqual(hub.cancel_card('s', 't', B), [B])
+        self.assertEqual(hub.cancel_card('s', 't'), [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.turn_state('s', 't', first['id']), 'cancelled')
+
+    def test_a_hand_over_or_take_that_cannot_be_written_says_so(self):
+        hub = self.outside()
+        with mock.patch.object(agent_cards, 'write', side_effect=OSError(28, 'full')):
+            self.refused(lambda: hub.send_cards('s', 't', [A]), 'cards-unwritable')
+            self.assertRaises(agent_cards.NotWritten, self.take, 'one', 'c-1')
+        self.assertEqual(self.handed(), [])
+
+    def test_another_agent_takes_an_answered_card_and_not_one_in_work(self):
+        hub = self.outside()
+        self.take('one', 'c-1')
+        for replies in ([], [True], [True, True]):                      # нічого не спитав; спитав чи «почав, працюю» — останнє слово агентове
+            self.host.pins[0] = pin('c-1')
+            self.host.pins[0]['replies'] = [{'text': 'x', 'agent': a} for a in replies]
+            self.assertEqual(self.take('two', 'c-1')['refused'], {'c-1': 'taken'}, replies)
+        self.host.pins[0]['replies'].append({'text': 'синій'})
+        self.assertEqual(self.take('two', 'c-1'), {'taken': ['c-1'], 'refused': {}})
+        self.assertEqual(self.store().handed()[0]['taken']['by']['who'], 'two', 'тримач тепер новий')
+        self.assertEqual(self.take('one', 'c-1')['refused'], {'c-1': 'taken'})
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+
+    def test_after_a_progress_reply_only_the_designer_frees_the_card(self):
+        hub = self.outside()
+        self.take('one', 'c-1')
+        self.host.pins[0] = asked('c-1')
+        self.assertEqual(self.take('two', 'c-1')['refused'], {'c-1': 'taken'})
+        self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A])
+
+    def test_a_failed_write_of_the_marks_leaves_no_unknown_turn(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        hub.set_way('s', 'inside')
+        self.store().hand([A], self.host.pins)
+        with mock.patch.object(agent_cards, 'write', side_effect=OSError(28, 'full')):
+            out = hub.send_cards('s', 't', [A, B])
+        self.assertEqual([t['card'] for t in out['turns']], [A, B])
+        self.assertTrue(self.all_over(), 'обидва ходи стартували: вузол про них знає')
+        self.assertEqual(self.states(), [(A, 'partial'), (B, 'partial')])
+
+    def test_the_way_is_checked_again_under_the_lock(self):
+        hub = self.hub_with_pins()
+        for first, then in (('inside', 'outside'), ('outside', 'inside')):
+            with mock.patch.object(self.host, 'get_way', side_effect=[first, then]):
+                self.refused(lambda: hub.send_cards('s', 't', [A]), 'way-changed')
+        self.assertEqual((self.turns(), self.handed()), ([], []))
+
+    def test_the_runtime_is_not_asked_under_the_lock(self):
+        hub = self.hub_with_pins()
+        hub.runtime.ready = False                        # способу не вибрано: його виводять з середовища, і це «Зовні»
+        free, real = [], hub.runtime.snapshot
+
+        def probe():
+            def other():
+                got = hub._lock.acquire(timeout=0.2)
+                free.append(got)
+                if got:
+                    hub._lock.release()
+            t = threading.Thread(target=other)
+            t.start()
+            t.join()
+            return real()
+        with mock.patch.object(hub.runtime, 'snapshot', probe):
+            self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A])
+        self.assertTrue(free)
+        self.assertNotIn(False, free)
+
+    def test_the_way_is_written_under_the_same_lock(self):
+        hub = self.hub_with_pins()
+        free = []
+        real = self.host.set_way
+
+        def probe(space, way):
+            def other():
+                got = hub._lock.acquire(timeout=0.2)
+                free.append(got)
+                if got:
+                    hub._lock.release()
+            t = threading.Thread(target=other)
+            t.start()
+            t.join()
+            return real(space, way)
+        with mock.patch.object(self.host, 'set_way', probe):
+            hub.set_way('s', 'outside')
+        self.assertEqual(free, [False])
+
+    def test_switching_to_inside_frees_what_nobody_took(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A, B])
+        self.take('one', 'c-1')
+        hub.set_way('s', 'inside')
+        self.assertEqual(self.handed(), [(A, True)])
+        out = hub.send_cards('s', 't', [A, B])
+        self.assertEqual(([t['card'] for t in out['turns']], out['skipped']), ([B], [A]), 'взяту доробляє той агент')
+        self.all_over()
+
+    def test_switching_to_outside_empties_the_queue_of_cards_and_hands_nothing(self):
+        hub = self.hub_with_pins('long_perm')
+        first = self.working(A, B)[0]
+        hub.set_way('s', 'outside')
+        self.assertEqual(self.states(), [(A, 'running')])
+        self.assertEqual((self.turn_state('s', 't', first['id']), self.handed()), ('running', []))
+        hub.cancel('s', 't')
+
+    def test_the_mark_of_a_closed_pin_goes_away(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A, B])
+        self.host.pins = [pin('c-1', status='resolved'), pin('c-2')]
+        self.assertEqual([x['card'] for x in hub.batch_view('s', 't')['handed']], [B])
+        self.host.pins = [pin('c-1'), pin('c-2')]
+        self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A], 'відкритий знову пін віддається знову')
+
+    def test_an_unreadable_cards_file_refuses_the_hand_over(self):
+        hub = self.outside()
+        with open(self.cards_file(), 'w', encoding='utf-8') as f:
+            f.write('{nope')
+        self.refused(lambda: hub.send_cards('s', 't', [A]), 'cards-unreadable')
+        with open(self.cards_file(), encoding='utf-8') as f:
+            self.assertEqual(f.read(), '{nope')
+
+
+if __name__ == '__main__':
+    unittest.main()

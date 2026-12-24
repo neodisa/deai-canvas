@@ -51,7 +51,7 @@ class Pending(Base):
 
     def test_corrupt_file_reads_empty(self):
         open(self.s.path, 'w').write('{nope')
-        self.assertEqual(self.s.snapshot(), {'v': 1, 'pending': [], 'turns': [], 'adopted': False})
+        self.assertEqual(self.s.snapshot(), {'v': 2, 'pending': [], 'turns': []})
 
     def test_concurrent_adds_lose_nothing(self):
         ts = [threading.Thread(target=lambda n=n: self.s.add([f'c-{n}'])) for n in range(30)]
@@ -214,21 +214,39 @@ class Results(Base):
         self.assertEqual((snap['turns'][0]['state'], snap['pending']), ('failed', ['c-1', 'c-2']))
         self.assertEqual(self.s.recover(), 0)
 
-    def test_join_open_pins_skips_resolved_sent_and_asked(self):
-        self.s.add(['c-5', 'c-8'])
-        t = self.s.queue('a', '')
-        self.s.finish(t['id'], [pin('c-5'), pin('c-8', agent_last=True)], 'done')           # c-5 назад у пачку; c-8 — агент спитав
-        self.s.remove(['c-5'])
-        n = self.s.join_open([pin('c-5'), pin('c-6'), pin('c-7', status='resolved'), pin('c-8', agent_last=True)])
-        self.assertEqual((n, self.s.snapshot()['pending']), (1, ['c-6']))     # c-5 і c-8 вже йшли ходом, c-7 закритий
 
-    def test_join_once_adopts_old_pins_one_time_only(self):
-        self.assertEqual(self.s.join_open([pin('c-1'), pin('c-2')], once=True), 2)
-        self.s.remove(['c-1'])                                                # × на чипі
-        self.assertEqual(self.s.join_open([pin('c-1'), pin('c-2')], once=True), 0)
-        self.assertEqual(self.s.snapshot()['pending'], ['c-2'])
-        self.assertTrue(self.s.snapshot()['adopted'])
-        self.assertEqual(self.s.join_open([pin('c-1')]), 1)                   # «Зовні» → «Тут» бере знову
+class OldFile(Base):
+    """Файл версії 1: пачку в ньому складав канвас (кожен новий пін), а не дизайнер."""
+
+    def write(self, **kw):
+        with open(self.s.path, 'w', encoding='utf-8') as f:
+            json.dump(dict({'v': 1, 'pending': ['c-1', 'c-2'], 'turns': [], 'adopted': True}, **kw), f)
+
+    def live(self, state='queued'):
+        return {'id': 't-old', 'chat': 'a', 'pins': ['c-3'], 'text': 'x', 'at': 1, 'state': state, 'results': {}, 'hashes': {}}
+
+    def test_its_pending_is_read_empty_by_every_reader(self):
+        self.write()
+        self.assertEqual(self.s.snapshot()['pending'], [])
+        self.assertEqual(ab.claimed(self.dir, alive=ALIVE), set())
+
+    def test_what_the_designer_adds_after_stays_and_the_file_becomes_version_2(self):
+        self.write()
+        self.assertEqual(self.s.add(['c-9']), ['c-9'])
+        with open(self.s.path, encoding='utf-8') as f:
+            saved = json.load(f)
+        self.assertEqual((saved['v'], saved['pending']), (2, ['c-9']))
+        self.assertEqual(ab.BatchStore(self.dir).snapshot()['pending'], ['c-9'])
+
+    def test_a_turn_live_at_the_update_fails_and_brings_nothing_into_the_chat(self):
+        self.write(turns=[self.live()])
+        self.s.recover()
+        snap = self.s.snapshot()
+        self.assertEqual((snap['turns'][0]['state'], snap['turns'][0]['results'], snap['pending']), ('failed', {'c-3': 'back'}, []))
+
+    def test_a_version_2_file_keeps_its_pending(self):
+        self.write(v=2)
+        self.assertEqual(self.s.snapshot()['pending'], ['c-1', 'c-2'])
 
 
 class Restamp(Base):
@@ -511,7 +529,7 @@ class Claimed(unittest.TestCase):
                           ('string', self._turn('t-bad', pins='abc')), ('nested', self._turn('t-bad', pins=[[1], 'c-1']))):
             with self.subTest(name):
                 with open(os.path.join(self.d, ab.BATCH_FILE), 'w', encoding='utf-8') as f:
-                    json.dump({'v': 1, 'pending': [], 'turns': [bad, good]}, f)
+                    json.dump({'v': 2, 'pending': [], 'turns': [bad, good]}, f)
                 want = {'c-1', 'c-9'} if name == 'nested' else {'c-9'}
                 self.assertEqual(ab.claimed(self.d, alive=ALIVE), want)
                 self.assertEqual([t['id'] for t in self.s.snapshot()['turns']], ['t-bad', 't-good'])
