@@ -3,7 +3,10 @@
 import io
 import json
 import os
+import queue
 import sys
+import threading
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
@@ -174,6 +177,134 @@ class Stdio(unittest.TestCase):
         mp.serve_stdio(server(), io.BytesIO(json.dumps(req(9, 'ping')).encode() + b'\n'), out)
         self.assertEqual(json.loads(out.getvalue())['id'], 9)
 
+
+
+class SlowTools(FakeTools):
+    """`wait` чекає, доки тест не відпустить чи клієнт не скасує."""
+    waiting = ('wait',)
+
+    def __init__(self):
+        super().__init__()
+        self.release, self.undone, self.started = threading.Event(), [], threading.Event()
+        self.linger = 0
+
+    def call(self, name, args, waiting=None):
+        if name != 'wait':
+            return super().call(name, args)
+        waiting.on_undelivered(lambda: self.undone.append(args.get('n')))
+        self.started.set()
+        waiting.progress('still here')
+        while not (self.release.is_set() or waiting.cancelled.is_set()):
+            waiting.cancelled.wait(0.01)
+        if waiting.cancelled.is_set():
+            time.sleep(self.linger)
+        return {'text': 'card', 'data': {'n': args.get('n')}}, False
+
+
+class Feed:
+    """Ввід сервера: рядки, які тест докидає по одному."""
+    def __init__(self):
+        self.lines = queue.Queue()
+
+    def put(self, msg):
+        self.lines.put(json.dumps(msg) + '\n')
+
+    def end(self):
+        self.lines.put(None)
+
+    def __iter__(self):
+        return iter(self.lines.get, None)
+
+
+class Out(io.StringIO):
+    broken = False
+
+    def write(self, text):
+        if self.broken:
+            raise BrokenPipeError()
+        return super().write(text)
+
+    def messages(self):
+        return [json.loads(x) for x in self.getvalue().splitlines()]
+
+
+class Waits(unittest.TestCase):
+    def setUp(self):
+        self.tools, self.feed, self.out = SlowTools(), Feed(), Out()
+        s = mp.Server(name='deai', version='1', instructions='i', tools=self.tools)
+        self.thread = threading.Thread(target=mp.serve_stdio, args=(s, self.feed, self.out), daemon=True)
+        self.thread.start()
+        self.addCleanup(self.stop)
+        self.feed.put(req(1, 'initialize', {'protocolVersion': '2025-06-18'}))
+
+    def stop(self):
+        self.tools.release.set()
+        self.feed.end()
+        self.thread.join(5)
+
+    def wait_call(self, mid, token=None):
+        msg = req(mid, 'tools/call', {'name': 'wait', 'arguments': {'n': mid}})
+        if token is not None:
+            msg['params']['_meta'] = {'progressToken': token}
+        self.tools.started.clear()
+        self.feed.put(msg)
+        self.assertTrue(self.tools.started.wait(5))
+
+    def until(self, cond):
+        for _ in range(500):
+            if cond():
+                return True
+            threading.Event().wait(0.01)
+        return False
+
+    def ids(self):
+        return [m.get('id') for m in self.out.messages() if 'id' in m]
+
+    def test_a_waiting_call_does_not_hold_ping_or_other_calls(self):
+        self.wait_call(2)
+        self.feed.put(req(3, 'ping'))
+        self.feed.put(req(4, 'tools/call', {'name': 'state', 'arguments': {}}))
+        self.assertTrue(self.until(lambda: self.ids() == [1, 3, 4]), self.ids())
+        self.tools.release.set()
+        self.assertTrue(self.until(lambda: self.ids() == [1, 3, 4, 2]))
+        self.assertEqual(self.tools.undone, [])
+
+    def test_progress_goes_only_with_a_token(self):
+        self.wait_call(2)
+        self.wait_call(3, token='t-9')
+        notes = [m for m in self.out.messages() if m.get('method') == 'notifications/progress']
+        self.assertEqual([(m['params']['progressToken'], m['params']['progress'], m['params']['message']) for m in notes], [('t-9', 1, 'still here')])
+
+    def test_a_cancelled_call_gets_no_answer_and_gives_back_what_it_took(self):
+        self.wait_call(2)
+        self.wait_call('2')
+        self.feed.put({'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': {'requestId': 2}})
+        self.assertTrue(self.until(lambda: self.tools.undone == [2]), self.tools.undone)
+        self.tools.release.set()
+        self.assertTrue(self.until(lambda: self.ids() == [1, '2']), self.ids())
+
+    def test_junk_cancellations_are_ignored(self):
+        self.wait_call(2)
+        for params in (None, {}, {'requestId': 9}, {'requestId': [2]}, 'x'):
+            self.feed.put({'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': params})
+        self.feed.put(req(3, 'ping'))
+        self.assertTrue(self.until(lambda: self.ids() == [1, 3]))
+        self.assertTrue(self.thread.is_alive())
+        self.assertEqual(self.tools.undone, [])
+
+    def test_the_end_of_input_gives_back_what_was_taken(self):
+        self.tools.linger = 0.3                         # потік ще працює, коли ввід уже скінчився: цикл мусить його дочекатись
+        self.wait_call(2)
+        self.feed.end()
+        self.thread.join(5)
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual((self.tools.undone, self.ids()), ([2], [1]))
+
+    def test_an_answer_that_cannot_be_written_gives_back_what_was_taken(self):
+        self.wait_call(2)
+        self.out.broken = True
+        self.tools.release.set()
+        self.assertTrue(self.until(lambda: self.tools.undone == [2]), self.tools.undone)
 
 if __name__ == '__main__':
     unittest.main()
