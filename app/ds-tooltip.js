@@ -96,11 +96,12 @@ export function mountTooltips(root, env = {}) {
     tip.hidePopover();
     warmUntil = now() + TIP_WARM;
   };
-  const arm = (el) => {
+  /* `deferred` — фокус: його вертає й браузер, коли закриває меню-поповер, а показати поповер посеред показу чи ховання іншого не можна (виняток у консолі). */
+  const arm = (el, deferred = false) => {
     cancel(timer);
     cur = el;
     const d = tipDelay({ now: now(), visible: visible(), warmUntil });
-    if (d === 0) show(el);
+    if (d === 0 && !deferred) show(el);
     else timer = later(() => show(el), d);
   };
   const near = (t) => {
@@ -115,7 +116,7 @@ export function mountTooltips(root, env = {}) {
   const onOut = (e) => { if (cur && !cur.contains(e.relatedTarget)) hide(); };
   const onFocus = (e) => {
     const el = near(e.target);
-    if (el && e.target.matches?.(":focus-visible")) arm(el);
+    if (el && e.target.matches?.(":focus-visible")) arm(el, true);
   };
   const onKey = (e) => { if (e.key === "Escape") hide(); };
   root.addEventListener("pointerover", onOver, true);

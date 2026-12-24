@@ -206,3 +206,53 @@ test("6: композер над острівцем відступає від п
 });
 
 guardRealDeai();
+
+const bar = (page) => page.evaluate(() => {
+  const panel = document.getElementById("agent-panel");
+  const btns = [...panel.querySelectorAll(".ds-composer__bar .ds-btn")].filter((e) => e.getClientRects().length);
+  const mode = panel.querySelector('[data-agm-menu="mode"]'), label = mode.querySelector(".ds-btn__label");
+  return {
+    rows: new Set(btns.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })).size,
+    count: btns.length, barW: panel.querySelector(".ds-composer__bar").getBoundingClientRect().width, gaps: [".ds-composer__bar", ".ds-composer__l", ".ds-composer__r"].map((q) => getComputedStyle(panel.querySelector(q)).columnGap),
+    w: btns.map((e) => [e.dataset.agmMenu || e.dataset.agmAct || "?", Math.round(e.getBoundingClientRect().width * 10) / 10]), ring: !!panel.querySelector(".ds-composer__bar .agc-ring"), stop: !!panel.querySelector('[data-agm-act="cancel"]'),
+    modeWord: label.getClientRects().length > 0, name: mode.getAttribute("aria-label"), tip: mode.dataset.tip,
+    cut: [...panel.querySelectorAll(".ds-composer__bar .ds-btn__label")].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth).length,
+  };
+});
+const choose = async (page, menu, value) => {
+  await page.locator(`${P} [data-agm-menu="${menu}"]`).click();
+  await page.locator(`#agc-menu-${menu} [data-value="${value}"]`).click();
+  await page.waitForTimeout(250);
+};
+
+test("7: на 280 під час ходу низ композера з кільцем — один ряд: режим лишає значок, назва — у підказці й для читача екрана", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 600, "long_second");
+  await openInside(page);
+  const ta = page.locator(`${P} [data-agm="composer"] .ds-reply__ta`), send = page.locator(`${P} [data-agm-act="send"]`);
+  await ta.fill("раз"); await send.click();
+  await page.waitForSelector(`${P} .ds-composer__bar .agc-ring`, { timeout: 20000 });
+  await page.locator("#agent-resize").focus();
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(400);
+  assert.equal((await bar(page)).modeWord, true, "без «Зупинити» режим зі словом");
+  await ta.fill("два"); await send.click();
+  await page.waitForSelector(`${P} [data-agm-act="cancel"]`, { timeout: 20000 });
+  for (const [mode, word] of [["acceptEdits", "Правки"], ["manual", "Питати"], ["plan", "План"], ["auto", "Авто"]]) {
+    await choose(page, "mode", mode);
+    for (const model of ["opus", "sonnet", "haiku", "fable"]) {
+      await choose(page, "model", model);
+      const g = await bar(page);
+      assert.ok(g.ring && g.stop, JSON.stringify(g));
+      t.diagnostic(`${mode}/${model}: ряд ${g.barW}, кнопки ${g.w.map(([, w]) => w).join("+")}, проміжки ${g.gaps.join("/")}`);
+      assert.deepEqual([g.rows, g.cut, g.modeWord], [1, 0, false], `${mode}/${model}: ${JSON.stringify(g)}`);
+      assert.ok(g.name.startsWith(`Режим: ${word}`), g.name);
+      assert.ok(g.tip.startsWith(word), g.tip);
+    }
+  }
+  await page.keyboard.press("Escape");
+  await page.locator("#agent-resize").focus();
+  for (let i = 0; i < 12; i += 1) await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(400);
+  const wide = await bar(page);
+  assert.deepEqual([wide.rows, wide.modeWord, wide.stop], [1, true, true], `широка панель: ${JSON.stringify(wide)}`);
+});

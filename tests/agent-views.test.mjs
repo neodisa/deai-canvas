@@ -165,6 +165,9 @@ test("режим «Авто»: постійна тиха позначка на �
   assert.match(h, /data-agm-menu="mode"[^>]*data-agm-mode="auto"/); assert.match(h, /aria-label="Mode: Auto"/);
   assert.match(modeMenuHTML(CONFIG), /data-agm-mode="plan"/); assert.match(modeMenuHTML(CONFIG), /aria-label="Mode: Plan"/);
   assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /data-agm-mode="auto"/, "показаний режим (з наступного ходу) теж позначений");
+  assert.match(modeMenuHTML(CONFIG), /data-tip="Plan"/, "назва є в підказці: у вузькій панелі під час ходу на кнопці лише значок");
+  assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /data-tip="Auto · from the next turn"/);
+  assert.doesNotMatch(modeMenuHTML(cfg({ mode: null })), /<button[^>]*data-agm-menu="mode"[^>]*data-tip/, "без значка слово на кнопці лишається, підказка зайва");
 });
 
 test("позначка «з наступного ходу» — лише для зміненого ПІД ЧАС ходу (`held`); вибране в спокої (`pending`) просто показано: наступний хід і так перший", () => {

@@ -135,8 +135,9 @@ const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase
 function triggerHTML(id, label, later, extra = "", icon = null, named = null) {
   const after = (s) => (later ? `${s} · ${tr("agmAfterTurn")}` : s);
   const aria = named ?? (later ? label : null);
+  const tip = (icon && named) || later ? label : null;              // кнопка зі значком і назвою може лишитися без слова (вузька панель під час ходу): назва — в підказці
   return buttonHTML({ label, icon, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"`
-    + `${later ? ` data-tip="${esc(after(label))}"` : ""}${aria ? ` aria-label="${esc(after(aria))}"` : ""}${extra ? ` ${extra}` : ""}` });
+    + `${tip ? ` data-tip="${esc(after(tip))}"` : ""}${aria ? ` aria-label="${esc(after(aria))}"` : ""}${extra ? ` ${extra}` : ""}` });
 }
 
 /** Меню моделі: на кнопці — коротке імʼя поточної моделі (з таблиці Deai); усередині секції «Модель» і «Зусилля»; галочки з події `config`. Швидкого режиму нема (A2 його не шле). */

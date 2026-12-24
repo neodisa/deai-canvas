@@ -46,6 +46,7 @@ SCENARIOS = {
     'perm_two_turns': {'turns': [[write_tool('toolu_1'), text('one')], [write_tool('toolu_2', path='<TASK>/b.css'), text('two')]]},
     'ask': {'turns': [[{'op': 'ask', 'id': 'toolu_q', 'questions': QUESTIONS}, text('ok')]]},
     'long': {'turns': [[text('start'), {'op': 'wait'}], [text('after')]]},
+    'long_second': {'turns': [[text('one')], [text('start'), {'op': 'wait'}]]},     # перший хід дає кільце контексту, другий тримає «Зупинити»
     'long_perm': {'turns': [[write_tool(), {'op': 'wait'}], [text('after')]]},
     'crash': {'turns': [[text('x'), {'op': 'crash'}]]},
     'no_result': {'turns': [[text('x'), {'op': 'no_result'}]]},

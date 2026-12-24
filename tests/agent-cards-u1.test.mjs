@@ -134,7 +134,7 @@ test("ліва група композера переноситься й не н
   assert.match(rule(ds, ".ds-composer__l>.ds-btn>.ds-btn__label"), /overflow:hidden;text-overflow:ellipsis/);
   const later = modeMenuHTML({ ...CONFIG, held: { mode: "auto" } });
   assert.match(triggerOf(later), new RegExp(`data-tip="Auto · ${t("agmAfterTurn")}"`), "обрізаний підпис читається в підказці");
-  assert.doesNotMatch(triggerOf(modeMenuHTML(CONFIG)), /data-tip/);
+  assert.match(triggerOf(modeMenuHTML(CONFIG)), /data-tip="Plan"/, "режим зі значком має назву в підказці завжди: під час ходу у вузькій панелі слова нема");
 });
 
 test("широка панель не накриває острівець: він відсувається лівіше рівно настільки, скільки треба; з картками міряється ширшим", () => {
@@ -234,4 +234,10 @@ test("порожнє поле чату каже «Напишіть агенту�
     assert.equal(made["field:placeholder"], "Напишіть агенту");
     assert.equal(made["field:aria-label"], t("agmInputLabel"));
   } finally { setLang("en"); }
+});
+
+test("вузька панель під час ходу: кнопка режиму лишає сам значок — лише поки є «Зупинити» й лише коли значок є", () => {
+  const css = read("app/agent-mode.css");
+  assert.match(css, /\n\.agc-host \.agc-cwrap\{container:agc-composer \/ inline-size\}/);
+  assert.match(css, /\n@container agc-composer \(max-width:22\.5rem\)\{\.ds-composer__bar:has\(\[data-agm-act="cancel"\]\) \[data-agm-mode\]:not\(\[data-agm-mode=""\]\)>\.ds-btn__label\{display:none\}\n  \.ds-composer__bar:has\(\[data-agm-act="cancel"\]\) \.ds-composer__l>\.ds-btn:not\(\.ds-btn--icon\)\{padding-inline:var\(--ds-g-2\);gap:var\(--ds-g-1\)\}\}/);
 });
