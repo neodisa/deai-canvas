@@ -1084,8 +1084,8 @@ class Hub:
         return got if got in WAYS else ('inside' if self.runtime.snapshot()['ready'] else 'outside')
 
     def set_way(self, space, way):
-        """«Зовні» → пачка розчиняється в звичайні відкриті піни; «Тут» → відкриті піни, що ще не йшли ходом, лягають у пачку (піни, про які агент
-        уже питав, НЕ повертаються). Хід, що йде, доходить до кінця."""
+        """«Зовні» → пачка розчиняється в звичайні відкриті піни. «Тут» сам нічого в пачку не кладе: пін потрапляє в чат лише дією дизайнера.
+        Хід, що йде, доходить до кінця."""
         if way not in WAYS or not space:
             raise HubError('bad-way')
         prev = self.way(space)
@@ -1093,16 +1093,11 @@ class Hub:
             self.host.set_way(space, way)
         except ValueError as e:           # `spaces.InputError`: невідомий простір чи спосіб
             raise HubError('not-found' if getattr(e, 'code', '') == 'unknown-space' else 'bad-way')
-        if way != prev:
+        if way != prev and way == 'outside':
             for task in self.host.tasks(space):
                 d = self.host.task_dir(space, task)
-                if not d:
-                    continue
-                store = self.store(d)
-                if way == 'outside':
-                    store.clear_pending()
-                else:
-                    store.join_open(self.host.read_pins(space, task))
+                if d:
+                    self.store(d).clear_pending()
         return way
 
     # ---------- «Хуки» і «Скіли» простору (A3a) ----------
@@ -1145,12 +1140,9 @@ class Hub:
 
     def batch_view(self, space, task):
         """Пачка задачі для UI: `pending`, живі ходи (`turns`, з `reason` черги: `slot` чи `task`), останній завершений (`last`), `edited` (піни,
-        змінені після відправки; піни, що лишились у ході, повертаються в `pending` лише з його кінцем), `waitingFor` (у ході з `reason: 'task'`: `{chat, title}` чату, чий хід тримає задачу), `external` (у вікні дизайнера працює зовнішній агент). Перший перегляд задачі в «Тут» один раз бере в пачку
-        піни, що вже лежали відкритими, — як і перехід «Зовні» → «Тут»."""
+        змінені після відправки; піни, що лишились у ході, повертаються в `pending` лише з його кінцем), `waitingFor` (у ході з `reason: 'task'`: `{chat, title}` чату, чий хід тримає задачу), `external` (у вікні дизайнера працює зовнішній агент). Пачку читання не поповнює."""
         store = self.store(self._task_dir(space, task))
         pins = self.host.read_pins(space, task)
-        if self.way(space) == 'inside':
-            store.join_open(pins, once=True)
         snap = store.snapshot()
         live = [dict(t, reason=self._reason.get(t['id']), waitingFor=self._waiting_for(space, task, t['id'])) for t in snap['turns'] if t['state'] in agent_batch.LIVE]
         last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE and not t.get('command')), None)   # хід-команда пінів не ніс: галочки попередньої пачки лишаються

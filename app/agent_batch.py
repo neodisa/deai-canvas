@@ -32,6 +32,8 @@ SHOTS_DIR_NAME = '.dc-local-shots'
 SHOTS_DIR = '.dc-local-shots'
 ID_RE = re.compile(r'[\w.-]{1,64}')
 STATES = ('queued', 'running', 'done', 'partial', 'cancelled', 'failed')
+#: Версія файла пачки. 1 — канвас, що сам клав кожен новий пін у пачку (`pending`); 2 — у пачці лише те, що дизайнер додав сам.
+VERSION = 2
 LIVE = ('queued', 'running')
 HTML_MAX = 20000
 #: Класи, які comment-layer САМ вішає на елементи сторінки (дзеркало `CL_OWN_CLASSES` з `bin/inbox.py`): у селектор для агента не йдуть.
@@ -107,13 +109,18 @@ class BatchStore:
             d = {}
         d = d if isinstance(d, dict) else {}
         pend = [i for i in d.get('pending', []) if isinstance(i, str) and ID_RE.fullmatch(i)] if isinstance(d.get('pending'), list) else []
+        # Файл старого канваса: те, що лежить у `pending`, клав канвас, а не дизайнер. Читається порожнім; піни лишаються звичайними відкритими.
+        old = bool(d) and d.get('v') != VERSION
+        if old:
+            pend = []
         turns = [t for t in d.get('turns', []) if isinstance(t, dict) and t.get('state') in STATES] if isinstance(d.get('turns'), list) else []
         # `pins` ходу — список імен: усе інше (нема, число, рядок) читається як `[]`, зайве в списку відкидається; файл на диску не чіпаємо
         turns = [dict(t, pins=[p for p in t['pins'] if isinstance(p, str)] if isinstance(t.get('pins'), list) else []) for t in turns]
         turns = [dict(t, context=agent_context.stored(t['context'])) if 'context' in t else t for t in turns]     # файл пачки лежить у теці задачі
-        return {'v': 1, 'pending': list(dict.fromkeys(pend)), 'turns': turns, 'adopted': d.get('adopted') is True}
+        return {'v': 1 if old else VERSION, 'pending': list(dict.fromkeys(pend)), 'turns': turns}
 
     def _save(self, d):
+        d['v'] = VERSION
         d['turns'] = d['turns'][-TURNS_KEPT:]
         if self._ignore:
             try:
@@ -296,7 +303,7 @@ class BatchStore:
             return dict(t)
 
     def recover(self):
-        """Старт канваса: ходи, що були `running` чи `queued`, — `failed`, піни — назад у пачку (процесів уже нема)."""
+        """Старт канваса: ходи, що були `running` чи `queued`, — `failed`, піни — назад у пачку (процесів уже нема). Файл версії 1 нічого в пачку не повертає."""
         with self._lock:
             d = self._load()
             back, changed = [], False
@@ -305,7 +312,8 @@ class BatchStore:
                     t['state'], t['results'] = 'failed', {p: 'back' for p in t['pins']}
                     if 'context' in t:
                         t['context'] = agent_context.public(t['context'])
-                    back += t['pins']
+                    if d['v'] == VERSION:
+                        back += t['pins']
                     changed = True
             if changed:
                 d['pending'] = list(dict.fromkeys(back + d['pending']))
@@ -321,25 +329,6 @@ class BatchStore:
             for t in self._live_turns(d):
                 out += [i for i, h in t.get('hashes', {}).items() if i in by_id and h != text_hash(by_id[i].get('text'))]
             return out
-
-    def join_open(self, pins, *, once=False):
-        """Перехід «Зовні» → «Тут» (чи перший вхід в «Тут» у задачі): відкриті піни агента, що ще не йшли ніяким ходом (піни, про які агент уже
-        питав, теж), — у пачку. З `once` — лише коли задачу ще не «усиновлено» (`adopted` у файлі): × на чипі потім не повертає піни при кожному
-        старті. → скільки додано."""
-        with self._lock:
-            d = self._load()
-            if once and d['adopted']:
-                return 0
-            before = len(d['pending'])
-            ever = {p for t in d['turns'] for p in t.get('pins', [])}
-            taken = self._taken(d)
-            for p in pins if isinstance(pins, list) else ():
-                i = p.get('id') if isinstance(p, dict) else None
-                if isinstance(i, str) and ID_RE.fullmatch(i) and not is_resolved(p) and i not in ever and i not in taken and i not in d['pending']:
-                    d['pending'].append(i)
-            d['adopted'] = True
-            self._save(d)
-            return len(d['pending']) - before
 
 
 # ---------- промпт ----------

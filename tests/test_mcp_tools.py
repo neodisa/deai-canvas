@@ -542,7 +542,7 @@ class Live(base.Fixture):
 
     def test_comments_mark_the_pins_of_the_canvas_agent_batch(self):
         self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
-        _write(os.path.join(self.x_dir, '.dc-agent-batch.json'), {'v': 1, 'pending': ['aaaaaaaa-1'], 'turns': []})
+        _write(os.path.join(self.x_dir, '.dc-agent-batch.json'), {'v': 2, 'pending': ['aaaaaaaa-1'], 'turns': []})
         got = {c['id']: c['inBatch'] for c in self.ok('comments')['comments']}
         self.assertEqual(got, {'aaaaaaaa-1': True, 'bbbbbbbb-2': False})
 
