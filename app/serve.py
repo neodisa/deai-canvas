@@ -55,6 +55,8 @@ import context_block  # блок контексту, з яким стартує 
 import context_launch  # контекст для агента «Тут» і відмітка про передачу «Зовні»
 import context_settings  # теки проєктів у `.claude/settings.local.json` простору (лише наші елементи)
 import claude_hook  # Stop-хук Claude Code простору: правки AI в історії без скіла власника (23.11.2026)
+import agent_batch  # пачка й віддані картки (`/api/agent-handed`)
+import agent_cards
 import agent_clients  # «Підключити» агентів: пакет хуків, сервера MCP і вказівника для кожного клієнта (план В)
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
@@ -7393,7 +7395,7 @@ class Handler(SimpleHTTPRequestHandler):
                         '/api/module-settings', '/api/module-check', '/api/ds-tokens',
                         '/api/module-tool', '/api/module-action',
                         '/api/module-trust', '/api/module-untrust', '/api/agents-md', '/api/agent-guide', '/api/agent-state',
-                        '/api/agent-show', '/api/demo-task', '/api/space-context', '/api/space-skills', '/api/space-find',
+                        '/api/agent-show', '/api/agent-handed', '/api/demo-task', '/api/space-context', '/api/space-skills', '/api/space-find',
                         '/api/space-instructions')
 
     #: Маршрути МАШИНИ (оновлення, відгук): потрібні саме тоді, коли щось зламано (порожня машина, битий реєстр, нечитабельний
@@ -9286,7 +9288,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
-                             '/api/view-state', '/api/agent-show', '/api/space-context', '/api/space-instructions') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
+                             '/api/view-state', '/api/agent-show', '/api/agent-handed', '/api/space-context', '/api/space-instructions') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
                 try:
                     length = int(self.headers.get('Content-Length', 0))
                 except ValueError:
@@ -9333,7 +9335,7 @@ class Handler(SimpleHTTPRequestHandler):
             if length > VIEW_STATE_BODY_MAX and self.path in ('/api/view-state',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'view-state body is too large')
                 return
-            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show',):   # кортеж — як у `autosync`
+            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show', '/api/agent-handed'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'agent-show body is too large')
                 return
             if length > CONTEXT_BODY_MAX and self.path in ('/api/space-context', '/api/space-instructions'):   # кортеж — як у `autosync`
@@ -9398,6 +9400,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._view_state(payload)
         elif self.path == '/api/agent-show':
             self._agent_show_post(payload)
+        elif self.path == '/api/agent-handed':
+            self._agent_handed_post(payload)
         elif self.path.startswith('/api/agent-state/'):
             self._agent_state_post(payload)
         elif self.path == '/api/pages-from-iterations':
@@ -11196,6 +11200,35 @@ class Handler(SimpleHTTPRequestHandler):
         v = VIEWS.latest()
         looking = v is not None and v[2] and v[0]['space'] == sid
         self._send_json({'ok': True, 'queued': True, 'designer': 'looking' if looking else 'not looking'})
+
+    def _agent_handed_post(self, payload):
+        """`POST /api/agent-handed {space, task, ids, by}` — агент дизайнера (MCP) бере віддані картки. Писар один — канвас: два слухачі не візьмуть
+        ту саму. Відповідь — `{taken: [id], refused: {id: 'closed' | 'canvas' | 'taken'}}`."""
+        sid, ids, by = payload.get('space'), payload.get('ids'), payload.get('by')
+        entry = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == sid), None) if isinstance(sid, str) else None
+        if entry is None or spaces._is_implicit(entry):
+            self._space_error(404, 'unknown-space', 'unknown space')
+            return
+        tasks, _current = agent_state._tasks_of(entry)
+        tid = payload.get('task')
+        task = tasks.get(tid) if isinstance(tid, str) else None
+        if task is None or not isinstance(task.get('dir'), str):
+            self._space_error(404, 'unknown-task', f'unknown task: {tid}')
+            return
+        if not (isinstance(ids, list) and 0 < len(ids) <= 200 and all(isinstance(i, str) and len(i) <= 64 for i in ids)
+                and agent_cards.holder_ok(by)):
+            self._send_json({'ok': False, 'error': 'bad-request'}, status=400)
+            return
+        try:
+            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, {k: by[k] for k in ('who', 'pid', 'pstart')},
+                                                                                        agent_counts.read_local(task))
+        except agent_cards.Unreadable:
+            self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
+            return
+        except agent_cards.NotWritten:
+            self._send_json({'ok': False, 'error': 'cards-unwritable'}, status=503)
+            return
+        self._send_json(dict(got, ok=True))
 
     def _agent_show_get(self):
         """`GET /api/agent-show?space=<id>` — вкладка канваса питає, чи агент просить щось показати: `{show: {...} | null}`."""

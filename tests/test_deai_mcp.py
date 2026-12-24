@@ -52,7 +52,7 @@ class Process(unittest.TestCase):
             version = json.load(fh)['version']
         self.assertEqual(got[0]['result']['serverInfo'], {'name': 'deai', 'version': version})
         self.assertTrue(got[0]['result']['instructions'].startswith('Deai Canvas: '))
-        self.assertEqual(len(got[1]['result']['tools']), 16)
+        self.assertEqual(len(got[1]['result']['tools']), 17)
         self.assertTrue(got[2]['result']['isError'])
         self.assertIn('(canvas-down)', got[2]['result']['content'][0]['text'])
         self.assertEqual(got[3]['result']['supportedVersions'], ['2026-07-28'])

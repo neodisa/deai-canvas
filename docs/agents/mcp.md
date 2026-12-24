@@ -19,12 +19,13 @@ only Python 3.9. A client may ask the person to allow the server first: that is 
 |---|---|
 | `state` | the lines of `GET /api/agent-state` and the same as data: space, task, what the designer has open, what waits for you |
 | `guide` | the live guide of the space, or one topic (`topic`) |
-| `comments` | open comments for you: local pins and team pins assigned to you (`all`: every open team pin), with replies; a local pin with `inBatch: true` is being handled by the canvas agent: leave it alone |
+| `comments` | the comments handed to you (local pins, `handed.order`) and team pins assigned to you (`all`: every open team pin), with replies; `handed.yours: false` with `since`: another agent took it, leave it; `not_handed` counts the other open local pins, `open: true` lists them when the designer asks; a pin with `inBatch: true` is being handled by the canvas agent: leave it alone |
+| `comment_take` | take pins before you work on them, handed or open ones the designer asked for (`POST /api/agent-handed`); one pin goes to one agent |
 | `flow_edits` | flow edits `new` and `working` that are in the flow, with target, why and replies |
 | `tasks` | the tasks of the space and the iterations of one task |
 | `pages` | the page tree of an iteration with the absolute path of each `index.html`: edit those files |
 | `shot` | the screenshot of a page (`webp`, at most 1 MB) with `stale` and `stable` |
-| `comment_reply`, `comment_resolve`, `flow_edit` | what `bin/inbox.py` `reply`, `resolve` and `take` do, through the same code; the answers of the first two name each pin by its full `id` and number in `pins` |
+| `comment_reply`, `comment_resolve`, `flow_edit` | what `bin/inbox.py` `reply`, `resolve` and `take` do, through the same code; the answers of the first two name each pin by its full `id` and number in `pins`; reply to ask the designer, report progress with `heartbeat` |
 | `iteration_new` | `POST /api/iteration` |
 | `shoot` | `POST /api/shoot`; waits up to 50 s, then says it is running: call it again to keep waiting (it joins the run) |
 | `sync` | `POST /api/autosync`: records your edits as an AI edit (for clients without the Stop hook) |
@@ -45,6 +46,16 @@ with topic tasks. Call state to see what is open.` `canvas-down` means the canva
 `timeout` means the canvas is running but did not answer in time: call `state` before you repeat a write such as `publish`.
 When the `deai` tools are missing in your client, the person has not allowed the server there; use the routes and `bin/inbox.py`
 from the other topics instead.
+
+## Handed comments
+
+The designer hands a comment over on the canvas, or asks for it in your window. `comments` lists it, `comment_take` takes it:
+
+    POST http://127.0.0.1:8765/api/agent-handed {"space": "<space-id>", "task": "<task-id>", "ids": ["<pin id>"],
+        "by": {"who": "<your id>", "pid": <your pid>, "pstart": "<when your process started>"}}
+
+An open pin nobody handed over can be taken too. The answer is `{"taken": [ids], "refused": {id: "closed" | "canvas" | "taken"}}`
+(`canvas`: it waits or runs in the canvas agent). Then answer on the pin as always: `comment_reply` or `comment_resolve`.
 
 ## Show the designer a place
 
