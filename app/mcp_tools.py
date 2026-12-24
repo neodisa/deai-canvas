@@ -75,11 +75,11 @@ SPECS = [
               'all': {'type': 'boolean', 'description': 'true: every open team pin, not only those assigned to you.'},
               'offset': OFFSET, 'limit': LIMIT}), RO, False),
     ('comment_take', 'Take comments', 'Take comments before you work on them: handed ones, or open ones the designer asked for in this chat. '
-     'The designer sees who works, and no other agent gets them. A team comment needs no take. Guide topic: comments.',
+     'The designer sees who works, and no other agent gets them. A team comment needs no take. Guide topic: mcp.',
      _schema({'task': TASK, 'ids': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1,
                                     'description': 'The pins to take. Each item: a' + PIN_ID[1:]}}, ('ids',)), WR, False),
     ('comment_wait', 'Wait for a comment', 'Wait for the next comment the designer hands over, in any task; returns one, already yours, with '
-     'its task, or nothing yet. After you finish it, call again. Guide topic: comments.',
+     'its task, or nothing yet. After you finish it, call again. Guide topic: mcp.',
      _schema({'task': {'type': 'string', 'description': 'Wait in this task only; default: every task of the space.'},
               'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 1500,
                           'description': 'How long to wait; default: what your client allows.'}}), WR, False),
@@ -278,7 +278,10 @@ class Tools:
         self._connected, self._sid = False, None        # чи канвас хоч раз відповів цьому серверу, і простір з тієї пори
 
     def list(self):
-        return tool_list()
+        tools = tool_list()
+        if self.env.get('DEAI_AGENT_RUNNER') == '1':        # агентові канваса роботу дає канвас: інструментів зовнішнього агента він не бачить
+            tools = [t for t in tools if t['name'] not in ('comment_take', 'comment_wait')]
+        return tools
 
     #: Інструменти, що чекають: протокол дає їм власний потік і `mcp_proto.Waiting`.
     waiting = ('comment_wait',)
@@ -430,6 +433,8 @@ class Tools:
         """Локальні піни для `comments` → `(піни, скільки відкритих не показано)`. Без `open` — віддані й ще не взяті, узяті ЦИМ сервером (крім тих,
         де він уже спитав і чекає дизайнера) і взяті іншими (`yours: false` — не робота, а звістка). Спершу робота в порядку віддачі, тоді чужі."""
         handed = agent_cards.handed(task['dir'])
+        others = {(t['by']['pid'], t['by']['pstart']) for t in (e['taken'] for e in handed.values()) if t and t['by']['who'] != self.who['who']}
+        live = agent_batch.processes_alive(others) if others else set()     # один `ps` на всіх тримачів
         out, hidden = [], 0
         for p in agent_counts.open_pins(agent_counts.read_local(task)):
             entry = handed.get(f'local:{p.get("id")}')
@@ -448,7 +453,7 @@ class Tools:
                     item['handed']['yours'] = yours
                 if took and not yours:
                     item['handed']['since'] = time.strftime('%d.%m.%Y %H:%M', time.localtime(took['at']))
-                    if not agent_batch.process_alive(took['by']['pid'], took['by']['pstart']):
+                    if (took['by']['pid'], took['by']['pstart']) not in live:
                         item['handed']['gone'] = True      # того процесу нема: картка повернулась дизайнерові
             out.append(item)
 
@@ -571,7 +576,7 @@ class Tools:
         self._connected = True
         if st == 503:
             raise CanvasBusy(st, d)
-        self._check(st, d, 'comments')
+        self._check(st, d, 'mcp')
         return d
 
     def _ask_next(self, sid, tid):
@@ -595,7 +600,9 @@ class Tools:
             sid = self._sid                                 # канвас перезапускається: чекаємо в тому самому просторі
         self._sid = sid
         ib, asked = self.inbox(), args.get('seconds')
-        limit = self.WAIT_TOKEN_S if waiting.token is not None else self.WAIT_PLAIN_S
+        # довго чекати — лише з Claude Code: інший клієнт може обірвати виклик за 60 с і не сказати, а картка лишиться взятою
+        patient = waiting.token is not None and str(waiting.client).lower().startswith('claude')
+        limit = self.WAIT_TOKEN_S if patient else self.WAIT_PLAIN_S
         if isinstance(asked, int) and not isinstance(asked, bool):
             limit = max(1, min(asked, self.WAIT_TOKEN_S))
         now = time.monotonic()
@@ -613,7 +620,7 @@ class Tools:
                     again = False
                     continue
                 if isinstance(ex, CanvasBusy) and time.monotonic() >= end:
-                    self._check(*ex.args, 'comments')
+                    self._check(*ex.args, 'mcp')
                 d, quiet = {}, True
             card = d.get('card')
             if card:
@@ -621,7 +628,7 @@ class Tools:
                 waiting.on_undelivered(lambda pid=card.get('id'), task=found: self._wait_ask(sid, task, release=pid))
                 item = dict(_pin(card, 'local', ib), handed={'order': d.get('order'), 'taken': True, 'yours': True})
                 return {'task': found, 'card': item, 'remaining': d.get('remaining', 0),
-                        'next': 'pass this task to the other tools for this card; then call comment_wait again'}
+                        'next': 'pass this task to the other tools for this card; when done, call comment_wait again'}
             left = end - time.monotonic()
             if left <= 0 or waiting.cancelled.wait(min(self.WAIT_POLL_S, left)):
                 why = 'the canvas does not answer' if quiet else 'nothing yet'
@@ -633,7 +640,7 @@ class Tools:
     def t_comment_take(self, args):
         tid, ids = self._task(args), args.get('ids')
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
-            raise ToolError('ids must be a list of pin ids', 'bad-ids', 'comments')
+            raise ToolError('ids must be a list of pin ids', 'bad-ids', 'mcp')
         if self.env.get('DEAI_AGENT_RUNNER') == '1':        # те саме, що в `comment_wait`
             return {'task': tid, 'taken': [], 'refused': {}, 'noop': 'the canvas gives you the work'}
         full, unknown = [], {}
@@ -647,11 +654,11 @@ class Tools:
         unknown.update(dict.fromkeys(team, 'team'))        # командний коментар не беруть: він не з файла задачі
         if not full:
             if not team:
-                raise ToolError('No open pin with these ids', 'bad-ids', 'comments')
+                raise ToolError('No open pin with these ids', 'bad-ids', 'mcp')
             return {'taken': [], 'refused': unknown, 'task': tid}
         sid = self.space or (self._state().get('space') or {}).get('id')
         st, d = self.canvas.call('POST', '/api/agent-handed', {'space': sid, 'task': tid, 'ids': full, 'by': self.who})
-        self._check(st, d, 'comments')
+        self._check(st, d, 'mcp')
         out = _pick(d, ('taken', 'refused'))
         return dict(out, refused=dict(unknown, **out.get('refused', {})), task=tid)
 

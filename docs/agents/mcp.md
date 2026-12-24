@@ -21,7 +21,7 @@ only Python 3.9. A client may ask the person to allow the server first: that is 
 | `guide` | the live guide of the space, or one topic (`topic`) |
 | `comments` | the comments handed to you (local pins, `handed.order`) and team pins assigned to you (`all`: every open team pin), with replies; `handed.yours: false` with `since`: another agent took it, leave it; `not_handed` counts the other open local pins, `open: true` lists them when the designer asks; a pin with `inBatch: true` is being handled by the canvas agent: leave it alone |
 | `comment_take` | take pins before you work on them, handed or open ones the designer asked for (`POST /api/agent-handed`); one pin goes to one agent |
-| `comment_wait` | wait for the next handed comment of any task of the space (`task`: of that one) (`POST /api/agent-wait`): one per call, already taken, with its `task` and `remaining`; after 25 minutes with a progress token (50 s without one, `seconds` to choose) it returns nothing yet. Codex stops a call after 60 s unless `tool_timeout_sec` is raised. Once the canvas has answered, a restart or a timeout does not end the wait; a card whose answer was lost comes with a later call |
+| `comment_wait` | wait for the next handed comment of any task of the space (`task`: of that one) (`POST /api/agent-wait`): one per call, already taken, with its `task` and `remaining`; it returns nothing yet after 50 s, or after 25 minutes for Claude Code with a progress token (`seconds` to choose). The canvas's own agent does not see this tool or `comment_take`. Codex stops a call after 60 s unless `tool_timeout_sec` is raised. Once the canvas has answered, a restart or a timeout does not end the wait; a card whose answer was lost comes with a later call |
 | `flow_edits` | flow edits `new` and `working` that are in the flow, with target, why and replies |
 | `tasks` | the tasks of the space and the iterations of one task |
 | `pages` | the page tree of an iteration with the absolute path of each `index.html`: edit those files |
@@ -62,7 +62,7 @@ An open pin nobody handed over can be taken too. The answer is `{"taken": [ids],
 
     POST http://127.0.0.1:8765/api/agent-wait {"space": "<space-id>", "by": {...}}
 
-The canvas gives the next card of the space, already taken: `{"task": "<task-id>" | null, "card": <pin> | null, "order": n,
+Like `agent-handed`, it refuses a request with `Origin` or `Sec-Fetch-Site` (403): it is not for a page. The canvas gives the next card of the space, already taken: `{"task": "<task-id>" | null, "card": <pin> | null, "order": n,
 "remaining": n}`. First the task open on the canvas, then the others by the time of the hand-over; `"task"` in the request keeps to
 one task. It is the next handed card nobody took, your own card the designer answered, or an answered card of an agent that is gone.
 A living agent keeps its card. Each ask marks every task it covers as listened to for 6 s; the batch answer says `listener`: `listening` (asked now), `busy` (a

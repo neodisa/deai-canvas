@@ -916,13 +916,93 @@ class Live(base.Fixture):
         self.pins()
         sent = []
         began = time.monotonic()
-        self.wait(self.waiter(), mcp_proto.Waiting('t', sent.append))
+        self.wait(self.waiter(), mcp_proto.Waiting('t', sent.append, 'claude-code'))
         self.assertGreaterEqual(time.monotonic() - began, 1)
         self.assertTrue(sent)
         self.assertEqual(sent[0]['params']['progressToken'], 't')
         began = time.monotonic()
         self.wait(self.waiter(WAIT_TOKEN_S=30))                  # без токена береться коротка межа, не ця
         self.assertLess(time.monotonic() - began, 10)
+
+    def test_only_claude_code_waits_long(self):
+        self.pins()
+        for client in ('codex-mcp-client', 'cursor', '', None, 7):
+            ctx = mcp_proto.Waiting('t', lambda msg: None, client)
+            guard = threading.Timer(8, ctx.cancelled.set)
+            guard.start()
+            self.addCleanup(guard.cancel)
+            began = time.monotonic()
+            self.wait(self.waiter(WAIT_PLAIN_S=0.1, WAIT_TOKEN_S=30), ctx)
+            self.assertLess(time.monotonic() - began, 5, client)
+        ctx = mcp_proto.Waiting(client='claude-code')                        # без `progressToken` — теж коротко
+        guard = threading.Timer(8, ctx.cancelled.set)
+        guard.start()
+        self.addCleanup(guard.cancel)
+        began = time.monotonic()
+        self.wait(self.waiter(WAIT_PLAIN_S=0.1, WAIT_TOKEN_S=30), ctx)
+        self.assertLess(time.monotonic() - began, 5)
+        began = time.monotonic()
+        self.wait(self.waiter(WAIT_PLAIN_S=0.1, WAIT_TOKEN_S=1), mcp_proto.Waiting('t', lambda msg: None, 'Claude-Code'))
+        self.assertGreaterEqual(time.monotonic() - began, 1)
+        began = time.monotonic()
+        self.wait(self.waiter(WAIT_PLAIN_S=0.1, WAIT_TOKEN_S=30), mcp_proto.Waiting(client='codex'), seconds=1)
+        self.assertGreaterEqual(time.monotonic() - began, 1, 'свої `seconds` діють для кожного клієнта')
+
+    def test_the_two_tools_of_the_cards_send_to_the_topic_that_has_their_rules(self):
+        specs = {t['name']: t['description'] for t in mt.tool_list()}
+        for name in ('comment_take', 'comment_wait'):
+            self.assertTrue(specs[name].endswith('Guide topic: mcp.'), specs[name])
+        res, err = self.call('comment_take', ids=[])
+        self.assertIn('topic mcp', res['text'])
+        res, err = self.call('comment_take', ids=['zzzzzzzz-9'])
+        self.assertIn('topic mcp', res['text'])
+        self.pins()
+        tools = self.waiter(WAIT_PLAIN_S=0.2)
+        self.flaky(tools, *range(1, 200), error=503)
+        res, err = tools.call('comment_wait', {})
+        self.assertIn('topic mcp', res['text'])
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        self.assertIn('when done, call comment_wait again', self.wait(self.waiter())['next'])
+
+    def test_the_canvas_agent_does_not_see_the_tools_of_the_outside_agent(self):
+        names = lambda tools: {t['name'] for t in tools.list()}                  # noqa: E731
+        both = {'comment_take', 'comment_wait'}
+        self.assertEqual(names(self.make(env={'DEAI_AGENT_RUNNER': '1'})), names(self.make()) - both)
+        self.assertLessEqual(both, names(self.make()))
+
+    def test_no_page_reaches_the_two_routes_of_the_outside_agent(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        by = {'who': 'me', 'pid': os.getpid(), 'pstart': ''}
+        bodies = {'/api/agent-wait': {'space': self.p_id, 'by': by},
+                  '/api/agent-handed': {'space': self.p_id, 'task': 'x', 'ids': ['aaaaaaaa-1'], 'by': by}}
+        local = f'http://127.0.0.1:{self.port}'
+        for path, body in bodies.items():
+            for header in ({'Origin': local}, {'Origin': ''}, {'Sec-Fetch-Site': 'same-origin'}, {'Sec-Fetch-Site': 'none'}):
+                for url in (path, '/t/x' + path):
+                    req = urllib.request.Request(local + url, method='POST', data=json.dumps(body).encode(),
+                                                 headers=dict({'Content-Type': 'application/json'}, **header))
+                    with self.assertRaises(urllib.error.HTTPError, msg=(url, header)) as cm:
+                        urllib.request.urlopen(req, timeout=10)
+                    self.assertIn(cm.exception.code, (403,) if url == path else (400, 403), (url, header))     # `/t/<id>/…` може відмовити й раніше
+        self.assertIsNone(agent_cards.handed(self.x_dir)['local:aaaaaaaa-1']['taken'], 'картку не взято')
+
+    def test_one_ps_answers_for_all_holders_in_the_list(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        self.hand('aaaaaaaa-1', 'bbbbbbbb-2')
+        for who, pid, card in (('one', os.getpid(), 'aaaaaaaa-1'), ('two', os.getppid(), 'bbbbbbbb-2')):
+            got = agent_batch.BatchStore(self.x_dir).take([card], {'who': who, 'pid': pid, 'pstart': ''}, [self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2')])
+            self.assertEqual(got['taken'], [card])
+        ran, real = [], agent_batch.subprocess.run
+
+        def run(cmd, *a, **k):
+            ran.append(cmd[0])
+            return real(cmd, *a, **k)
+        with mock.patch.object(agent_batch.subprocess, 'run', run):
+            res, _ = self.call('comments')
+        self.assertEqual([c['handed'].get('gone') for c in res['data']['comments']], [None, None])
+        self.assertEqual(ran.count('ps'), 1, ran)
 
     def test_the_seconds_of_the_caller_count_and_are_capped(self):
         self.pins()
@@ -964,7 +1044,7 @@ class Live(base.Fixture):
         other = self.make()
         res, _ = self.call('comments', tools=other)
         self.assertNotIn('gone', res['data']['comments'][0]['handed'])
-        with mock.patch.object(agent_batch, 'process_alive', lambda pid, started: False):
+        with mock.patch.object(agent_batch, 'processes_alive', lambda stamps: set()):
             res, _ = self.call('comments', tools=other)
         self.assertIs(res['data']['comments'][0]['handed']['gone'], True)
 
