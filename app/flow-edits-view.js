@@ -388,7 +388,7 @@ export function renderAgentPanel(el, model, t, ui) {
   ui.model = model;
   const doc = el.ownerDocument, act = doc.activeElement && el.contains(doc.activeElement) ? doc.activeElement : null;
   const keep = act ? {
-    q: act.classList.contains("ag-q"), off: act.matches('[data-ag="search-off"]'), rep: act.matches(".ds-reply__ta") ? act.closest(".ag-it")?.dataset.key : null,
+    q: act.classList.contains("ag-q"), off: act.matches('[data-ag="search-off"]'), find: act.matches('[data-ag="search"]'), rep: act.matches(".ds-reply__ta") ? act.closest(".ag-it")?.dataset.key : null,
     edit: act.matches(".ag-edit") ? act.closest(".ag-it")?.dataset.key : null,
     card: act.matches(".ag-it") ? (act.dataset.key ?? act.dataset.ck) : null, start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
   } : null;
@@ -401,7 +401,7 @@ export function renderAgentPanel(el, model, t, ui) {
     if (body) body.scrollTop = scroll;
     for (const ta of el.querySelectorAll(".ds-reply[data-open] .ds-reply__ta")) growReply(ta);   // чернетка довша за три рядки — висота під неї
     for (const ta of el.querySelectorAll(".ag-edit")) growEdit(ta);
-    const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.off ? "off" : keep.rep ? "rep:" + keep.rep : keep.edit ? "edit:" + keep.edit : keep.card ? "card:" + keep.card : null) : null);
+    const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.off ? "off" : keep.find ? "search" : keep.rep ? "rep:" + keep.rep : keep.edit ? "edit:" + keep.edit : keep.card ? "card:" + keep.card : null) : null);
     ui.wantFocus = null;
     let target = null;
     if (want === "q") target = el.querySelector(".ag-q");
@@ -535,8 +535,10 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       emit({ type: "fe-search", query: ui.query });
     }
   };
+  let tabbed = false;   // з поля пошуку йдуть Tab-ом: фокус тоді лишаємо на кнопці пошуку (вузол, куди йшов би Tab, перемальовка прибирає)
   const onKey = (e) => {
     const tg = e.target;
+    tabbed = e.key === "Tab";
     if (tg.matches?.(".ag-edit")) {                                                    // набір не доходить до гарячих клавіш оболонки; ⌘/Ctrl+Enter зберігає, Esc скасовує
       e.stopPropagation();
       const key = tg.closest(".ag-it")?.dataset.key ?? ui.editing;
@@ -567,7 +569,10 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   const onFocusOut = (e) => {
     if (ui.rendering) return;
     const q = e.target;
-    if (q.matches?.(".ag-q") && q.value.trim() === "" && !e.relatedTarget?.matches?.('[data-ag="search-off"]')) closeSearch();   // Tab на × пошуку не закриває
+    const box = q.matches?.('.ag-q,[data-ag="search-off"]') ? q.closest(".ag-search") : null;
+    const out = !!box && !box.contains(e.relatedTarget) && box.querySelector(".ag-q").value.trim() === "";   // у межах поля (на ×) пошук живе далі
+    const byTab = tabbed; tabbed = false;
+    if (out) closeSearch(byTab);
   };
   el.addEventListener("click", onClick);
   el.addEventListener("input", onInput);

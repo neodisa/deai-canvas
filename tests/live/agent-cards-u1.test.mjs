@@ -120,4 +120,77 @@ test("3: вкладки на всю ширину; на 280 низ композе
   assert.deepEqual(page.__errors, []);
 });
 
+const boxes = (page) => page.evaluate(() => {
+  const r = (el) => el.getBoundingClientRect();
+  const panel = document.getElementById("agent-panel");
+  const btns = (sel) => [...panel.querySelectorAll(sel)].filter((e) => e.getClientRects().length).map((e) => { const b = r(e); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; });
+  const p = r(panel), isl = r(document.querySelector(".island"));
+  return { left: btns('.ds-composer__l > .ds-btn'), right: btns('.ds-composer__r > .ds-btn'), panel: { l: p.left, r: p.right }, island: { l: isl.left, r: isl.right }, view: innerWidth };
+});
+const overlap = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+
+test("4: на 280 під час ходу з обома «з наступного ходу» ліва й права групи не налазять одна на одну", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 300, "long");
+  await openInside(page);
+  await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).fill("почни");
+  await page.locator(`${P} [data-agm-act="send"]`).click();
+  await page.waitForSelector(`${P} [data-agm-act="cancel"]`, { timeout: 20000 });
+  for (const [menu, value] of [["mode", "auto"], ["model", "haiku"]]) {
+    await page.locator(`${P} [data-agm-menu="${menu}"]`).click();
+    await page.locator(`#agc-menu-${menu} [data-value="${value}"]`).click();
+    await page.waitForFunction((m) => document.querySelector(`#agent-panel [data-agm-menu="${m}"]`)?.dataset.tip?.includes("·"), menu);
+  }
+  await page.locator("#agent-resize").focus();
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(400);
+  const g = await boxes(page);
+  assert.ok(g.left.length >= 3 && g.right.length >= 2, JSON.stringify(g));
+  assert.ok(new Set(g.left.map((x) => Math.round(x.t))).size > 1, `ліва група перенеслась, а не стиснула кнопки: ${JSON.stringify(g.left)}`);
+  for (const a of g.left) for (const b of g.right) assert.ok(!overlap(a, b), `налазять: ${JSON.stringify([a, b])}`);
+  for (const a of [...g.left, ...g.right]) assert.ok(a.l >= g.panel.l - 0.5 && a.r <= g.panel.r + 0.5, `за краєм панелі: ${JSON.stringify(a)}`);
+});
+
+const hitsOwn = (page, sel) => page.evaluate((s) => { const el = document.querySelector(s), b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }, sel);
+
+test("5: 1024, ліву панель згорнуто, панель агента на максимумі: «↑» і острівець клікаються; без тісноти острівець по центру", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 400, "handshake");
+  await openInside(page);
+  const centre = (g) => (g.island.l + g.island.r) / 2 - g.view / 2;
+  assert.ok(Math.abs(centre(await boxes(page))) < 1, "1440 і 308: по центру вікна");
+  await page.evaluate(() => localStorage.setItem("dc-panel-collapsed", "1"));
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.reload(); await waitBarReady(page, 15000); await openInside(page);
+  const h = await page.locator("#agent-resize").boundingBox();
+  await page.mouse.move(h.x + 4, h.y + 200); await page.mouse.down(); await page.mouse.move(20, h.y + 200, { steps: 8 }); await page.mouse.up();
+  await page.waitForTimeout(400);
+  const g = await boxes(page);
+  assert.ok(g.panel.r - g.panel.l > 500, `панель на максимумі: ${g.panel.r - g.panel.l}`);
+  assert.ok(g.island.r <= g.panel.l - 15, `острівець лівіше панелі з проміжком: ${g.island.r} і ${g.panel.l}`);
+  await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).fill("привіт");
+  const send = `${P} [data-agm-act="send"]`, pill = '#hud [data-island="agent"][data-act="agent"]';
+  assert.ok(await hitsOwn(page, send), "«↑» нічим не накрита");
+  assert.ok(await hitsOwn(page, pill), "пілюля острівця нічим не накрита");
+  const b = await page.locator(send).boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="composer"] .ds-reply__ta').value === "");
+  const i = await page.locator(pill).boundingBox();
+  await page.mouse.click(i.x + i.width / 2, i.y + i.height / 2);
+  await page.waitForSelector(P, { state: "hidden" });
+});
+
+test("6: композер над острівцем відступає від правої панелі так само", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 500, "handshake", ["t1"], {}, { place: "island" });
+  await page.locator('#hud [data-island="agent"][data-act="agent"]').click();
+  await page.waitForSelector("#hud .ds-island__top .ds-reply__ta", { timeout: 20000 });
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.evaluate(() => document.body.classList.add("with-cmt"));   // права панель 308: геометрію визначає лише клас
+  await page.waitForTimeout(400);
+  const box = () => page.evaluate(() => { const r = document.querySelector("#hud .island").getBoundingClientRect(); return { l: r.left, r: r.right, view: innerWidth }; });
+  const tight = await box();
+  assert.ok(Math.abs(tight.r - (tight.view - 308 - 16)) <= 1, `рівно стільки, скільки треба: ${JSON.stringify(tight)}`);
+  await page.setViewportSize({ width: 1600, height: 900 }); await page.waitForTimeout(400);
+  const wide = await box();
+  assert.ok(Math.abs((wide.l + wide.r) / 2 - wide.view / 2) < 1, `без тісноти — по центру: ${JSON.stringify(wide)}`);
+});
+
 guardRealDeai();

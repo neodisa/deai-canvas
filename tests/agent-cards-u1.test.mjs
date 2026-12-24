@@ -122,3 +122,68 @@ test("набір у полі міняє «↑» цілком: і вимкнен�
   assert.match(app, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); agmSyncSend\(\); \}/);
   assert.match(app, /syncComposerValue\(slot, agm\.state\.text, \{ composing: agmComposing \}\);\n  agmSyncSend\(\);/);
 });
+
+/* ── після рецензії bbf857c6 ── */
+const rule = (css, selector) => { const i = css.indexOf(`\n${selector}{`); assert.ok(i >= 0, `нема правила ${selector}`); return css.slice(i + 1, css.indexOf("}", i) + 1); };
+
+test("ліва група композера переноситься й не налазить на праву: кнопка, ширша за групу, стискається трикрапкою", () => {
+  const ds = read("app/ds.css");
+  assert.match(ds, /\n\.ds-composer__l\{flex-wrap:wrap\}/);
+  assert.match(ds, /\n\.ds-composer__l:not\(:empty\)\+\.ds-composer__r\{flex:none\}/);
+  assert.match(rule(ds, ".ds-composer__l>.ds-btn"), /max-width:100%;min-width:0/);
+  assert.match(rule(ds, ".ds-composer__l>.ds-btn>.ds-btn__label"), /overflow:hidden;text-overflow:ellipsis/);
+  const later = modeMenuHTML({ ...CONFIG, held: { mode: "auto" } });
+  assert.match(triggerOf(later), new RegExp(`data-tip="Auto · ${t("agmAfterTurn")}"`), "обрізаний підпис читається в підказці");
+  assert.doesNotMatch(triggerOf(modeMenuHTML(CONFIG)), /data-tip/);
+});
+
+test("широка панель не накриває острівець: він відсувається лівіше рівно настільки, скільки треба; з картками міряється ширшим", () => {
+  const css = read("app/agent-mode.css");
+  const sel = "body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist):not(.home-open) .island";
+  assert.match(rule(css, sel), /transform:translateX\(calc\(-50% \+ min\(0%,50vw - var\(--insp-w\) - var\(--ds-g-8\) \/ 2 - 50%\)\)\)/);
+  assert.match(rule(css, `${sel}:has(>.isl-cards:not(:empty))`), /- max\(50%,min\(var\(--ds-w-top\),max\(var\(--ds-w-top-min\),calc\(100vw - var\(--insp-w\) \* 2 - var\(--ds-g-8\)\)\)\) \/ 2\)/);
+  assert.doesNotMatch(read("app/styles.css"), /\.agc-host \.ds-composer__l/, "правила вузького вікна про кнопку вибору більше не потрібні: острівець туди не заходить");
+});
+
+test("пошук: фокус пішов за межі поля з ×, а запит порожній — пошук закривається; фокус на кнопці пошуку переживає перемальовку", () => {
+  const src = read("app/flow-edits-view.js");
+  assert.match(src, /find: act\.matches\('\[data-ag="search"\]'\)/);
+  assert.match(src, /keep\.find \? "search"/);
+});
+
+test("поведінка відходу фокуса: у межах поля — лишається, назовні з порожнім запитом — закрито, з текстом — лишається", async () => {
+  const { bindAgentPanel } = await import("../app/flow-edits-view.js");
+  const run = ({ value, inside, tab = false, from = "q" }) => {
+    const on = {};
+    const el = { addEventListener: (k, f) => (on[k] ||= []).push(f), removeEventListener() {}, contains: () => true, querySelector: () => null, querySelectorAll: () => [] };
+    const ui = newUiState(); ui.searching = true; ui.query = value;
+    bindAgentPanel(el, { ui, onEvent: () => {}, rerender: () => {} });
+    const input = { value }, x = {};
+    const box = { contains: (n) => n === input || n === x, querySelector: () => input };
+    const is = (self) => ({ closest: (s) => (s === ".ag-search" ? box : null), matches: (s) => s.includes(self) });
+    Object.assign(input, is(".ag-q")); Object.assign(x, is('[data-ag="search-off"]'));
+    const tg = from === "q" ? input : x;
+    if (tab) for (const f of on.keydown) f({ target: tg, key: "Tab", stopPropagation() {} });
+    for (const f of on.focusout) f({ target: tg, relatedTarget: inside ? (from === "q" ? x : input) : null });
+    return ui;
+  };
+  assert.equal(run({ value: "", inside: true }).searching, true);
+  assert.equal(run({ value: "", inside: false }).searching, false);
+  assert.equal(run({ value: "", inside: false, from: "x" }).searching, false, "з × далі Tab-ом — теж закрито");
+  assert.equal(run({ value: "abc", inside: false, from: "x" }).searching, true);
+  assert.equal(run({ value: "", inside: false, from: "x" }).wantFocus, null, "клік деінде фокуса не тягне");
+  assert.equal(run({ value: "", inside: false, from: "x", tab: true }).wantFocus, "search", "Tab-ом вийшли — фокус на кнопці пошуку, а не ніде");
+});
+
+test("назви ручок ширини міняються разом із мовою", async () => {
+  const { relabelResizeHandles } = await import("../app/panel-resize.js");
+  const made = {};
+  const doc = { getElementById: (id) => (made[id] ||= { setAttribute: (k, v) => { made[id][k] = v; } }) };
+  setLang("uk"); relabelResizeHandles(doc);
+  assert.equal(made["agent-resize"]["aria-label"], t("agentResize"));
+  assert.equal(made["panel-resize"]["aria-label"], t("panelResize"));
+  setLang("en"); relabelResizeHandles(doc);
+  assert.equal(made["agent-resize"]["aria-label"], "Agent panel width");
+  assert.doesNotThrow(() => relabelResizeHandles({ getElementById: () => null }));
+  assert.match(read("app/app.js"), /relabelResizeHandles\(document\);/);
+});

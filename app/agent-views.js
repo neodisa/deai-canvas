@@ -131,7 +131,8 @@ export function statusHTML({ tab = "chat", counts = {} } = {}) {
 const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;
 
 function triggerHTML(id, label, later, extra = "", icon = null) {
-  return buttonHTML({ label: later ? `${label} · ${tr("agmAfterTurn")}` : label, icon, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${extra ? ` ${extra}` : ""}` });
+  const text = later ? `${label} · ${tr("agmAfterTurn")}` : label;
+  return buttonHTML({ label: text, icon, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${later ? ` data-tip="${esc(text)}"` : ""}${extra ? ` ${extra}` : ""}` });
 }
 
 /** Меню моделі: на кнопці — коротке імʼя поточної моделі (з таблиці Deai); усередині секції «Модель» і «Зусилля»; галочки з події `config`. Швидкого режиму нема (A2 його не шле). */

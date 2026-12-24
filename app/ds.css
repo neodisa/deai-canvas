@@ -483,6 +483,11 @@
 .ds-composer__bar{display:flex;align-items:center;gap:var(--ds-g-3)}
 .ds-composer__l,.ds-composer__r{display:flex;align-items:center;gap:var(--ds-g-1);min-width:0}
 .ds-composer__r{flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto}
+/* вузька панель: ліва група переноситься, права стоїть цілою; кнопка, ширша за всю групу, стискається трикрапкою */
+.ds-composer__l{flex-wrap:wrap}
+.ds-composer__l:not(:empty)+.ds-composer__r{flex:none}
+.ds-composer__l>.ds-btn{max-width:100%;min-width:0}
+.ds-composer__l>.ds-btn>.ds-btn__label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds-composer__bar .ds-btn{border-radius:var(--ds-r-full)}
 
 /* Посилені кольори системи (`forced-colors`): градієнта в тексті нема (колір дає система), а що трималось на тіні й заливці — справжні рамки: шов торців

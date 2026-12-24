@@ -142,7 +142,7 @@ import { feedbackDialogHTML } from './feedback-view.js';
 import { introCardHTML } from './first-run.js';
 import { mountTooltip } from './tooltip.js';
 import { mountTooltips } from './ds-tooltip.js';
-import { mountAgentResize, mountPanelResize } from './panel-resize.js';
+import { mountAgentResize, mountPanelResize, relabelResizeHandles } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
@@ -13109,6 +13109,7 @@ function switchLang(v) {
   try { localStorage.setItem(LANG_KEY, v); } catch (e) {}
   toast(t('langDone'));
   paintBar(); paintClaude(); renderPanel(); paintInsp(); paintCanvasChrome();
+  relabelResizeHandles(document);
   relabelComposer(composerEl, composerLabels());   // композер будується раз: назви групи й поля міняємо на місці (вузол поля той самий), решту шматків домалює `agmSchedule`
   if (agm) agmSchedule(['head', 'chat', 'composer']);
   applyViewport();

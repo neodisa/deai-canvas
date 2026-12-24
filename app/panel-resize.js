@@ -166,3 +166,9 @@ export function mountAgentResize({ doc = document, leftW = () => 0, onResize = (
   paint();
   return { handle, set, reset };
 }
+
+/** Мова змінилась: назви обох ручок ширини (вузли будуються раз). */
+export function relabelResizeHandles(doc = document) {
+  doc.getElementById("panel-resize")?.setAttribute("aria-label", t("panelResize"));
+  doc.getElementById("agent-resize")?.setAttribute("aria-label", t("agentResize"));
+}

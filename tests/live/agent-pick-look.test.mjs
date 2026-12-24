@@ -2,7 +2,7 @@
  * Вигляд композера з вибраними елементами (B3b, після огляду в браузері): лише те, що бачить лише браузер.
  *   1 кнопка місця стоїть у смузі під полем (U1); у панелі чипи — на всю ширину, по два в ряд; без чипів шапки нема взагалі
  *   2 список чипів, довший за коробку, обрізаний посеред ряду (три з половиною ряди): видно, що він триває — у панелі й над острівцем
- *   3 вузьке вікно: капсула острівця не накриває кнопку вибору в панелі — кнопка стоїть праворуч, перед режимом; у широкому вікні — ліворуч
+ *   3 вузьке вікно: капсула острівця не накриває кнопку вибору в панелі — кнопка лишається ліворуч, а відступає острівець (U1)
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -91,7 +91,7 @@ test("2: довший за коробку список чипів обрізан
   assert.ok(island.scroll > island.height && island.shown === 12, JSON.stringify(island));
 });
 
-test("3: у вузькому вікні кнопка вибору в панелі стоїть праворуч, перед режимом, і капсула її не накриває", async (t) => {
+test("3: у вузькому вікні кнопка вибору в панелі лишається на місці: відступає острівець, і капсула її не накриває", async (t) => {
   const page = await open(t, 50300);
   const at = () => page.evaluate((s) => {
     const root = document.querySelector(s);
@@ -108,7 +108,7 @@ test("3: у вузькому вікні кнопка вибору в панел�
     await page.waitForTimeout(400);
     const n = await at();
     assert.ok(n.own, `${width}: точка в центрі кнопки належить кнопці`);
-    assert.ok(n.fromLeft > 40 && n.toModel >= 0 && n.toModel < 16, `${width}: праворуч, перед режимом: ${JSON.stringify(n)}`);
+    assert.ok(n.fromLeft < 16, `${width}: ліворуч, як і в широкому: ${JSON.stringify(n)}`);
   }
   await toIsland(page);
   const up = await page.evaluate((s) => { const root = document.querySelector(s); return root.querySelector('[data-agm-act="pick"]').getBoundingClientRect().left - root.getBoundingClientRect().left; }, ISLAND);
