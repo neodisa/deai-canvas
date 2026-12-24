@@ -243,7 +243,9 @@ TASK_IGNORE = ('publish/', '*.bak', '*.tmp', '.DS_Store', 'comments-for-ai*',
                # журнал правок флоу — особисте листування власника з агентом (Р18); `*.bak` уже вище, замок — dot-файл
                'flow-edits.json', '.flow-edits.lock', '.flow-edits.broken-*',
                # пачка й ходи режиму агента — робоче листування з агентом (0.44)
-               '.dc-agent-batch.json')
+               '.dc-agent-batch.json',
+               # віддані картки агента: те саме листування
+               '.dc-agent-cards.json')
 
 
 def ensure_task_gitignore(task_dir):
