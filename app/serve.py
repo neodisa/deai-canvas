@@ -1254,7 +1254,7 @@ def _worker_refused(headers, path):
     читає роздача. Заголовок `Service-Worker` ставить тільки браузер."""
     if headers.get('Service-Worker') != 'script' or (headers.get('Host') or '').rsplit(':', 1)[0] != '127.0.0.1':
         return False
-    name = '/' + posixpath.normpath(unquote(path.split('?', 1)[0].split('#', 1)[0])).lstrip('/')
+    name = '/' + posixpath.normpath(unquote(path.split('?', 1)[0])).lstrip('/')
     return name != '/app/sw.js' and posixpath.dirname(name) in ('/', '/app')
 
 

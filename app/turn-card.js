@@ -91,5 +91,5 @@ export async function findAndFlash(sel, { doc, here, flash, missed, sleep = (ms)
     if (el) { flash(el); return; }
     if (missed && i >= 3 && at?.readyState === 'complete') break;
   }
-  if (here()) missed?.();
+  missed?.();
 }
