@@ -6,6 +6,7 @@
 """
 import ast
 import contextlib
+import http.client
 import importlib
 import io
 import json
@@ -784,7 +785,7 @@ class Live(base.Fixture):
         self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
         self.hand('aaaaaaaa-1', 'bbbbbbbb-2')
         tools = self.waiter()
-        seen = self.flaky(tools, 1, error=TimeoutError, lose=True)
+        seen = self.flaky(tools, 1, 2, error=TimeoutError, lose=True)
         res, err = tools.call('comment_wait', {})
         self.assertTrue(err, res['text'])
         self.assertEqual(self.wait(tools)['card']['id'], 'aaaaaaaa-1', 'та сама, а не наступна і не «нічого»')
@@ -856,7 +857,16 @@ class Live(base.Fixture):
             res, err = tools.call('comment_wait', {})
             self.assertTrue(err, res['text'])
             self.assertIn(what, res['text'])
-            self.assertEqual(len(seen), 1)
+            self.assertEqual(len(seen), 2)
+
+    def test_a_very_first_answer_that_was_lost_is_asked_for_once_more(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        self.hand('aaaaaaaa-1', 'bbbbbbbb-2')
+        for limit in (20, 0.01):                                # і коли час виклику вже вийшов
+            tools = self.waiter(WAIT_PLAIN_S=limit)
+            seen = self.flaky(tools, 1, error=TimeoutError, lose=True)
+            self.assertIsNotNone(self.wait(tools)['card'], limit)
+            self.assertEqual((len(seen), seen[1]['ask']), (2, seen[0]['ask']))
 
     def test_after_the_canvas_answered_an_outage_ends_with_nothing_yet(self):
         self.pins()
@@ -986,7 +996,13 @@ class Live(base.Fixture):
         for bad in ({'ids': 'x'}, {'ids': []}, {'by': 'me'}, {'by': {'who': 'me'}}):
             self.assertEqual(post(dict(good, **bad)), 400, bad)
         self.assertEqual(post(dict(good, ids=['я' * 64] * 200)), 200, 'двісті найдовших id вміщаються')
-        self.assertEqual(post(dict(good, ids=['a' * 64] * 3000)), 413)
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)     # лише заголовки: відмова приходить до тіла, а його надсилання губить відповідь
+        self.addCleanup(conn.close)
+        conn.putrequest('POST', '/api/agent-handed')
+        conn.putheader('Content-Type', 'application/json')
+        conn.putheader('Content-Length', str(serve.AGENT_HANDED_BODY_MAX + 1))
+        conn.endheaders()
+        self.assertEqual(conn.getresponse().status, 413)
         self.assertEqual(post(dict(good, space='ghost')), 404)
         self.assertEqual(post(dict(good, task='nope')), 404)
 

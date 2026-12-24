@@ -599,7 +599,7 @@ class Tools:
         if isinstance(asked, int) and not isinstance(asked, bool):
             limit = max(1, min(asked, self.WAIT_TOKEN_S))
         now = time.monotonic()
-        end, told = now + limit, now
+        end, told, again = now + limit, now, True
         while True:
             quiet = False
             try:
@@ -607,7 +607,11 @@ class Tools:
             except (CanvasDown, TimeoutError, CanvasBusy) as ex:
                 # хто ще не чув канваса, дізнається одразу; далі чекання переживає його перезапуск: той самий крок, до кінця свого часу
                 if not self._connected:
-                    raise
+                    # перша ж відповідь могла саме загубитись, коли картку вже взято: ще одна спроба з тим самим номером
+                    if not again or waiting.cancelled.wait(self.WAIT_POLL_S):
+                        raise
+                    again = False
+                    continue
                 if isinstance(ex, CanvasBusy) and time.monotonic() >= end:
                     self._check(*ex.args, 'comments')
                 d, quiet = {}, True
