@@ -15,6 +15,7 @@ import uuid
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
+import agent_cards
 import agent_context
 import agent_events
 import agent_policy
@@ -22,6 +23,7 @@ from atomic_io import atomic_write_json
 
 BATCH_FILE = '.dc-agent-batch.json'
 TURNS_KEPT = 50
+DONE_KEPT = 10                  # закінчених ходів лишається завжди
 PIN_TEXT_MAX = 4000
 USER_TEXT_MAX = 20000
 SHOTS_MAX = 6
@@ -121,7 +123,13 @@ class BatchStore:
 
     def _save(self, d):
         d['v'] = VERSION
-        d['turns'] = d['turns'][-TURNS_KEPT:]
+        # обрізаємо лише закінчені: живий хід, що випав із файла, уже не стартує й не скасовується. Останні `DONE_KEPT` закінчених лишаються й тоді,
+        # коли живих більше за межу: щойно закінчений хід ще читають
+        done = [t for t in d['turns'] if t.get('state') not in LIVE]
+        over = len(done) - max(DONE_KEPT, TURNS_KEPT - (len(d['turns']) - len(done)))
+        if over > 0:
+            gone = {id(t) for t in done[:over]}
+            d['turns'] = [t for t in d['turns'] if id(t) not in gone]
         if self._ignore:
             try:
                 self._ignore(self.task_dir)        # крок на стару версію канваса не повинен закомітити пачку в історію макета
@@ -191,7 +199,15 @@ class BatchStore:
             pins = []
             if command is None:
                 pins, d['pending'] = list(d['pending']), []
-            q = next((t for t in reversed(d['turns']) if t['state'] == 'queued' and t['id'] not in sealed), None)
+            q = None
+            for t in reversed(d['turns']):
+                if t['state'] != 'queued':
+                    continue
+                if t.get('card'):              # злиття в хід ПЕРЕД карткою обігнало б її
+                    break
+                if t['id'] not in sealed:
+                    q = t
+                    break
             if command is not None or (q is not None and q.get('command')):
                 q = None
             merged = agent_context.merge(q.get('context') or [] if q else [], context) if command is None else []      # ДО запису: відмова не лишає сліду
@@ -211,12 +227,50 @@ class BatchStore:
             self._save(d)
             return dict(q)
 
+    def queue_cards(self, chat, keys):
+        """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом. Хід картки несе рівно свій пін, без тексту, і ні з чим не
+        зливається. Пін, що вже в живому ході, пропускається; пін із чипа чату з чипа знімається. Режиму й моделі в ході нема: файл пачки доступний агентові.
+        → `(ходи, пропущені ключі)`."""
+        with self._lock:
+            d = self._load()
+            taken = self._taken(d)
+            turns, skipped = [], []
+            pid, started = self._stamp()
+            for key in keys:
+                pin = agent_cards.pin_of(key)
+                if pin is None:
+                    continue
+                if pin in taken:
+                    skipped.append(key)
+                    continue
+                taken.add(pin)
+                q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat, 'card': key, 'pins': [pin], 'text': '', 'at': int(self._clock()),
+                     'state': 'queued', 'results': {}, 'hashes': {}, 'pid': pid, 'pstart': started}
+                d['turns'].append(q)
+                turns.append(dict(q))
+            if turns:
+                gone = {p for t in turns for p in t['pins']}
+                d['pending'] = [p for p in d['pending'] if p not in gone]
+                self._save(d)
+            return turns, skipped
+
+    def cancel_card(self, key=None, sealed=()):
+        """Зняти з черги хід картки `key` (`None` — усіх карток). Хід, що вже стартує (`sealed`), не чіпаємо: його скасовує хаб. Пін у чат не
+        повертається: картка просто знову відкрита. → ключі знятих."""
+        with self._lock:
+            d = self._load()
+            gone = [t for t in d['turns'] if t['state'] == 'queued' and t.get('card') and key in (None, t['card']) and t['id'] not in sealed]
+            if gone:
+                d['turns'] = [t for t in d['turns'] if t not in gone]
+                self._save(d)
+            return [t['card'] for t in gone]
+
     def cancel_queued(self, sealed=(), chat=None):
         """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. Бере ОСТАННІЙ `queued` хід, що не в `sealed` (хід, який уже стартує,
         — не те, що дизайнер щойно відправив); коли запечатані всі `queued`, — останній із них, як раніше. → `{'id', 'text', 'pins'}` | `None`."""
         with self._lock:
             d = self._load()
-            live = [t for t in d['turns'] if t['state'] == 'queued' and chat in (None, t.get('chat'))]
+            live = [t for t in d['turns'] if t['state'] == 'queued' and not t.get('card') and chat in (None, t.get('chat'))]      # картку знімає `cancel_card`
             q = next((t for t in reversed(live) if t['id'] not in sealed), live[-1] if live else None)
             if q is None:
                 return None
@@ -266,8 +320,10 @@ class BatchStore:
     def finish(self, tid, pins, outcome):
         """Кінець ходу. `pins` — поточні піни задачі (список обʼєктів); `outcome` — `done | cancelled | failed`. Результат на пін:
         закритий — `done`; останньою відповів агент — `question`; піна вже нема — `deleted`; інакше `back` (пін іде в пачку).
-        Пін, текст якого змінили після відправки, — теж `back`. → хід (копія) з `state` і `results`."""
-        by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
+        Пін, текст якого змінили після відправки, — теж `back`. `pins` — `None`, коли файл пінів не прочитався (лише для ходу картки): нічого не
+        «видалено», картка повертається з причиною `unreadable`. → хід (копія) з `state` і `results`."""
+        unread = pins is None
+        by_id = {p.get('id'): p for p in pins or () if isinstance(p, dict)}
         with self._lock:
             d = self._load()
             t = self._turn(d, tid)
@@ -276,7 +332,9 @@ class BatchStore:
             res = {}
             for pid in t['pins']:
                 pin = by_id.get(pid)
-                if pin is None:
+                if unread:
+                    res[pid] = 'back'
+                elif pin is None:
                     res[pid] = 'deleted'
                 elif is_resolved(pin):
                     res[pid] = 'done'
@@ -289,6 +347,9 @@ class BatchStore:
                 else:
                     res[pid] = 'back'
             t['results'] = res
+            if t.get('card') and 'back' in res.values():
+                edited = any(p in by_id and p in t.get('hashes', {}) and t['hashes'][p] != text_hash(by_id[p].get('text')) for p in t['pins'])
+                t['reason'] = {'failed': 'failed', 'cancelled': 'stopped'}.get(outcome) or ('unreadable' if unread else 'edited' if edited else 'no-answer')
             if 'context' in t:
                 t['context'] = agent_context.public(t['context'])     # закритий хід знімків не тримає
             if outcome == 'failed':
@@ -297,7 +358,7 @@ class BatchStore:
                 t['state'] = 'cancelled'
             else:
                 t['state'] = 'done' if all(v in ('done', 'question', 'deleted') for v in res.values()) else 'partial'
-            back = [p for p, v in res.items() if v == 'back']
+            back = [] if t.get('card') else [p for p, v in res.items() if v == 'back']      # картка сама повертається в перелік, не в чип чату
             d['pending'] = back + [p for p in d['pending'] if p not in back]
             self._save(d)
             return dict(t)
@@ -312,7 +373,9 @@ class BatchStore:
                     t['state'], t['results'] = 'failed', {p: 'back' for p in t['pins']}
                     if 'context' in t:
                         t['context'] = agent_context.public(t['context'])
-                    if d['v'] == VERSION:
+                    if t.get('card'):
+                        t['reason'] = 'restart'
+                    elif d['v'] == VERSION:
                         back += t['pins']
                     changed = True
             if changed:
