@@ -769,16 +769,17 @@ class Hub:
         """Розмова для ходів карток. Поки що поточна розмова задачі; власна розмова картки — наступна група."""
         return self.current_chat(space, task) or self.new_chat(space, task)['id']
 
-    def _same_way(self, space, way):
-        """Спосіб перевіряється ще раз під замком вузла, яким `set_way` його й пише: перемикання між перевіркою й віддачею не лишає картку не там."""
-        if self.way(space) != way:
+    def _same_way(self, space, stored):
+        """Записаний спосіб перевіряється ще раз під замком вузла, яким `set_way` його й пише: перемикання між перевіркою й віддачею не лишає
+        картку не там. Середовище тут не питають: проба рантайму під замком спинила б увесь вузол."""
+        if self.host.get_way(space) != stored:
             raise HubError('way-changed')
 
     def send_cards(self, space, task, cards, mode='', model='', effort=''):
         """Віддати картки, у порядку переліку. Або всі, або жодна: невідомий ключ, піна нема чи він закритий — нічого не віддано. «Тут» — по ходу
         на кожну; «Зовні» — ходів нема, картки позначені відданими й чекають, доки їх візьме агент дизайнера. Картка, що вже чекає чи в роботі,
         пропускається. → `{'turns', 'handed', 'skipped'}`. `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`,
-        `no-chat`, `cards-unreadable`, `cards-unwritable`, `way-changed`."""
+        `no-chat`, `pins-unreadable`, `cards-unreadable`, `cards-unwritable`, `way-changed`."""
         if self._updating:
             raise HubError('updating')
         task_dir = self._task_dir(space, task)
@@ -791,15 +792,18 @@ class Hub:
             if not (value in agent_policy.MODE_VALUES if key == 'mode' else agent_stream.VALUE_RE.fullmatch(value)):
                 raise HubError('bad-config')
             options[key] = value
-        found = {p.get('id'): p for p in self.host.read_pins(space, task) if isinstance(p, dict) and not agent_batch.is_resolved(p)}
+        read = self.host.read_pins_checked(space, task)
+        if read is None:                                    # «не прочитали» — не те, що «такої картки нема»
+            raise HubError('pins-unreadable')
+        found = {p.get('id'): p for p in read if isinstance(p, dict) and not agent_batch.is_resolved(p)}
         missing = [k for k in cards if agent_cards.pin_of(k) not in found]
         if missing:
             raise HubError('no-card', missing[0])
         pins = list(found.values())
-        way = self.way(space)
-        if way == 'outside':
+        stored = self.host.get_way(space)
+        if self._way_of(stored) == 'outside':
             with self._lock:
-                self._same_way(space, way)
+                self._same_way(space, stored)
                 handed, skipped = self._cards_step(lambda: self.store(task_dir).hand(cards, pins))
             return {'turns': [], 'handed': handed, 'skipped': skipped}
         if not self.runtime.snapshot()['ready']:
@@ -810,7 +814,7 @@ class Hub:
         with self._lock:
             if e.deleting or self._entries.get(chat_id) is not e:
                 raise HubError('no-chat')
-            self._same_way(space, way)
+            self._same_way(space, stored)
             turns, skipped = store.queue_cards(chat_id, cards, pins)
             self._options.update({t['id']: options for t in turns})
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()} for t in turns]
@@ -937,7 +941,8 @@ class Hub:
         return (self.host.read_pins_checked if card else self.host.read_pins)(space, task)
 
     def _abandon(self, item):
-        """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, піни назад у пачку, слот вільний, черга рухається далі."""
+        """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, слот вільний, черга рухається далі. Піни ходу чату вертаються в пачку;
+        картка просто знову відкрита."""
         self._options.pop(item['turn'], None)
         try:
             store = self.store(self._task_dir(item['space'], item['task']))
@@ -1239,8 +1244,10 @@ class Hub:
 
     def way(self, space):
         """`inside` («Тут») чи `outside` («Зовні») для простору; запису нема — «Тут», коли рантайм готовий, інакше «Зовні» (рішення 9)."""
-        got = self.host.get_way(space)
-        return got if got in WAYS else ('inside' if self.runtime.snapshot()['ready'] else 'outside')
+        return self._way_of(self.host.get_way(space))
+
+    def _way_of(self, stored):
+        return stored if stored in WAYS else ('inside' if self.runtime.snapshot()['ready'] else 'outside')
 
     def set_way(self, space, way):
         """«Зовні» → пачка розчиняється в звичайні відкриті піни, картки з черги знову відкриті. «Тут» → віддані, але не взяті зовнішнім агентом картки

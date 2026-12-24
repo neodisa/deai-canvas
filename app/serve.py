@@ -6390,6 +6390,7 @@ VIEWS = view_state.ViewStore()
 #: Прохання агента «показати дизайнерові місце»: одне на простір, 10 хвилин, у памʼяті. Тіло — кілька полів: ≤ 4 КіБ.
 SHOWS = agent_show.ShowStore()
 AGENT_SHOW_BODY_MAX = 4 * 1024
+AGENT_HANDED_BODY_MAX = 128 * 1024       # 200 id по 64 знаки, і кожен знак в JSON може стати шістьма
 
 
 def _team_waiting(sid, tid):
@@ -9335,8 +9336,11 @@ class Handler(SimpleHTTPRequestHandler):
             if length > VIEW_STATE_BODY_MAX and self.path in ('/api/view-state',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'view-state body is too large')
                 return
-            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show', '/api/agent-handed'):   # кортеж — як у `autosync`
+            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'agent-show body is too large')
+                return
+            if length > AGENT_HANDED_BODY_MAX and self.path in ('/api/agent-handed',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'agent-handed body is too large')
                 return
             if length > CONTEXT_BODY_MAX and self.path in ('/api/space-context', '/api/space-instructions'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'context body is too large')

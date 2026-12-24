@@ -562,6 +562,29 @@ class Live(base.Fixture):
         self.assertEqual(self.listed(), (['cccccccc-3', 'aaaaaaaa-1'], 1), 'у порядку віддачі')
         self.assertEqual(self.listed(open=True), (['cccccccc-3', 'aaaaaaaa-1', 'bbbbbbbb-2'], 0))
 
+    def test_a_card_nobody_took_says_nothing_about_another_agent(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        self.assertEqual(self.ok('comments')['comments'][0]['handed'], {'order': 1, 'taken': False})
+        text = next(t['description'] for t in mt.tool_list() if t['name'] == 'comments')
+        self.assertIn('handed.taken with yours false', text)
+
+    def test_a_team_comment_needs_no_take(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.addCleanup(lambda: os.path.exists(os.path.join(self.x_dir, HANDED)) and os.remove(os.path.join(self.x_dir, HANDED)))
+        team = [dict(self.pin('tttttttt-1'), meta={'version': '1/main', 'assignee': 'claude'})]
+
+        class Team:
+            def pins(self, task, tid):
+                return team
+        with mock.patch.object(importlib.import_module('inbox'), 'project_comments', return_value=Team()):
+            d = self.ok('comment_take', ids=['tttttttt'])
+            self.assertEqual((d['taken'], d['refused']), ([], {'tttttttt': 'team'}))
+            d = self.ok('comment_take', ids=['aaaaaaaa-1', 'tttttttt-1', 'zzzzzzzz'])
+            self.assertEqual((d['taken'], d['refused']), (['aaaaaaaa-1'], {'tttttttt-1': 'team', 'zzzzzzzz': 'closed'}))
+        text = next(t['description'] for t in mt.tool_list() if t['name'] == 'comment_take')
+        self.assertIn('A team comment needs no take.', text)
+
     def test_a_taken_pin_stays_with_the_agent_that_took_it(self):
         self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
         self.hand('aaaaaaaa-1', 'bbbbbbbb-2')
@@ -622,7 +645,7 @@ class Live(base.Fixture):
         self.pins(*pins)
         res, _ = self.call('comments', tools=other)
         h = res['data']['comments'][0]['handed']
-        self.assertEqual((h['taken'], h['yours'], 'since' in h), (False, False, False))
+        self.assertEqual((h['taken'], 'yours' in h, 'since' in h), (False, False, False))
         res, _ = self.call('comment_take', tools=other, ids=['aaaaaaaa-1'])
         self.assertEqual(res['data']['taken'], ['aaaaaaaa-1'])
 
@@ -644,6 +667,8 @@ class Live(base.Fixture):
         self.assertEqual(post(good, Origin='https://evil.example'), 403)
         for bad in ({'ids': 'x'}, {'ids': []}, {'by': 'me'}, {'by': {'who': 'me'}}):
             self.assertEqual(post(dict(good, **bad)), 400, bad)
+        self.assertEqual(post(dict(good, ids=['я' * 64] * 200)), 200, 'двісті найдовших id вміщаються')
+        self.assertEqual(post(dict(good, ids=['a' * 64] * 3000)), 413)
         self.assertEqual(post(dict(good, space='ghost')), 404)
         self.assertEqual(post(dict(good, task='nope')), 404)
 

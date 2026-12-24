@@ -55,7 +55,7 @@ The designer hands a comment over on the canvas, or asks for it in your window. 
         "by": {"who": "<your id>", "pid": <your pid>, "pstart": "<when your process started>"}}
 
 An open pin nobody handed over can be taken too. The answer is `{"taken": [ids], "refused": {id: "closed" | "canvas" | "taken"}}`
-(`canvas`: it waits or runs in the canvas agent). Then answer on the pin as always: `comment_reply` or `comment_resolve`.
+(`canvas`: it waits or runs in the canvas agent; the MCP tool `comment_take` also answers `team` for a team comment, which needs no take). Then answer on the pin as always: `comment_reply` or `comment_resolve`.
 
 ## Show the designer a place
 

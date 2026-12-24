@@ -114,7 +114,11 @@ class HandOver(Base):
     def test_a_card_is_not_called_deleted_when_the_read_at_its_end_blows_up(self):
         hub = self.hub_with_pins()
 
+        real = self.host.read_pins_checked
+
         def broken(space, task):
+            if threading.current_thread() is threading.main_thread():       # віддача читає піни ще справними
+                return real(space, task)
             raise OSError('disk')
         self.host.read_pins_checked = broken
         hub.send_cards('s', 't', [A])
@@ -165,6 +169,13 @@ class HandOver(Base):
         hub.begin_update()
         self.refused(lambda: hub.send_cards('s', 't', [A]), 'updating')
         hub.end_update()
+
+    def test_pins_that_cannot_be_read_refuse_the_hand_over_by_name(self):
+        hub = self.hub_with_pins()
+        self.host.unreadable = True
+        self.refused(lambda: hub.send_cards('s', 't', [A]), 'pins-unreadable')
+        self.assertEqual(self.turns(), [])
+        self.host.unreadable = False
 
     def test_an_empty_chat_send_is_still_refused_while_cards_wait(self):
         hub = self.hub_with_pins('long_perm')
@@ -440,9 +451,29 @@ class Outside(Base):
     def test_the_way_is_checked_again_under_the_lock(self):
         hub = self.hub_with_pins()
         for first, then in (('inside', 'outside'), ('outside', 'inside')):
-            with mock.patch.object(hub, 'way', side_effect=[first, then]):
+            with mock.patch.object(self.host, 'get_way', side_effect=[first, then]):
                 self.refused(lambda: hub.send_cards('s', 't', [A]), 'way-changed')
         self.assertEqual((self.turns(), self.handed()), ([], []))
+
+    def test_the_runtime_is_not_asked_under_the_lock(self):
+        hub = self.hub_with_pins()
+        hub.runtime.ready = False                        # способу не вибрано: його виводять з середовища, і це «Зовні»
+        free, real = [], hub.runtime.snapshot
+
+        def probe():
+            def other():
+                got = hub._lock.acquire(timeout=0.2)
+                free.append(got)
+                if got:
+                    hub._lock.release()
+            t = threading.Thread(target=other)
+            t.start()
+            t.join()
+            return real()
+        with mock.patch.object(hub.runtime, 'snapshot', probe):
+            self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A])
+        self.assertTrue(free)
+        self.assertNotIn(False, free)
 
     def test_the_way_is_written_under_the_same_lock(self):
         hub = self.hub_with_pins()

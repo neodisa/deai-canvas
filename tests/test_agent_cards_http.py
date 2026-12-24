@@ -48,7 +48,7 @@ class CardRoutes(hh.Http):
             self.assertEqual((st, d['cancelled']), (200, []), body)
 
     def test_the_refusals_of_the_hand_over_have_their_codes(self):
-        for code, status in (('cards-unreadable', 503), ('cards-unwritable', 503), ('way-changed', 409)):
+        for code, status in (('cards-unreadable', 503), ('cards-unwritable', 503), ('pins-unreadable', 503), ('way-changed', 409)):
             with mock.patch.object(agent_hub.Hub, 'send_cards', side_effect=agent_hub.HubError(code)):
                 st, d = self.post('cards/send', {'cards': ['local:c-1']})
             self.assertEqual((st, d['error']), (status, code))
