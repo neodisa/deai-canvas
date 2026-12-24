@@ -82,6 +82,8 @@ test("2: пошук забирає весь рядок; × і Esc вертают
   h = await head();
   assert.ok(h.shown > 3); assert.equal(h.focus, "search");
   await open();
+  await page.locator(`${P} .ag-search > .ico`).click();
+  assert.equal((await head()).focus, "ag-q", "натиск по лупі не закриває порожній пошук");
   await page.keyboard.press("Tab");
   assert.equal((await head()).focus, "search-off", "порожнє поле: Tab на × пошуку не закриває");
   await page.keyboard.press("Escape");
@@ -112,6 +114,7 @@ test("3: вкладки на всю ширину; на 280 низ композе
   }
   const send = page.locator(`${P} [data-agm-act="send"]`);
   assert.equal(await send.isDisabled(), true);
+  assert.equal(await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).getAttribute("placeholder"), "Напишіть агенту");
   assert.match(await send.getAttribute("class"), /ds-btn--ghost/);
   await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).fill("привіт");
   assert.equal(await send.isDisabled(), false);
@@ -129,7 +132,7 @@ const boxes = (page) => page.evaluate(() => {
 });
 const overlap = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
 
-test("4: на 280 під час ходу з обома «з наступного ходу» ліва й права групи не налазять одна на одну", async (t) => {
+test("4: на 280 під час ходу з обома відкладеними значеннями підписи цілі, ліва група — щонайбільше два ряди; довший підпис не налазить", async (t) => {
   const { page } = await boot(browser, t, PORT_BASE + 300, "long");
   await openInside(page);
   await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).fill("почни");
@@ -143,11 +146,20 @@ test("4: на 280 під час ходу з обома «з наступного
   await page.locator("#agent-resize").focus();
   await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(400);
+  const clear = (g) => {
+    for (const a of g.left) for (const b of g.right) assert.ok(!overlap(a, b), `налазять: ${JSON.stringify([a, b])}`);
+    for (const a of [...g.left, ...g.right]) assert.ok(a.l >= g.panel.l - 0.5 && a.r <= g.panel.r + 0.5, `за краєм панелі: ${JSON.stringify(a)}`);
+  };
+  const lines = (g) => new Set(g.left.map((x) => Math.round(x.t))).size;
   const g = await boxes(page);
   assert.ok(g.left.length >= 3 && g.right.length >= 2, JSON.stringify(g));
-  assert.ok(new Set(g.left.map((x) => Math.round(x.t))).size > 1, `ліва група перенеслась, а не стиснула кнопки: ${JSON.stringify(g.left)}`);
-  for (const a of g.left) for (const b of g.right) assert.ok(!overlap(a, b), `налазять: ${JSON.stringify([a, b])}`);
-  for (const a of [...g.left, ...g.right]) assert.ok(a.l >= g.panel.l - 0.5 && a.r <= g.panel.r + 0.5, `за краєм панелі: ${JSON.stringify(a)}`);
+  assert.ok(lines(g) <= 2, `ліва група — щонайбільше два ряди: ${JSON.stringify(g)}`);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll("#agent-panel .ds-composer__bar .ds-btn__label")].filter((e) => e.scrollWidth > e.clientWidth).length), 0, "жоден підпис не обрізаний");
+  clear(g);
+  await page.evaluate(() => { document.querySelector('#agent-panel [data-agm-menu="model"] .ds-btn__label').textContent = "Дуже довга назва моделі, якої ще нема, і вона довша за всю панель агента"; });
+  const long = await boxes(page);
+  assert.ok(lines(long) >= 2, `довший підпис переносить ряд: ${JSON.stringify(long)}`);
+  clear(long);
 });
 
 const hitsOwn = (page, sel) => page.evaluate((s) => { const el = document.querySelector(s), b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }, sel);

@@ -85,7 +85,7 @@ test("пошук забирає весь рядок шапки: у полі є �
   ui.searching = true;
   const html = panelHTML(model, t, ui);
   assert.match(html, /class="ag-top ag-top--search"/);
-  assert.match(html, /<div class="ag-search"><input class="ag-q"[^>]*><button class="ag-ib" type="button" data-ag="search-off"[^>]*aria-label="[^"]+"/);
+  assert.match(html, /<div class="ag-search"><svg[^>]*><use href="#i-search"\/><\/svg><input class="ag-q"[^>]*><button class="ag-ib" type="button" data-ag="search-off"[^>]*aria-label="[^"]+"/);
   assert.match(read("app/styles.css"), /\.ag-top--search>:not\(\.ag-search\)\{display:none\}/);
 });
 
@@ -186,4 +186,52 @@ test("назви ручок ширини міняються разом із мо
   assert.equal(made["agent-resize"]["aria-label"], "Agent panel width");
   assert.doesNotThrow(() => relabelResizeHandles({ getElementById: () => null }));
   assert.match(read("app/app.js"), /relabelResizeHandles\(document\);/);
+});
+
+/* ── після перегляду знімків ── */
+test("«з наступного ходу» — не в тексті кнопки: на ній нове значення, а пояснення в підказці й назві", () => {
+  const held = { ...CONFIG, held: { mode: "auto", model: "haiku" } };
+  const label = (html) => /<span class="ds-btn__label">([^<]*)<\/span>/.exec(triggerOf(html))[1];
+  const after = t("agmAfterTurn");
+  assert.equal(label(modeMenuHTML(held)), t("agmModeAuto"));
+  assert.match(triggerOf(modeMenuHTML(held)), new RegExp(`aria-label="${t("agmModeMenu")}: ${t("agmModeAuto")} · ${after}"`));
+  assert.match(triggerOf(modeMenuHTML(held)), new RegExp(`data-tip="${t("agmModeAuto")} · ${after}"`));
+  const model = modelMenuHTML(held), name = label(model);
+  assert.doesNotMatch(name, /·/);
+  assert.match(triggerOf(model), new RegExp(`data-tip="${name} · ${after}"`));
+  assert.match(triggerOf(model), new RegExp(`aria-label="${name} · ${after}"`));
+  assert.doesNotMatch(triggerOf(modelMenuHTML(CONFIG)), /aria-label|data-tip/);
+});
+
+test("пошук: у полі ліворуч лупа; натиск повз поле вводу не забирає фокус, а веде в нього", async () => {
+  const model = { markState: "idle", scope: null, sections: { awaiting: [], queue: [], checks: [], orphans: 0, done: [] }, counts: { checks: 0 } };
+  const ui = newUiState(); ui.searching = true;
+  assert.match(panelHTML(model, t, ui), /<div class="ag-search"><svg[^>]*><use href="#i-search"\/><\/svg><input class="ag-q"/);
+  assert.match(read("app/styles.css"), /\.ag-search>\.ico\{flex:none;/);
+  const { bindAgentPanel } = await import("../app/flow-edits-view.js");
+  const on = {};
+  const el = { addEventListener: (k, f) => (on[k] ||= []).push(f), removeEventListener() {}, contains: () => true, querySelector: () => null, querySelectorAll: () => [] };
+  bindAgentPanel(el, { ui: newUiState(), onEvent: () => {}, rerender: () => {} });
+  let focused = 0, stopped = 0;
+  const box = { querySelector: () => ({ focus: () => { focused += 1; } }) };
+  const press = (own) => { for (const f of on.mousedown) f({ target: { closest: (s) => (s === ".ag-search" ? box : s === "input,button" ? own : null) }, preventDefault: () => { stopped += 1; } }); };
+  press(null); assert.deepEqual([focused, stopped], [1, 1], "лупа чи поле навколо вводу");
+  press({}); assert.deepEqual([focused, stopped], [1, 1], "саме поле вводу й × живуть як завжди");
+});
+
+test("порожнє поле чату каже «Напишіть агенту»; назва для читача лишається, мова міняє обидві", async () => {
+  const p = composerParts({ ready: true });
+  assert.match(p.field, new RegExp(`placeholder="${t("agmInputPh")}"`));
+  assert.match(p.field, new RegExp(`aria-label="${t("agmInputLabel")}"`));
+  const { composerLabels } = await import("../app/agent-views.js");
+  const { relabelComposer } = await import("../app/ds-composer.js");
+  setLang("uk");
+  try {
+    assert.equal(t("agmInputPh"), "Напишіть агенту");
+    const made = {};
+    const node = (k) => ({ setAttribute: (a, v) => { made[`${k}:${a}`] = v; } });
+    relabelComposer({ querySelector: (s) => (s === ".ds-composer" ? node("group") : node("field")) }, composerLabels());
+    assert.equal(made["field:placeholder"], "Напишіть агенту");
+    assert.equal(made["field:aria-label"], t("agmInputLabel"));
+  } finally { setLang("en"); }
 });

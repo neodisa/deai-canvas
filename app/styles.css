@@ -2809,6 +2809,7 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-search{flex:1;min-width:0;display:flex;align-items:center;height:28px;padding:0 9px;border-radius:var(--r-sm);background:var(--s1);border:1px solid var(--line2)}
 .ag-top--search{padding:0 6px}
 .ag-top--search>:not(.ag-search){display:none}
+.ag-search>.ico{flex:none;margin-right:6px;color:var(--dim)}
 .ag-search .ag-ib{width:22px;height:22px;margin-right:-6px}
 .ag-q{flex:1;min-width:0;border:0;background:none;color:var(--hi);outline:none;font:inherit;font-size:12.5px}
 .ag-q::placeholder{color:var(--dim)}

@@ -89,9 +89,10 @@ export function syncComposerValue(root, value, { composing = false } = {}) {
 }
 
 /** Мова змінилась: назви композера (група) і поля міняються НА МІСЦІ, вузол поля той самий (текст, каретка, фокус, історія скасування лишаються). */
-export function relabelComposer(root, { label = "", fieldLabel = "" } = {}) {
+export function relabelComposer(root, { label = "", fieldLabel = "", placeholder = "" } = {}) {
   const group = root.querySelector('.ds-composer[role="group"]');
   if (group && label) group.setAttribute("aria-label", label);
   const ta = root.querySelector(".ds-reply__ta");
   if (ta && fieldLabel) ta.setAttribute("aria-label", fieldLabel);
+  if (ta && placeholder) ta.setAttribute("placeholder", placeholder);
 }

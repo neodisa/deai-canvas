@@ -347,7 +347,7 @@ function tabSections(s, tab) {
 export function panelHTML(model, t, ui) {
   const mark = agentMarkSlot(model.markState, 22, "agent-head");
   const head = ui.searching
-    ? `<div class="ag-search"><input class="ag-q" value="${esc(ui.query)}" placeholder="${esc(t("agSearchPh"))}" aria-label="${esc(t("agSearch"))}">`
+    ? `<div class="ag-search">${ico("search", 16)}<input class="ag-q" value="${esc(ui.query)}" placeholder="${esc(t("agSearchPh"))}" aria-label="${esc(t("agSearch"))}">`
       + `<button class="ag-ib" type="button" data-ag="search-off" title="${esc(t("agSearchOff"))}" aria-label="${esc(t("agSearchOff"))}">${ico("x", 16)}</button></div>`
     : `<span class="ag-title">${esc(t("agTitle"))}</span>`;
   const lead = typeof ui.lead === "string" ? ui.lead : "";
@@ -574,12 +574,18 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     const byTab = tabbed; tabbed = false;
     if (out) closeSearch(byTab);
   };
+  /* Натиск повз поле вводу (лупа, поле навколо) не забирає фокус — інакше порожній пошук закрився б під рукою. */
+  const onDown = (e) => {
+    const box = e.target?.closest?.(".ag-search");
+    if (box && !e.target.closest("input,button")) { e.preventDefault(); box.querySelector(".ag-q").focus(); }
+  };
+  el.addEventListener("mousedown", onDown);
   el.addEventListener("click", onClick);
   el.addEventListener("input", onInput);
   el.addEventListener("keydown", onKey);
   el.addEventListener("focusout", onFocusOut);
   return () => {
-    el.removeEventListener("click", onClick); el.removeEventListener("input", onInput);
+    el.removeEventListener("mousedown", onDown); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput);
     el.removeEventListener("keydown", onKey); el.removeEventListener("focusout", onFocusOut);
     reply.destroy();
   };

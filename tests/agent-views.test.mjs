@@ -186,7 +186,7 @@ test("композер: поле ДС без плейсхолдера (лише 
   const h = composerHTML({ config: CONFIG, pins: [{ id: "p1", n: 3, text: "Make it " + EVIL }], text: "go", ready: true });
   clean(h);
   assert.match(h, /class="ds-reply[^"]*"/); assert.match(h, /data-agm="field"/);
-  assert.match(h, /aria-label="Message to the agent"/); assert.doesNotMatch(h, /placeholder=/);
+  assert.match(h, /aria-label="Message to the agent"/); assert.match(h, /placeholder="Write to the agent"/);
   assert.match(h, /data-agm-act="batch-remove" data-pin="p1"/); assert.match(h, /#3 Make it/);
   assert.match(h, /data-agm-menu="model"/); assert.match(h, /data-agm-menu="mode"/);
   assert.doesNotMatch(h, DISABLED_SEND);

@@ -951,6 +951,20 @@
   "font-weight": "400",
   "line-height": "18px"
  },
+ "segment/full/rest": {
+  "height": "28px",
+  "padding": "2px",
+  "border-radius": "8px",
+  "background-color": "oklch(0.1705 0 162)",
+  "background-image": "none",
+  "color": "oklch(0.965 0 162)",
+  "box-shadow": "oklch(0.965 0 162 / 0.1) 0px 0px 0px 1px inset",
+  "outline": "oklch(0.965 0 162) none 3px",
+  "font-family": "\"Deai Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif",
+  "font-size": "13px",
+  "font-weight": "400",
+  "line-height": "18px"
+ },
  "segment/sm/rest": {
   "height": "28px",
   "padding": "2px",

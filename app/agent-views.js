@@ -130,9 +130,13 @@ export function statusHTML({ tab = "chat", counts = {} } = {}) {
 /** Назва моделі з таблиці: значення (`sonnet`) чи повне id з потоку (`claude-sonnet-5-5` містить `sonnet`); чужа модель — `null` (покажемо коротким рядком). */
 const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;
 
-function triggerHTML(id, label, later, extra = "", icon = null) {
-  const text = later ? `${label} · ${tr("agmAfterTurn")}` : label;
-  return buttonHTML({ label: text, icon, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${later ? ` data-tip="${esc(text)}"` : ""}${extra ? ` ${extra}` : ""}` });
+/* `named` — доступна назва, коли самого підпису замало («Режим: Авто»). Відкладене на наступний хід у текст кнопки не йде (не влазить і нічого не каже обрізаним):
+   кнопка показує вже нове значення, а пояснення — у підказці й назві. */
+function triggerHTML(id, label, later, extra = "", icon = null, named = null) {
+  const after = (s) => (later ? `${s} · ${tr("agmAfterTurn")}` : s);
+  const aria = named ?? (later ? label : null);
+  return buttonHTML({ label, icon, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"`
+    + `${later ? ` data-tip="${esc(after(label))}"` : ""}${aria ? ` aria-label="${esc(after(aria))}"` : ""}${extra ? ` ${extra}` : ""}` });
 }
 
 /** Меню моделі: на кнопці — коротке імʼя поточної моделі (з таблиці Deai); усередині секції «Модель» і «Зусилля»; галочки з події `config`. Швидкого режиму нема (A2 його не шле). */
@@ -157,7 +161,7 @@ export function modeMenuHTML(config) {
   const items = UI_MODES.map((v) => ({ type: "check", label: tr(MODE_KEYS[v]), icon: MODE_ICONS[v], checked: v === shown, attrs: `data-agm-act="config" data-config="mode" data-value="${esc(v)}"` }));
   const name = shown ? tr(MODE_KEYS[shown]) : tr("agmModeMenu");
   /* «Авто» (дозволи не питаються) лишає на кнопці постійну тиху позначку: `data-agm-mode="auto"` малює крапку зі стилю, а `aria-label` називає режим словами. */
-  return triggerHTML("mode", name, mode.later, `data-agm-mode="${esc(shown ?? "")}" aria-label="${esc(`${tr("agmModeMenu")}: ${name}`)}"`, shown ? MODE_ICONS[shown] : null)
+  return triggerHTML("mode", name, mode.later, `data-agm-mode="${esc(shown ?? "")}"`, shown ? MODE_ICONS[shown] : null, `${tr("agmModeMenu")}: ${name}`)
     + menuHTML({ id: "agc-menu-mode", label: tr("agmModeMenu"), items });
 }
 
@@ -175,8 +179,8 @@ export function chipsHTML(pins) {
 /**
  * Композер: чипи пачки, поле ДС (`replyFieldHTML`: його власний підвал сховано стилем, бо «Відправити» живе в рядку нижче й відправляє й без тексту, коли в пачці є піни),
  * меню моделі й режиму з налаштувань адаптера, «Відправити» з числом пачки ВСЕРЕДИНІ («↑ N») і, поки хід іде, «Стоп» ПОРУЧ: відправка тоді ставить наступну
- * пачку в чергу. Блок черги стоїть над полем, зростаючи з ним в одну форму. Підказок у полі нема: лише `aria-label` (`replyFieldHTML` вимагає непорожній
- * `placeholder`, тож атрибут знімається після побудови).
+ * пачку в чергу. Блок черги стоїть над полем, зростаючи з ним в одну форму. У порожньому полі — «Напишіть агенту», а назва для читача —
+ * `aria-label` (`replyFieldHTML` бере її з `placeholder`, тож видиму підказку підставляємо після побудови).
  */
 /** Кнопки місця (у рядку під полем перед «↑»; у картці «Зовні» — в її шапці): над острівцем — «У панель» і «Згорнути», в панелі — «В острівець» (лише там, де острівцевий композер можливий). */
 export function placeButtonsHTML({ place = "panel", canIsland = false } = {}) {
@@ -251,7 +255,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
   const field = replyFieldHTML({ id: "agc", value: text, placeholder: label, sendLabel: tr("agmSend"), cancelLabel: tr("agmStop"), open: true, attrs: 'data-agm="field"' })
-    .replace(` placeholder="${esc(label)}"`, "");
+    .replace(` placeholder="${esc(label)}"`, ` placeholder="${esc(tr("agmInputPh"))}"`);
   const ring = config ? ringHTML({ usage, config, ownOff, canShrink }) : "";
   const menus = config ? modeMenuHTML(config) + modelMenuHTML(config) : "";
   const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", size: "sm", attrs: 'data-agm-act="cancel"' }) : "";
@@ -270,7 +274,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
 }
 
 /** Назви композера й поля зараз: група — `agmComposerLabel`, поле — `agmInputLabel` (мова змінилась — `relabelComposer` ставить їх на місці). */
-export const composerLabels = () => ({ label: tr("agmComposerLabel"), fieldLabel: tr("agmInputLabel") });
+export const composerLabels = () => ({ label: tr("agmComposerLabel"), fieldLabel: tr("agmInputLabel"), placeholder: tr("agmInputPh") });
 /** Композер повністю (перша побудова): ті самі шматки, що далі малюються по одному. */
 export function composerHTML(opts = {}) {
   const p = composerParts(opts);
