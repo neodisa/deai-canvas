@@ -201,11 +201,12 @@ class AgentHttp(Http):
             return r.status
 
         for path in ('/w.js', '/w.js?v=1', '//w.js', '/%77.js', '/own/../w.js', '/own%2F..%2Fw.js', '/app/w.js', '/app//w.js', '/%61pp/w.js', '//app/w.js',
-                     '/app%2Fw.js', '/t/a/w.js'):
+                     '/app%2Fw.js', '/t/a/w.js',
+                     '/w.js?x=/y/z', '/t/a//w.js'):      # коса в запиті не робить скрипт «глибшим»; подвійна коса лишається після зняття префікса
             self.assertEqual(get(path), 403, path)
         self.assertEqual(get('/w.js', worker=False), 200, 'той самий файл без реєстрації воркера віддається')
         self.assertEqual(get('/w.js', host='localhost'), 200, 'на localhost прототип і так свого походження')
-        for path in ('/app/sw.js', '/it-assets/it1/w.js', '/t/a/it-assets/it1/w.js', '/own/w.js'):
+        for path in ('/app/sw.js', '/app/sw.js?v=2', '/it-assets/it1/w.js', '/t/a/it-assets/it1/w.js', '/own/w.js'):
             self.assertEqual(get(path), 200, path)
         for name in os.listdir(os.path.join(os.path.dirname(serve.__file__))):
             if name.endswith('.py'):

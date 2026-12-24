@@ -96,6 +96,7 @@ test("«Показати на макеті» з іншої сторінки чи
   assert.match(fn, /st: stateToHash\(state\)/);
   assert.match(fn, /pictureUrl\(row\.task, side\)/);
   assert.match(fn, /if \(row\.selector\) flashSelector\(row\.selector, row\.it, row\.page, region\);\s*else region\(\);/);
+  assert.match(fn, /const region = \(\) => \{ try \{ frame\.contentWindow\.scrollTo\(\{ top: Math\.max\(0, row\.box\.y - 24\), behavior: 'smooth' \}\);/, "ділянка: трохи вище за її верх, не на початок сторінки");
   const flash = app.slice(app.indexOf("function flashSelector("), app.indexOf("setInterval(pollAgentShow"));
   assert.match(flash, /findAndFlash\(sel, \{ doc: \(\) => frame\.contentDocument, here: \(\) => picked === it && pickedPage === page, flash: \(el\) => flashElement\(el, SHOW_OUTLINE\), missed \}\)/);
 });
@@ -174,7 +175,7 @@ test("«Показати на макеті» двічі поспіль: одне
   const x = outlined();
   flashElement(x.el, "3px solid gold", 2000, x.win);
   flashElement(x.el, "3px solid gold", 2000, x.win);
-  assert.deepEqual([x.pending(), x.el.style.outline, x.el.seen], [1, "3px solid gold", 2]);
+  assert.deepEqual([x.pending(), x.el.style.outline, x.el.style.outlineOffset, x.el.seen], [1, "3px solid gold", "2px", 2]);
   x.fire();
   assert.deepEqual([x.el.style.outline, x.el.style.outlineOffset], ["1px dotted red", "0px"]);
   x.el.style.outline = "none";                                 // сторінка змінила своє: наступне обведення памʼятає вже це
@@ -217,4 +218,22 @@ test("перемикач «Було / Стало» міняє й назву кн
   assert.equal(pic.attrs["aria-label"], "b");
   change("after");
   assert.equal(pic.attrs["aria-label"], "a");
+  /* Перемальовка: вибране «Було» повертається разом із назвою кнопки. */
+  delete pic.attrs["aria-label"];
+  attachPictures({ querySelectorAll: () => [card] }, new Map([["t-00000000000c", "before"]]), {}, () => ({ select() {} }));
+  assert.deepEqual([card.dataset.v, pic.attrs["aria-label"]], ["before", "b"]);
+});
+
+test("обведення без заданої тривалості стоїть 2 с", () => {
+  const asked = [];
+  const el = { style: { outline: "", outlineOffset: "" }, scrollIntoView() {} };
+  flashElement(el, "3px solid gold", undefined, { setTimeout: (_f, ms) => { asked.push(ms); return 1; }, clearTimeout() {} });
+  assert.deepEqual(asked, [2000]);
+});
+
+test("ітерація й сторінка в назвах кнопок — текст, а не розмітка", () => {
+  const html = chatHTML(chat(...turn(T), picture(T, 0, { it: 'v"1', page: 'a"><b x="' })));
+  assert.ok(!html.includes('"><b x="'), html);
+  assert.match(html, /data-agm-act="shot-zoom"[^>]*aria-label="What changed: After · v&quot;1 \/ a&quot;/);
+  assert.match(html, /data-agm-act="shot-show"[^>]*aria-label="Show on the mockup · v&quot;1 \/ a&quot;/);
 });
