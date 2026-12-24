@@ -478,7 +478,7 @@ for (const [name, [port, grab]] of Object.entries(GRABS)) {
   });
 }
 
-test("17: короткий хід — файл змінено за 3 с після відправки — все одно дає картку", async (t) => {
+test("17: короткий хід — запис одразу після першого погляду «було» (не «за N секунд») — все одно дає картку", async (t) => {
   const { page, dirs } = await boot(t, SHORT_PORT_BASE, "perm_two_writes");
   writeFileSync(file(dirs), HEAD + "<h1>short</h1>");
   await page.reload();
@@ -486,8 +486,11 @@ test("17: короткий хід — файл змінено за 3 с післ
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  /* Жодних «3 секунд» тут не обіцяно: тримаємо лише «запис ПІСЛЯ першого погляду пари не губить». Тому пишемо не за годинником, а коли прихований кадр уже раз подивився на сторінку: пізніше за це пара ще жива, раніше — її нема (відбиток не той). */
+  await page.evaluate(() => { window.__looked = false; addEventListener("message", (e) => { if (e.data?.dc === "looked") window.__looked = true; }); });
   await send(page).click();
-  await page.waitForTimeout(3000);
+  await page.waitForFunction(() => window.__looked, null, { timeout: 30000 });
+  await page.waitForTimeout(300);                                 // запит відбитка, посланий на тій самій події, доходить раніше за запис
   writeFileSync(file(dirs), HEAD + "<h1 style='color:#c00'>short, changed</h1>");
   await finishTurn(page);                                         // хід кінчається раніше, ніж «було» збережене
   await page.locator(`${P} .agc-shot`).waitFor({ timeout: 40000 });
