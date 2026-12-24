@@ -23,6 +23,7 @@ import agent_batch
 import agent_cards
 import agent_counts
 import flow_edits as fe
+import mcp_proto
 import pages_model as pm
 
 MAX_CHARS = 20000
@@ -77,6 +78,11 @@ SPECS = [
      'The designer sees who works, and no other agent gets them. A team comment needs no take. Guide topic: comments.',
      _schema({'task': TASK, 'ids': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1,
                                     'description': 'The pins to take. Each item: a' + PIN_ID[1:]}}, ('ids',)), WR, False),
+    ('comment_wait', 'Wait for a comment', 'Wait for the next comment the designer hands over, in any task; returns one, already yours, with '
+     'its task, or nothing yet. After you finish it, call again. Guide topic: comments.',
+     _schema({'task': {'type': 'string', 'description': 'Wait in this task only; default: every task of the space.'},
+              'seconds': {'type': 'integer', 'minimum': 1, 'maximum': 1500,
+                          'description': 'How long to wait; default: what your client allows.'}}), WR, False),
     ('flow_edits', 'Flow edits', 'Flow edits waiting for you (new and taken), with their target, why and replies. Take one before you '
      'build it (flow_edit). Guide topic: flow.', _schema({'task': TASK, 'offset': OFFSET, 'limit': LIMIT}), RO, False),
     ('tasks', 'Tasks', 'Tasks of this space and the iterations of one task (id, note, date, published). Guide topic: tasks.',
@@ -134,6 +140,10 @@ def tool_list():
 
 class CanvasDown(Exception):
     pass
+
+
+class CanvasBusy(Exception):
+    """Канвас відповів 503 на запит чекання: `(статус, тіло)`."""
 
 
 #: Що чекає кожне поле `show`, коли канвас відмовляє `bad-show` з назвою поля: агент вгадував формат (перший справжній запуск: у `comment` лягло речення).
@@ -264,16 +274,26 @@ class Tools:
         self.env = os.environ if env is None else env       # шов тестів: `DEAI_AGENT_RUNNER` читається звідси
         pid, started = agent_batch.own_stamp()
         self.who = {'who': 'mcp-' + uuid.uuid4().hex[:12], 'pid': pid, 'pstart': started}      # цей сервер серед інших: взяту картку дістає лише він
+        self._ask, self._asking = '', threading.Lock()  # номер запиту чекання: той самий, доки запит не дістане відповіді
+        self._connected, self._sid = False, None        # чи канвас хоч раз відповів цьому серверу, і простір з тієї пори
 
     def list(self):
         return tool_list()
 
-    def call(self, name, args):
+    #: Інструменти, що чекають: протокол дає їм власний потік і `mcp_proto.Waiting`.
+    waiting = ('comment_wait',)
+    #: Як часто питати канвас, як часто слати поступ і скільки чекати з `progressToken` і без нього (Codex рве виклик на 60 с).
+    WAIT_POLL_S = 2
+    WAIT_PROGRESS_S = 30
+    WAIT_TOKEN_S = 1500
+    WAIT_PLAIN_S = 50
+
+    def call(self, name, args, waiting=None):
         fn = getattr(self, f't_{name}', None)
         if fn is None or name not in {s[0] for s in SPECS}:
             raise KeyError(name)
         try:
-            data = fn(args)
+            data = fn(args, waiting or mcp_proto.Waiting()) if name in self.waiting else fn(args)
             text = data.pop('_text', None) if isinstance(data, dict) else None
             image = data.pop('_image', None) if isinstance(data, dict) else None
             out = {'text': text if text is not None else json.dumps(data, ensure_ascii=False), 'data': data}
@@ -428,6 +448,8 @@ class Tools:
                     item['handed']['yours'] = yours
                 if took and not yours:
                     item['handed']['since'] = time.strftime('%d.%m.%Y %H:%M', time.localtime(took['at']))
+                    if not agent_batch.process_alive(took['by']['pid'], took['by']['pstart']):
+                        item['handed']['gone'] = True      # того процесу нема: картка повернулась дизайнерові
             out.append(item)
 
         def place(c):
@@ -546,13 +568,70 @@ class Tools:
     def _wait_ask(self, sid, tid, **extra):
         """Один запит «що далі» до канваса (`/api/agent-wait`)."""
         st, d = self.canvas.call('POST', '/api/agent-wait', dict({'space': sid, 'task': tid, 'by': self.who}, **extra))
+        self._connected = True
+        if st == 503:
+            raise CanvasBusy(st, d)
         self._check(st, d, 'comments')
         return d
+
+    def _ask_next(self, sid, tid):
+        """Один запит «що далі» з номером. Номер змінюється лише після відповіді: картку, взяту запитом без неї, канвас віддасть на той самий.
+        Два чекання одного сервера питають по черзі."""
+        with self._asking:
+            self._ask = self._ask or uuid.uuid4().hex[:12]
+            d = self._wait_ask(sid, tid, ask=self._ask)
+            self._ask = ''
+        return d
+
+    def t_comment_wait(self, args, waiting):
+        tid = self._task(args) if args.get('task') else None          # без `task` чекаємо по всьому простору
+        if self.env.get('DEAI_AGENT_RUNNER') == '1':        # агент, якого веде сам канвас: роботу йому дає канвас, чужих карток він не бере
+            return {'task': tid, 'card': None, 'noop': 'the canvas gives you the work'}
+        try:
+            sid = self.space or (self._state().get('space') or {}).get('id')
+        except (CanvasDown, TimeoutError):
+            if not self._sid:
+                raise
+            sid = self._sid                                 # канвас перезапускається: чекаємо в тому самому просторі
+        self._sid = sid
+        ib, asked = self.inbox(), args.get('seconds')
+        limit = self.WAIT_TOKEN_S if waiting.token is not None else self.WAIT_PLAIN_S
+        if isinstance(asked, int) and not isinstance(asked, bool):
+            limit = max(1, min(asked, self.WAIT_TOKEN_S))
+        now = time.monotonic()
+        end, told = now + limit, now
+        while True:
+            quiet = False
+            try:
+                d = self._ask_next(sid, tid)
+            except (CanvasDown, TimeoutError, CanvasBusy) as ex:
+                # хто ще не чув канваса, дізнається одразу; далі чекання переживає його перезапуск: той самий крок, до кінця свого часу
+                if not self._connected:
+                    raise
+                if isinstance(ex, CanvasBusy) and time.monotonic() >= end:
+                    self._check(*ex.args, 'comments')
+                d, quiet = {}, True
+            card = d.get('card')
+            if card:
+                found = d.get('task')
+                waiting.on_undelivered(lambda pid=card.get('id'), task=found: self._wait_ask(sid, task, release=pid))
+                item = dict(_pin(card, 'local', ib), handed={'order': d.get('order'), 'taken': True, 'yours': True})
+                return {'task': found, 'card': item, 'remaining': d.get('remaining', 0),
+                        'next': 'pass this task to the other tools for this card; then call comment_wait again'}
+            left = end - time.monotonic()
+            if left <= 0 or waiting.cancelled.wait(min(self.WAIT_POLL_S, left)):
+                why = 'the canvas does not answer' if quiet else 'nothing yet'
+                return {'task': tid, 'card': None, 'next': why + ': call comment_wait again to keep waiting'}
+            if time.monotonic() - told >= self.WAIT_PROGRESS_S:
+                told = time.monotonic()
+                waiting.progress('Waiting for a comment')
 
     def t_comment_take(self, args):
         tid, ids = self._task(args), args.get('ids')
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
             raise ToolError('ids must be a list of pin ids', 'bad-ids', 'comments')
+        if self.env.get('DEAI_AGENT_RUNNER') == '1':        # те саме, що в `comment_wait`
+            return {'task': tid, 'taken': [], 'refused': {}, 'noop': 'the canvas gives you the work'}
         full, unknown = [], {}
         for i in ids:
             refs = self._pin_refs(tid, [i])

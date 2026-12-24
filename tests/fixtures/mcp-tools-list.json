@@ -120,6 +120,33 @@
   }
  },
  {
+  "name": "comment_wait",
+  "title": "Wait for a comment",
+  "description": "Wait for the next comment the designer hands over, in any task; returns one, already yours, with its task, or nothing yet. After you finish it, call again. Guide topic: comments.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "task": {
+     "type": "string",
+     "description": "Wait in this task only; default: every task of the space."
+    },
+    "seconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1500,
+     "description": "How long to wait; default: what your client allows."
+    }
+   },
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
   "name": "flow_edits",
   "title": "Flow edits",
   "description": "Flow edits waiting for you (new and taken), with their target, why and replies. Take one before you build it (flow_edit). Guide topic: flow.",

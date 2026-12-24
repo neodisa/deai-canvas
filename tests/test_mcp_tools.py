@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import urllib.error
@@ -30,6 +31,7 @@ import agent_cards  # noqa: E402
 import agent_show  # noqa: E402  (`app/` уже в sys.path через `serve`)
 import agent_state  # noqa: E402
 import agents_md  # noqa: E402
+import mcp_proto  # noqa: E402
 import mcp_tools as mt  # noqa: E402
 import view_state  # noqa: E402
 
@@ -72,8 +74,8 @@ class Specs(unittest.TestCase):
 
     def test_names_and_schemas(self):
         names = [t['name'] for t in self.tools]
-        self.assertEqual(len(names), 17)
-        self.assertEqual(len(set(names)), 17)
+        self.assertEqual(len(names), 18)
+        self.assertEqual(len(set(names)), 18)
         for t in self.tools:
             with self.subTest(tool=t['name']):
                 self.assertRegex(t['name'], NAME_RE)
@@ -726,6 +728,225 @@ class Live(base.Fixture):
         agent_cards.LISTENERS = agent_cards.Listeners()
         self.post_wait(release='aaaaaaaa-1')
         self.assertFalse(agent_cards.LISTENERS.listening(self.x_dir))
+
+    def waiter(self, **over):
+        tools = self.make()
+        for name, value in dict({'WAIT_POLL_S': 0.02, 'WAIT_PROGRESS_S': 0.05, 'WAIT_PLAIN_S': 0.2, 'WAIT_TOKEN_S': 1}, **over).items():
+            setattr(tools, name, value)
+        return tools
+
+    def wait(self, tools, ctx=None, **args):
+        res, err = tools.call('comment_wait', args, ctx)
+        self.assertFalse(err, res['text'])
+        return res['data']
+
+    def test_comment_wait_gives_one_card_already_taken_and_the_number_left(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        self.hand('bbbbbbbb-2', 'aaaaaaaa-1')
+        tools = self.waiter()
+        d = self.wait(tools)
+        self.assertEqual((d['card']['id'], d['card']['text'], d['card']['handed'], d['remaining']),
+                         ('bbbbbbbb-2', 'Кнопку вище', {'order': 1, 'taken': True, 'yours': True}, 1))
+        self.assertEqual(self.wait(tools)['card']['id'], 'aaaaaaaa-1')
+        d = self.wait(tools)
+        self.assertEqual((d['card'], d['next'].split(':')[0]), (None, 'nothing yet'))
+
+    def test_comment_wait_without_a_task_finds_a_card_of_another_task_and_names_it(self):
+        y_dir = self.second_task()
+        agent_batch.BatchStore(y_dir).hand(['local:yyyyyyyy-1'], [self.pin('yyyyyyyy-1')])
+        self.assertIsNone(self.wait(self.waiter(), task='x')['card'])
+        ctx = mcp_proto.Waiting()
+        d = self.wait(self.waiter(), ctx)
+        self.assertEqual((d['task'], d['card']['id'], d['card']['text']), ('y', 'yyyyyyyy-1', 'В іншій задачі'))
+        self.assertIn('task', d['next'])
+        ctx.undelivered()                                       # не дійшла — звільняється в тій задачі, де взята
+        self.assertEqual(self.wait(self.waiter())['card']['id'], 'yyyyyyyy-1')
+
+    def flaky(self, tools, *asks, error=None, lose=False):
+        """Запити чекання з номерами `asks` (з 1) падають; `lose` — канвас їх виконав, а відповідь не дійшла. → список усіх тіл запитів чекання."""
+        real, seen = tools.canvas.call, []
+
+        def call(method, path, body=None, *a, **k):
+            if path != '/api/agent-wait':
+                return real(method, path, body, *a, **k)
+            seen.append(body)
+            if len(seen) not in asks:
+                return real(method, path, body, *a, **k)
+            if lose:
+                real(method, path, body, *a, **k)
+            if error == 503:
+                return 503, {'ok': False, 'error': 'cards-unreadable'}
+            raise (error or mt.CanvasDown)()
+        tools.canvas.call = call
+        return seen
+
+    def test_a_card_whose_answer_was_lost_comes_with_the_next_call(self):
+        self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
+        self.hand('aaaaaaaa-1', 'bbbbbbbb-2')
+        tools = self.waiter()
+        seen = self.flaky(tools, 1, error=TimeoutError, lose=True)
+        res, err = tools.call('comment_wait', {})
+        self.assertTrue(err, res['text'])
+        self.assertEqual(self.wait(tools)['card']['id'], 'aaaaaaaa-1', 'та сама, а не наступна і не «нічого»')
+        self.assertEqual(seen[1]['ask'], seen[0]['ask'], 'той самий номер, доки нема відповіді')
+        self.assertEqual(self.wait(tools)['card']['id'], 'bbbbbbbb-2')
+        self.assertNotEqual(seen[-1]['ask'], seen[0]['ask'], 'після відповіді номер новий')
+
+    def test_a_card_outlives_an_outage_of_many_requests_and_calls(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        tools = self.waiter()
+        self.assertIsNone(self.wait(tools)['card'])              # цей сервер уже чув канвас
+        self.hand('aaaaaaaa-1')
+        real, seen = tools.canvas.call, []
+
+        def down(method, path, body=None, *a, **k):
+            if path != '/api/agent-wait':
+                return real(method, path, body, *a, **k)
+            seen.append(body)
+            if len(seen) == 1:
+                real(method, path, body, *a, **k)                # узяв, а відповідь не дійшла
+                raise TimeoutError
+            raise mt.CanvasDown()
+        tools.canvas.call = down
+        for _ in range(3):
+            self.assertIsNone(self.wait(tools)['card'])          # не помилка, а «ще ні»
+        tools.canvas.call = real
+        self.assertGreater(len(seen), 12)
+        self.assertEqual({b['ask'] for b in seen}, {seen[0]['ask']}, 'один номер на всі запити й виклики')
+        self.assertEqual(self.wait(tools)['card']['id'], 'aaaaaaaa-1')
+
+    def test_a_new_call_during_a_restart_keeps_waiting(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        tools = self.make(space=None, cwd=self.p_path)
+        tools.WAIT_POLL_S, tools.WAIT_PLAIN_S = 0.02, 10
+        self.hand('aaaaaaaa-1')
+        self.assertEqual(self.wait(tools)['card']['id'], 'aaaaaaaa-1')
+        self.pins(self.pin('bbbbbbbb-2'))
+        self.hand('bbbbbbbb-2')
+        real, n = tools.canvas.call, []
+
+        def restarting(method, path, body=None, *a, **k):
+            n.append(path)
+            if len(n) <= 4:                                      # і стан простору, і перші запити
+                raise mt.CanvasDown()
+            return real(method, path, body, *a, **k)
+        tools.canvas.call = restarting
+        self.assertEqual(self.wait(tools)['card']['id'], 'bbbbbbbb-2')
+
+    def test_a_canvas_that_restarts_does_not_end_the_wait(self):
+        for error in (None, TimeoutError, 503):
+            self.pins(self.pin('aaaaaaaa-1'))
+            tools = self.waiter(WAIT_PLAIN_S=10)
+            seen = self.flaky(tools, 2, 3, error=error)
+            later = threading.Timer(0.15, lambda: self.hand('aaaaaaaa-1'))
+            later.start()
+            self.addCleanup(later.cancel)
+            self.assertEqual(self.wait(tools)['card']['id'], 'aaaaaaaa-1', error)
+            self.assertGreaterEqual(len(seen), 4)
+            self.assertEqual(seen[1]['ask'], seen[3]['ask'], 'невдалі запити повторюють один номер')
+            self.assertNotEqual(seen[0]['ask'], seen[1]['ask'])
+            later.join()
+            os.remove(os.path.join(self.x_dir, HANDED))
+
+    def test_a_session_that_never_reached_the_canvas_says_so_at_once(self):
+        self.pins()
+        for error, what in ((None, 'ask the designer'), (TimeoutError, 'did not answer')):
+            tools = self.waiter(WAIT_PLAIN_S=20)
+            seen = self.flaky(tools, *range(1, 200), error=error)
+            res, err = tools.call('comment_wait', {})
+            self.assertTrue(err, res['text'])
+            self.assertIn(what, res['text'])
+            self.assertEqual(len(seen), 1)
+
+    def test_after_the_canvas_answered_an_outage_ends_with_nothing_yet(self):
+        self.pins()
+        tools = self.waiter(WAIT_PLAIN_S=0.2)
+        seen = self.flaky(tools, *range(2, 200))
+        self.assertIn('does not answer', self.wait(tools)['next'])
+        self.assertGreater(len(seen), 3)
+
+    def test_cards_that_stay_unreadable_are_said_at_the_end(self):
+        self.pins()
+        tools = self.waiter(WAIT_PLAIN_S=0.2)
+        seen = self.flaky(tools, *range(1, 200), error=503)
+        res, err = tools.call('comment_wait', {})
+        self.assertTrue(err, res['text'])
+        self.assertIn('cards', res['text'].lower())
+        self.assertGreater(len(seen), 3)
+
+    def test_a_cancel_between_two_tries_ends_quietly(self):
+        self.pins()
+        ctx = mcp_proto.Waiting()
+        tools = self.waiter(WAIT_PLAIN_S=20)
+        self.flaky(tools, *range(2, 2000))
+        threading.Timer(0.2, ctx.cancelled.set).start()
+        self.assertIsNone(self.wait(tools, ctx)['card'])
+
+    def test_comment_wait_returns_as_soon_as_a_card_is_handed(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        tools = self.waiter(WAIT_PLAIN_S=10)
+        later = threading.Timer(0.3, lambda: self.hand('aaaaaaaa-1'))
+        later.start()
+        self.addCleanup(later.cancel)
+        began = time.monotonic()
+        self.assertEqual(self.wait(tools)['card']['id'], 'aaaaaaaa-1')
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_comment_wait_waits_longer_with_a_token_and_sends_progress(self):
+        self.pins()
+        sent = []
+        began = time.monotonic()
+        self.wait(self.waiter(), mcp_proto.Waiting('t', sent.append))
+        self.assertGreaterEqual(time.monotonic() - began, 1)
+        self.assertTrue(sent)
+        self.assertEqual(sent[0]['params']['progressToken'], 't')
+        began = time.monotonic()
+        self.wait(self.waiter(WAIT_TOKEN_S=30))                  # без токена береться коротка межа, не ця
+        self.assertLess(time.monotonic() - began, 10)
+
+    def test_the_seconds_of_the_caller_count_and_are_capped(self):
+        self.pins()
+        ctx = mcp_proto.Waiting()
+        guard = threading.Timer(8, ctx.cancelled.set)             # без межі виклик чекав би 999 с
+        guard.start()
+        self.addCleanup(guard.cancel)
+        began = time.monotonic()
+        self.wait(self.waiter(WAIT_PLAIN_S=30, WAIT_TOKEN_S=1), ctx, seconds=999)
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_a_cancelled_wait_stops_and_what_did_not_arrive_is_free_again(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        ctx = mcp_proto.Waiting()
+        threading.Timer(0.2, ctx.cancelled.set).start()
+        began = time.monotonic()
+        self.wait(self.waiter(WAIT_PLAIN_S=20), ctx)
+        self.assertLess(time.monotonic() - began, 5)
+        self.hand('aaaaaaaa-1')
+        ctx = mcp_proto.Waiting()
+        self.assertEqual(self.wait(self.waiter(), ctx)['card']['id'], 'aaaaaaaa-1')
+        ctx.undelivered()
+        self.assertEqual(self.wait(self.waiter())['card']['id'], 'aaaaaaaa-1')
+
+    def test_the_agent_of_the_canvas_takes_no_outside_card(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        runner = self.make(env={'DEAI_AGENT_RUNNER': '1'})
+        d = self.ok('comment_wait', tools=runner)
+        self.assertEqual((d['card'], d['noop']), (None, 'the canvas gives you the work'))
+        d = self.ok('comment_take', tools=runner, ids=['aaaaaaaa-1'])
+        self.assertEqual((d['taken'], d['noop']), ([], 'the canvas gives you the work'))
+        self.assertEqual(self.wait(self.waiter())['card']['id'], 'aaaaaaaa-1', 'картка лишилась чекати')
+
+    def test_comments_say_that_the_holder_of_a_card_is_gone(self):
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        self.ok('comment_take', ids=['aaaaaaaa-1'])
+        other = self.make()
+        res, _ = self.call('comments', tools=other)
+        self.assertNotIn('gone', res['data']['comments'][0]['handed'])
+        with mock.patch.object(agent_batch, 'process_alive', lambda pid, started: False):
+            res, _ = self.call('comments', tools=other)
+        self.assertIs(res['data']['comments'][0]['handed']['gone'], True)
 
     def test_an_answered_card_is_work_for_a_new_server(self):
         self.pins(self.pin('aaaaaaaa-1'))

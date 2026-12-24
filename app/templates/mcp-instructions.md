@@ -8,6 +8,7 @@ Rules:
 - Take a flow edit (`flow_edit` take) before you build it; resolve it with what you changed.
 - `comments` gives what the designer handed to you; take it (`comment_take`) before you work on it.
 - Asked here for open comments: `comments` with `open`, then `comment_take` them the same way.
+- Asked to wait for comments: `comment_wait` gives one, already yours, from any task: pass its `task` to the other tools; finish it, then call `comment_wait` again.
 - After you finish edits to an iteration, call `sync` if your client has no Stop hook from Deai (the canvas records them as AI edits).
 - `show` asks the canvas to show the designer a place; the designer goes there with one click.
 - `publish` puts iterations on the preview site: only when the designer asked for it in this chat.

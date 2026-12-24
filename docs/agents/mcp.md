@@ -21,6 +21,7 @@ only Python 3.9. A client may ask the person to allow the server first: that is 
 | `guide` | the live guide of the space, or one topic (`topic`) |
 | `comments` | the comments handed to you (local pins, `handed.order`) and team pins assigned to you (`all`: every open team pin), with replies; `handed.yours: false` with `since`: another agent took it, leave it; `not_handed` counts the other open local pins, `open: true` lists them when the designer asks; a pin with `inBatch: true` is being handled by the canvas agent: leave it alone |
 | `comment_take` | take pins before you work on them, handed or open ones the designer asked for (`POST /api/agent-handed`); one pin goes to one agent |
+| `comment_wait` | wait for the next handed comment of any task of the space (`task`: of that one) (`POST /api/agent-wait`): one per call, already taken, with its `task` and `remaining`; after 25 minutes with a progress token (50 s without one, `seconds` to choose) it returns nothing yet. Codex stops a call after 60 s unless `tool_timeout_sec` is raised. Once the canvas has answered, a restart or a timeout does not end the wait; a card whose answer was lost comes with a later call |
 | `flow_edits` | flow edits `new` and `working` that are in the flow, with target, why and replies |
 | `tasks` | the tasks of the space and the iterations of one task |
 | `pages` | the page tree of an iteration with the absolute path of each `index.html`: edit those files |
