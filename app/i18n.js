@@ -1983,6 +1983,7 @@ const UK = {
   frPwSub: (state) => `${state} · один для всіх задач простору`,
   frPwHint: 'Один для всіх задач простору.',
   /* 0.40 «Імена й навігація»: ручка ширини панелі (лише `aria-label`, видимого підпису нема). */
+  agentResize: 'Ширина панелі агента',
   panelResize: 'Ширина панелі',
   /* 0.40: кнопки навігації смуги (підказки через `data-tip`). */
   navBack: 'Назад ⌘[',
@@ -2313,6 +2314,7 @@ const UK = {
   agmErrGeneric: 'Не вдалося виконати дію',
   agPanel: 'Панель агента',
   agSearch: 'Пошук',
+  agSearchOff: 'Закрити пошук',
   agSearchPh: 'Пошук: правки, екрани, флоу',
   agClose: 'Закрити',
   agAwaiting: 'Чекає вашої відповіді',
@@ -4143,6 +4145,7 @@ const EN = {
   frPwSub: (state) => `${state} · one for every task in the space`,
   frPwHint: 'One for every task in the space.',
   /* 0.40: panel width handle (`aria-label` only). */
+  agentResize: 'Agent panel width',
   panelResize: 'Panel width',
   /* 0.40: bar navigation buttons (tips via `data-tip`). */
   navBack: 'Back ⌘[',
@@ -4473,6 +4476,7 @@ const EN = {
   agmErrGeneric: 'The action failed',
   agPanel: 'Agent panel',
   agSearch: 'Search',
+  agSearchOff: 'Close search',
   agSearchPh: 'Search items, screens, flows',
   agClose: 'Close',
   agAwaiting: 'Needs your answer',

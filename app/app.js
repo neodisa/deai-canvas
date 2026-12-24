@@ -123,7 +123,7 @@ import { PLACES, isPlaceEvent, placeOf, readPlace, writePlace } from './agent-pl
 import { outsideModel, ownCardModel } from './outside-model.js';
 import { createPressWait, placeKnown } from './press-wait.js';
 import { composerVisibleOf, isShellAct, moveInto } from './composer-host.js';
-import { paintComposerParts, relabelComposer, syncComposerValue } from './ds-composer.js';
+import { paintComposerParts, relabelComposer, syncComposerValue, syncSendButton } from './ds-composer.js';
 import { createDrafts } from './agent-drafts.js';
 import { createClickLock } from './click-lock.js';
 import { flowCtxItems } from './flow-ctx.js';
@@ -142,7 +142,7 @@ import { feedbackDialogHTML } from './feedback-view.js';
 import { introCardHTML } from './first-run.js';
 import { mountTooltip } from './tooltip.js';
 import { mountTooltips } from './ds-tooltip.js';
-import { mountPanelResize } from './panel-resize.js';
+import { mountAgentResize, mountPanelResize } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
@@ -267,6 +267,8 @@ let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 let composerPick = null;   // B3b: вибір елемента кнопкою композера (створюється нижче; до того перемальовки його просто не бачать)
 let composerPickCan = null;   // чи кнопка вибору намальована живою
 const agmParts = new Set();
+/* «↑» за тим, що в полі й у пачці зараз. */
+function agmSyncSend() { if (agm) syncSendButton(composerEl.querySelector('[data-agm-act="send"]'), agm.canSendNow()); }
 const agmSegs = [];            // живі сегменти шапки (способи, статуси): знімаються перед кожною перемальовкою карток (`ResizeObserver` на кожну перемальовку не копиться)
 /** Чернетки композера (S5): ОДИН власник — цей модуль, який кличе контролер (не малювальник): памʼять сторінки + `sessionStorage` вкладки (запис відкладено на 300 мс, `pagehide` дописує). Збій сховища мовчки. */
 const agmContextStore = createContextStore({ storage: (() => { try { return sessionStorage; } catch (e) { return null; } })() });   // B3b: вибрані елементи — на задачу, як чернетка
@@ -3896,11 +3898,12 @@ function agmPaintComposer() {
     slot.innerHTML = agm.composerHTML(opts);
     paintComposerParts(slot, parts, { prime: true });   // перша побудова вже поклала шматки: лише запамʼятати їх, щоб наступне малювання не переписало те саме
   } else {
-    if (slot.querySelector('.ds-menu:popover-open')) { delete parts.right; agmParts.add('composer'); }   // відкрите меню: смугу домалюємо, коли воно закриється
+    if (slot.querySelector('.ds-menu:popover-open')) { delete parts.left; delete parts.right; agmParts.add('composer'); }   // відкрите меню: смугу домалюємо, коли воно закриється
     paintComposerParts(slot, parts);
   }
   const ta = slot.querySelector('.ds-reply__ta');
   const wrote = !!ta && syncComposerValue(slot, agm.state.text, { composing: agmComposing });
+  agmSyncSend();
   if (wrote) growReply(ta);
   else if (ta && agmComposing && ta.value !== agm.state.text) agmParts.add('composer');   // запис пропущено через IME: після `compositionend` шматок мусить бути в черзі (F-1)
   if (wrote || slashOpen()) slashSync();   // меню йде за полем і переліком: відправка, чернетка, текст із черги, інша розмова — `input` тут не стається
@@ -4462,7 +4465,7 @@ composerEl.addEventListener('click', agmOnClick(composerEl));
 /* Поле композера — DS-поле відповіді: `attachReplyField` дає відкриття на фокус, ріст, Enter (без Shift), ⌘/Ctrl+Enter й Esc; чернетка йде в контролер, відправка — його `send`. */
 attachReplyField(composerEl, {
   enterSends: true,
-  onDraft: (_id, text) => { agm?.setText(text); const b = composerEl.querySelector('[data-agm-act="send"]'); if (b && agm) b.disabled = !agm.canSendNow(); },
+  onDraft: (_id, text) => { agm?.setText(text); agmSyncSend(); },
   onSend: () => { agm?.act('send'); },
 });
 /* Enter у ПОРОЖНЬОМУ полі з пачкою пінів: `attachReplyField` без тексту не відправляє, а пачка без тексту відправляється — тож це робить перехоплювач (фаза занурення). */
@@ -13354,11 +13357,21 @@ mountTooltips(composerEl);   // B2a: композер агента (панель
 window.addEventListener('storage', (ev) => { if (isPlaceEvent(ev)) paintIslandAgent(); });
 
 /* Ручка ширини лівої панелі (0.40). `onResize`: подія `resize` вікна тут не приходить, тож «Огляд» вписуємо сам — лише коли камеру не рухали руками (`userMoved`); світ камери (`camWorld`) тут НЕ чіпаємо — його скидає тільки перемикач режиму (`setModeState`). */
+/* Ручка панелі «Агент» стає ПЕРЕД лівою: на зміну вікна спершу віддає вона. */
+const stageRefit = () => { if (mode === 'canvas' && canvasView !== 'flow' && !userMoved && !homeOpen) fitAll(); };
+mountAgentResize({
+  leftW: () => {
+    const c = document.body.classList;
+    if (!c.contains('with-panel') || homeOpen) return 0;
+    return parseFloat(getComputedStyle(document.body).getPropertyValue(c.contains('panel-collapsed') ? '--panel-rail-w' : '--panel-w')) || 0;
+  },
+  onResize: stageRefit,
+});
 mountPanelResize({
   rightW: () => (['with-insp', 'with-cmt', 'with-mod', 'with-hist', 'with-agent'].some((c) => document.body.classList.contains(c))
-    ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--insp-w')) || 308 : 0),
+    ? parseFloat(getComputedStyle(document.body).getPropertyValue('--insp-w')) || 308 : 0),
   overflows: () => [...document.querySelectorAll('#pages-panel .row-name')].map((n) => n.scrollWidth - n.clientWidth),
-  onResize: () => { if (mode === 'canvas' && canvasView !== 'flow' && !userMoved && !homeOpen) fitAll(); },
+  onResize: stageRefit,
 });
 
 // Ширина зі сховища мусить лягти у стиль ДО першого рендера: інакше макет

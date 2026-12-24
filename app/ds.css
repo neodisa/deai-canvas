@@ -94,6 +94,8 @@
   height:var(--_h);padding:var(--_pad);border-radius:calc(var(--ds-r-2) + var(--_pad));background:var(--ds-bg-sunken);
   box-shadow:inset 0 0 0 1px var(--ds-line-1)}
 .ds-seg--sm{--_h:var(--ds-h-2)}
+.ds-seg--full{display:flex;width:100%}
+.ds-seg--full>.ds-seg__item{flex:1 1 auto;justify-content:center;min-width:0}
 .ds-seg__thumb{position:absolute;z-index:0;top:var(--_pad);left:0;width:0;height:var(--_in);border-radius:var(--ds-r-2);
   background:var(--ds-bg-raised);box-shadow:var(--ds-e-1),inset 0 0 0 1px var(--ds-line-1);
   transition:transform calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out),width calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}

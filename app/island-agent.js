@@ -116,8 +116,9 @@ export function islandSendModel({ where = "cap", inside = true, ready = false, r
   const warn = external ? t("agmExternalWarn") : "";
   if (where === "round") {
     const label = n > 0 ? `${t("agmSend")}: ${n}` : warn ? `${t("agmSend")}. ${warn}` : t("agmSend");
-    return { show: true, kind: "primary", pressed: null, n, icon: "up", label, tip: n > 0 ? warn || label : label, action: "send",
-      disabled: !canSend({ pending: n, text: draft, ready, queuedTurn: false }) };   // хід у черзі сам по собі — нічого нового слати: кнопка вимкнена (зняти чергу — хрестик у рядку черги чи торець капсули)
+    const off = !canSend({ pending: n, text: draft, ready, queuedTurn: false });
+    return { show: true, kind: off ? "ghost" : "primary", pressed: null, n, icon: "up", label, tip: n > 0 ? warn || label : label, action: "send",   // «↑» тихе, поки надсилати нічого
+      disabled: off };   // хід у черзі сам по собі — нічого нового слати: кнопка вимкнена (зняти чергу — хрестик у рядку черги чи торець капсули)
   }
   const hide = { show: false, kind: "primary", pressed: null, n: 0, icon: "up", label: "", tip: "", action: null, disabled: true };
   if (!inside || (n === 0 && !q)) return hide;

@@ -23,7 +23,8 @@ function itemHTML(it) {
     + (radio && it.group != null ? ` data-group="${esc(it.group)}"` : "")
     + (it.disabled ? ' aria-disabled="true"' : "")
     + (it.attrs ? ` ${it.attrs}` : "") + ">"
-    + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : it.icon ? ico(it.icon, 16) : "")
+    + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : "")
+    + (it.icon ? ico(it.icon, 16) : "")
     + `<span class="ds-menu__label">${esc(it.label)}${it.why ? `<span class="ds-menu__why">${esc(it.why)}</span>` : ""}</span>`
     + (it.kbd ? `<kbd class="ds-menu__kbd">${esc(it.kbd)}</kbd>` : "")
     + "</button>";

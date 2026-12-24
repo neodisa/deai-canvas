@@ -593,8 +593,8 @@ test("кнопки місця в шапці композера: над остр�
 
 test("композер: шапка з кнопками місця є й БЕЗ чипів; без них і без пачки — композер як був (жодної шапки)", () => {
   const withBtn = composerHTML({ ready: true, place: "island", pins: [] });
-  assert.match(withBtn, /data-cp="top"><button/); assert.doesNotMatch(withBtn, /ds-composer__chips/, "порожня група чипів не оголошується читачеві");
-  assert.match(composerHTML({ ready: true }), /data-cp="top"><\/div>/, "панель без острівця: слот кнопок порожній (у CSS шапка тоді прихована)");
+  assert.match(withBtn, /data-cp="right"><button[^>]*data-agm-act="place"/, "кнопки місця — у смузі під полем"); assert.doesNotMatch(withBtn, /ds-composer__chips/, "порожня група чипів не оголошується читачеві");
+  assert.match(composerHTML({ ready: true }), /data-cp="top"><\/div>/, "шапка без чипів порожня (у CSS тоді прихована)");
   assert.match(composerHTML({ ready: true, canIsland: true }), /data-place="island"/);
 });
 

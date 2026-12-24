@@ -68,6 +68,14 @@ export function paintComposerParts(root, parts, { prime = false } = {}) {
  * Значення поля з стану: пишемо лише коли воно відрізняється й не йде IME (чернетка, набрана людиною, вже в стані, тож під час набору запису нема).
  * → `true`, коли записано. Каретка після запису лишається на місці, лічено З КІНЦЯ тексту (див. нижче).
  */
+/** «Відправити» під набір: вимкненість і вигляд разом (тихе ghost, поки нема чого слати). Окремо від шматків: їхній кеш про набір не знає. */
+export function syncSendButton(button, can) {
+  if (!button) return;
+  button.disabled = !can;
+  button.classList.toggle("ds-btn--primary", !!can);
+  button.classList.toggle("ds-btn--ghost", !can);
+}
+
 export function syncComposerValue(root, value, { composing = false } = {}) {
   const ta = root.querySelector(".ds-reply__ta");
   const v = String(value ?? "");

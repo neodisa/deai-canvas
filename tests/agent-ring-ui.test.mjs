@@ -60,9 +60,9 @@ test("«Стискати автоматично»: галочка розмови
 
 test("кільце стоїть лівіше кнопок моделі й режиму в обох місцях композера", () => {
   for (const place of ["panel", "island"]) {
-    const right = composerParts({ config: { model: "sonnet", mode: "plan", held: {}, pending: {} }, ready: true, place, usage: USED(84000), canShrink: { ok: true } }).right;
-    assert.ok(right.indexOf('data-agm-menu="ring"') >= 0, place);
-    assert.ok(right.indexOf('data-agm-menu="ring"') < right.indexOf('data-agm-menu="model"'), place);
+    const left = composerParts({ config: { model: "sonnet", mode: "plan", held: {}, pending: {} }, ready: true, place, usage: USED(84000), canShrink: { ok: true } }).left;
+    assert.ok(left.indexOf('data-agm-menu="ring"') >= 0, place);
+    assert.ok(left.indexOf('data-agm-menu="ring"') < left.indexOf('data-agm-menu="mode"'), place);
   }
 });
 
@@ -86,7 +86,7 @@ async function boot(f) {
   return c;
 }
 const say = (f) => { f.emit({ type: "user", text: "hi", turn: "t1", pins: [] }); f.emit({ type: "usage", used: 84000, size: 200000 }); };
-const right = (c) => c.composerParts({}).right;
+const right = (c) => c.composerParts({}).left;   // кільце й меню — у лівій частині смуги
 
 test("«Стиснути зараз» шле лише команду з переліку сервера: пачка, вибране й чернетка лишаються", async () => {
   const f = fake();

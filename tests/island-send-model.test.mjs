@@ -68,7 +68,7 @@ test("причина черги: слот, задача, «у чаті X» (на
 test("кругла «↑ N» композера: ті самі підписи, що були в панелі; чернетка дозволяє відправку, хід у черзі сам по собі — ні; без готового середовища вимкнена", () => {
   const t = tr("uk");
   const r = (over) => islandSendModel({ ...BASE, where: "round", ...over, t });
-  assert.deepEqual(pick(r({})), { show: true, kind: "primary", pressed: null, n: 0, icon: "up", action: "send", disabled: true }, "порожньо: вимкнена");
+  assert.deepEqual(pick(r({})), { show: true, kind: "ghost", pressed: null, n: 0, icon: "up", action: "send", disabled: true }, "порожньо: тиха й вимкнена");
   assert.equal(r({ draft: "hi" }).disabled, false, "текст дозволяє відправку");
   assert.equal(r({ draft: "   " }).disabled, true, "пробіли — не текст");
   assert.equal(r({ pending: 2 }).disabled, false);

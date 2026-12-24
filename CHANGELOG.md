@@ -10,6 +10,7 @@ answer its questions and see, pin by pin, what came back. Deai runs your own `cl
 Not on Windows yet: there the panel says so and runs nothing. The Dock badge for waiting agents needs the installed app (the PWA); a plain browser tab does not show it.
 
 ### Додано
+- **The «Агент» panel, first round of the cards-and-chat layout.** The panel can be resized by its left edge, from 280 to 560 px, and remembers the width; the other right panels keep theirs. Search takes the whole head row, × and Esc bring the icons back. The mode has an icon on its button and in its menu, and sits with the model at the left of the bar under the field; «У панель», «Згорнути» and «В острівець» are icons beside «↑», which stays quiet until there is something to send. The tabs take the full width of the panel.
 - **Find context.** «Знайти контекст» offers the folders you worked in with Claude Code that have a `CLAUDE.md` or skills, with the skills they name, as a
   checklist; nothing is added until «Додати вибране». Local and read only, and only on the press: of Claude Code's data only the project paths and the dates of
   their session files are read, never a conversation. A folder on a disk that does not answer is counted and does not hold up the rest.

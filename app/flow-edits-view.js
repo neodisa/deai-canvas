@@ -347,10 +347,11 @@ function tabSections(s, tab) {
 export function panelHTML(model, t, ui) {
   const mark = agentMarkSlot(model.markState, 22, "agent-head");
   const head = ui.searching
-    ? `<label class="ag-search"><input class="ag-q" value="${esc(ui.query)}" placeholder="${esc(t("agSearchPh"))}" aria-label="${esc(t("agSearch"))}"></label>`
+    ? `<div class="ag-search"><input class="ag-q" value="${esc(ui.query)}" placeholder="${esc(t("agSearchPh"))}" aria-label="${esc(t("agSearch"))}">`
+      + `<button class="ag-ib" type="button" data-ag="search-off" title="${esc(t("agSearchOff"))}" aria-label="${esc(t("agSearchOff"))}">${ico("x", 16)}</button></div>`
     : `<span class="ag-title">${esc(t("agTitle"))}</span>`;
   const lead = typeof ui.lead === "string" ? ui.lead : "";
-  const top = `<div class="ag-top">${mark}${head}${lead}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
+  const top = `<div class="ag-top${ui.searching ? " ag-top--search" : ""}">${mark}${head}${lead}<button class="ag-ib" type="button" data-ag="search" title="${esc(t("agSearch"))}" aria-label="${esc(t("agSearch"))}">${ico("search", 16)}</button>`
     + (typeof ui.tail === "string" ? ui.tail : "")                      // кнопка режиму агента між пошуком і «Закрити» (історія розмов)
     + `<button class="ag-ib" type="button" data-ag="close" title="${esc(t("agClose"))}" aria-label="${esc(t("agClose"))}">${ico("x", 16)}</button></div>`;
   const ctx = typeof ui.ctxHTML === "string" && ui.ctxHTML ? `<div class="ag-ctxbar">${ui.ctxHTML}</div>` : "";   // чип «Контекст» (D2): свій рядок одразу під шапкою, поза прокруткою
@@ -387,7 +388,7 @@ export function renderAgentPanel(el, model, t, ui) {
   ui.model = model;
   const doc = el.ownerDocument, act = doc.activeElement && el.contains(doc.activeElement) ? doc.activeElement : null;
   const keep = act ? {
-    q: act.classList.contains("ag-q"), rep: act.matches(".ds-reply__ta") ? act.closest(".ag-it")?.dataset.key : null,
+    q: act.classList.contains("ag-q"), off: act.matches('[data-ag="search-off"]'), rep: act.matches(".ds-reply__ta") ? act.closest(".ag-it")?.dataset.key : null,
     edit: act.matches(".ag-edit") ? act.closest(".ag-it")?.dataset.key : null,
     card: act.matches(".ag-it") ? (act.dataset.key ?? act.dataset.ck) : null, start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
   } : null;
@@ -400,10 +401,11 @@ export function renderAgentPanel(el, model, t, ui) {
     if (body) body.scrollTop = scroll;
     for (const ta of el.querySelectorAll(".ds-reply[data-open] .ds-reply__ta")) growReply(ta);   // чернетка довша за три рядки — висота під неї
     for (const ta of el.querySelectorAll(".ag-edit")) growEdit(ta);
-    const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.rep ? "rep:" + keep.rep : keep.edit ? "edit:" + keep.edit : keep.card ? "card:" + keep.card : null) : null);
+    const want = ui.wantFocus ?? (keep ? (keep.q ? "q" : keep.off ? "off" : keep.rep ? "rep:" + keep.rep : keep.edit ? "edit:" + keep.edit : keep.card ? "card:" + keep.card : null) : null);
     ui.wantFocus = null;
     let target = null;
     if (want === "q") target = el.querySelector(".ag-q");
+    else if (want === "off" || want === "search") target = el.querySelector(`[data-ag="${want === "off" ? "search-off" : "search"}"]`);
     else if (want?.startsWith("rep:")) target = [...el.querySelectorAll(".ag-it")].find((c) => c.dataset.key === want.slice(4))?.querySelector(".ds-reply__ta") ?? null;
     else if (want?.startsWith("edit:")) target = el.querySelector(".ag-edit");
     else if (want?.startsWith("card:")) target = [...el.querySelectorAll(".ag-it")].find((c) => (c.dataset.key ?? c.dataset.ck) === want.slice(5)) ?? null;
@@ -435,7 +437,8 @@ const allItems = (ui) => { const s = ui.model?.sections; return s ? [...s.awaiti
 export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   const emit = (ev) => onEvent(ev);
   const find = (key) => allItems(ui).find((i) => i.key === key) ?? null;
-  const closeSearch = () => { ui.query = ""; ui.searching = false; rerender(); emit({ type: "fe-search", query: "" }); };
+  /* `back` — людина закрила пошук сама (× чи Esc): фокус повертається на кнопку пошуку. Закриття через відхід фокуса нікуди його не тягне. */
+  const closeSearch = (back = false) => { ui.query = ""; ui.searching = false; if (back) ui.wantFocus = "search"; rerender(); emit({ type: "fe-search", query: "" }); };
   /* Поле відповіді — поле ДС (спека пінів 4): Enter надсилає (Shift+Enter — рядок), «Скасувати» й Esc у порожньому — очищають, Esc із
      чернеткою — лише знімає фокус. Чернетка — `ui.drafts[key]` на кожен набір. */
   const reply = attachReplyField(el, {
@@ -480,6 +483,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (ag && el.contains(ag)) {
       switch (ag.dataset.ag) {
         case "search": ui.searching = true; ui.wantFocus = "q"; rerender(); break;
+        case "search-off": closeSearch(true); break;
         case "close": emit({ type: "fe-close" }); break;
         case "unscope": ui.scope = null; rerender(); emit({ type: "fe-unscope" }); break;
         case "orphans-clear": emit({ type: "fe-orphans-clear" }); break;
@@ -541,7 +545,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       return;
     }
     if (tg.matches?.(".ds-reply__ta")) { e.stopPropagation(); return; }   // набір у полі не доходить до гарячих клавіш оболонки; Enter і Esc — поле
-    if (tg.matches?.(".ag-q")) { if (e.key === "Escape") { e.stopPropagation(); closeSearch(); } return; }
+    if (tg.matches?.('.ag-q,[data-ag="search-off"]')) { if (e.key === "Escape") { e.stopPropagation(); closeSearch(true); } return; }
     if (!tg.matches?.(".ag-it[data-key]")) return;
     if (e.key === "F2") {
       const item = find(tg.dataset.key);
@@ -563,7 +567,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   const onFocusOut = (e) => {
     if (ui.rendering) return;
     const q = e.target;
-    if (q.matches?.(".ag-q") && q.value.trim() === "") closeSearch();
+    if (q.matches?.(".ag-q") && q.value.trim() === "" && !e.relatedTarget?.matches?.('[data-ag="search-off"]')) closeSearch();   // Tab на × пошуку не закриває
   };
   el.addEventListener("click", onClick);
   el.addEventListener("input", onInput);

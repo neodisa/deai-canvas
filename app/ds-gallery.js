@@ -105,6 +105,7 @@ function segmentCases() {
     { component: "segment", variant: "text", state: "focus", html: segmentHTML({ label: "Mode", items: MODES, value: "layout" }).replace('aria-checked="true"', 'aria-checked="true" data-ds-force="focus"') },
     { component: "segment", variant: "why", state: "rest", html: segmentHTML({ label: "Mode", items: [MODES[0], MODES[1], { ...MODES[2], disabled: true, why: "one page" }], value: "layout" }) },
     { component: "segment", variant: "icons", state: "rest", html: segmentHTML({ label: "Device", items: DEVICES, value: "desktop" }) },
+    { component: "segment", variant: "full", state: "rest", html: segmentHTML({ label: "Tabs", size: "sm", full: true, items: [{ value: "cards", label: "Cards", badge: 3 }, { value: "chat", label: "Chat" }], value: "cards" }) },
     { component: "segment", variant: "sm", state: "rest", html: segmentHTML({ label: "Panel", size: "sm", items: [{ value: "c", label: "Comments" }, { value: "i", label: "Inspect" }], value: "c" }) },
   ];
 }

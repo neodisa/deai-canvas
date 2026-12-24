@@ -27,6 +27,7 @@ export const LOGIN_CMD = "claude auth login";
 /** Режими, які композер пропонує: UI-режими `agent_policy` (`UI_MODES`: manual, acceptEdits, plan, auto). `bypassPermissions` не пропонуємо ніколи. */
 export const UI_MODES = Object.freeze(["manual", "acceptEdits", "plan", "auto"]);
 const MODE_KEYS = Object.freeze({ manual: "agmModeManual", acceptEdits: "agmModeAcceptEdits", plan: "agmModePlan", auto: "agmModeAuto" });
+const MODE_ICONS = Object.freeze({ manual: "help", acceptEdits: "pencil", plan: "doc", auto: "bolt" });
 /**
  * Таблиця моделей лежить тут, а не приходить із потоку (A2 не шле списку варіантів): імена — зі спеки, значення — псевдоніми `--model`.
  * Єдине місце правди; чи приймає їх справжній `claude`, перевіряє контрактний тест A9 (псевдоніми `opus`, `sonnet`, `haiku` є в тестах A1/A2, `fable` — ім'я зі спеки: звірити руками).
@@ -121,6 +122,7 @@ export function statusHTML({ tab = "chat", counts = {} } = {}) {
       { value: "work", label: tr("agmTabWork"), badge: counts.work | 0 },
       { value: "done", label: tr("agmTabDone"), badge: counts.done | 0 },
     ],
+    full: true,
     attrs: 'data-agm="tabs"',
   });
 }
@@ -128,8 +130,8 @@ export function statusHTML({ tab = "chat", counts = {} } = {}) {
 /** Назва моделі з таблиці: значення (`sonnet`) чи повне id з потоку (`claude-sonnet-5-5` містить `sonnet`); чужа модель — `null` (покажемо коротким рядком). */
 const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;
 
-function triggerHTML(id, label, later, extra = "") {
-  return buttonHTML({ label: later ? `${label} · ${tr("agmAfterTurn")}` : label, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${extra ? ` ${extra}` : ""}` });
+function triggerHTML(id, label, later, extra = "", icon = null) {
+  return buttonHTML({ label: later ? `${label} · ${tr("agmAfterTurn")}` : label, icon, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"${extra ? ` ${extra}` : ""}` });
 }
 
 /** Меню моделі: на кнопці — коротке імʼя поточної моделі (з таблиці Deai); усередині секції «Модель» і «Зусилля»; галочки з події `config`. Швидкого режиму нема (A2 його не шле). */
@@ -151,10 +153,10 @@ export function modeMenuHTML(config) {
   if (!config || typeof config !== "object") return "";
   const mode = shownOf(config, "mode");
   const shown = mode.value == null ? null : UI_MODES.includes(mode.value) ? mode.value : "manual";     // чату ще нема (`null`): режиму не вигадуємо — кнопка називає меню, галочок нема
-  const items = UI_MODES.map((v) => ({ type: "check", label: tr(MODE_KEYS[v]), checked: v === shown, attrs: `data-agm-act="config" data-config="mode" data-value="${esc(v)}"` }));
+  const items = UI_MODES.map((v) => ({ type: "check", label: tr(MODE_KEYS[v]), icon: MODE_ICONS[v], checked: v === shown, attrs: `data-agm-act="config" data-config="mode" data-value="${esc(v)}"` }));
   const name = shown ? tr(MODE_KEYS[shown]) : tr("agmModeMenu");
   /* «Авто» (дозволи не питаються) лишає на кнопці постійну тиху позначку: `data-agm-mode="auto"` малює крапку зі стилю, а `aria-label` називає режим словами. */
-  return triggerHTML("mode", name, mode.later, `data-agm-mode="${esc(shown ?? "")}" aria-label="${esc(`${tr("agmModeMenu")}: ${name}`)}"`)
+  return triggerHTML("mode", name, mode.later, `data-agm-mode="${esc(shown ?? "")}" aria-label="${esc(`${tr("agmModeMenu")}: ${name}`)}"`, shown ? MODE_ICONS[shown] : null)
     + menuHTML({ id: "agc-menu-mode", label: tr("agmModeMenu"), items });
 }
 
@@ -175,9 +177,9 @@ export function chipsHTML(pins) {
  * пачку в чергу. Блок черги стоїть над полем, зростаючи з ним в одну форму. Підказок у полі нема: лише `aria-label` (`replyFieldHTML` вимагає непорожній
  * `placeholder`, тож атрибут знімається після побудови).
  */
-/** Кнопки місця в шапці композера (дошка, екран 2): над острівцем — «У панель» і «Згорнути», в панелі — «В острівець» (лише там, де острівцевий композер можливий). */
+/** Кнопки місця (у рядку під полем перед «↑»; у картці «Зовні» — в її шапці): над острівцем — «У панель» і «Згорнути», в панелі — «В острівець» (лише там, де острівцевий композер можливий). */
 export function placeButtonsHTML({ place = "panel", canIsland = false } = {}) {
-  const b = (label, icon, attrs) => buttonHTML({ label, icon, kind: "ghost", size: "sm", attrs });
+  const b = (label, icon, attrs) => buttonHTML({ label, icon, iconOnly: true, kind: "ghost", size: "sm", attrs });   // лише значок: назва — у тултіпі й для читача
   if (place === "island") return b(tr("agmToPanel"), "dockpanel", 'data-agm-act="place" data-place="panel"') + b(tr("agmCollapse"), "chevdown", 'data-agm-act="collapse"');
   return canIsland ? b(tr("agmToIsland"), "dockisland", 'data-agm-act="place" data-place="island"') : "";
 }
@@ -249,20 +251,21 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const label = tr("agmInputLabel");
   const field = replyFieldHTML({ id: "agc", value: text, placeholder: label, sendLabel: tr("agmSend"), cancelLabel: tr("agmStop"), open: true, attrs: 'data-agm="field"' })
     .replace(` placeholder="${esc(label)}"`, "");
-  const menus = config ? ringHTML({ usage, config, ownOff, canShrink }) + modelMenuHTML(config) + modeMenuHTML(config) : "";
+  const ring = config ? ringHTML({ usage, config, ownOff, canShrink }) : "";
+  const menus = config ? modeMenuHTML(config) + modelMenuHTML(config) : "";
   const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", size: "sm", attrs: 'data-agm-act="cancel"' }) : "";
   /* Команда йде сама: пачка не їде з нею, тож числа на кнопці нема, а назва й підказка це кажуть. */
   const send = command
-    ? buttonHTML({ label: tr("agmSendCommand"), icon: "up", iconOnly: true, kind: "primary", size: "sm", disabled: !ready, attrs: 'data-agm-act="send"' })
+    ? buttonHTML({ label: tr("agmSendCommand"), icon: "up", iconOnly: true, kind: ready ? "primary" : "ghost", size: "sm", disabled: !ready, attrs: 'data-agm-act="send"' })
     : n > 0
     ? buttonHTML({ label: String(n), icon: m.icon, kind: m.kind, size: "sm", disabled: m.disabled, attrs: `data-agm-act="send" aria-label="${esc(m.label)}" data-tip="${esc(m.tip)}"` })
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
   const chips = chipsHTML(pins) + contextChipsHTML(context);
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
-  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
-    note: noteHTML(error, limitNote({ rate, now, t: tr })), left: pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "",
-    right: menus + stop + send, field, text };
+  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: "",
+    note: noteHTML(error, limitNote({ rate, now, t: tr })), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
+    right: stop + placeButtonsHTML({ place, canIsland }) + send, field, text };
 }
 
 /** Назви композера й поля зараз: група — `agmComposerLabel`, поле — `agmInputLabel` (мова змінилась — `relabelComposer` ставить їх на місці). */

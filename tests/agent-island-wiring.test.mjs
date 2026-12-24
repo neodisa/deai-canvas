@@ -44,7 +44,7 @@ test("ПОЛЕ НІКОЛИ не перемальовується: `innerHTML` �
   assert.match(p, /\} else \{/);
   assert.match(p, /paintComposerParts\(slot, parts\)/);
   assert.match(p, /syncComposerValue\(slot, agm\.state\.text, \{ composing: agmComposing \}\)/, "IME: значення не пишеться");
-  assert.match(p, /delete parts\.right; agmParts\.add\('composer'\)/, "відкрите меню відкладає лише смугу");
+  assert.match(p, /delete parts\.left; delete parts\.right; agmParts\.add\('composer'\)/, "відкрите меню відкладає лише смугу (меню моделі й режиму — ліворуч, кільця теж)");
   assert.doesNotMatch(p, /agmComposing \|\|/, "IME не відкладає решту шматків");
   assert.match(p, /if \(!parts\) \{ if \(slot\.firstElementChild\) slot\.hidden = true; return; \}/, "середовище не готове: ховаємо, не знищуємо");
   assert.match(p, /agmFocusKey\(\)/); assert.match(p, /agmRefocus\(fk\)/);
@@ -79,7 +79,7 @@ test("чернетка (S5, S4): ОДИН власник — контролер;
   assert.match(fn("agmEnsure"), /drafts: agmDraftStore,\n    onLostText: \(text\) => agmLostText\(key, text\) \}\);/);
   assert.doesNotMatch(fn("agmEnsure"), /readDraft|agm\.setText\(draft\)/, "чернетку бере сам контролер");
   assert.match(fn("agmSendFailed"), /if \(agm !== ctl \|\| !composerVisible\(\)\) toast\(errorText\(code\)\);/);
-  assert.match(src, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); const b/, "правка йде в контролер, а він пише чернетку");
+  assert.match(src, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); agmSyncSend\(\)/, "правка йде в контролер, а він пише чернетку");
   assert.doesNotMatch(src, /agmSaveDraft|agmKeepDraft|agmDraftSig|agmDrafts\b/, "жодного шляху чернетки повз контролер");
   assert.match(src, /agmDraftStore\.drop\(`\$\{spaceId\}\|\$\{id\}`\)/, "видалена задача чернетки не лишає ніде");
   assert.match(fn("agmLostText"), /if \(agm && agm\.key === key\) \{ agm\.prefill\(text\); return; \}[^\n]*\n  agmDraftStore\.sendFailed\(key, text\);/, "втрачений текст зливається: у живий контролер тієї ж задачі, інакше в збережену чернетку");
@@ -203,7 +203,7 @@ test("торець у капсулі: `send` з моделі, число піл�
 });
 
 test("чернетка торця не стосується: набір тексту не перемальовує капсулу (торець не читає поля), `onDraft` лише веде текст у контролер і кнопку відправки", () => {
-  assert.match(src, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); const b = composerEl\.querySelector\('\[data-agm-act="send"\]'\); if \(b && agm\) b\.disabled = !agm\.canSendNow\(\); \},/);
+  assert.match(src, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); agmSyncSend\(\); \},/);
 });
 
 /* ── Перемальовка ряду інструментів не губить фокус (договір B1 → B2a) ── */
