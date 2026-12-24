@@ -662,6 +662,16 @@ class Live(base.Fixture):
             self.assertEqual(self.post_wait(**bad)[0], 400, bad)
         self.assertEqual(self.post_wait(task='nope')[0], 404)
 
+    def test_the_wait_route_refuses_a_big_body_in_its_own_words(self):
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        self.addCleanup(conn.close)
+        conn.putrequest('POST', '/api/agent-wait')
+        conn.putheader('Content-Type', 'application/json')
+        conn.putheader('Content-Length', str(serve.AGENT_SHOW_BODY_MAX + 1))
+        conn.endheaders()
+        r = conn.getresponse()
+        self.assertEqual((r.status, json.loads(r.read())['error']), (413, 'agent-wait body is too large'))
+
     def second_task(self):
         # ще одна задача простору `P` на час тесту
         with open(self.p_file, encoding='utf-8') as fh:

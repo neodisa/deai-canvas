@@ -9336,8 +9336,11 @@ class Handler(SimpleHTTPRequestHandler):
             if length > VIEW_STATE_BODY_MAX and self.path in ('/api/view-state',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'view-state body is too large')
                 return
-            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show', '/api/agent-wait'):   # кортеж — як у `autosync`
+            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-show',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'agent-show body is too large')
+                return
+            if length > AGENT_SHOW_BODY_MAX and self.path in ('/api/agent-wait',):   # кортеж — як у `autosync`
+                self._refuse_unread(413, 'body-too-large', 'agent-wait body is too large')
                 return
             if length > AGENT_HANDED_BODY_MAX and self.path in ('/api/agent-handed',):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'agent-handed body is too large')
