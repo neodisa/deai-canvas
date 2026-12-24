@@ -1,7 +1,7 @@
 // Рендерер тексту агента: абзаци, списки, код, посилання текстом — і жодного HTML з вхідного тексту.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderText } from "../app/agent-render.js";
+import { renderText, plainText } from "../app/agent-render.js";
 
 test("порожній і пробільний текст — нічого", () => {
   assert.equal(renderText(""), "");
@@ -143,4 +143,13 @@ test("текст до й після блоку коду зберігається
   const out = renderText("before\n\n```\ncode\n```\n\nafter");
   assert.match(out, /^<p class="agc-p">before<\/p><pre/);
   assert.match(out, /<\/pre><p class="agc-p">after<\/p>$/);
+});
+
+test("H-5: `plainText` — той самий розбір, що й на екрані, без розмітки", () => {
+  assert.equal(plainText("Сделал новую версию входа в **it2**"), "Сделал новую версию входа в it2");
+  assert.equal(plainText("## Готово\n- **перше**\n  - вкладене `a*b`\n1. друге"), "Готово перше вкладене a*b друге");
+  assert.equal(plainText("| Що | Де |\n|---|---|\n| кнопка | шапка |\n\n```\nx < y && z\n```\nдив. [опис](https://example.test/a)"), "Що Де кнопка шапка x < y && z див. опис (https://example.test/a)");
+  assert.equal(plainText('2 < 3, "лапки" & <b>не тег</b>'), '2 < 3, "лапки" & <b>не тег</b>');
+  assert.equal(plainText(""), "");
+  assert.equal(plainText(null), "");
 });

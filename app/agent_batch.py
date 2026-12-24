@@ -204,12 +204,12 @@ class BatchStore:
             self._save(d)
             return dict(q)
 
-    def cancel_queued(self, sealed=()):
+    def cancel_queued(self, sealed=(), chat=None):
         """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. Бере ОСТАННІЙ `queued` хід, що не в `sealed` (хід, який уже стартує,
         — не те, що дизайнер щойно відправив); коли запечатані всі `queued`, — останній із них, як раніше. → `{'id', 'text', 'pins'}` | `None`."""
         with self._lock:
             d = self._load()
-            live = [t for t in d['turns'] if t['state'] == 'queued']
+            live = [t for t in d['turns'] if t['state'] == 'queued' and chat in (None, t.get('chat'))]
             q = next((t for t in reversed(live) if t['id'] not in sealed), live[-1] if live else None)
             if q is None:
                 return None
@@ -222,6 +222,18 @@ class BatchStore:
             if q.get('context'):
                 out['context'] = list(q['context'])          # чипи вертаються в композер разом із текстом
             return out
+
+    def forget_chat(self, chat):
+        """Розмову видаляють: з її ходів зникають текст і елементи з макета. Результати на піни лишаються — вони належать пінам; назва команди теж (це не слова дизайнера, а без неї
+        хід стиснення став би «останньою пачкою» й сховав би її результати)."""
+        with self._lock:
+            d = self._load()
+            mine = [t for t in d['turns'] if t.get('chat') == chat]
+            for t in mine:
+                t['text'] = ''
+                t.pop('context', None)
+            if mine:
+                self._save(d)
 
     def _turn(self, d, tid):
         return next((t for t in d['turns'] if t['id'] == tid), None)
@@ -418,6 +430,11 @@ def _foreign(s):
     return {'type': 'text', 'text': quiet_mentions(s)}
 
 
+#: Чого рендер сторінки не малює: агент не повинен читати порожнє місце на знімку як порожнє місце в макеті.
+PICTURE_LIMITS = ('The pictures of the pins are renderings of the page: video, WebGL, embedded frames, images from other sites, '
+                  'gradient text, CSS filters, background images behind an element and the faded opacity of its parents may be missing or wrong in them.')
+
+
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
     """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
     ходу (`host.skills_line`: рядок навичок простору, вибраних у «Скілах»; порожній, коли нічого не вибрано), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,
@@ -440,6 +457,8 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
         blocks.append({'type': 'text', 'text': text})
     shot_of = _shots(pins, shots_dir, read_file or _read_bytes)
     lines = [HEADER.format(n=len(pins), s='' if len(pins) == 1 else 's'), '']
+    if shot_of:
+        lines.insert(1, PICTURE_LIMITS)
     for i, pin in enumerate(pins, 1):
         meta = pin.get('meta') if isinstance(pin.get('meta'), dict) else {}
         seq = meta.get('seq')

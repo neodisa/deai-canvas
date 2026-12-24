@@ -27,11 +27,15 @@ class Waiting:
         return self.body if self._event.wait(timeout) else None
 
 
+#: Один лічильник на весь запуск канваса: `r1` однієї розмови не буває `r1` іншої, тож відповідь не на ту розмову — «нема такого запиту», а не чужа команда.
+_IDS = itertools.count(1)
+
+
 class Waits:
     def __init__(self):
         self._lock = threading.Lock()
         self._open = {}
-        self._ids = itertools.count(1)
+        self._ids = _IDS
         self._closed = False
 
     def open(self, kind, meta, closed_body):

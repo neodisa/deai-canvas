@@ -66,7 +66,7 @@ test("проводка: пігулка бере число з `outsideModel`, а
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(src, /import \{ outsideModel, ownCardModel \} from '\.\/outside-model\.js';/);
   assert.match(src, /const out = outsideModel\(\{ sum, inside: agmAllowed\(\) && \(!agm \|\| !agm\.state\.loaded \|\| agm\.way\(\) === 'inside'\), outside: agmAllowed\(\) && !!agm && agm\.state\.loaded && agm\.way\(\) === 'outside', open: agentOpen \|\| islandCmpOpen \}\);/, "поки чати не прочитані, «Тут»-простір не показує число «Зовні» (старе правило)");
-  assert.match(src, /send: cap, count: out\.count, countKey: out\.key, alert: sum\.redDot, wait: cards\.show, chips \}\);/);
+  assert.match(src, /send: cap, count: out\.count, countKey: out\.key, alert: sum\.redDot, wait: waits, chips \}\);/);
 });
 
 test("модуль чистий: ні DOM, ні мережі, ні кириличних літералів, ні `t`", () => {

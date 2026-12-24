@@ -78,7 +78,7 @@ test("чернетка (S5, S4): ОДИН власник — контролер;
   assert.match(src, /const agmDraftStore = createDrafts\(\{ storage:/);
   assert.match(fn("agmEnsure"), /drafts: agmDraftStore,\n    onLostText: \(text\) => agmLostText\(key, text\) \}\);/);
   assert.doesNotMatch(fn("agmEnsure"), /readDraft|agm\.setText\(draft\)/, "чернетку бере сам контролер");
-  assert.match(src, /onSendError: \(code\) => \{ if \(!composerVisible\(\)\) toast\(errorText\(code\)\); \}/);
+  assert.match(fn("agmSendFailed"), /if \(agm !== ctl \|\| !composerVisible\(\)\) toast\(errorText\(code\)\);/);
   assert.match(src, /onDraft: \(_id, text\) => \{ agm\?\.setText\(text\); const b/, "правка йде в контролер, а він пише чернетку");
   assert.doesNotMatch(src, /agmSaveDraft|agmKeepDraft|agmDraftSig|agmDrafts\b/, "жодного шляху чернетки повз контролер");
   assert.match(src, /agmDraftStore\.drop\(`\$\{spaceId\}\|\$\{id\}`\)/, "видалена задача чернетки не лишає ніде");
@@ -183,7 +183,7 @@ test("торець: шле лише пачку (`noText`), порожній то
   assert.match(a, /m\.action === 'open'\) \{ if \(!composerVisible\(\)\) openAgentAtPlace\(\); \}/);
   assert.match(a, /m\.action === 'send'\) agm\.act\('send', \{ noText: true \}\)/);
   assert.doesNotMatch(a, /setText|\.value\b/, "текст полем не читається й не пишеться (лише порівняння того, що вернулося)");
-  assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; toggleAgent\(\); \},/, "пілюля теж чекає замка");
+  assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; [^\n]*toggleAgent\(\); \},/, "пілюля теж чекає замка");
   assert.match(src, /const capLock = createClickLock\(\);/);
 });
 

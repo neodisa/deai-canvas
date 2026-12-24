@@ -496,7 +496,9 @@ EXPECT_4D3C_LEAVES = dict({
     '/publish/comments_off/pages/comment_layer_files': ABSENT,
     '/publish/comments_off/pages/comment_layer_files[0]': 'adapter.js',
     '/publish/comments_off/pages/comment_layer_files[1]': 'comment-layer.min.js',
-    '/publish/comments_off/pages/comment_layer_files[2]': 'supabase.min.js',
+    '/publish/comments_off/pages/comment_layer_files[2]': 'html2canvas.LICENSE.txt',
+    '/publish/comments_off/pages/comment_layer_files[3]': 'html2canvas.min.js',
+    '/publish/comments_off/pages/comment_layer_files[4]': 'supabase.min.js',
     '/publish/comments_off/response/pairs[4][0]': 'url',
     '/publish/comments_off/response/pairs[4][1]': 'https://pv-12345678.vercel.app',
     '/publish/comments_off/response/pairs[5][0]': 'deploy_url',
@@ -541,7 +543,7 @@ class OlderParityLeaves4d4b(unittest.TestCase):
         cls.tb, cls.tc = tb, tc
         # 4d-3c: ті самі два стенди, що в `AfterMigrationParity4d3c`, але ПОВНИЙ ланцюг A–E.
         with open(tc.BEFORE, encoding='utf-8') as f:
-            cls.before_c = amend_subjects(json.load(f))
+            cls.before_c = tc.amend_layer_files(amend_subjects(json.load(f)))
         orig = gc._stand
 
         def migrated(tmp, name, migrate):

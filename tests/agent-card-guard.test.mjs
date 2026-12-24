@@ -16,12 +16,20 @@ function shell() {
   const chat = newChat(), agm = { state: { chat, chatId: "c1" } };
   const dep = { ...cards, openAsks, agm, readAnswers: (c) => c.answers };
   const code = `let currentTaskId = "t1"; ${part("let agmCards = {", ";\n")} ${part("const agmScope = ", ";\n")} ${fn("agmStampCards")} ${fn("agmCardOk")}
-    return { stamp: agmStampCards, ok: agmCardOk, task: (v) => { currentTaskId = v; }, until: () => agmCards.until };`;
+    return { stamp: agmStampCards, ok: agmCardOk, task: (v) => { currentTaskId = v; }, until: () => agmCards.until, list: () => { ${part("agmCards = { ...agmCards", ";")} } };`;
   const s = new Function(...Object.keys(dep), code)(...Object.values(dep));
   const card = (request, type = "permission") => applyEvent(chat, { type, request, title: request, options: [], questions: [{ key: "q", label: "?", options: [{ value: "a", label: "a" }] }] });
   const click = (request, at, act = "perm", answers = {}) => s.ok({ dataset: { agmAct: act, request }, closest: () => ({ answers }) }, at);
   return { ...s, agm, chat, card, click };
 }
+
+test("картинка ходу, що прийшла пізно, зсуває відкриту картку — утримання", () => {
+  const s = shell(), id = "t-000000000001";
+  for (const ev of [{ type: "user", text: "a", turn: id }, { type: "turn", phase: "start", id }, { type: "turn", phase: "end", id, results: {} }]) applyEvent(s.chat, ev);
+  s.stamp(0); s.card("a"); s.stamp(10000);
+  applyEvent(s.chat, { type: "picture", turn: id }); s.stamp(20000);
+  assert.equal(s.click("a", 20100), false); assert.equal(s.click("a", 20000 + GUARD_MS), true);
+});
 
 test("дві відкриті картки: клік відповів на другу — той самий курсор на першій ще GUARD_MS нічого не дозволяє", () => {
   const s = shell();
@@ -104,13 +112,23 @@ test("проводка: клік у чаті проходить охорону �
   assert.match(click, /if \(CARD_ACTS\.has\(el\.dataset\.agmAct\) && \(e\.detail > 1 \|\| !agmCardOk\(el, Date\.now\(\)\)\)\) return;[^\n]*\n\s*agmDispatch\(el\);/);
   assert.match(SRC, /const CARD_ACTS = new Set\(\['perm', 'ask-accept', 'ask-decline'\]\);/);
   assert.match(fn("agmPaintChat"), /agmStampCards\(Date\.now\(\)\);/);
+  assert.match(fn("agmPaintChat"), /if \(isHist\) \{[\s\S]*?agmCards = \{ \.\.\.agmCards, scope: '' \};[\s\S]*?\} else \{/, "перелік: картка з-під рядка має своє утримання");
+});
+
+test("подвійний клік по рядку переліку: картка, що стала під курсор, пів секунди не відповідає — і в тій самій розмові", () => {
+  const s = shell();
+  s.stamp(0); s.card("a"); s.stamp(10000); s.list();
+  assert.equal(s.click("a", 20000), false, "поки стоїть перелік");
+  s.stamp(20000); assert.equal(s.click("a", 20080), false); assert.equal(s.click("a", 20000 + GUARD_MS), true);
 });
 
 test("порожній аркуш після `reset` тієї самої розмови не малюється: повтор іде слідом, а місце читача губилось би", () => {
-  const paint = (state, agmPainted, body = "") => new Function("agentHost", "agm", "agmPainted", `${fn("agmPaintChat").replace("const opened", "return 'painted'; const opened")} return agmPaintChat();`)({ querySelector: () => ({}) }, { state, bodyHTML: () => body }, agmPainted);
+  const paint = (state, agmPainted, body = "", listed = false) => new Function("agentHost", "agm", "agmPainted", `${fn("agmPaintChat").replace("const opened", "return 'painted'; const opened")} return agmPaintChat();`)({ querySelector: () => ({ querySelector: () => (listed ? {} : null) }) }, { state, bodyHTML: () => body }, agmPainted);
   const chat = newChat(); applyEvent(chat, { type: "text", id: "m", text: "a" }); applyEvent(chat, { type: "reset" });
   assert.equal(paint({ chat }, chat), undefined, "старе лишається на екрані");
   assert.equal(paint({ chat }, chat, "<div>Агент зупинився</div>"), "painted", "аркуш чистий, а сказати є що: картка збою, рядок помилки, середовище");
+  assert.equal(paint({ chat }, chat, '<div class="agc-hist"></div>'), "painted", "просять перелік — він малюється");
+  assert.equal(paint({ chat }, chat, "", true), "painted", "на екрані перелік, а просять чат");
   assert.equal(paint({ chat }, null), "painted", "інша розмова: старого на екрані нема чого тримати");
   applyEvent(chat, { type: "text", id: "m", text: "a" }); assert.equal(paint({ chat }, chat), "painted");
   assert.equal(paint({ chat: newChat() }, null), "painted");

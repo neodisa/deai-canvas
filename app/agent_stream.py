@@ -45,7 +45,7 @@ def cap_prompt(text, limit=APPEND_PROMPT_MAX):
     return cut + mark
 
 
-def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks_off=True, append_prompt=None):
+def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks_off=True, auto_compact=True, append_prompt=None):
     """Прапори `claude` після імені програми. Режим, модель і рівень міркування — прапори КОЖНОГО запуску (спека A2): чат не покладається
     на режим CLI за замовчуванням. Значення перевіряються: рядок, що починається з `-`, не став би прапором."""
     # `--system-prompt-snapshot` (типово ввімкнений у claude 2.1.336) запамʼятовує системний промпт разом з `--append-system-prompt` на першому запиті
@@ -69,8 +69,15 @@ def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks
     if resume:
         flags += ['--resume', resume]
     flags += ['--mcp-config', mcp_config, '--permission-prompt-tool', PERM_TOOL_FULL]
+    # Один `--settings` з усім, що Deai ВИМИКАЄ (як claude поводиться з повтореним прапором, не перевірено, тож двох не буває). Нічого не вимкнено —
+    # прапора нема: вирішують власні налаштування дизайнера. Увімкнути те, що вимкнув дизайнер, Deai не пробує.
+    off = {}
     if hooks_off:
-        flags += ['--settings', HOOKS_OFF]
+        off['disableAllHooks'] = True
+    if not auto_compact:
+        off['autoCompactEnabled'] = False
+    if off:
+        flags += ['--settings', json.dumps(off, separators=(',', ':'))]
     if append_prompt:
         flags += ['--append-system-prompt', cap_prompt(append_prompt)]
     return flags

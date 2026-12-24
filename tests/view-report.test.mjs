@@ -84,7 +84,7 @@ test("«Показати дизайнерові місце» (план Б): оп
   assert.match(src, /const SHOW_TOAST_MS = 10 \* 60 \* 1000;/);
   assert.match(src, /let host = document\.querySelector\('\.ds-toasts'\);/, "один ведучий тостів DS на сторінку");
   assert.match(src, /setInterval\(pollAgentShow, VIEW_TICK_MS\);/);
-  assert.match(src, /setTimeout\(\(\) => \{ \[el\.style\.outline, el\.style\.outlineOffset\] = was; \}, 2000\);/);
+  assert.match(src, /flash: \(el\) => flashElement\(el, SHOW_OUTLINE\)/, "контур знімає `flashElement`: через 2 с, одне відновлення на елемент (`turn-card.test.mjs`)");
 });
 
 test("«Показати»: тексти тосту обома мовами", async () => {

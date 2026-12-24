@@ -39,7 +39,7 @@ test("модель карток: чат на екрані → їх нема; л�
   const p = fn("paintIslandCards");
   assert.match(p, /const inside = !!agm && !homeOpen && agmAllowed\(\) && agm\.way\(\) === 'inside';/);
   assert.match(p, /scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
-  assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat';/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат»), а не щоразу, коли панель відкрита");
+  assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat' && !agm\.historyOpen\(\);/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат», не перелік розмов), а не щоразу, коли панель відкрита");
   assert.match(p, /islandCards\(\{ rows: inside \? openAsks\(agm\.state\.chat\) : \[\], chatVisible, allowed: inside, scope, prev: islCardsIds \}\)/);
   assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsPrints = new Map\(\); islCardsSaid = new Set\(\); islCardsKept = null; \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
 });
@@ -102,8 +102,8 @@ test("панель і вкладка міняють, де картки: відк
 test("пілюля: запит чекає → слово «Чекає» і бурштинова крапка; «Зупинено» запит не затирає; крапка — той самий модель карток", () => {
   const p = fn("paintIslandAgent");
   assert.match(p, /const cards = paintIslandCards\(\);/);
-  assert.match(p, /const state = cards\.show && state0 !== 'stopped' \? 'waiting' : state0;/);
-  assert.match(p, /alert: sum\.redDot, wait: cards\.show, chips/);
+  assert.match(p, /const waits = cards\.show \|\| !!agm\?\.asking\?\.\(\);[\s\S]*const state = waits && state0 !== 'stopped' \? 'waiting' : state0;/);
+  assert.match(p, /alert: sum\.redDot, wait: waits, chips/);
 });
 
 test("події чату оновлюють картки навіть без малювання чату (панель закрита); тост про запит мовчить, коли картка на екрані над острівцем", () => {

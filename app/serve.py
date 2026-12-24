@@ -18,6 +18,7 @@ import itertools
 import json
 import math
 import os
+import posixpath
 import re
 import secrets
 import shlex
@@ -1218,6 +1219,53 @@ def _commit_identity():
 
 def _iter_dir(task, it):
     return os.path.join(task['dir'], 'iterations', it)
+
+
+#: Те, що парсер пропускає ПЕРЕД доктайпом: пробіли (лише його пʼять), коментарі й «несправжні коментарі» (`<?…>`, `<!…>` не доктайп, `</` не перед літерою).
+_BEFORE_DOCTYPE = re.compile(r'[\t\n\f\r ]+|<!--(?:-?>|.*?--!?>)|<\?[^>]*>|<!(?!--|doctype)[^>]*>|</(?![a-z])[^>]*>', re.I | re.S)
+_DOCTYPE = re.compile(r'<!doctype[^>]*>', re.I)
+
+
+def _with_shot_guard(html):
+    """`app/shot-guard.js` і водій `app/shot-driver.js` тегами прихованого кадру знімка (C2): одразу після доктайпу на початку документа, а без
+    нього — на самому початку (після BOM). Охоронець — звичайний скрипт (раніше за всі скрипти сторінки), водій — модуль (виконається після розбору).
+    Парсер сам відкриє `<html>` і `<head>`, тож скрипт стоїть раніше за все на сторінці, і шукати теги не треба.
+    Межа: атрибути власного `<head …>` сторінки в цьому кадрі губляться (однаково в обох завантаженнях, тож хибної різниці не буде)."""
+    at = 1 if html.startswith('\ufeff') else 0
+    pos = at
+    while m := _BEFORE_DOCTYPE.match(html, pos):              # по одному: без повернень назад на сторінці з багатьма коментарями
+        pos = m.end()
+    doctype = _DOCTYPE.match(html, pos)
+    if doctype:
+        at = doctype.end()
+    with open(os.path.join(APP_DIR, 'shot-guard.js'), encoding='utf-8') as f:
+        return f'{html[:at]}<script>{f.read()}</script><script type="module" src="/app/shot-driver.js"></script>{html[at:]}'
+
+
+def _shot_framers(port):
+    """Хто має право вставити в себе прихований кадр знімка (C2): лише оболонка на `localhost` цього порту. Кадр вантажиться з `127.0.0.1`, тож для
+    браузера це інший сайт; чужа сторінка на іншому локальному порту рамкою його не відкриє."""
+    return f'frame-ancestors http://localhost:{port}'
+
+
+def _worker_refused(headers, path):
+    """Чи відмовити в скрипті воркера (C2): лише на `127.0.0.1` (там живуть приховані сторінки) й лише з теки `/` чи `/app` — найширший обсяг воркера
+    це тека його скрипта, а `Service-Worker-Allowed` ми не шлемо. Виняток — власний `/app/sw.js`. Шлях — розкодований і зведений так само, як його
+    читає роздача. Заголовок `Service-Worker` ставить тільки браузер."""
+    if headers.get('Service-Worker') != 'script' or (headers.get('Host') or '').rsplit(':', 1)[0] != '127.0.0.1':
+        return False
+    name = '/' + posixpath.normpath(unquote(path.split('?', 1)[0])).lstrip('/')
+    return name != '/app/sw.js' and posixpath.dirname(name) in ('/', '/app')
+
+
+def _iteration_stamps(task_dir):
+    """`{ітерація: відбиток вмісту}` задачі — той самий `_content_mtime`, що віддає `/api/it-stamp` (C2)."""
+    try:
+        names = os.listdir(os.path.join(task_dir, 'iterations'))
+    except OSError:
+        return {}
+    return {it: _content_mtime(os.path.join(task_dir, 'iterations', it)) for it in names
+            if NAME_RE.fullmatch(it) and os.path.isdir(os.path.join(task_dir, 'iterations', it))}
 
 
 def iteration_pages(task, it):
@@ -4436,6 +4484,8 @@ BUILD_KINDS = ('legacy', 'module')
 #: Тож збірка, де є ОБИДВА бандли, — збірка ЛІГА: це запасне правило `ops/reseal_gate.py` для збірок БЕЗ мітки
 #: `build` у маніфесті (зібраних до неї); для решти рішає мітка (`BUILD_KINDS`).
 LAYER_BUNDLE = 'comment-layer.min.js'
+#: Бібліотека знімка й її ліцензія їдуть поруч із шаром (шар шукає її біля власної адреси).
+LAYER_SHOT_FILES = ('html2canvas.min.js', 'html2canvas.LICENSE.txt')
 
 #: Спільні модулі оболонки в publish/shell/ — копіюються з app/ БЕЗ правок.
 #: Саме тому вони й зроблені чистими (ні DOM-глобалів, ні fetch, ні
@@ -5112,7 +5162,7 @@ def _read_module_comments(comments):
         raise ValueError("build_preview: comments — словник {'module': Module ролі comments, 'config': {…}, "
                          "'channel': '…'}")
     files = []
-    core = {b.lower() for b in BUNDLES}
+    core = {b.lower() for b in BUNDLES + LAYER_SHOT_FILES}
     for name in mod.client:
         if name.lower() in core:           # без урахування регістру: на macOS/Windows `Comment-Layer.min.js` — той самий файл
             raise deai_modules.ModuleError(
@@ -5243,7 +5293,8 @@ def build_preview(task, tid, its, *, comments, gate_pw, build, space=None, token
         # шар коментатора й файли адаптера модуля — один раз
         vend = os.path.join(pub, 'comment-layer')
         os.makedirs(vend)
-        shutil.copy2(os.path.join(ROOT, 'app', 'vendor', LAYER_BUNDLE), os.path.join(vend, LAYER_BUNDLE))
+        for name in (LAYER_BUNDLE,) + LAYER_SHOT_FILES:
+            shutil.copy2(os.path.join(ROOT, 'app', 'vendor', name), os.path.join(vend, name))
         for name, data in adapter.files:
             with open(os.path.join(vend, name), 'wb') as fh:
                 fh.write(data)
@@ -6606,7 +6657,7 @@ def _agent(port=None):
             port = port or int(os.environ.get('PORT', 8765))
             runtime = _runtime_seam(agent_runtime.Runtime(busy=_agent_busy))
             host = agent_host.CanvasHost(port=port, deai=ROOT, ignore=ensure_task_gitignore, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
-                                         guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl)
+                                         guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl, stamps=_iteration_stamps)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
                                    version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
         return _AGENT
@@ -7021,6 +7072,10 @@ class Handler(SimpleHTTPRequestHandler):
         # відкату разом із цим коментарем як компенсацію: якщо колись побачите
         # цей рядок і `_headers_buffer` більше нема — перевірте руками, чи не
         # повернувся подвійний заголовок (issue Task 2, коміт bc56e67).
+        if getattr(self, 'path', '').split('?')[0] in ('/app/shot-room.html', '/app/shot-hold.html'):      # кімната прихованого кадру й тримач (C2)
+            framers = _shot_framers(self.server.server_address[1])
+            # Тримач — порожня сторінка: нічого в ній не виконується й не вантажиться.
+            self.send_header('Content-Security-Policy', f"default-src 'none'; {framers}" if 'shot-hold' in self.path else framers)
         buf = getattr(self, '_headers_buffer', [])
         if not any(h.lower().startswith(b'cache-control:') for h in buf):
             self.send_header('Cache-Control', 'no-cache')
@@ -7501,6 +7556,9 @@ class Handler(SimpleHTTPRequestHandler):
             st, d = agent_routes.get(hub, hub.runtime, '', '', path, fresh=q.get('fresh', ['0'])[0] == '1')
             if path == 'runtime':
                 d = dict(d, busy=hub.busy(), idleUpdate=dict(_IDLE_UPDATE))      # «Оновити, коли агенти закінчать» показується, лише коли є що чекати
+        elif path == 'turn':
+            tid, _task = self._current_task()
+            st, d = agent_routes.get_turn(hub, spaces.request_space_id() or '', tid, (q.get('chat') or [''])[0], (q.get('turn') or [''])[0])
         else:
             tid, _task = self._current_task()
             st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path)
@@ -7912,6 +7970,10 @@ class Handler(SimpleHTTPRequestHandler):
                           html, count=1, flags=re.I)
         if not n:
             html = f'<base href="{base}">' + html
+        # `shot=1` (C2, лише разом із `bare=1`): охоронець кадру для знімка — раніше за будь-який скрипт сторінки, і водій.
+        shot = bare and q.get('shot', ['0'])[0] == '1'
+        if shot:
+            html = _with_shot_guard(html)
         # bare=1 — чистый макет без comment-layer (для замороженного обзору на холсте)
         if not bare:
             origin = f'http://{self.headers.get("Host", "localhost:8765")}'
@@ -7993,6 +8055,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
+        if shot:
+            # І жодних вкладених сторінок (рамки, `object`, `embed`): поле в них забирало б набір дизайнера, а вбудоване питало б чужі сервери вдруге.
+            self.send_header('Content-Security-Policy', _shot_framers(self.server.server_address[1]) + "; frame-src 'none'; object-src 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -9147,12 +9212,17 @@ class Handler(SimpleHTTPRequestHandler):
             if length > FLOW_EDITS_BODY_MAX and self.path in ('/api/flow-edits', '/api/flow-edit-reply'):   # кортеж — як у `autosync`
                 self._refuse_unread(413, 'body-too-large', 'flow-edits body is too large')    # так само: ДО читання
                 return
-            if length > (agent_routes.BRIDGE_BODY_MAX if self.path == agent_routes.BRIDGE_PATH else AGENT_BODY_MAX) and self.path.startswith('/api/agent/'):   # ДО читання; міст дозволів — 20 МіБ
+            if length > {agent_routes.BRIDGE_PATH: agent_routes.BRIDGE_BODY_MAX, agent_routes.PICTURE_PATH: agent_routes.PICTURE_BODY_MAX}.get(self.path, AGENT_BODY_MAX) and self.path.startswith('/api/agent/'):   # ДО читання; міст дозволів — 20 МіБ, картинка ходу — 3 МіБ
                 self._refuse_unread(413, 'body-too-large', 'agent body is too large')
                 return
             if self.path == agent_routes.BRIDGE_PATH and not (_AGENT is not None and agent_routes.bridge_authorized(_AGENT, self.headers)):
                 self._refuse_unread(403, 'bridge-secret', 'bridge-secret')        # секрет чату — ДО читання тіла: невпізнаний виклик не змушує вичитувати до 20 МіБ
                 return
+            if self.path == agent_routes.PICTURE_PATH:          # так само токен UI — ДО читання: чужий виклик не змушує вичитувати 3 МіБ
+                ok, why = agent_routes.guard(self.headers, UI_TOKEN, self.server.server_address[1])
+                if not ok:
+                    self._refuse_unread(403, why, why)
+                    return
             if length > AGENT_STATE_BODY_MAX and self.path.startswith('/api/agent-state/'):   # хук шле весь JSON події: ДО читання
                 self._refuse_unread(413, 'body-too-large', 'agent-state body is too large')
                 return
@@ -12093,6 +12163,9 @@ def make_server(port=0):
             # Задача запиту береться ТУТ, раз на запит: `super().do_GET()` нижче
             # вдруге її не бере (префікс уже знято з `self.path`).
             if not self._take_task():
+                return
+            if _worker_refused(self.headers, self.path):     # раніше за будь-яку роздачу, і за запасну з Referer теж
+                self.send_error(403, 'worker script refused')
                 return
             m = re.match(r'^/it-assets/([\w-]+)/(.+)$', self.path)
             if m:

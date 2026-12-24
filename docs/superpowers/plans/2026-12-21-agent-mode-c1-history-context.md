@@ -3,11 +3,11 @@
 > **For agentic workers:** implement task by task with superpowers:subagent-driven-development or superpowers:executing-plans. Steps use `- [ ]` checkboxes.
 > Apply the code blocks exactly: every `Find` must match once. A block that does not apply means the tree moved: stop and report, do not improvise.
 
-> **Status of the checks: pending.** Proved on a reference tree (the B2b code with the plans B3a and B3b applied): every task red then green with the unit
-> test files, and the unit mutation rows. Not run: every live test, the four live rows, anything with the real `claude`, and any look at the screen.
-> B3a and B3b were not built when this plan was written, so it must be re-applied on the built tree (Task 0).
-> Fix round 1 (after the cold review) is in. It relies on one helper that comes with B3b's fix round 3 (E3): `Hub._drain`, which empties the whole queue
-> of one task and is used by `stop_task` and `stop_all`. The reference tree did not carry it yet; the proofs were run with it added to that tree.
+> **Status of the checks.** Proved on the built code: commit `708d5e44` of `feat/agent-mode-b` (B3b tasks 1 to 7 with the look and review fixes), every task red then
+> green with the unit test files, the unit mutation rows, and the whole node suite at the end. Not run: every live test, the four live rows, anything with the
+> real `claude`, and any look at the screen. Fix rounds 1 to 4 are in.
+> A cold review of the built code (`ec5f0a98`) found R-1 to R-7 (`fix-c1-code.md`). Their fixes are in the code with their tests; the blocks below are not rewritten.
+> C1 is built on its own branch from the end of B3b, so release 0.44.0 (B3b Task 8) does not wait for it. The plan applies with or without that task.
 
 **Goal:** the designer can go back to an earlier conversation of the task, start a new one, delete one, see how full the context is, compact it, switch
 automatic compaction off, and never lose sight of a request from a conversation that is not on screen.
@@ -31,11 +31,11 @@ queue line, question card). The product's design system and later decisions win 
 | H2 | Rows grouped «Сьогодні», «Вчора», «Раніше»; title, time (date in «Раніше»), one line of preview, tag «Поточна». A conversation with no message is not listed |
 | H3 | «Нова розмова» is the first action of the list. It never stops a turn in the old conversation; that row says «Працює». Batch and draft belong to the task |
 | H4 | Opening shows our journal at once, the session resumes behind it; a lost session gets the existing «Розмову вже не відкрити», the history stays readable |
-| H5 | Delete asks inline («Видалити «назва»?», «Видалити розмову», «Скасувати»); the button and the question name the conversation (cut by code points at 40); the question stands in place of the row and the spot of the trash button stays empty, so a second click hits nothing. A conversation with a running or queued turn cannot be deleted, the button says why. Deleting also removes the texts and picked elements of its turns from the batch file; the results on pins stay. The question says nothing about the Claude Code transcript, the release notes do |
+| H5 | Delete asks inline («Видалити «назва»?», «Видалити розмову», «Скасувати»); the button and the question name the conversation (cut by code points at 40); the question stands in place of the row and the spot of the trash button stays empty, so a second click hits nothing. A conversation with a running or queued turn cannot be deleted, the button says why. Deleting also removes the texts and picked elements of its turns from the batch file; the results on pins and the names of commands stay. The question says nothing about the Claude Code transcript, the release notes do |
 | H6 | Search of the panel does not search old conversations |
 | H7 | After «Нова розмова» or opening a conversation the focus is in the composer field. «Поточна» is the DS badge |
 | Q1 | The queue line and its × are about the queued turn of the conversation on screen; turns of other conversations are only counted and are reached through their conversation |
-| Q2 | While ANY conversation of the task on screen waits for an answer, the island pill says «Чекає» with the amber dot, and a click opens that conversation |
+| Q2 | While ANY conversation of the task on screen waits for an answer, the island pill says «Чекає» with the amber dot. With the agent closed, a press (pill or ⌘K) opens that conversation; with the agent open, in the panel or above the island, it closes it as always, and the waiting conversation is reached by the line above the composer. A press never changes the conversation under a half-written message |
 | R1 | The ring is left of the mode button in both places of the composer; hidden until used and size are known; no number drawn; tooltip and accessible name «Контекст заповнено на N%» |
 | R2 | Warning tone from 80 % |
 | R3 | Popover: header «Контекст заповнено на N% · U з S тис.», «Стиснути зараз», check «Стискати автоматично» |
@@ -66,8 +66,11 @@ queue line, question card). The product's design system and later decisions win 
 | No message goes into the conversation being left; the draft stays | `agent-history.test.mjs`, `agent-ring-ui.test.mjs` |
 | A queued turn stays in the conversation that wrote it; its × takes only its own | `test_agent_history.py`, `test_agent_hub.py` (T1), `agent-elsewhere.test.mjs` (T5) |
 | Deleting a task starts no queued turn of any conversation | `test_agent_history.py` (T1) |
-| A deleted conversation leaves no text of its messages in the batch file | `test_agent_history.py` (T1) |
-| A request of another conversation is named above the composer with «Відкрити»; the pill says «Чекає», its click and the toast open that conversation | `agent-elsewhere.test.mjs` (T5), live 3 |
+| A deleted conversation leaves no text of its messages in the batch file, and the results of the last batch stay | `test_agent_history.py` (T1) |
+| Every action that changes the tab, the list or the conversation paints the chat and the composer after the change | `agent-elsewhere.test.mjs` (T5) |
+| Half-chosen answers of a card survive the list of conversations | `agent-history-wiring.test.mjs` (T4) |
+| × of the queue line never takes another conversation's turn | `test_agent_history.py`, `agent-elsewhere.test.mjs` |
+| A request of another conversation is named above the composer with «Відкрити»; the pill says «Чекає»; a press with the agent closed and the toast open that conversation | `agent-elsewhere.test.mjs` (T5), live 3 |
 | With the list open, the cards of the current conversation stand above the island | `agent-history-wiring.test.mjs`, `island-cards-wiring.test.mjs`, live 3 |
 | Automatic compaction off reaches our process as one `--settings`; on passes nothing; a change waits for the end of the turn | `test_agent_compaction.py` (T2) |
 | The check shows the newest choice (held, then pending, then current) and says «з наступного ходу» | `agent-ring-ui.test.mjs` (T6) |
@@ -83,7 +86,7 @@ queue line, question card). The product's design system and later decisions win 
 | A send while another conversation is still being opened | Nothing is sent, the draft stays |
 | A permission or question card arrives while the list is open | The row says «Чекає на вас»; the card stands above the island; the chat tab has it when the list closes |
 | The request is from A while B is on screen | A line above the composer (panel and island): «Розмова «A» чекає на вашу відповідь», «Відкрити». The row says «Чекає на вас», the toast «Відкрити» goes to A |
-| A queued turn of A while B is on screen | B's composer has no queue row and no ×, only «Ще в черзі: N»; A's row says «У черзі», and in A the line and × are there |
+| A queued turn of A while B is on screen | B's composer has no queue row and no ×, only «Чекають в інших розмовах: N»; A's row says «У черзі», and in A the line and × are there |
 | Two windows | Each keeps its conversation on screen and sends with its id. The open list re-reads on the poll. Opening a row deleted elsewhere: the reason is named, the list re-reads |
 | The open conversation is deleted in another window | Existing path: the stream says `closed: deleted`, the panel is left without a conversation |
 | Way, task or space changes | The list closes. Batch, elements and draft stay with their task |
@@ -92,7 +95,7 @@ queue line, question card). The product's design system and later decisions win 
 **Why no request can become invisible.** One turn per task runs at a time, so at most one conversation of a task has open requests. If it is on screen with the
 chat tab, the card is in the chat. If it is current but the chat is not on screen (panel closed, another tab, the list open), the card is above the island.
 If it is not current, the composer line names it wherever a composer is shown, the toast names it once, and the island pill and the Dock badge count it
-until it is answered, and the pill says «Чекає» and opens it. The line and the pill come from the asks poll (not from the hook heartbeat), so they can be
+until it is answered, and the pill says «Чекає» (with the agent closed, a press opens it). The line and the pill come from the asks poll (not from the hook heartbeat), so they can be
 up to 5 s late.
 
 ## What this plan changes in the tree (and where it departs from older behaviour)
@@ -102,7 +105,9 @@ up to 5 s late.
   nothing queued cancels nothing and leaves the other entries of the queue.
 - The queue line and the capsule's queue state are about the conversation on screen; «З розмови «…»» is not built.
 - Every way of closing the list repaints head, chat and composer.
-- A click on the pill while another conversation waits opens it and leaves an open panel open.
+- A press on the pill while another conversation waits opens that conversation only when the agent is closed.
+- The «Чат»/«Відкриті» tabs repaint head, chat and composer.
+- `queue-cancel` with no queued turn of the conversation on screen sends nothing and only re-reads the batch. Three older tests gave × no queued turn; their fixtures now have one.
 - `updatedAt` of a conversation moves only with a message or an answer, not with a change of mode, model, effort, the switch or the session id. The list's
   dates and the current conversation after a restart follow it.
 - `Hub.config` replays the journal before it changes a setting: a `config` event in an empty ring hid the history for good.
@@ -130,8 +135,29 @@ another conversation, two extra lines in the queue block. Looked at `tests/live/
 | `agent-island-composer.test.mjs`, `agent-island.test.mjs` (queue at the capsule, the pill) | «queued» state of the send button, the pill word | one conversation per task in them by reading: unchanged; run in Task 8 |
 | `agent-command.test.mjs`, `agent-outside.test.mjs` | compaction divider, «Стискаю розмову», command names | still true: unchanged paths |
 
+B3b's review fixes also changed `agent-command.test.mjs` (it waits for the repaint), `agent-interaction.test.mjs` and five preview and shell files (the static
+server takes its port from the system): no node, text or route of C1 is in those changes, and the verdicts above stand.
+
+The live files changed by B3b's look fixes, read again against the built code:
+
+| Live file | What is near the change | Verdict |
+|---|---|---|
+| `agent-pick-look.test.mjs` | test 3 takes `.ds-composer__r > *` as the model button and wants the pick button right of the middle below 900 px; chips and head geometry | still true: the ring appears only after a first answer and this file sends nothing; C1 adds nothing to the chips or the head |
+| `agent-pick.test.mjs` | pick, chip removal, place buttons, the sent message | still true by selector: unchanged by C1 |
+| `agent-open-race.test.mjs` | a mocked `GET chats`, the own-agent card | still true: the new row fields are optional |
+| `agent-sources.test.mjs` | «Чекає» on the island | still true: one conversation per task in it, so the pill's new source of «Чекає» does not arise |
+| `agent-outside.test.mjs` | the «/» menu without a created chat, the guard over `send`, `queue`, `config` | still true: C1 sends none of them without a click and the wrapper creates no chat |
+| `page-agent.test.mjs` | the pick of the page agent | no node or route of C1 in it |
+| `tests/slash-menu.test.mjs` (unit) | the «/» menu | green with the whole node suite |
+
+**Does the ring fit the composer bar?** By reading the CSS, not by looking. The right panel is `--insp-w` = 308 px at every window width, so at 760, 820 and
+1280 px the bar has the same content width, about 291 px; below 900 px only the margins move the pick button to the right. With a 28 px pick button and the
+gaps the right group has about 257 px. Ring, model, mode and send fit on one row by estimate; the longest ordinary case (a running turn, a numbered send,
+«Sonnet 5.5» and «Правки») is within a few pixels of that, and «· з наступного ходу» is longer. The group is `flex-wrap:wrap`, so it can take a second row
+and can never clip or overflow. The island composer is at least 320 px wide. Look at exactly this case in Task 8, Step 5.
+
 Older unit tests re-aimed: `test_agent_hub.py` (Task 1, one test renamed and flipped), `island-cards-wiring.test.mjs` (Task 4 one line, Task 5 two),
-`agent-island-wiring.test.mjs` (Task 5, the pill's action), `outside-model.test.mjs` (Task 5, one line), `agent-mode-css.test.mjs` (Tasks 4 and 6, the two new modules added to its file lists),
+`agent-island-wiring.test.mjs` (Task 5, the pill's action), `agent-mode.test.mjs` and `agent-context-chips.test.mjs` (Task 5, a queued turn in the fixtures of ×), `outside-model.test.mjs` (Task 5, one line), `agent-mode-css.test.mjs` (Tasks 4 and 6, the two new modules added to its file lists),
 `agent-stage-a-scope.test.mjs` (Task 6).
 
 ## File map
@@ -142,7 +168,7 @@ Older unit tests re-aimed: `test_agent_hub.py` (Task 1, one test renamed and fli
 | 2 | `tests/test_agent_compaction.py` | `app/agent_discover.py`, `app/agent_events.py`, `app/agent_host.py`, `app/agent_hub.py`, `app/agent_routes.py`, `app/agent_runner.py`, `app/agent_store.py`, `app/agent_stream.py` |
 | 3 | `tests/agent-ring.test.mjs`, `tests/test_agent_ring.py` | `app/agent-chat-model.js`, `app/agent_events.py`, `app/agent_runner.py` |
 | 4 | `app/agent-history.js`, `tests/agent-history-wiring.test.mjs`, `tests/agent-history.test.mjs` | `app/agent-mode.css`, `app/agent-mode.js`, `app/app.js`, `app/flow-edits-view.js`, `app/i18n.js`, `tests/agent-mode-css.test.mjs`, `tests/island-cards-wiring.test.mjs` |
-| 5 | `tests/agent-elsewhere.test.mjs` | `app/agent-mode.css`, `app/agent-mode.js`, `app/agent-views.js`, `app/app.js`, `app/i18n.js`, `tests/agent-island-wiring.test.mjs`, `tests/island-cards-wiring.test.mjs`, `tests/outside-model.test.mjs` |
+| 5 | `tests/agent-elsewhere.test.mjs` | `app/agent-mode.css`, `app/agent-mode.js`, `app/agent-views.js`, `app/app.js`, `app/i18n.js`, `tests/agent-context-chips.test.mjs`, `tests/agent-island-wiring.test.mjs`, `tests/agent-mode.test.mjs`, `tests/island-cards-wiring.test.mjs`, `tests/outside-model.test.mjs` |
 | 6 | `app/agent-ring.js`, `tests/agent-ring-ui.test.mjs` | `app/agent-chat-model.js`, `app/agent-mode.css`, `app/agent-mode.js`, `app/agent-views.js`, `app/i18n.js`, `tests/agent-mode-css.test.mjs`, `tests/agent-stage-a-scope.test.mjs` |
 | 7 | `tests/agent-polish-css.test.mjs` | `app/agent-mode.css` |
 | 8 | `tests/live/agent-history.test.mjs` | `CHANGELOG.md` |
@@ -155,23 +181,27 @@ Older unit tests re-aimed: `test_agent_hub.py` (Task 1, one test renamed and fli
 
 - [ ] **Step 1: The base is the tree with B3b built**
 
+C1 has its own branch, started from the end of B3b's tasks 1 to 7 (`708d5e44` of `feat/agent-mode-b`, or later on that branch). B3b Task 8, the release of
+0.44.0, may or may not be under it. C1 changes no version, `package.json`, README or `whats-new.json`; its only release text is the CHANGELOG step of Task 8,
+which handles both cases.
+
 ```bash
 git rev-parse --abbrev-ref HEAD
 ls app/agent_context.py app/pick-snapshot.js app/context-store.js app/composer-pick.js
 ls app/agent-history.js app/agent-ring.js 2>&1 | grep -c "No such file"
 grep -c "autoCompact" app/agent_store.py
-grep -c "def _drain" app/agent_hub.py
+grep -c "def _drain(" app/agent_hub.py
 git status --short | head
 ```
 
-Expected: the stage C branch; the four files; `2`; `0`; `1` (the helper of B3b's fix round 3; if it is `0`, stop: without it deleting a task can start a
+Expected: the C1 branch; the four files; `2`; `0`; `1` (the helper of B3b's fix round 3; if it is `0`, stop: without it deleting a task can start a
 queued turn of another conversation, and the fix belongs to B3b); an empty status.
 
 - [ ] **Step 2: The baseline**
 
-Run `tests/esc.test.mjs`. On the reference tree it was already red (one test: the escape table is declared in `app/pick-snapshot.js` as well as in
-`app/esc.js`, from plan B3b). If it is red here, it belongs to B3b and must be fixed there before this plan starts. `test_agent_hub.py` has one timing-dependent
-test of its own (`TaskMove`, «a task whose folder is gone»): it failed about once in eight runs on the reference tree without this plan.
+Run `npm test`. At `708d5e44` with this plan applied every node file passed.
+`test_agent_hub.py` has one timing-dependent
+test of its own (`TaskMove`, «a task whose folder is gone»): it failed about once in eight runs on a tree without this plan.
 
 - [ ] **Step 3: Anchors and the workspace**
 
@@ -193,8 +223,8 @@ deleted conversation leaves no message text in the batch file.
 
 **Design.** `_sealed` also returns the queued turns of other conversations, so `store.queue` makes a new turn instead of merging. `chats` rows carry
 `busy` (`running`, `queued` or none), the same condition under which `delete_chat` refuses. Only a title or a preview moves `updatedAt`.
-`cancel_queue(space, task, chat)` takes the queued turn of that conversation only. `delete_chat` first empties the text, the command and the picked
-elements of its turns (`BatchStore.forget_chat`) and only then removes the index row and the journal: if the batch file cannot be written, the error goes
+`cancel_queue(space, task, chat)` takes the queued turn of that conversation only. `delete_chat` first empties the text and the picked
+elements of its turns (`BatchStore.forget_chat`; the command field is only a name, and it stays, so a shrunk turn never becomes «the last batch») and only then removes the index row and the journal: if the batch file cannot be written, the error goes
 up and the conversation stays whole and usable. The test of task deletion with two other conversations queued is green as soon as the tree carries
 `Hub._drain`; its row mutates the call in `stop_task`.
 
@@ -353,7 +383,7 @@ class Forget(th.Base):
 
 
 class Scrub(unittest.TestCase):
-    def test_the_command_of_a_deleted_conversation_goes_too(self):
+    def test_the_words_after_a_command_go_and_its_name_stays(self):
         with tempfile.TemporaryDirectory(prefix='scrub-') as task:
             store = th.agent_hub.agent_batch.BatchStore(task)
             store.queue('a-one', '/compact SECRET')
@@ -361,7 +391,21 @@ class Scrub(unittest.TestCase):
             with open(store.path, encoding='utf-8') as fh:
                 raw = fh.read()
             self.assertNotIn('SECRET', raw)
-            self.assertNotIn('"command"', raw)
+            self.assertEqual(store.snapshot()['turns'][0].get('command'), 'compact')      # назва, а не слова дизайнера: за нею хід не стає «останньою пачкою»
+
+
+class Last(th.Base):
+    def test_deleting_a_shrunk_conversation_keeps_the_results_of_the_last_batch(self):
+        hub = self.make('turn_text')
+        sent = hub.send('s', 't', 'KEEP ME')
+        self.assertTrue(self.finished('s', 't', sent['id']))
+        gone = hub.new_chat('s', 't')['id']
+        shrink = hub.send('s', 't', '/compact', gone)
+        self.assertTrue(self.finished('s', 't', shrink['id']))
+        before = hub.batch_view('s', 't')['last']
+        self.assertEqual(before['id'], sent['id'])
+        hub.delete_chat('s', 't', gone)
+        self.assertEqual(hub.batch_view('s', 't')['last'], before)
 
 
 class Reload(th.Base):
@@ -417,7 +461,7 @@ Replace with:
 
 - [ ] **Step 2: Red**
 
-`test_agent_history.py`: 9 of 10 fail (the task deletion test passes already: its helper is in the base). `test_agent_hub.py`: 1 of 162 fails (the
+`test_agent_history.py`: 9 of 11 fail (two pass already: the task deletion test, whose helper is in the base, and the one about the last batch, which guards the new code). `test_agent_hub.py`: 1 of 162 fails (the
 re-aimed one). `test_agent_store.py`: green, unchanged.
 
 - [ ] **Step 3: The code**
@@ -468,14 +512,14 @@ Replace with:
             return out
 
     def forget_chat(self, chat):
-        """Розмову видаляють: з її ходів зникають текст, команда й елементи з макета. Результати на піни лишаються — вони належать пінам."""
+        """Розмову видаляють: з її ходів зникають текст і елементи з макета. Результати на піни лишаються — вони належать пінам; назва команди теж (це не слова дизайнера, а без неї
+        хід стиснення став би «останньою пачкою» й сховав би її результати)."""
         with self._lock:
             d = self._load()
             mine = [t for t in d['turns'] if t.get('chat') == chat]
             for t in mine:
                 t['text'] = ''
                 t.pop('context', None)
-                t.pop('command', None)
             if mine:
                 self._save(d)
 
@@ -688,12 +732,12 @@ Replace with:
 
 - [ ] **Step 4: Green**
 
-`test_agent_history.py` 10, `test_agent_hub.py` 162, `test_agent_store.py` 24, all pass. Also `test_agent_batch.py`, `test_agent_routes.py`: green.
+`test_agent_history.py` 11, `test_agent_hub.py` 162, `test_agent_store.py` 24, all pass. Also `test_agent_batch.py`, `test_agent_routes.py`: green.
 
 - [ ] **Step 5: Mutation rows**
 
 ```bash
-python3 -B "$MUT/c1-mutate.py" hist-config-moves-the-date hist-row-never-busy hist-queued-row-idle hist-queue-merges-across hist-config-hides-journal hist-delete-task-drains-once hist-cross-takes-any-chat hist-store-ignores-chat hist-cross-empties-the-others hist-cross-drops-every-queued hist-route-any-chat hist-route-drops-chat hist-delete-keeps-texts hist-forget-keeps-text hist-forget-keeps-elements hist-forget-keeps-command hist-forget-all-chats hist-failed-delete-stays-deleting
+python3 -B "$MUT/c1-mutate.py" hist-config-moves-the-date hist-row-never-busy hist-queued-row-idle hist-queue-merges-across hist-config-hides-journal hist-delete-task-drains-once hist-cross-takes-any-chat hist-store-ignores-chat hist-cross-empties-the-others hist-cross-drops-every-queued hist-route-any-chat hist-route-drops-chat hist-delete-keeps-texts hist-forget-keeps-text hist-forget-keeps-elements hist-forget-drops-command hist-forget-all-chats hist-failed-delete-stays-deleting
 ```
 
 Expected: 18 rows `killed`, `orphans: 0`.
@@ -702,7 +746,7 @@ Expected: 18 rows `killed`, `orphans: 0`.
 
 ```bash
 git add -- app/agent_batch.py app/agent_hub.py app/agent_routes.py app/agent_store.py tests/test_agent_history.py tests/test_agent_hub.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): busy conversations, a queued turn stays in its own (C1 T1)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- app/agent_batch.py app/agent_hub.py app/agent_routes.py app/agent_store.py tests/test_agent_history.py tests/test_agent_hub.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): busy conversations, a queued turn stays in its own (C1 T1)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- app/agent_batch.py app/agent_hub.py app/agent_routes.py app/agent_store.py tests/test_agent_history.py tests/test_agent_hub.py
 ```
 
 ---
@@ -1320,7 +1364,7 @@ Expected: 14 rows `killed`, `orphans: 0`.
 
 ```bash
 git add -- app/agent_discover.py app/agent_events.py app/agent_host.py app/agent_hub.py app/agent_routes.py app/agent_runner.py app/agent_store.py app/agent_stream.py tests/test_agent_compaction.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): per-conversation automatic compaction through our --settings (C1 T2)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- app/agent_discover.py app/agent_events.py app/agent_host.py app/agent_hub.py app/agent_routes.py app/agent_runner.py app/agent_store.py app/agent_stream.py tests/test_agent_compaction.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(agent): per-conversation automatic compaction through our --settings (C1 T2)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- app/agent_discover.py app/agent_events.py app/agent_host.py app/agent_hub.py app/agent_routes.py app/agent_runner.py app/agent_store.py app/agent_stream.py tests/test_agent_compaction.py
 ```
 
 ---
@@ -1618,7 +1662,7 @@ Expected: 12 rows `killed`, `orphans: 0`.
 
 ```bash
 git add -- app/agent-chat-model.js app/agent_events.py app/agent_runner.py tests/agent-ring.test.mjs tests/test_agent_ring.py
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "fix(agent): usage after compaction and a model change (C1 T3)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- app/agent-chat-model.js app/agent_events.py app/agent_runner.py tests/agent-ring.test.mjs tests/test_agent_ring.py
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "fix(agent): usage after compaction and a model change (C1 T3)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- app/agent-chat-model.js app/agent_events.py app/agent_runner.py tests/agent-ring.test.mjs tests/test_agent_ring.py
 ```
 
 ---
@@ -1634,7 +1678,8 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 server to make it current BEFORE anything changes on screen. A send or a way change in flight blocks switching. A current conversation in which nothing was
 said is reused by «Нова розмова». Delete is its own path with an inline question (`inline-confirm.js`); the older dialog of the «gone» card stays.
 While a switch is in flight, «send» and «retry» do nothing and the draft stays. `closeHistory` itself repaints head, chat and composer, so no caller can
-leave a card painted nowhere. After «Нова розмова» or opening, the focus goes to the composer field.
+leave a card painted nowhere. After «Нова розмова» or opening, the focus goes to the composer field. The half-chosen answers of the open cards are kept by the shell while the list
+stands in place of the chat, and restored into the same conversation and the same requests (`printsOf`, `pickedStillValid`, as the island cards do).
 
 Keyboard and screen reader: the button is pressed while the list is open and the focus goes to «Назад»; rows are buttons, Tab reaches each row and then
 its trash button, which shows on focus-within; a busy trash button stays focusable (`aria-disabled`) and its tooltip gives the reason; the question puts the
@@ -1654,6 +1699,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { panelHTML, newUiState } from "../app/flow-edits-view.js";
+import { openAsks } from "../app/agent-chat-model.js";
+import { pickedStillValid, printsOf } from "../app/island-cards.js";
 
 const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 
@@ -1722,6 +1769,37 @@ test("перемальовка переліку лишає фокус на то�
 
 test("поле композера, про яке просить контролер, шукають і в композері", () => {
   assert.match(fnSrc("agmTakeFocus"), /composerEl\.querySelector\(sel\) \|\| agentEl\.querySelector\(sel\)/);
+});
+
+/* Наполовину вибрані відповіді переживають перелік розмов: `agmPaintChat` з `app.js` на фальшивій панелі, де «перемальовка» губить вибір, як справжня. */
+function chatPanel() {
+  const ask = (q) => ({ kind: "ask", request: "r1", answered: null, message: q, questions: [] });
+  const panel = { picks: {}, hist: false, html: "", scrollTop: 0, scrollHeight: 0, clientHeight: 0, querySelectorAll: () => [], querySelector: () => (panel.hist ? {} : null),
+    set innerHTML(v) { panel.picks = {}; panel.hist = v === "hist"; } };
+  const model = { open: false, chat: { rows: [ask("Колір?")] }, chatId: "c1" };
+  const agm = { historyOpen: () => model.open, bodyHTML: () => (model.open ? "hist" : "chat"), state: { get chatId() { return model.chatId; }, get chat() { return model.chat; } } };
+  const given = { agm, agentHost: { querySelector: () => panel }, agmKeptAsks: null, agmFocusKey: () => null, agmRefocus: () => {}, openAsks, printsOf, pickedStillValid,
+    snapshotAsks: () => ({ ...panel.picks }), restoreAsks: (_el, snap) => { if (!panel.hist) panel.picks = { ...panel.picks, ...snap }; } };      // у переліку карток нема: повертати вибір нікуди
+  const scope = new Proxy(given, { has: (t, k) => typeof k === "string" && (k in t || !(k in globalThis)), get: (t, k) => t[k] });
+  const paint = new Function("__s", `with (__s) { ${fnSrc("agmPaintChat")}\nreturn agmPaintChat; }`)(scope);
+  return { panel, model, ask, paint: (open = model.open) => { model.open = open; paint(); return panel.picks; } };
+}
+const PICK = { "r1|q|v|red": true };
+
+test("вибране в картці питання повертається, коли перелік розмов закрили", () => {
+  const p = chatPanel();
+  p.paint(); p.panel.picks = { ...PICK };
+  p.paint(true); p.paint(true);
+  assert.deepEqual(p.paint(false), PICK);
+});
+
+test("збережений вибір не переходить у чужу картку: інша розмова чи інший зміст під тим самим id", () => {
+  for (const change of [(p) => { p.model.chatId = "c2"; }, (p) => { p.model.chat = { rows: [p.ask("Видалити все?")] }; }]) {
+    const p = chatPanel();
+    p.paint(); p.panel.picks = { ...PICK };
+    p.paint(true); change(p);
+    assert.deepEqual(p.paint(false), {});
+  }
 });
 ```
 
@@ -2048,7 +2126,7 @@ Replace with:
 
 - [ ] **Step 2: Red**
 
-`agent-history.test.mjs`: the file fails to load (no module). `agent-history-wiring.test.mjs`: 5 of 5 fail. `island-cards-wiring.test.mjs`: 1 of 17 fails.
+`agent-history.test.mjs`: the file fails to load (no module). `agent-history-wiring.test.mjs`: 6 of 7 fail (the one about a foreign card guards the new code). `island-cards-wiring.test.mjs`: 1 of 17 fails.
 `agent-mode-css.test.mjs`: fails to load.
 
 - [ ] **Step 3: The code**
@@ -2487,7 +2565,28 @@ Replace with:
 Find (exactly once):
 
 ```js
+/** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку. */
+function agmPaintChat() {
+```
+
+Replace with:
+
+```js
+/** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку. */
+let agmKeptAsks = null;      // вибране в картках питань, поки замість чату стоїть перелік розмов
+function agmPaintChat() {
+```
+
+**Edit 19: `app/app.js`**
+
+Find (exactly once):
+
+```js
   el.innerHTML = agm.bodyHTML();
+  el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
+  restoreAsks(el, picked);
+  if (near) el.scrollTop = el.scrollHeight;
+  agmRefocus(fk);
 ```
 
 Replace with:
@@ -2496,20 +2595,11 @@ Replace with:
   const wasHist = !!el.querySelector('.agc-hist');
   el.innerHTML = agm.bodyHTML();
   const isHist = !!el.querySelector('.agc-hist');
-```
-
-**Edit 19: `app/app.js`**
-
-Find (exactly once):
-
-```js
-  if (near) el.scrollTop = el.scrollHeight;
-  agmRefocus(fk);
-```
-
-Replace with:
-
-```js
+  if (isHist && !wasHist) agmKeptAsks = { chat: agm.state.chatId, picked, prints: printsOf(openAsks(agm.state.chat)) };
+  el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
+  /* Лише в ту саму розмову й ті самі запити: id `r1` є в кожному чаті. */
+  const kept = !isHist && wasHist && agmKeptAsks && agmKeptAsks.chat === agm.state.chatId ? pickedStillValid({ picked: agmKeptAsks.picked, prints: agmKeptAsks.prints, now: printsOf(openAsks(agm.state.chat)) }) : null;
+  restoreAsks(el, kept ?? picked);
   if (isHist) { if (!wasHist) el.scrollTop = 0; }      // перелік відкривається згори й не тікає вниз на перемальовці
   else if (near || wasHist) el.scrollTop = el.scrollHeight;
   agmRefocus(fk);
@@ -2694,21 +2784,21 @@ Replace with:
 
 - [ ] **Step 4: Green**
 
-18, 5, 17 and 7, all pass. Also `agent-mode.test.mjs`, `flow-edits-view.test.mjs`, `pin-tones-wiring.test.mjs`, the `i18n*` and `island-*` files: green.
+18, 7, 17 and 7, all pass. Also `agent-mode.test.mjs`, `flow-edits-view.test.mjs`, `pin-tones-wiring.test.mjs`, the `i18n*` and `island-*` files: green.
 
 - [ ] **Step 5: Mutation rows**
 
 ```bash
-python3 -B "$MUT/c1-mutate.py" list-shows-empty list-title-raw list-preview-raw list-older-shows-time list-yesterday-is-older list-busy-deletable list-waiting-says-working list-uncapped list-cap-silent list-ctl-empty-chats-pile list-ctl-old-stream-stays list-ctl-switch-before-answer list-ctl-busy-asked list-ctl-delete-unasked list-ctl-refusal-drops-chat list-ctl-current-deleted-kept list-ctl-tab-keeps-list list-ctl-send-keeps-list list-head-after-close list-shell-cards-hidden list-shell-scroll-to-bottom list-ctl-close-not-painted list-ctl-send-while-switching list-ctl-switch-under-send list-ctl-no-field-after-new list-ctl-no-field-reused list-ctl-no-field-after-open list-ctl-no-field-same-chat list-delete-unnamed list-question-unnamed list-name-splits-emoji list-current-not-a-badge list-question-keeps-open-under-pointer list-shell-focus-first-row list-shell-no-next-row list-shell-no-new-fallback list-shell-other-container list-shell-field-unfocused
+python3 -B "$MUT/c1-mutate.py" list-shows-empty list-title-raw list-preview-raw list-older-shows-time list-yesterday-is-older list-busy-deletable list-waiting-says-working list-uncapped list-cap-silent list-ctl-empty-chats-pile list-ctl-old-stream-stays list-ctl-switch-before-answer list-ctl-busy-asked list-ctl-delete-unasked list-ctl-refusal-drops-chat list-ctl-current-deleted-kept list-ctl-tab-keeps-list list-ctl-send-keeps-list list-head-after-close list-shell-cards-hidden list-shell-scroll-to-bottom list-ctl-close-not-painted list-ctl-send-while-switching list-ctl-switch-under-send list-ctl-no-field-after-new list-ctl-no-field-reused list-ctl-no-field-after-open list-ctl-no-field-same-chat list-delete-unnamed list-question-unnamed list-name-splits-emoji list-current-not-a-badge list-question-keeps-open-under-pointer list-shell-focus-first-row list-shell-no-next-row list-shell-no-new-fallback list-shell-other-container list-shell-field-unfocused list-shell-picks-lost list-shell-picks-cross-chat list-shell-picks-stale-card list-shell-picks-overwritten-under-list
 ```
 
-Expected: 38 rows `killed`, `orphans: 0`.
+Expected: 42 rows `killed`, `orphans: 0`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add -- app/agent-history.js app/agent-mode.css app/agent-mode.js app/app.js app/flow-edits-view.js app/i18n.js tests/agent-history-wiring.test.mjs tests/agent-history.test.mjs tests/agent-mode-css.test.mjs tests/island-cards-wiring.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(web): conversations of the task, new and delete (C1 T4)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- app/agent-history.js app/agent-mode.css app/agent-mode.js app/app.js app/flow-edits-view.js app/i18n.js tests/agent-history-wiring.test.mjs tests/agent-history.test.mjs tests/agent-mode-css.test.mjs tests/island-cards-wiring.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(web): conversations of the task, new and delete (C1 T4)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- app/agent-history.js app/agent-mode.css app/agent-mode.js app/app.js app/flow-edits-view.js app/i18n.js tests/agent-history-wiring.test.mjs tests/agent-history.test.mjs tests/agent-mode-css.test.mjs tests/island-cards-wiring.test.mjs
 ```
 
 ---
@@ -2717,24 +2807,67 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 **Size:** medium. **Dedicated reviewer:** yes (which conversation's turn a click cancels or opens).
 
-**What the designer gets:** the line «Розмова «…» чекає на вашу відповідь» with «Відкрити», a queue line about the conversation on screen that counts the
-rest, a pill that says «Чекає» for any conversation of the task and opens it, a toast that opens the asking conversation.
+**What the designer gets:** the line «Розмова «…» чекає на вашу відповідь» with «Відкрити», a queue line about the conversation on screen that says in one
+line what else waits, a pill that says «Чекає» for any conversation of the task and opens it, a toast that opens the asking conversation.
 
 **Design.** The shell already polls `GET asks` every 5 s; it now also hands the list to the controller, which keeps only requests of this space and task
 whose conversation is not the one on screen, and repaints the pill right after. `asking()` says who waits: the conversation on screen (its open cards) or
-another one. A pill click on another one opens it and does not close an open panel. «Відкрити» of the toast asks the controller of that task, or
-remembers the wish until the controller of the task is created, and shows the «Чат» tab. The queue row is the queued turn of the conversation on screen,
-and its × sends that conversation's id; other queued turns give only «Ще в черзі: N». Titles are cut by code points and escaped. The tests run
+another one. A pill press opens another one only when the agent is closed; an open agent is closed as always. «Відкрити» of the toast asks the controller of that task, or
+remembers the wish until the controller of the task is created, shows the «Чат» tab and itself closes the list and paints head, chat and composer, so
+it holds for the conversation already on screen and when a switch is refused.
+
+**No state without a paint.** This is closed in the controller, not action by action. `changed` remembers, per part, the tab, list and conversation it was
+asked to paint. `act` and `openChat` compare those three before and after, and paint head, chat and composer where they moved and the action did not paint
+them itself, so «tab» and `openChat` have no paint call of their own. `menu-open` goes past the wrapper: it only starts an empty conversation and a repaint
+would close the menu being opened. One test walks every action and requires the last paint of the chat and of the composer, and of the head when the tab or
+the list changed, to have seen the final state. A second one adds, to a copy of the controller, an action that moves the tab and paints nothing.
+
+The queue row is the queued turn of the conversation on screen,
+and its × takes only that turn, by that conversation's id; without such a turn × sends nothing.
+
+**One count, not two.** B3b's row says «ще N» in its header, with the first words in the tooltip. That stays as it is while only this conversation waits, and
+it counts and quotes this conversation only. When other conversations of the task wait too, the header count goes and one line under the rows says both:
+«Чекають: ще 2 у цій розмові, 1 в інших» / «Waiting: 2 more in this conversation, 1 in others»; with nothing more here, «Чекають в інших розмовах: 1» /
+«Waiting in other conversations: 1» (the same line stands alone, without ×, when this conversation has no queued turn). The words of another conversation's
+message are never quoted.
+
+**What B3b's last fixes mean here.**
+- *Chips in flight* (`contexts.sendStart`, `abort`, `flush`): C1 changes none of it. A send is refused while a conversation is being switched, before anything
+  is marked as in flight; the chips belong to the task, so a switch or a deleted conversation neither moves nor drops them.
+- *The empty send that looks at the last queued turn* (`Hub.send`): C1 changes neither check. The check under the lock skips sealed turns, and C1 seals the
+  queued turns of other conversations, so there it reads the last queued turn of this conversation. The early check before the lock still reads the last
+  queued turn of the whole task; the page never sends an empty message with no pins, so it is not reached from the canvas.
+- *`quiet_mentions`*: a turn of any conversation, started at once or after waiting in the queue, goes through `Hub._start` → `Hub._prompt` →
+  `agent_batch.build_prompt`; C1 adds no other way to `run_turn` and builds no other text for `claude`. «Стиснути зараз» sends the bare command.
+
+Titles are cut by code points and escaped. The tests run
 `paintIslandAgent`, `pollAgentAsks`, `agmGoToAsk` and the pill's action from the source of `app.js` with stubs.
 
 - [ ] **Step 1: The tests**
+
+**Edit 1: `tests/agent-context-chips.test.mjs`**
+
+Find (exactly once):
+
+```js
+  const { ctl, contexts } = await boot({ back: { id: "t-1", text: "", pins: [], context: [item(7)] } });
+```
+
+Replace with:
+
+```js
+  const { ctl, contexts } = await boot({ back: { id: "t-1", text: "", pins: [], context: [item(7)] }, turns: [{ state: "queued", pins: [] }] });
+```
 
 Create `tests/agent-elsewhere.test.mjs`:
 
 ```js
 /* Інша розмова тієї ж задачі (C1): її запит і її хід у черзі видно з розмови, що на екрані, і до них одна кнопка. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { setLang } from "../app/i18n.js";
 import { composerParts, queueRowHTML } from "../app/agent-views.js";
@@ -2803,14 +2936,26 @@ test("рядок черги й його × — про хід розмови на
   const h = queueOf(c);
   assert.match(h, /agc-q-row__t">mine</);
   assert.doesNotMatch(h, /theirs/);
-  assert.match(h, /Ще в черзі: 1/);
+  assert.match(h, />Чекають в інших розмовах: 1</);
   await c.act("queue-cancel");
   assert.deepEqual(f.bodies.find((x) => x[0] === "queue")[1], { cancel: true, chat: "c1" });
   const d = await boot(fake({ turns: [turn("c2", "theirs")] }));
-  assert.match(queueOf(d), /Ще в черзі: 1/);
+  assert.match(queueOf(d), />Чекають в інших розмовах: 1</);
   assert.doesNotMatch(queueOf(d), /queue-cancel|theirs/, "чужий хід звідси не знімається: до нього ведуть через його розмову");
-  assert.equal(d.composerParts({}).queue.includes("agc-queue__from"), false);
-  assert.doesNotMatch(queueRowHTML(turn("c1", "t9")), /Ще в черзі/);
+  assert.doesNotMatch(queueRowHTML(turn("c1", "t9")), /agc-queue__more/);
+});
+
+test("черга цієї розмови й інших: один рядок з обома числами, а не два схожі; підказка — лише про свої повідомлення", async () => {
+  const mine = [turn("c1", "перше"), turn("c1", "друге")];
+  const only = queueOf(await boot(fake({ turns: mine })));
+  assert.match(only, /<span class="agc-queue__more" data-tip="перше">ще 1</, "без інших розмов — як було");
+  const both = queueOf(await boot(fake({ turns: [turn("c2", "чуже"), ...mine] })));
+  assert.match(both, /<div class="agc-queue__more" data-tip="перше">Чекають: ще 1 у цій розмові, 1 в інших</);
+  assert.equal(both.split("agc-queue__more").length, 2, "рахунок один");
+  assert.doesNotMatch(both, /чуже/);
+  setLang("en");
+  assert.match(queueOf(await boot(fake({ turns: [turn("c2", "чуже"), ...mine] }))), />Waiting: 1 more in this conversation, 1 in others</);
+  setLang("uk");
 });
 
 test("новий запит іншої розмови одразу перемальовує композер і кільце уваги", async () => {
@@ -2863,17 +3008,18 @@ test("пілюля: запит БУДЬ-ЯКОЇ розмови задачі н�
 });
 
 test("пілюля: клік відкриває розмову, що чекає; коли вона вже на екрані — пілюля працює як раніше", () => {
-  const click = (asking, open) => {
+  const click = (asking, open, island = false) => {
     const did = [];
     const i = app.indexOf("\n  agent: () => {");
     const body = app.slice(app.indexOf("() =>", i), app.indexOf("\n", i + 1)).replace(/,\s*(\/\/.*)?$/, "");
-    const scope = { capLock: { held: () => false }, agm: { asking: () => asking, openChat: (id) => did.push(["chat", id]) }, agentOpen: open, islandCmpOpen: false, toggleAgent: () => did.push(["toggle"]) };
+    const scope = { capLock: { held: () => false }, agm: { asking: () => asking, openChat: (id) => did.push(["chat", id]) }, agentAt: () => (island ? "island" : open ? "panel" : null), toggleAgent: () => did.push(["toggle"]) };
     new Function(...Object.keys(scope), `return ${body}`)(...Object.values(scope))();
     return did;
   };
   assert.deepEqual(click(null, true), [["toggle"]]);
   assert.deepEqual(click({ chat: "c1", here: true }, true), [["toggle"]]);
-  assert.deepEqual(click({ chat: "c2", here: false }, true), [["chat", "c2"]], "відкриту панель клік не закриває");
+  assert.deepEqual(click({ chat: "c2", here: false }, true), [["toggle"]], "відкриту панель клік закриває й розмову під набраним не міняє");
+  assert.deepEqual(click({ chat: "c2", here: false }, false, true), [["toggle"]], "композер над острівцем — так само");
   assert.deepEqual(click({ chat: "c2", here: false }, false), [["chat", "c2"], ["toggle"]]);
 });
 
@@ -2922,9 +3068,168 @@ test("оболонка: опит запитів віддає їх контрол
   assert.match(app, /\(\) => agmGoToAsk\(plan\.go, want\), ASK_TOAST_MS\)/);
   assert.match(app, /if \(agmWant && agmWant\.key === key\) \{ agm\.openChat\(agmWant\.chat\); agmWant = null; \}/);
 });
+
+test("× рядка черги, якого вже нема, не знімає хід чужої розмови", async () => {
+  let turns = [turn("c2", "theirs"), turn("c1", "mine")];
+  const f = fake();
+  const get = f.client.taskGet;
+  f.client.taskGet = async (t, p) => (p === "chats" ? get(t, p) : { pending: [], turns });
+  let clock = 0;
+  const c = createAgentMode({ client: f.client, task: "a", space: "S", sleep: async () => {}, now: () => (clock += 10000) });
+  await c.init();
+  turns = [turns[0]];                       // мій хід щойно вийшов із черги, а × ще на екрані
+  await c.poll();
+  await c.act("queue-cancel");
+  assert.deepEqual(f.bodies.filter((x) => x[0] === "queue"), []);
+});
+
+/* Клас вад: вкладку, перелік чи розмову змінили, а чат і композер лишились намальованими по-старому (картка ніде). Кожна така дія контролера мусить
+   намалювати обидва ВЖЕ після зміни, а коли змінилась вкладка чи перелік — і шапку (сегмент і кнопка історії живуть у ній). `menu-open` поза списком: перше відкриття меню створює порожню розмову й навмисно нічого не малює (перемальовка закрила б меню). */
+const tick = () => new Promise((r) => setImmediate(r));
+async function watched({ failSend = null, create = createAgentMode } = {}) {
+  let cb = null, release = null, hold = false, c = null;
+  const rows = [row("c1", "Перша"), row("c2", "Друга"), row("c3", "Третя")];
+  const client = {
+    machineGet: async () => ({ state: "ready", ready: true }),
+    machinePost: async (_p, b) => ({ way: b.way }),
+    taskGet: async (_t, p) => (p === "chats" ? { chats: rows.map((x) => ({ ...x })), current: "c1", way: "inside" } : { pending: ["p1"], turns: [] }),
+    taskPost: async (_t, p, b) => {
+      if (p === "send" && hold) await new Promise((r) => { release = r; });
+      if (p === "send" && failSend) { const e = new Error("x"); e.code = failSend; throw e; }
+      if (p === "chat" && b.action === "new") return { chat: row("c4", "") };
+      if (p === "chat" && b.action === "delete") rows.splice(rows.findIndex((x) => x.id === b.chat), 1);
+      return {};
+    },
+    stream: (_t, _c, f) => { cb = f; return () => {}; },
+  };
+  const seen = {};
+  const state = () => JSON.stringify([c.tab(), c.historyOpen(), c.state.chatId]);
+  c = create({ client, task: "a", space: "S", sleep: async () => {}, onChange: (parts) => { if (c) for (const p of parts) seen[p] = state(); } });
+  await c.init(); c.setShown(true); await tick();
+  const painted = async (name, fn) => {
+    const before = state();
+    const done = fn();
+    if (!hold) await done;
+    await tick();
+    assert.notEqual(state(), before, `${name}: дія нічого не змінила, перевіряти нема чого`);
+    const [tab0, list0] = JSON.parse(before), [tab1, list1] = JSON.parse(state());
+    const parts = tab0 !== tab1 || list0 !== list1 ? ["head", "chat", "composer"] : ["chat", "composer"];
+    for (const part of parts) assert.equal(seen[part], state(), `${name}: ${part}`);
+  };
+  return { c, painted, emit: (ev) => cb(ev), holdSend: () => { hold = true; }, release: () => release() };
+}
+
+test("кожна дія, що міняє вкладку, перелік чи розмову, малює чат і композер уже після зміни", async () => {
+  const w = await watched();
+  const { c, painted } = w;
+  const act = (name, data) => painted(`${name} ${JSON.stringify(data || {})}`, () => c.act(name, data));
+  const toast = (id, why) => painted(`openChat ${why}`, () => c.openChat(id));
+  await act("tab", { value: "open" });
+  await toast("c1", "та сама розмова з вкладки «Відкриті»");
+  await act("history");
+  await toast("c1", "та сама розмова з відкритого переліку");
+  await act("history");
+  await act("tab", { value: "open" });
+  await act("tab", { value: "chat" });
+  await act("history");
+  await act("history");
+  await act("history");
+  await act("history-back");
+  await act("history");
+  await act("chat-open", { chat: "c2" });
+  await act("tab", { value: "open" });
+  await toast("c1", "інша розмова з вкладки «Відкриті»");
+  await act("history");
+  await act("chat-new");
+  await act("history");
+  await act("send", { noText: true });
+  await act("history");
+  await act("way", { value: "outside" });
+  await act("tab", { value: "open" });
+  await act("way", { value: "inside" });
+  await act("history");
+  await act("chat-open", { chat: "c3" });
+  await act("history");
+  await c.act("hist-del", { chat: "c3" });
+  await act("hist-del-yes", { chat: "c3" });
+  await act("chat-open", { chat: "c2" });
+  await act("chat-delete");
+  await act("chat-open", { chat: "c1" });
+  await act("chat-open", { chat: "c2" });
+  await painted("closed: deleted", async () => { w.emit({ type: "closed", reason: "deleted" }); await tick(); });
+  w.holdSend();
+  c.setText("go");
+  const sending = c.act("send");
+  await tick();                                                   // відправка з порожньої панелі спершу заводить розмову (вона порожня, малювати в ній нема чого)
+  await act("tab", { value: "open" });
+  await toast("c3", "відправка в дорозі: розмову не міняють, вкладка стає «Чат»");
+  w.release(); await sending;
+});
+
+/* Клас закритий у коді, а не переліком дій: у копію контролера додається дія, яка міняє вкладку й нічого не малює, — екран однаково має встигнути за станом. */
+test("нова дія, що міняє вкладку й сама нічого не малює: шапка, чат і композер однаково намальовані", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agm-probe-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  cpSync(fileURLToPath(new URL("../app/", import.meta.url)), dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), '{"type":"module"}');
+  const file = join(dir, "agent-mode.js"), at = '      if (name === "tab") {', parts = readFileSync(file, "utf8").split(at);
+  assert.equal(parts.length, 2, "куди додати дію-пробу");
+  writeFileSync(file, parts.join(`      if (name === "probe") { st.tab = "open"; return; }\n${at}`));
+  const copy = await import(pathToFileURL(file).href);
+  const w = await watched({ create: copy.createAgentMode });
+  await w.painted("probe", () => w.c.act("probe"));
+});
+
+test("перше відкриття меню створює розмову й нічого не малює: перемальовка закрила б меню", async () => {
+  const f = fake();
+  const get = f.client.taskGet, post = f.client.taskPost;
+  f.client.taskGet = async (t, p) => (p === "chats" ? { chats: [], current: null, way: "inside" } : get(t, p));
+  f.client.taskPost = async (t, p, b) => (p === "chat" ? { chat: row("c9", "") } : post(t, p, b));
+  const painted = [];
+  const c = createAgentMode({ client: f.client, task: "a", space: "S", sleep: async () => {}, onChange: (parts) => painted.push(...parts) });
+  await c.init(); await tick();
+  painted.length = 0;
+  await c.act("menu-open");
+  assert.equal(c.state.chatId, "c9");
+  assert.deepEqual(painted, []);
+});
+
+test("розмова зникла посеред відправки: чат і композер намальовані без неї", async () => {
+  const w = await watched({ failSend: "no-chat" });
+  w.c.setText("go");
+  await w.painted("send no-chat", () => w.c.act("send"));
+});
+
+test("«Відкрити» з тоста іншої задачі: після першого читання вкладка, чат і композер намальовані", async () => {
+  const f = fake();
+  const seen = {};
+  let c = null;
+  const state = () => JSON.stringify([c.tab(), c.historyOpen(), c.state.chatId]);
+  c = createAgentMode({ client: f.client, task: "a", space: "S", sleep: async () => {}, onChange: (parts) => { for (const p of parts) seen[p] = state(); } });
+  c.openChat("c2");
+  await c.init();
+  await tick();
+  assert.equal(c.state.chatId, "c2");
+  for (const part of ["head", "chat", "composer"]) assert.equal(seen[part], state(), part);
+});
+
+test("«Відкрити» про розмову, що вже на екрані, але закрита, піднімає її", async () => {
+  const f = fake();
+  const get = f.client.taskGet;
+  f.client.taskGet = async (t, p) => (p === "chats" ? { chats: [{ ...row("c1", "Перша"), live: "closed" }], current: "c1", way: "inside" } : get(t, p));
+  const c = await boot(f);
+  c.setShown(false);
+  await c.act("tab", { value: "open" });
+  c.setShown(true);
+  const n = f.calls.filter((x) => x[0] === "chat").length;
+  assert.equal(n, 0, "з вкладки «Відкриті» закриту розмову ще не піднімали");
+  c.openChat("c1");
+  await tick();
+  assert.deepEqual(f.calls.filter((x) => x[0] === "chat"), [["chat", "open", "c1"]]);
+});
 ```
 
-**Edit 1: `tests/agent-island-wiring.test.mjs`**
+**Edit 2: `tests/agent-island-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -2938,7 +3243,54 @@ Replace with:
   assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; [^\n]*toggleAgent\(\); \},/, "пілюля теж чекає замка");
 ```
 
-**Edit 2: `tests/island-cards-wiring.test.mjs`**
+**Edit 3: `tests/agent-mode.test.mjs`**
+
+Find (exactly once):
+
+```js
+test("пачка: додати, зняти (чип), зняти з черги, повторити (додає пін і відправляє без тексту)", async () => {
+  const f = fake();
+  const c = mk(f);
+```
+
+Replace with:
+
+```js
+test("пачка: додати, зняти (чип), зняти з черги, повторити (додає пін і відправляє без тексту)", async () => {
+  const f = fake({ batch: { pending: ["p1"], turns: [{ state: "queued", pins: [] }] } });      // × знімає лише свій хід, тож він мусить бути
+  const c = mk(f);
+```
+
+**Edit 4: `tests/agent-mode.test.mjs`**
+
+Find (exactly once):
+
+```js
+  const f = fake({ replies: { queue: { back: { id: "t2", text: "second batch note", pins: ["p5"] } } } });
+```
+
+Replace with:
+
+```js
+  const mineQueued = { pending: ["p1"], turns: [{ state: "queued", pins: [] }] };
+  const f = fake({ batch: mineQueued, replies: { queue: { back: { id: "t2", text: "second batch note", pins: ["p5"] } } } });
+```
+
+**Edit 5: `tests/agent-mode.test.mjs`**
+
+Find (exactly once):
+
+```js
+  const g = fake({ replies: { queue: { back: null } } });
+```
+
+Replace with:
+
+```js
+  const g = fake({ batch: mineQueued, replies: { queue: { back: null } } });
+```
+
+**Edit 6: `tests/island-cards-wiring.test.mjs`**
 
 Find (exactly once):
 
@@ -2954,7 +3306,7 @@ Replace with:
   assert.match(p, /alert: sum\.redDot, wait: waits, chips/);
 ```
 
-**Edit 3: `tests/outside-model.test.mjs`**
+**Edit 7: `tests/outside-model.test.mjs`**
 
 Find (exactly once):
 
@@ -2970,30 +3322,30 @@ Replace with:
 
 - [ ] **Step 2: Red**
 
-`agent-elsewhere.test.mjs`: 14 of 14 fail. `island-cards-wiring.test.mjs`: 1 of 17 fails. `outside-model.test.mjs`: 1 of 10 fails. `agent-island-wiring.test.mjs`, `agent-mode-css.test.mjs`: green.
+`agent-elsewhere.test.mjs`: 20 of 22 fail. `agent-mode.test.mjs`, `agent-context-chips.test.mjs`: green. `island-cards-wiring.test.mjs`: 1 of 17 fails. `outside-model.test.mjs`: 1 of 11 fails. `agent-island-wiring.test.mjs`, `agent-mode-css.test.mjs`: green.
 
 - [ ] **Step 3: The code**
 
-**Edit 4: `app/agent-mode.css`**
+**Edit 8: `app/agent-mode.css`**
 
 Find (exactly once):
 
 ```css
-.agc-queue__why{flex:1;min-width:0}
+.agc-queue__more{flex:none;color:var(--ds-fg-3)}
 .agc-q-row{display:flex;align-items:center;gap:var(--ds-g-2);min-height:var(--ds-h-2);padding-left:var(--ds-g-3);min-width:0}
 ```
 
 Replace with:
 
 ```css
-.agc-queue__why{flex:1;min-width:0}
-.agc-queue__more{padding:0 var(--ds-g-3);color:var(--ds-fg-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agc-queue__more{flex:none;color:var(--ds-fg-3)}
+div.agc-queue__more{padding:0 var(--ds-g-3);overflow-wrap:anywhere}
 .agc-elsewhere{display:flex;align-items:center;gap:var(--ds-g-3);margin:var(--ds-g-2) var(--ds-g-5);padding:var(--ds-g-3) var(--ds-g-4);border:1px solid var(--ds-line-2);border-inline-start:2px solid var(--ds-accent);border-radius:var(--ds-r-2);background:var(--ds-bg-raised);color:var(--ds-fg-1);font-size:var(--ds-fs-2)}
 .agc-elsewhere__t{flex:1;min-width:0;overflow-wrap:anywhere}
 .agc-q-row{display:flex;align-items:center;gap:var(--ds-g-2);min-height:var(--ds-h-2);padding-left:var(--ds-g-3);min-width:0}
 ```
 
-**Edit 5: `app/agent-mode.js`**
+**Edit 9: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3007,22 +3359,27 @@ Replace with:
     tab: "chat", counts: {}, asks: [], wanted: null, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, known: null, polledAt: -Infinity,
 ```
 
-**Edit 6: `app/agent-mode.js`**
+**Edit 10: `app/agent-mode.js`**
 
 Find (exactly once):
 
 ```js
   const queued = () => st.batch.turns.findLast((t) => t.state === "queued") || null;
+  /** Решта черги, крім показаного ходу: перші слова кожного — щоб повідомлення, за яким стала команда, не виглядало загубленим. */
+  const waiting = (shown) => st.batch.turns.filter((t) => t.state === "queued" && t !== shown).map((t) => t.text || pinInfo(t.pins || [])[0]?.text || t.context?.[0]?.label || "");
 ```
 
 Replace with:
 
 ```js
   /* Рядок черги й торець капсули — про хід розмови на екрані; ходи інших розмов лише лічаться. */
-  const queued = () => st.batch.turns.findLast((t) => t.state === "queued" && (!t.chat || t.chat === st.chatId)) || null;
+  const ofScreen = (t) => !t.chat || t.chat === st.chatId;
+  const queued = () => st.batch.turns.findLast((t) => t.state === "queued" && ofScreen(t)) || null;
+  /** Решта черги ЦІЄЇ розмови, крім показаного ходу: перші слова кожного — щоб повідомлення, за яким стала команда, не виглядало загубленим. */
+  const waiting = (shown) => st.batch.turns.filter((t) => t.state === "queued" && ofScreen(t) && t !== shown).map((t) => t.text || pinInfo(t.pins || [])[0]?.text || t.context?.[0]?.label || "");
 ```
 
-**Edit 7: `app/agent-mode.js`**
+**Edit 11: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3044,7 +3401,7 @@ Replace with:
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
 ```
 
-**Edit 8: `app/agent-mode.js`**
+**Edit 12: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3055,11 +3412,35 @@ Find (exactly once):
 Replace with:
 
 ```js
-    const more = st.batch.turns.filter((x) => x.state === "queued").length - (q ? 1 : 0);
-    return { other: elsewhere(), queuedMore: more, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    const queuedElsewhere = st.batch.turns.filter((t) => t.state === "queued" && !ofScreen(t)).length;
+    return { other: elsewhere(), queuedElsewhere, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
 ```
 
-**Edit 9: `app/agent-mode.js`**
+**Edit 13: `app/agent-mode.js`**
+
+Find (exactly once):
+
+```js
+  const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
+```
+
+Replace with:
+
+```js
+  /* Вкладка, перелік і розмова визначають, що на екрані. Кожен запит малювання запамʼятовує, з яким станом його зроблено. */
+  const drawn = {};
+  const view = () => JSON.stringify([st.tab, st.history, st.chatId]);
+  const changed = (parts = ["head", "chat", "composer"]) => { if (!disposed) { for (const p of parts) drawn[p] = view(); try { onChange(parts); } catch { /* перемальовка не валить контролер */ } } };
+  /** Дія поміняла вкладку, перелік чи розмову й не намалювала цього сама — домальовуємо тут, а не в кожній дії окремо. */
+  const repaint = (before) => {
+    const now = view();
+    if (now === before) return;
+    const stale = ["head", "chat", "composer"].filter((p) => drawn[p] !== now);
+    if (stale.length) changed(stale);
+  };
+```
+
+**Edit 14: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3080,7 +3461,7 @@ Replace with:
     /** Подія SSE → модель чату. `turn`, `reset` і `history` перечитують пачку: хід міг закінчитися, поки клієнт відставав. Перемальовується лише те, що подія міняє. */
 ```
 
-**Edit 10: `app/agent-mode.js`**
+**Edit 15: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3108,13 +3489,37 @@ Replace with:
     /** Відкрити названу розмову (тост «Відкрити», клік пілюлі): до першого читання — запамʼятати, потім виконати. */
     openChat(id) {
       if (!st.loaded) { st.wanted = id; return; }
+      const before = view();
       st.tab = "chat";
+      closeHistory(false);
       if (id && id !== st.chatId) controller.act("chat-open", { chat: id });
+      else reopenIfClosed();
+      repaint(before);
     },
     /** Панель видима? Закрита панель не відкриває закриті чати (їх дивляться, а не фонові). */
 ```
 
-**Edit 11: `app/agent-mode.js`**
+**Edit 16: `app/agent-mode.js`**
+
+Find (exactly once):
+
+```js
+      if (name === "tab") { closeHistory(false); st.tab = TABS.has(data.value) ? data.value : "chat"; changed(["head"]); if (st.tab === "chat") reopenIfClosed(); return; }
+```
+
+Replace with:
+
+```js
+      if (name === "menu-open") return controller.perform(name, data);      // без домальовування: перемальовка закрила б меню, що відкривається
+      const before = view();
+      try { await controller.perform(name, data); } finally { repaint(before); }
+    },
+    /** Сама дія. Кличе її лише `act`. */
+    async perform(name, data) {
+      if (name === "tab") { closeHistory(false); st.tab = TABS.has(data.value) ? data.value : "chat"; if (st.tab === "chat") reopenIfClosed(); return; }
+```
+
+**Edit 17: `app/agent-mode.js`**
 
 Find (exactly once):
 
@@ -3126,10 +3531,11 @@ Replace with:
 
 ```js
         const mine = queued();
+        if (!mine) { await loadBatch().catch(swallow); break; }      // свого ходу в черзі вже нема: чужий × не знімає
         const r = await client.taskPost(task, "queue", { cancel: true, ...(mine && mine.chat ? { chat: mine.chat } : {}) });
 ```
 
-**Edit 12: `app/agent-views.js`**
+**Edit 18: `app/agent-views.js`**
 
 Find (exactly once):
 
@@ -3147,40 +3553,40 @@ const name40 = (s) => { const x = Array.from(String(s || "").replace(/\s+/g, " "
 const short = (s, n) => { const x = String(s || "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
 ```
 
-**Edit 13: `app/agent-views.js`**
+**Edit 19: `app/agent-views.js`**
 
 Find (exactly once):
 
 ```js
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null } = {}) {
 ```
 
 Replace with:
 
 ```js
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedMore = 0 } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0 } = {}) {
 ```
 
-**Edit 14: `app/agent-views.js`**
+**Edit 20: `app/agent-views.js`**
 
 Find (exactly once):
 
 ```js
-  return { queue: queueRowHTML(queued, queuedPins), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
+  return { queue: queueRowHTML(queued, queuedPins, queuedMore), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
 ```
 
 Replace with:
 
 ```js
-  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, { more: queuedMore }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
+  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
 ```
 
-**Edit 15: `app/agent-views.js`**
+**Edit 21: `app/agent-views.js`**
 
 Find (exactly once):
 
 ```js
-export function queueRowHTML(turn, pins = []) {
+export function queueRowHTML(turn, pins = [], more = []) {
   const key = queueKey(turn);
   if (!key) return "";
 ```
@@ -3188,25 +3594,29 @@ export function queueRowHTML(turn, pins = []) {
 Replace with:
 
 ```js
-export function queueRowHTML(turn, pins = [], { more = 0 } = {}) {
+export function queueRowHTML(turn, pins = [], more = [], { elsewhere = 0 } = {}) {
   const key = queueKey(turn);
   /* Свого ходу в черзі нема, а чужі є: лише число, без ×. */
-  if (!key) return more > 0 ? `<div class="agc-queue"><div class="agc-queue__more">${esc(tr("agmQueueMore", more))}</div></div>` : "";
+  if (!key) return elsewhere > 0 ? `<div class="agc-queue"><div class="agc-queue__more">${esc(tr("agmQueueElsewhere", elsewhere))}</div></div>` : "";
 ```
 
-**Edit 16: `app/agent-views.js`**
+**Edit 22: `app/agent-views.js`**
 
 Find (exactly once):
 
 ```js
+  return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>${rest}`
     + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}</div>`;
 ```
 
 Replace with:
 
 ```js
-    + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + "</div>"
-    + rows + (more > 0 ? `<div class="agc-queue__more">${esc(tr("agmQueueMore", more))}</div>` : "") + "</div>";
+  /* Коли чекають і інші розмови, рахунок один і стоїть окремим рядком: два числа поряд читалися б як одне й те саме. */
+  const tip = arr(more).length ? ` data-tip="${esc(arr(more).map((x) => short(x, 40) || "\u2026").join(" \u00b7 "))}"` : "";
+  const line = elsewhere > 0 ? `<div class="agc-queue__more"${tip}>${esc(arr(more).length ? tr("agmQueueBoth", arr(more).length, elsewhere) : tr("agmQueueElsewhere", elsewhere))}</div>` : "";
+  return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>${elsewhere > 0 ? "" : rest}`
+    + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}${line}</div>`;
 }
 
 /** Інша розмова цієї задачі чекає на дизайнера: її картка дозволу чи питання — там, тож звідси одна кнопка туди. `other` — `{chat, title}`. */
@@ -3216,7 +3626,7 @@ export function elsewhereHTML(other) {
     + buttonHTML({ label: tr("agmElsewhereOpen"), kind: "line", size: "sm", attrs: `data-agm-act="chat-open" data-chat="${esc(other.chat)}"` }) + "</div>";
 ```
 
-**Edit 17: `app/app.js`**
+**Edit 23: `app/app.js`**
 
 Find (exactly once):
 
@@ -3231,7 +3641,7 @@ Replace with:
   const state = waits && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
 ```
 
-**Edit 18: `app/app.js`**
+**Edit 24: `app/app.js`**
 
 Find (exactly once):
 
@@ -3245,7 +3655,7 @@ Replace with:
     send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits, chips });
 ```
 
-**Edit 19: `app/app.js`**
+**Edit 25: `app/app.js`**
 
 Find (exactly once):
 
@@ -3263,7 +3673,7 @@ let agmWant = null;
 function agmEnsure() {
 ```
 
-**Edit 20: `app/app.js`**
+**Edit 26: `app/app.js`**
 
 Find (exactly once):
 
@@ -3280,7 +3690,7 @@ Replace with:
   agmApplyBack(agm);
 ```
 
-**Edit 21: `app/app.js`**
+**Edit 27: `app/app.js`**
 
 Find (exactly once):
 
@@ -3291,10 +3701,10 @@ Find (exactly once):
 Replace with:
 
 ```js
-  agent: () => { if (capLock.held()) return; const ask = agm?.asking?.(); if (ask && !ask.here) { agm.openChat(ask.chat); if (agentOpen || islandCmpOpen) return; } toggleAgent(); },
+  agent: () => { if (capLock.held()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); toggleAgent(); },
 ```
 
-**Edit 22: `app/app.js`**
+**Edit 28: `app/app.js`**
 
 Find (exactly once):
 
@@ -3312,7 +3722,7 @@ Replace with:
   const total = asksByTask(asks, null).total;
 ```
 
-**Edit 23: `app/app.js`**
+**Edit 29: `app/app.js`**
 
 Find (exactly once):
 
@@ -3335,7 +3745,7 @@ function agmGoToAsk(task, chat) {
   BAR_ACTIONS.tab(task);
 ```
 
-**Edit 24: `app/i18n.js`**
+**Edit 30: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -3350,11 +3760,12 @@ Replace with:
   agmHistory: 'Розмови',
   agmElsewhere: (name) => `Розмова «${name}» чекає на вашу відповідь`,
   agmElsewhereOpen: 'Відкрити',
-  agmQueueMore: (n) => `Ще в черзі: ${n}`,
+  agmQueueElsewhere: (n) => `Чекають в інших розмовах: ${n}`,
+  agmQueueBoth: (own, other) => `Чекають: ще ${own} у цій розмові, ${other} в інших`,
   agmHistHead: 'Розмови цієї задачі',
 ```
 
-**Edit 25: `app/i18n.js`**
+**Edit 31: `app/i18n.js`**
 
 Find (exactly once):
 
@@ -3369,28 +3780,29 @@ Replace with:
   agmHistory: 'Conversations',
   agmElsewhere: (name) => `The conversation “${name}” is waiting for your answer`,
   agmElsewhereOpen: 'Open',
-  agmQueueMore: (n) => `More in the queue: ${n}`,
+  agmQueueElsewhere: (n) => `Waiting in other conversations: ${n}`,
+  agmQueueBoth: (own, other) => `Waiting: ${own} more in this conversation, ${other} in others`,
   agmHistHead: 'Conversations of this task',
 ```
 
 - [ ] **Step 4: Green**
 
-14, 28, 17, 7 and 10 (`outside-model.test.mjs`), all pass. Also `agent-update-busy.test.mjs`, `agent-views.test.mjs`, `agent-mode.test.mjs`, `agent-context-chips.test.mjs`,
+22, 28, 17, 7 and 11 (`outside-model.test.mjs`), all pass, with `agent-mode.test.mjs` 104 and `agent-context-chips.test.mjs` 15. Also `agent-update-busy.test.mjs`, `agent-views.test.mjs`, `agent-mode.test.mjs`, `agent-context-chips.test.mjs`,
 `island-send-model.test.mjs`, `i18n.test.mjs`: green.
 
 - [ ] **Step 5: Mutation rows**
 
 ```bash
-python3 -B "$MUT/c1-mutate.py" else-banner-missing else-own-ask-banner else-other-task-banner else-title-raw else-title-splits-emoji else-queue-count-silent else-want-forgotten else-shell-asks-not-passed else-shell-toast-opens-current else-queue-shows-others else-queue-cross-unnamed else-count-line-missing else-asks-not-repainted else-own-ask-unsaid else-pill-silent else-pill-click-closes else-pill-click-ignored else-pill-waits-heartbeat else-toast-stays-on-task else-open-on-other-tab
+python3 -B "$MUT/c1-mutate.py" else-banner-missing else-own-ask-banner else-other-task-banner else-title-raw else-title-splits-emoji else-queue-count-silent else-want-forgotten else-shell-asks-not-passed else-shell-toast-opens-current else-queue-shows-others else-queue-words-of-others else-queue-cross-unnamed else-count-line-missing else-count-two-numbers else-count-others-unsaid else-count-not-passed else-asks-not-repainted else-own-ask-unsaid else-pill-silent else-pill-switches-open-agent else-pill-click-ignored else-pill-waits-heartbeat else-toast-stays-on-task else-open-on-other-tab else-wrapper-open-gone else-toast-without-head else-toast-history-stays else-toast-same-chat-not-reopened else-tab-paints-head-only else-tab-without-head else-wrapper-act-gone else-repaint-skips-head else-menu-open-repainted else-queue-cross-without-own
 ```
 
-Expected: 20 rows `killed`, `orphans: 0`.
+Expected: 34 rows `killed`, `orphans: 0`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -- app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/i18n.js tests/agent-elsewhere.test.mjs tests/agent-island-wiring.test.mjs tests/island-cards-wiring.test.mjs tests/outside-model.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(web): requests and queued turns of another conversation (C1 T5)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/i18n.js tests/agent-elsewhere.test.mjs tests/agent-island-wiring.test.mjs tests/island-cards-wiring.test.mjs tests/outside-model.test.mjs
+git add -- app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/i18n.js tests/agent-context-chips.test.mjs tests/agent-elsewhere.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/island-cards-wiring.test.mjs tests/outside-model.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(web): requests and queued turns of another conversation (C1 T5)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- app/agent-mode.css app/agent-mode.js app/agent-views.js app/app.js app/i18n.js tests/agent-context-chips.test.mjs tests/agent-elsewhere.test.mjs tests/agent-island-wiring.test.mjs tests/agent-mode.test.mjs tests/island-cards-wiring.test.mjs tests/outside-model.test.mjs
 ```
 
 ---
@@ -3772,13 +4184,13 @@ Replace with:
 Find (exactly once):
 
 ```js
-    return { other: elsewhere(), queuedMore: more, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    return { other: elsewhere(), queuedElsewhere, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
 ```
 
 Replace with:
 
 ```js
-    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedMore: more, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
 ```
 
 **Edit 13: `app/agent-mode.js`**
@@ -3986,13 +4398,13 @@ Replace with:
 Find (exactly once):
 
 ```js
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedMore = 0 } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0 } = {}) {
 ```
 
 Replace with:
 
 ```js
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedMore = 0, usage = null, ownOff = false, canShrink = undefined } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined } = {}) {
 ```
 
 **Edit 23: `app/agent-views.js`**
@@ -4073,7 +4485,7 @@ Expected: 19 rows `killed`, `orphans: 0`.
 
 ```bash
 git add -- app/agent-chat-model.js app/agent-mode.css app/agent-mode.js app/agent-ring.js app/agent-views.js app/i18n.js tests/agent-mode-css.test.mjs tests/agent-ring-ui.test.mjs tests/agent-stage-a-scope.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(web): context ring, compact now, automatic compaction (C1 T6)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- app/agent-chat-model.js app/agent-mode.css app/agent-mode.js app/agent-ring.js app/agent-views.js app/i18n.js tests/agent-mode-css.test.mjs tests/agent-ring-ui.test.mjs tests/agent-stage-a-scope.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "feat(web): context ring, compact now, automatic compaction (C1 T6)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- app/agent-chat-model.js app/agent-mode.css app/agent-mode.js app/agent-ring.js app/agent-views.js app/i18n.js tests/agent-mode-css.test.mjs tests/agent-ring-ui.test.mjs tests/agent-stage-a-scope.test.mjs
 ```
 
 ---
@@ -4175,7 +4587,7 @@ Expected: 5 rows `killed`, `orphans: 0`.
 
 ```bash
 git add -- app/agent-mode.css tests/agent-polish-css.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "style(web): question options and the queue line (C1 T7)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- app/agent-mode.css tests/agent-polish-css.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "style(web): question options and the queue line (C1 T7)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- app/agent-mode.css tests/agent-polish-css.test.mjs
 ```
 
 ---
@@ -4352,36 +4764,42 @@ test("5: фокус на кошику третього рядка пережив
 guardRealDeai();
 ```
 
-**Edit 1: `CHANGELOG.md`**
 
-Find (exactly once):
 
-```markdown
-[Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
+**The CHANGELOG.** One step for both bases, because B3b Task 8 turns `[Unreleased]` into `[0.44.0]`. Run it once, from the root of the tree:
 
-```
-
-Replace with:
-
-```markdown
-[Keep a Changelog](https://keepachangelog.com/); dates are DD.MM.YYYY.
-
-## [Unreleased]
-
-### Додано
+```bash
+python3 - <<'PY'
+import re
+BLOCK = """### Додано: розмови й контекст
 - **Conversations of a task.** A clock button in the «Агент» panel head opens the list of this task's conversations: open an earlier one, start «Нова розмова», delete one.
   A turn that is running goes on when you switch; when another conversation waits for your answer, a line above the composer says so and opens it. Deleting a
   conversation removes Deai's own history of it, the texts of its messages in the task's batch file included (the results on your pins stay); Claude Code keeps its
   transcript and removes it by its own schedule. The queue line and its × are about the conversation on screen; turns queued in other conversations are counted.
-  While any conversation of the task waits for your answer, the island says «Чекає», and a click there opens that conversation.
+  While any conversation of the task waits for your answer, the island says «Чекає»; with the agent closed, a click there opens that conversation.
 - **Context ring.** Left of the model and mode buttons: how full the conversation's context is, with «Стиснути зараз» and «Стискати автоматично». Switching the latter off
   affects only the processes Deai starts; your Claude Code settings are read, never written.
 
-### Змінено
+### Змінено: розмови й контекст
 - A message sent while another conversation of the same task has a turn waiting now queues its own turn; it no longer moves that turn to your conversation.
 - The options of the agent's question and the queue line are easier to read and to reach from the keyboard.
 
+"""
+path = "CHANGELOG.md"
+text = open(path, encoding="utf-8").read()
+assert "розмови й контекст" not in text, "already written"
+first = re.search(r"^## \[.*$", text, re.M)
+if first.group(0) == "## [Unreleased]":      # B3b Task 8 is not in: add the two groups at the end of this section
+    at = first.end() + re.search(r"^## \[", text[first.end():], re.M).start()
+    text = text[:at] + BLOCK + text[at:]
+else:                                        # B3b Task 8 is in: a new section above 0.44.0
+    text = text[:first.start()] + "## [Unreleased]\n\n" + BLOCK + text[first.start():]
+open(path, "w", encoding="utf-8").write(text)
+PY
 ```
+
+Without B3b Task 8 the two groups sit inside the section that task will rename: when the branches meet, keep them under `[Unreleased]`, not under 0.44.0.
+The headings carry «розмови й контекст» so that they can be found and moved as one block.
 
 - [ ] **Step 2: Unit gate**
 
@@ -4405,13 +4823,13 @@ python3 -B "$MUT/c1-mutate.py" lv-history-escape-dead lv-delete-hidden-from-keyb
 
 Expected: 4 rows `killed`, `orphans: 0`.
 
-- [ ] **Step 5: Look** at the list, the delete question, the ring and its menu, the line about another conversation, and the question card: uk and en, 1280 and 1440, panel and island composer, against the prototype shots `history`, `histDel`, `histDelTouch`, `ringPop`, `ringPopNarrow`.
+- [ ] **Step 5: Look** also at the composer bar at 760, 820 and 1280 px while a turn runs with pins in the batch (does the right group wrap?). Then at the list, the delete question, the ring and its menu, the line about another conversation, and the question card: uk and en, 1280 and 1440, panel and island composer, against the prototype shots `history`, `histDel`, `histDelTouch`, `ringPop`, `ringPopNarrow`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add -- CHANGELOG.md tests/live/agent-history.test.mjs
-git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(live): conversations and the context ring; changelog (C1 T8)" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" -- CHANGELOG.md tests/live/agent-history.test.mjs
+git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -m "test(live): conversations and the context ring; changelog (C1 T8)" -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>" -- CHANGELOG.md tests/live/agent-history.test.mjs
 ```
 
 ---
@@ -4436,6 +4854,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 | 6 | The warning tone starts at 80 % | built | settled |
 | 7 | No bound on the total size of the journals | accepted: none | settled |
 | 8 | A send pressed while a conversation is being switched does nothing and says nothing; the switch takes one request | keep | owner |
+| 9 | The wording of the queue count when other conversations wait too | one line, «Чекають: ще 2 у цій розмові, 1 в інших» / «Waiting: 2 more in this conversation, 1 in others»; this conversation alone keeps B3b's «ще 2» | owner |
 
 ## Self-review
 
@@ -4448,7 +4867,7 @@ git -c user.name=neodisa -c user.email=neodisa@users.noreply.github.com commit -
 
 ## Appendix A: The mutation script (outside the repo: `$MUT/c1-mutate.py`)
 
-Run from the root of the tree with the plan applied: `--anchors` (no tests), `unit`, `live`, or row names. 130 rows, 4 of them live.
+Run from the root of the tree with the plan applied: `--anchors` (no tests), `unit`, `live`, or row names. 148 rows, 4 of them live.
 
 ````python
 """Мутаційний прогін плану C1 (поза деревом репо): `python3 -B mutate.py <імʼя…|all|unit|live>`, з кореня зібраного дерева (після плану C1). `unit` ганяє лише швидкі рядки (node `--test` одного файла), `live` — рядки живих тестів (потрібен Chromium).
@@ -4489,8 +4908,8 @@ _ROWS = [
     ('hist-route-drops-chat', 'app/agent_routes.py', "hub.cancel_queue(space, task, b.get('chat'))", 'hub.cancel_queue(space, task)', P('test_agent_history')),
     ('hist-delete-keeps-texts', 'app/agent_hub.py', 'self.store(self._task_dir(space, task)).forget_chat(chat_id)', 'pass', P('test_agent_history')),
     ('hist-forget-keeps-text', 'app/agent_batch.py', "                t['text'] = ''\n", '                pass\n', P('test_agent_history')),
-    ('hist-forget-keeps-elements', 'app/agent_batch.py', "                t.pop('context', None)\n                t.pop('command', None)", "                t.pop('command', None)", P('test_agent_history')),
-    ('hist-forget-keeps-command', 'app/agent_batch.py', "                t.pop('command', None)\n            if mine:", '            if mine:', P('test_agent_history')),
+    ('hist-forget-keeps-elements', 'app/agent_batch.py', "                t.pop('context', None)\n", '                pass\n', P('test_agent_history')),
+    ('hist-forget-drops-command', 'app/agent_batch.py', "                t.pop('context', None)\n", "                t.pop('context', None)\n                t.pop('command', None)\n", P('test_agent_history')),
     ('hist-forget-all-chats', 'app/agent_batch.py', "mine = [t for t in d['turns'] if t.get('chat') == chat]", "mine = d['turns']", P('test_agent_history')),
     ('hist-failed-delete-stays-deleting', 'app/agent_hub.py', '            e.deleting = False\n            raise', '            raise', P('test_agent_history')),
     # ---- Task 2: compact automatically, on the server
@@ -4560,27 +4979,45 @@ _ROWS = [
     ('list-shell-no-new-fallback', 'app/app.js', ', \'[data-agm-act="chat-new"]\'];', '];', U('agent-history-wiring')),
     ('list-shell-other-container', 'app/app.js', 'agmFocusIn !== agentEl ? [composerEl, agentEl]', 'true ? [composerEl, agentEl]', U('agent-history-wiring')),
     ('list-shell-field-unfocused', 'app/app.js', 'composerEl.querySelector(sel) || agentEl.querySelector(sel)', 'agentEl.querySelector(sel)', U('agent-history-wiring')),
+    ('list-shell-picks-lost', 'app/app.js', 'restoreAsks(el, kept ?? picked);', 'restoreAsks(el, picked);', U('agent-history-wiring')),
+    ('list-shell-picks-cross-chat', 'app/app.js', ' && agmKeptAsks.chat === agm.state.chatId', '', U('agent-history-wiring')),
+    ('list-shell-picks-stale-card', 'app/app.js', 'pickedStillValid({ picked: agmKeptAsks.picked, prints: agmKeptAsks.prints, now: printsOf(openAsks(agm.state.chat)) })', 'agmKeptAsks.picked', U('agent-history-wiring')),
+    ('list-shell-picks-overwritten-under-list', 'app/app.js', 'if (isHist && !wasHist) agmKeptAsks', 'if (isHist) agmKeptAsks', U('agent-history-wiring')),
     # ---- Task 5: the other conversation
     ('else-banner-missing', 'app/agent-views.js', 'return { queue: elsewhereHTML(other) + queueRowHTML', 'return { queue: queueRowHTML', U('agent-elsewhere')),
     ('else-own-ask-banner', 'app/agent-mode.js', 'typeof x.chat === "string" && x.chat !== st.chatId', 'typeof x.chat === "string"', U('agent-elsewhere')),
     ('else-other-task-banner', 'app/agent-mode.js', 'x.space === space && x.task === task && ', '', U('agent-elsewhere')),
     ('else-title-raw', 'app/agent-views.js', '<span class="agc-elsewhere__t">${esc(tr(', '<span class="agc-elsewhere__t">${(tr(', U('agent-elsewhere')),
     ('else-title-splits-emoji', 'app/agent-views.js', 'const x = Array.from(String(s || "").replace(/\\s+/g, " ").trim()); return x.length > 40', 'const x = String(s || "").replace(/\\s+/g, " ").trim().split(""); return x.length > 40', U('agent-elsewhere')),
-    ('else-queue-count-silent', 'app/agent-mode.js', 'const more = st.batch.turns.filter((x) => x.state === "queued").length - (q ? 1 : 0);', 'const more = 0;', U('agent-elsewhere')),
+    ('else-queue-count-silent', 'app/agent-mode.js', 'st.batch.turns.filter((t) => t.state === "queued" && !ofScreen(t)).length;', '0;', U('agent-elsewhere')),
     ('else-want-forgotten', 'app/agent-mode.js', 'if (!st.loaded) { st.wanted = id; return; }', 'if (!st.loaded) return;', U('agent-elsewhere')),
     ('else-shell-asks-not-passed', 'app/app.js', 'agm?.setAsks(asks);', '', U('agent-elsewhere')),
     ('else-shell-toast-opens-current', 'app/app.js', "agmGoToAsk(plan.go, want), ASK_TOAST_MS", "agmGoToAsk(plan.go, null), ASK_TOAST_MS", U('agent-elsewhere')),
-    ('else-queue-shows-others', 'app/agent-mode.js', ' && (!t.chat || t.chat === st.chatId)) || null;', ') || null;', U('agent-elsewhere')),
+    ('else-queue-shows-others', 'app/agent-mode.js', '&& ofScreen(t)) || null;', ') || null;', U('agent-elsewhere')),
+    ('else-queue-words-of-others', 'app/agent-mode.js', '&& ofScreen(t) && t !== shown)', '&& t !== shown)', U('agent-elsewhere')),
     ('else-queue-cross-unnamed', 'app/agent-mode.js', '{ cancel: true, ...(mine && mine.chat ? { chat: mine.chat } : {}) }', '{ cancel: true }', U('agent-elsewhere')),
-    ('else-count-line-missing', 'app/agent-views.js', 'if (!key) return more > 0 ?', 'if (!key) return false ?', U('agent-elsewhere')),
+    ('else-count-line-missing', 'app/agent-views.js', 'if (!key) return elsewhere > 0 ?', 'if (!key) return false ?', U('agent-elsewhere')),
+    ('else-count-two-numbers', 'app/agent-views.js', '${elsewhere > 0 ? "" : rest}', '${rest}', U('agent-elsewhere')),
+    ('else-count-others-unsaid', 'app/agent-views.js', 'const line = elsewhere > 0 ?', 'const line = false ?', U('agent-elsewhere')),
+    ('else-count-not-passed', 'app/agent-views.js', '{ elsewhere: queuedElsewhere }', '{}', U('agent-elsewhere')),
     ('else-asks-not-repainted', 'app/agent-mode.js', 'changed(["composer"]); if (st.history) refreshHistory(); }', 'if (st.history) refreshHistory(); }', U('agent-elsewhere')),
     ('else-own-ask-unsaid', 'app/agent-mode.js', 'if (openAsks(st.chat).length) return { chat: st.chatId, here: true };', '', U('agent-elsewhere')),
     ('else-pill-silent', 'app/app.js', 'const waits = cards.show || !!agm?.asking?.();', 'const waits = cards.show;', U('agent-elsewhere')),
-    ('else-pill-click-closes', 'app/app.js', 'if (agentOpen || islandCmpOpen) return; }', '}', U('agent-elsewhere')),
-    ('else-pill-click-ignored', 'app/app.js', 'if (ask && !ask.here) {', 'if (false) {', U('agent-elsewhere')),
+    ('else-pill-switches-open-agent', 'app/app.js', 'agentAt() ? null : agm?.asking?.()', 'agm?.asking?.()', U('agent-elsewhere')),
+    ('else-pill-click-ignored', 'app/app.js', 'if (ask && !ask.here) agm.openChat(ask.chat);', '', U('agent-elsewhere')),
     ('else-pill-waits-heartbeat', 'app/app.js', 'agm?.setAsks(asks);\n  paintIslandAgent();', 'agm?.setAsks(asks);\n  ', U('agent-elsewhere')),
     ('else-toast-stays-on-task', 'app/app.js', '  }\n  BAR_ACTIONS.tab(task);\n}', '  }\n}', U('agent-elsewhere')),
-    ('else-open-on-other-tab', 'app/agent-mode.js', '      st.tab = "chat";\n      if (id && id !== st.chatId)', '      if (id && id !== st.chatId)', U('agent-elsewhere')),
+    ('else-open-on-other-tab', 'app/agent-mode.js', '      st.tab = "chat";\n      closeHistory(false);', '      closeHistory(false);', U('agent-elsewhere')),
+    ('else-wrapper-open-gone', 'app/agent-mode.js', '      else reopenIfClosed();\n      repaint(before);\n', '      else reopenIfClosed();\n', U('agent-elsewhere')),
+    ('else-toast-without-head', 'app/agent-mode.js', '      else reopenIfClosed();\n      repaint(before);\n', '      else reopenIfClosed();\n      changed(["chat", "composer"]);\n', U('agent-elsewhere')),
+    ('else-toast-history-stays', 'app/agent-mode.js', '      closeHistory(false);\n      if (id &&', '      if (id &&', U('agent-elsewhere')),
+    ('else-toast-same-chat-not-reopened', 'app/agent-mode.js', '      else reopenIfClosed();\n', '', U('agent-elsewhere')),
+    ('else-tab-paints-head-only', 'app/agent-mode.js', 'try { await controller.perform(name, data); } finally { repaint(before); }', 'try { await controller.perform(name, data); } finally { if (name === "tab") changed(["head"]); else repaint(before); }', U('agent-elsewhere')),
+    ('else-tab-without-head', 'app/agent-mode.js', 'try { await controller.perform(name, data); } finally { repaint(before); }', 'try { await controller.perform(name, data); } finally { if (name === "tab") changed(["chat", "composer"]); else repaint(before); }', U('agent-elsewhere')),
+    ('else-wrapper-act-gone', 'app/agent-mode.js', 'try { await controller.perform(name, data); } finally { repaint(before); }', 'await controller.perform(name, data);', U('agent-elsewhere')),
+    ('else-repaint-skips-head', 'app/agent-mode.js', '["head", "chat", "composer"].filter(', '["chat", "composer"].filter(', U('agent-elsewhere')),
+    ('else-menu-open-repainted', 'app/agent-mode.js', '      if (name === "menu-open") return controller.perform(name, data);      //', '      //', U('agent-elsewhere')),
+    ('else-queue-cross-without-own', 'app/agent-mode.js', '        if (!mine) { await loadBatch().catch(swallow); break; }', '', U('agent-elsewhere')),
     # ---- Task 6: the context ring
     ('ui-ring-drawn-unknown', 'app/agent-ring.js', 'if (!usage || !known(usage.used) || !known(usage.size)) return null;', 'if (!usage) return null;', U('agent-ring-ui')),
     ('ui-ring-over-hundred', 'app/agent-ring.js', 'Math.min(100, Math.round((usage.used / usage.size) * 100))', 'Math.round((usage.used / usage.size) * 100)', U('agent-ring-ui')),
@@ -4729,13 +5166,15 @@ if __name__ == '__main__':
 ## Appendix B: Anchor check and the older tables
 
 ```bash
-python3 -B "$MUT/c1-mutate.py" --anchors      # rows: 130, bad anchors: 0
-python3 -B "$MUT/c1-mutate.py" unit           # 126 rows, all killed, orphans: 0
+python3 -B "$MUT/c1-mutate.py" --anchors      # rows: 148, bad anchors: 0
+python3 -B "$MUT/c1-mutate.py" unit           # 144 rows, all killed, orphans: 0
 ```
 
-The older tables (A1, A2, A3, A4, A5, B1, B2a, B2b, B3a, B3b) were anchor-checked before and after this plan. No row of B3b loses an anchor through this plan. Twenty-one rows lose their anchor BECAUSE OF THIS
-PLAN. One is retired; the other twenty were repointed, and each repointed row was run with the unit test named and is `killed`. Rows that already had bad
-anchors on the reference tree are not listed, and neither are the rows that lose theirs through B3b's `Hub._drain` (three of A2, one of B3b): they belong to that fix. Older rows that keep their anchors were not run again.
+The older tables were anchor-checked before and after this plan on `708d5e44`: A1 to B3a as printed in their plans, B3a's copy after its fix round (58
+rows) and B3b's table as printed in its plan at that commit. Twenty-six rows lose their anchor BECAUSE OF THIS PLAN. One is retired; the other twenty-five
+were repointed, and each repointed row was run with the unit test named and is `killed`. No row of B3b loses an anchor through this plan; its 79 unit rows on
+files that this plan changes were run on the tree with C1, all `killed`. Three release rows of B3b have no anchor until its Task 8 is in. Other older rows
+that keep their anchors were not run again.
 
 | Table | Row | New fragment (file: old → mutant) | Test |
 |---|---|---|---|
@@ -4754,6 +5193,11 @@ anchors on the reference tree are not listed, and neither are the rows that lose
 | A3 | `views-config-reads-wrong-field` | `agent-chat-model.js` (`shownOf` moved there): `const cur = cfg[key] ?? null;` → `cfg[key + "X"]` | `agent-views` |
 | A3 | `views-held-ignored`, `views-pending-ignored`, `views-pending-equal-marked` | `agent-chat-model.js`: the same fragments as before, in their new file | `agent-views` |
 | A3 | `mode-queue-cancel-payload` | `agent-mode.js`: the `taskPost(task, "queue", { cancel: true, … })` line → `{}` | `agent-mode` |
+| A3 | `app-chat-repaint-forgets-answers` | `app.js`: `restoreAsks(el, kept ?? picked);` → removed | `agent-history-wiring` |
 | B2a | `pill-ignores-lock`, `pill-drops-aim-request` | `app.js`: `agent: () => { if (capLock.held()) return; const ask` → without the lock; with `aimReqDrop();` before `const ask` | `agent-island-wiring` |
 | B2b | `pill-stopped-overwritten` | `app.js`: `const state = waits && state0 !== 'stopped' ? 'waiting' : state0;` → `waits ? 'waiting' : state0` | `island-cards-wiring` |
 | B2b | `pill-wait-dot-off` | `app.js`: `alert: sum.redDot, wait: waits, chips });` → without `wait` | `island-cards-wiring` |
+| A3 | `mode-paints-after-dispose` | `agent-mode.js`: `if (!disposed) { for (const p of parts)` → `if (true) { for (const p of parts)` | `agent-mode` |
+| A1 | `runner-hooks-always-off` | `agent_runner.py`: `hooks_off=off, auto_compact=` → `hooks_off=True, auto_compact=` | `test_agent_runner` |
+| A2 | `hub-cancel-ignores-sealed` | `agent_hub.py`: `got = store.cancel_queued({rid} if rid else (), …` → `got = store.cancel_queued((), …` | `test_agent_hub` |
+| A2 | `hub-sealed-ignores-missing-owner` | `agent_hub.py`: `if owner is None or owner.id != chat_id:` → `if owner is not None and owner.id != chat_id:` | `test_agent_hub` |

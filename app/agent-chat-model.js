@@ -27,7 +27,7 @@ export function applyEvent(chat, ev) {
       break;
     }
     case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null, ...(typeof ev.command === "string" ? { command: ev.command } : {}), ...(Array.isArray(ev.context) ? { context: ev.context } : {}) }); break;
-    case "compacted": push({ kind: "compacted" }); break;
+    case "compacted": push({ kind: "compacted" }); if (chat.usage) chat.usage = { ...chat.usage, used: null }; break;
     case "text": case "thought": {
       const last = lastRow();
       if (last && last.kind === ev.type && last.id === ev.id && ev.id) last.text += String(ev.text || "");
@@ -82,11 +82,22 @@ export function applyEvent(chat, ev) {
       break;
     }
     // Налаштування чату (A2: без `options`, без швидкого режиму). `held` — відкладене до наступного ходу, `pending` — запитане й ще не застосоване; `tools` інтерфейсу не потрібні.
-    case "config": chat.config = { sessionId: ev.sessionId || null, model: ev.model || null, mode: ev.mode || null, effort: ev.effort || null, held: obj(ev.held), pending: obj(ev.pending) }; break;
-    case "usage": chat.usage = { used: ev.used, size: ev.size, cost: ev.cost || null, rate: ev.rate || null }; break;
+    case "config":
+      if (chat.usage && chat.config && (ev.model || null) !== chat.config.model) chat.usage = { ...chat.usage, size: null };      // інша модель — інший розмір вікна
+      chat.config = { sessionId: ev.sessionId || null, model: ev.model || null, mode: ev.mode || null, effort: ev.effort || null, ...(ev.autoCompact ? { autoCompact: ev.autoCompact } : {}), held: obj(ev.held), pending: obj(ev.pending) };
+      break;
+    case "usage": chat.usage = { used: ev.used ?? chat.usage?.used ?? null, size: ev.size ?? chat.usage?.size ?? null, cost: ev.cost || null, rate: ev.rate || null }; break;
     case "commands": chat.commands = arr(ev.commands).filter((c) => c && typeof c.name === "string").map((c) => ({ name: c.name, description: String(c.description || ""), hint: typeof c.hint === "string" ? c.hint : "" })); break;
     case "closed": chat.stateSeen = true; chat.state = "closed"; chat.closedReason = String(ev.reason || "closed"); break;     // `task-moved` — тихе перевідкриття (рядка в чаті нема)
     case "silent": push({ kind: "silent", minutes: ev.minutes | 0, dismissed: false }); break;
+    /* Картинка ходу (C2) приходить пізніше за підсумок, а стоїть під СВОЇМ підсумком; новіша картинка того ж ходу замінює попередню. Підсумку нема (історія обрізана) — картки нема. */
+    case "picture": {
+      const row = { kind: "picture", task: String(ev.task || ""), turn: ev.turn, total: ev.total | 0, before: ev.before, after: ev.after, pins: ev.pins | 0, it: ev.it, page: ev.page, box: obj(ev.box), selector: String(ev.selector || ""), state: String(ev.state || ""), hash: String(ev.hash || "") };
+      const old = chat.rows.findIndex((r) => r.kind === "picture" && r.turn === ev.turn);
+      const end = chat.rows.findIndex((r) => r.kind === "turnEnd" && r.turn === ev.turn);
+      if (old >= 0) chat.rows.splice(old, 1, row); else if (ev.turn && end >= 0) chat.rows.splice(end + 1, 0, row);
+      break;
+    }
     default: break;
   }
   return chat;
@@ -96,9 +107,20 @@ export function applyEvent(chat, ev) {
  * Які частини панелі міняє подія SSE: `chat` (історія), `composer` (кнопки, меню, пачка). Подія, що нічого не малює (`title`, `commands`, `plan`),
  * не перемальовує нічого: інакше кожна з них стирала б недообрану картку питання (радіо, свій текст).
  */
-const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset", "compacted"]);
-const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user", "usage"]);   // `usage` — через рядок про ліміт плану в примітці композера (B3a)
+const CHAT_EVENTS = new Set(["user", "text", "thought", "tool", "permission", "ask", "permission.done", "ask.done", "turn", "state", "error", "silent", "history", "reset", "compacted", "picture"]);
+const COMPOSER_EVENTS = new Set(["turn", "state", "config", "reset", "history", "user", "usage", "compacted"]);   // `usage` — рядок про ліміт плану (B3a) і кільце контексту; `compacted` — кільце
 export const partsFor = (type) => [...(CHAT_EVENTS.has(type) ? ["chat"] : []), ...(COMPOSER_EVENTS.has(type) ? ["composer"] : [])];
+
+/** Показане значення налаштування: відкладене під час ходу (`held`) → чекає наступного запуску (`pending`) → застосоване. Позначка «з наступного ходу» —
+ *  лише для `held`: у спокої вибране й так діє з першого ж повідомлення. */
+export function shownOf(config, key) {
+  const cfg = config || {};
+  const held = cfg.held && typeof cfg.held === "object" ? cfg.held[key] : null;
+  const pend = cfg.pending && typeof cfg.pending === "object" ? cfg.pending[key] : null;
+  const cur = cfg[key] ?? null;
+  const value = held ?? pend ?? cur;
+  return { value, later: held != null };
+}
 
 /** Відновити відкриті картки з рядка чату (`pending`: поля події + `request` і `type`) — після перезавантаження вкладки, `reset` і `history reload`. Ідемпотентно. */
 export function seedPending(chat, pending) {
@@ -131,7 +153,7 @@ export function queueWhy(turn, t) {
   const key = queueKey(turn);
   if (!key) return "";
   const wf = turn.waitingFor && typeof turn.waitingFor === "object" ? turn.waitingFor : null;
-  return key === "agmQueueTask" && wf ? t("agmQueueTaskChat", shortTitle(wf.title) || t("agmTabChat")) : t(key);
+  return key === "agmQueueTask" && wf ? t("agmQueueTaskChat", shortTitle(wf.title) || t("agmHistUntitled")) : t(key);
 }
 
 /** Ключ підпису результату піна (`done|question|back|deleted`). */

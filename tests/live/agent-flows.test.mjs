@@ -836,7 +836,7 @@ test("25: другий чат у задачі, де йде хід, стає в �
   await openInside(page);
   const queue = page.locator(`${P} .agc-queue`);
   await queue.waitFor({ timeout: 20000 });
-  assert.match(await queue.locator(".agc-queue__why").textContent(), /^Чекає: у чаті «[^»]+» агент ще працює$/, "рядок називає чат");
+  assert.match(await queue.locator(".agc-queue__why").textContent(), /^У черзі після розмови «[^»]+»$/, "рядок називає розмову");
   assert.equal(await working(page).count(), 0, "другий хід ще не працює");
   const stopped = await api(page, "t1", "POST", "cancel", {});
   assert.equal(stopped.ok, true);

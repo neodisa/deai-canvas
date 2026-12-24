@@ -8,6 +8,7 @@
  * стилізувати ціль у мініатюрі інакше, ніж у живому макеті.
  */
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const OURS = ['data-comment-layer', 'data-canvas-inspector', 'data-deai-marks'];
 const URL_ATTRS = ['fill', 'stroke', 'mask', 'clip-path', 'filter', 'marker-start', 'marker-mid', 'marker-end'];
 const URL_RE = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/g;
 
@@ -52,6 +53,12 @@ export function shotScope(target, blankRoots) {
   while (queue.length) scan(queue.pop());
   return function ignoreElements(node) {
     if (blankDesc.size && blankDesc.has(node)) return true;
+    // Вузол тіньового дерева відповідає за свого господаря, інакше воно порожнє на знімку. `nodeType` 11 із `host`, а не `instanceof`: сторінка
+    // може жити в рамці зі своїм `ShadowRoot`.
+    for (let r = node.getRootNode && node.getRootNode(); r && r.nodeType === 11 && r.host; r = node.getRootNode()) {
+      node = r.host;
+      if (OURS.some((a) => node.hasAttribute(a))) return true;          // наші панелі й мітки порожніми й лишаються: це не сторінка
+    }
     if (node.closest && node.closest('head')) return false;
     const tag = node.tagName;
     if (tag === 'STYLE' || tag === 'LINK') return false;

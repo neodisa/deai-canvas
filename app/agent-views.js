@@ -16,9 +16,11 @@ import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
-import { activity, bridgeDenied, crashed, groupRows, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
+import { activity, shownOf, bridgeDenied, crashed, groupRows, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
 import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
 import { limitNote } from "./limit-note.js";
+import { ringHTML } from "./agent-ring.js";
+import { pictureHTML } from "./turn-card.js";
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
 export const LOGIN_CMD = "claude auth login";
@@ -56,6 +58,8 @@ const arr = (x) => (Array.isArray(x) ? x : []);
 /** Номер піна для бульбашки: ціле ≥ 1, інакше — бульбашка без номера (лише силует агента). */
 const num = (n) => (Number.isInteger(Number(n)) && Number(n) >= 1 ? Number(n) : null);
 const bubble = (n, tone = "ink") => bubbleHTML({ n: num(n), tone, agent: true });
+/** Назва розмови в банері й черзі: обрізається за кодовими точками (емодзі не рветься навпіл). */
+const name40 = (s) => { const x = Array.from(String(s || "").replace(/\s+/g, " ").trim()); return x.length > 40 ? x.slice(0, 39).join("") + "…" : x.join(""); };
 const short = (s, n) => { const x = String(s || "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
 
 /** Підпис помилки дії: код сервера → рядок i18n (сирий код дизайнерові не показуємо). */
@@ -121,16 +125,6 @@ export function statusHTML({ tab = "chat", counts = {} } = {}) {
   });
 }
 
-/** Показане значення налаштування: відкладене під час ходу (`held`) → чекає наступного запуску (`pending`) → застосоване. Позначка «з наступного ходу» —
- *  лише для `held`: у спокої вибране й так діє з першого ж повідомлення. */
-function shownOf(config, key) {
-  const cfg = config || {};
-  const held = cfg.held && typeof cfg.held === "object" ? cfg.held[key] : null;
-  const pend = cfg.pending && typeof cfg.pending === "object" ? cfg.pending[key] : null;
-  const cur = cfg[key] ?? null;
-  const value = held ?? pend ?? cur;
-  return { value, later: held != null };
-}
 /** Назва моделі з таблиці: значення (`sonnet`) чи повне id з потоку (`claude-sonnet-5-5` містить `sonnet`); чужа модель — `null` (покажемо коротким рядком). */
 const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;
 
@@ -249,13 +243,13 @@ export function contextChipsHTML(items) {
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
 const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
 
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ where: "round", ready, running, pending: n, queued, external: externalWorking, draft: text, t: tr });   // та сама модель, що в торця капсули (`island-agent.js`)
   const label = tr("agmInputLabel");
   const field = replyFieldHTML({ id: "agc", value: text, placeholder: label, sendLabel: tr("agmSend"), cancelLabel: tr("agmStop"), open: true, attrs: 'data-agm="field"' })
     .replace(` placeholder="${esc(label)}"`, "");
-  const menus = config ? modelMenuHTML(config) + modeMenuHTML(config) : "";
+  const menus = config ? ringHTML({ usage, config, ownOff, canShrink }) + modelMenuHTML(config) + modeMenuHTML(config) : "";
   const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", size: "sm", attrs: 'data-agm-act="cancel"' }) : "";
   /* Команда йде сама: пачка не їде з нею, тож числа на кнопці нема, а назва й підказка це кажуть. */
   const send = command
@@ -266,7 +260,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const chips = chipsHTML(pins) + contextChipsHTML(context);
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
-  return { queue: queueRowHTML(queued, queuedPins, queuedMore), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
+  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: placeButtonsHTML({ place, canIsland }),
     note: noteHTML(error, limitNote({ rate, now, t: tr })), left: pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "",
     right: menus + stop + send, field, text };
 }
@@ -285,21 +279,35 @@ export function composerHTML(opts = {}) {
  * Блок черги над композером (v5): «Наступна пачка · N» (хід чекає, поки йде попередній) з × і рядки пінів (номер і текст), або причина, чому хід ще не
  * стартував. `queuedPins` — `[{id, n, text}]` пінів цього ходу з довідника.
  */
-export function queueRowHTML(turn, pins = [], more = []) {
+export function queueRowHTML(turn, pins = [], more = [], { elsewhere = 0 } = {}) {
   const key = queueKey(turn);
-  if (!key) return "";
+  /* Свого ходу в черзі нема, а чужі є: лише число, без ×. */
+  if (!key) return elsewhere > 0 ? `<div class="agc-queue"><div class="agc-queue__more">${esc(tr("agmQueueElsewhere", elsewhere))}</div></div>` : "";
   const n = arr(turn.pins).length;
   const head = n > 0 ? `<span class="agc-queue__n">${esc(tr("agmQueueNext", n))}</span>` : "";
   const why = queueWhy(turn, tr);                                                                    // хід чекає (слот, задача або інший чат у цій задачі): причина — одна для рядка й для підказки торця
   const rows = turn.command ? `<div class="agc-q-row"><span class="agc-q-row__t">${esc(short(turn.text, 80))}</span></div>`   // черга з командою: що саме чекає, бо пінів у неї нема
     : arr(pins).map((p) => `<div class="agc-q-row">${bubble(p.n)}<span class="agc-q-row__t">${esc(short(p.text, 80))}</span></div>`).join("") + contextRows(turn.context, "agc-q-row");
   const rest = arr(more).length ? `<span class="agc-queue__more" data-tip="${esc(arr(more).map((x) => short(x, 40) || "\u2026").join(" \u00b7 "))}">${esc(tr("agmQueueMore", arr(more).length))}</span>` : "";   // × знімає показаний, тоді видно наступний
-  return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>${rest}`
-    + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}</div>`;
+  /* Коли чекають і інші розмови, рахунок один і стоїть окремим рядком: два числа поряд читалися б як одне й те саме. */
+  const tip = arr(more).length ? ` data-tip="${esc(arr(more).map((x) => short(x, 40) || "\u2026").join(" \u00b7 "))}"` : "";
+  const line = elsewhere > 0 ? `<div class="agc-queue__more"${tip}>${esc(arr(more).length ? tr("agmQueueBoth", arr(more).length, elsewhere) : tr("agmQueueElsewhere", elsewhere))}</div>` : "";
+  return `<div class="agc-queue" role="group" aria-label="${esc(n > 0 ? tr("agmQueueNext", n) : why)}"><div class="agc-queue__h">${head}<span class="agc-queue__why">${esc(why)}</span>${elsewhere > 0 ? "" : rest}`
+    + buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: 'data-agm-act="queue-cancel"' }) + `</div>${rows}${line}</div>`;
 }
 
+/** Інша розмова цієї задачі чекає на дизайнера: її картка дозволу чи питання — там, тож звідси одна кнопка туди. `other` — `{chat, title}`. */
+export function elsewhereHTML(other) {
+  if (!other) return "";
+  return `<div class="agc-elsewhere" role="status"><span class="agc-elsewhere__t">${esc(tr("agmElsewhere", name40(other.title) || tr("agmHistUntitled")))}</span>`
+    + buttonHTML({ label: tr("agmElsewhereOpen"), kind: "line", size: "sm", attrs: `data-agm-act="chat-open" data-chat="${esc(other.chat)}"` }) + "</div>";
+}
+
+/** Кнопка картки несе розмову, для якої картку намальовано: натиск із неї йде тільки туди (R-1). */
+const ofConversation = (id) => (id ? ` data-conversation="${esc(id)}"` : "");
+
 /** Картка дозволу: що саме агент хоче зробити, поза межами задачі — застереження; кнопки лише з видів, які запит запропонував. */
-export function permissionCardHTML(row) {
+export function permissionCardHTML(row, conversation = null) {
   const long = row.truncated === true && typeof row.full === "string";          // ціль обрізано в рядку картки: людина бачить усе під розгортанням
   /* «Завжди для цього» — кожен виклик цього інструмента. Його нема для виходу з плану (A1 `NEVER_ALWAYS`) і коли людина не бачить виклику цілком (обрізано чи довше за ліміт). `options` — рядки видів (A1 `describe`). */
   const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;
@@ -309,7 +317,7 @@ export function permissionCardHTML(row) {
   const buttons = row.answered === "pending" ? ""
     : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "reject_once" || row.answered === "cancelled" ? "agmDenied" : "agmAllowed"))}</span>`
     : kinds.map((k) => buttonHTML({ label: tr(BUTTON_KINDS[k]), kind: k === "allow_once" ? "primary" : k === "reject_once" ? "line" : "ghost", size: "sm",
-      attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"` })).join("");
+      attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"${ofConversation(conversation)}` })).join("");
   return `<div class="agc-card agc-card--perm" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr(what))}</div>`
     + `<code class="agc-card__target">${esc(row.target || "")}</code>`
     + (long ? `<details class="agc-card__full"><summary>${esc(tr(row.what === "other" ? "agmShowAll" : "agmShowFull"))}</summary><code class="agc-card__target">${esc(row.full)}</code></details>` : "")
@@ -318,7 +326,7 @@ export function permissionCardHTML(row) {
 }
 
 /** Картка питання (`elicitation`, форма): варіанти як є, власна відповідь окремим полем, «Відповісти»/«Пропустити». */
-export function askCardHTML(row) {
+export function askCardHTML(row, conversation = null) {
   const qs = arr(row.questions).map((q, i) => {
     const type = q.multi ? "checkbox" : "radio";
     /* Ім'я групи радіо несе id запиту: відповіджена картка лишається в чаті, і спільне імʼя з'єднало б радіо двох карток в одну групу (вибір в одній скидав би іншу). */
@@ -327,8 +335,8 @@ export function askCardHTML(row) {
     return `<fieldset class="agc-q" data-key="${esc(q.key)}" data-multi="${q.multi ? "1" : "0"}"><legend>${esc(q.label)}</legend>${opts}${custom}</fieldset>`;
   }).join("");
   const acts = row.answered === "pending" ? "" : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "accept" ? "agmAnswered" : "agmSkipped"))}</span>`
-    : buttonHTML({ label: tr("agmAskAccept"), kind: "primary", size: "sm", attrs: `data-agm-act="ask-accept" data-request="${esc(row.request)}"` })
-      + buttonHTML({ label: tr("agmAskDecline"), kind: "line", size: "sm", attrs: `data-agm-act="ask-decline" data-request="${esc(row.request)}"` });
+    : buttonHTML({ label: tr("agmAskAccept"), kind: "primary", size: "sm", attrs: `data-agm-act="ask-accept" data-request="${esc(row.request)}"${ofConversation(conversation)}` })
+      + buttonHTML({ label: tr("agmAskDecline"), kind: "line", size: "sm", attrs: `data-agm-act="ask-decline" data-request="${esc(row.request)}"${ofConversation(conversation)}` });
   return `<div class="agc-card agc-card--ask" data-request="${esc(row.request)}">${row.message ? `<div class="agc-card__head">${esc(row.message)}</div>` : ""}${qs}<div class="agc-card__acts">${acts}</div></div>`;
 }
 
@@ -397,14 +405,15 @@ export function messageHTML(row, ctx = {}) {
       ? `<div class="agc-ub">${row.pins.map((p) => `<div class="agc-ubr">${bubble(p.n)}<span class="agc-ubr__t">${esc(p.text || "")}</span>`
         + `${ctx.edited && ctx.edited.has(p.id) ? `<span class="agc-ubr__edit">${esc(tr("agmPinEdited"))}</span>` : ""}</div>`).join("")}</div>` : ""}</div>`;
     case "text": return `<div class="agc-msg agc-msg--agent">${renderText(row.text)}</div>`;
-    case "permission": return permissionCardHTML(row);
-    case "ask": return askCardHTML(row);
+    case "permission": return permissionCardHTML(row, ctx.conversation);
+    case "ask": return askCardHTML(row, ctx.conversation);
     case "turnEnd": return row.dup ? "" : turnEndHTML(row, ctx.userRow);
     case "error":
       if (row.errKind === "protocol") return "";                                   // окрема помилка протоколу не завершила хід: нічого не показуємо (контролер пише `console.warn`)
       return `<div class="agc-turn agc-turn--err" role="alert">${esc(tr(own(ERROR_KEYS, row.errKind, "agmErrProtocol")))}`
       + `${row.errKind === "gone" && !row.replay ? buttonHTML({ label: tr("agmDelete"), kind: "line", size: "sm", attrs: 'data-agm-act="chat-delete-ask"' }) : ""}</div>`;
     case "silent": return silentCardHTML(row);
+    case "picture": return pictureHTML(row, tr);
     case "compacted": return compactedHTML();
     default: return "";
   }
@@ -414,7 +423,7 @@ export function messageHTML(row, ctx = {}) {
  * Весь чат: блоки по порядку (службові рядки злито в «Деталі»), «Працює…» поки хід іде, картка збою наприкінці. `edited` — id пінів, текст яких змінили
  * після відправки: їхній рядок у повідомленні ходу, що йде, каже «змінено після відправки» (агент тримає старий текст).
  */
-export function chatHTML(chat, { edited = [] } = {}) {
+export function chatHTML(chat, { edited = [], conversation = null } = {}) {
   let userRow = null;
   const lastUser = [...chat.rows].reverse().find((r) => r.kind === "user");
   const mark = chat.turnOpen && edited.length ? new Set(edited) : null;
@@ -432,7 +441,7 @@ export function chatHTML(chat, { edited = [] } = {}) {
       return detailsHTML(b.rows) + (denied ? `<div class="agc-turn agc-turn--err" role="alert">${esc(tr("agmBridgeDenied"))}</div>` : "");
     }
     if (b.kind === "user") { userRow = b; deniedShown = false; }
-    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null });
+    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation });
   });
   if (chat.turnOpen) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
   if (crash) out.push(crashCardHTML());

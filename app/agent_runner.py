@@ -18,7 +18,7 @@ import agent_store
 import agent_stream
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG_KEYS = ('model', 'effort', 'mode')
+CONFIG_KEYS = ('model', 'effort', 'mode', 'autoCompact')
 #: Закритий перелік видів помилок чату. `gone` — розмови з таким id у `claude` нема (`--resume`).
 ERROR_KINDS = ('auth', 'limit', 'billing', 'process', 'protocol', 'gone')
 #: Текст помилки в подіях — завжди з цієї таблиці: ні клас винятку, ні його текст, ні текст відповіді `claude` у UI не потрапляють.
@@ -59,6 +59,7 @@ class ChatSpec:
     mode: str = agent_policy.DEFAULT_MODE
     model: object = None
     effort: object = None
+    autoCompact: str = 'on'              # «Стискати автоматично»: `off` — `autoCompactEnabled: false` у нашому `--settings`
     always: tuple = ()                    # «Завжди для цього»: імена інструментів; вузол агента (A2) дописує їх у індекс чатів і подає назад при відновленні
 
 
@@ -128,6 +129,9 @@ def clean_line(obj):
         cw = context_window(obj)
         if cw:
             out['modelUsage'] = {'contextWindow': cw}
+            mu = obj['modelUsage']
+            if len(mu) > 1:                                  # кілька моделей (субагенти): вікно чату вибирає нормалізатор
+                out['modelUsage']['windows'] = {str(k): v['contextWindow'] for k, v in mu.items() if isinstance(v, dict) and type(v.get('contextWindow')) is int}
         return out
     return obj if t in PASS_TYPES else None
 
@@ -283,7 +287,7 @@ class Chat:
             used['hooks_off'] = off
             resume = self.spec.session_id
             flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=used['effort'], resume=resume,
-                                             hooks_off=off, append_prompt=self.deps.system_prompt())
+                                             hooks_off=off, auto_compact=used['autoCompact'] != 'off', append_prompt=self.deps.system_prompt())
             log = os.path.join(self.deps.home, 'logs', f'agent-{self.spec.chat_id}.log')
             holder = []
             stream = agent_stream.Stream(list(argv) + flags, env, self.spec.task_dir, log, lambda o: self._on_line(holder[0], o),
@@ -360,7 +364,9 @@ class Chat:
     def _check_config(self, config_id, value):
         if config_id not in CONFIG_KEYS:
             raise ValueError('bad-config')
-        if config_id == 'mode':
+        if config_id == 'autoCompact':
+            ok = value in ('on', 'off')
+        elif config_id == 'mode':
             ok = isinstance(value, str) and value in agent_policy.MODE_VALUES        # нехешоване значення (`[]`, `{}`) — відмова, не TypeError
         else:
             ok = isinstance(value, str) and bool(agent_stream.VALUE_RE.fullmatch(value))
@@ -415,7 +421,7 @@ class Chat:
 
     def _config_payload(self):
         s = self.spec
-        return {'sessionId': s.session_id, 'mode': s.mode, 'model': s.model, 'effort': s.effort, 'held': dict(self.held), 'pending': dict(self._want)}
+        return {'sessionId': s.session_id, 'mode': s.mode, 'model': s.model, 'effort': s.effort, 'autoCompact': s.autoCompact, 'held': dict(self.held), 'pending': dict(self._want)}
 
     # ---------- вхідне від claude ----------
 
@@ -469,6 +475,7 @@ class Chat:
                 self.spec.model = used['model']
             if used.get('effort'):
                 self.spec.effort = used['effort']
+            self.spec.autoCompact = used.get('autoCompact') or self.spec.autoCompact
             self._want = {k: v for k, v in self._want.items() if v != used.get(k)}
         self._emit('config', dict(self._config_payload(), actual={'model': model, 'mode': obj.get('permissionMode')}))
         return True

@@ -526,7 +526,7 @@ class Slots(Base):
         self.assertEqual(hub._reason, {})
         hub.cancel('s', 't')
 
-    def test_a_merged_send_from_another_chat_moves_the_queued_turn_to_that_chat(self):
+    def test_a_send_from_another_chat_queues_its_own_turn(self):
         hub = self.make('long_perm')
         self.running('s', 't', 'one')
         first = hub.current_chat('s', 't')
@@ -534,8 +534,8 @@ class Slots(Base):
         hub.send('s', 't', 'two', first)
         self.assertEqual([q['chat'] for q in hub._queue], [first])
         hub.send('s', 't', 'three', other)
-        self.assertEqual([q['chat'] for q in hub._queue], [other])
-        self.assertEqual(len(hub.store(self.host.task_dir('s', 't')).snapshot()['turns']), 2)
+        self.assertEqual([q['chat'] for q in hub._queue], [first, other])
+        self.assertEqual(len(hub.store(self.host.task_dir('s', 't')).snapshot()['turns']), 3)
         hub.cancel('s', 't')
 
     def blocked_open(self, hub):
@@ -638,10 +638,11 @@ class Slots(Base):
         hub = self.make('turn_text')
         a = hub.new_chat('s', 't')['id']
         b = hub.new_chat('s', 't')['id']
-        hub._entry('s', 't', a).deleting = True
         held = []
         hub._spawn = lambda target, args, name: held.append((target, args))
         ta = hub.send('s', 't', 'TEXT-A', a)
+        owner = hub._entry('s', 't', a)
+        owner.deleting, owner.turn_id = True, None                       # видаляється після відправки: саму відправку в таку розмову сервер відхиляє (C1 R-3)
         tb = hub.send('s', 't', 'TEXT-B', b)
         self.assertNotEqual(tb['id'], ta['id'])
         self.assertEqual(tb['text'], 'TEXT-B')
@@ -2070,15 +2071,18 @@ class StreamJson(Base):
         for task in ('a', 'b', 'c'):
             t = hub.send('s', task, 'go')
             self.assertTrue(wait_for(lambda: self.turn_state('s', task, t['id']) == 'running'))
-        real = agent_runner.Chat.close
+        real, together, met = agent_runner.Chat.close, threading.Barrier(3, timeout=20), []
 
-        def slow(chat, reason='closed'):
-            time.sleep(0.5)
+        def meet(chat, reason='closed'):
+            try:
+                together.wait()                  # пройти можна лише втрьох водночас: по черзі перший дочекається тайм-ауту й зламає барʼєр усім
+                met.append(chat)
+            except threading.BrokenBarrierError:
+                pass
             return real(chat, reason)
-        with mock.patch.object(agent_runner.Chat, 'close', slow):
-            t0 = time.monotonic()
+        with mock.patch.object(agent_runner.Chat, 'close', meet):
             hub.close_all('shutdown')
-        self.assertLess(time.monotonic() - t0, 1.2, 'три чати по 0,5 с — разом, а не по черзі')
+        self.assertEqual(len(met), 3, 'три чати закриваються разом, а не по черзі')
 
     def test_a_cancel_releases_the_bridge_request_that_waits_for_the_designer(self):
         hub = self.make('long_perm')
@@ -2291,11 +2295,12 @@ class AfterReview(Base):
         self.assertTrue(wait_for(lambda: hub._entries[cid].deleting))
         self.host.pins = [pin('c-9')]
         hub.store(self.host.task_dir('s', 't')).add(['c-9'])
-        t2 = hub.send('s', 't', 'late', cid)                      # це пізня відправка в чат, що видаляється
-        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t2['id']) == 'failed'))
+        with self.assertRaises(agent_hub.HubError) as refused:
+            hub.send('s', 't', 'late', cid)                       # пізня відправка в чат, що видаляється, відхиляється (C1 R-3): текст лишається в композері
+        self.assertEqual(refused.exception.code, 'no-chat')
+        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-9'], 'пін лишився в пачці')
         self.assertEqual([m for m in self.log_lines() if m['kind'] == 'argv'], [], 'процес мертвого чату не стартував')
-        self.assertTrue(wait_for(lambda: hub.busy() == 0))
-        self.assertIsNone(hub._entries[cid].turn_id, 'чату, що видаляється, хід не призначено')
+        self.assertEqual(hub.busy(), 0)
         gate.set()
         th.join(10)
 

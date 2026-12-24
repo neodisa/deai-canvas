@@ -71,7 +71,7 @@ test("відмова лишає чипи; торець капсули їх не 
 });
 
 test("зняття чипа; зняти чергу — елементи вертаються", async () => {
-  const { ctl, contexts } = await boot({ back: { id: "t-1", text: "", pins: [], context: [item(7)] } });
+  const { ctl, contexts } = await boot({ back: { id: "t-1", text: "", pins: [], context: [item(7)] }, turns: [{ state: "queued", pins: [] }] });
   ctl.addContext(item(1));
   ctl.addContext(item(2));
   await ctl.act("context-remove", { i: "0" });

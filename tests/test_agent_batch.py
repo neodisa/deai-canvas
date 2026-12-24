@@ -397,6 +397,12 @@ class Prompt(unittest.TestCase):
         lines = blocks[0]['text'].splitlines()
         self.assertEqual([ln.strip() for ln in lines if 'Screenshot' in ln], ['Screenshot: .dc-local-shots/c-2.jpg'])
 
+    def test_the_agent_is_told_what_the_pictures_cannot_show_only_when_there_are_pictures(self):
+        pins = [pin('c-1'), pin('c-2')]
+        told = lambda have: ab.build_prompt('', pins, shots_dir='/x', read_file=lambda path: b'jpg' if os.path.basename(path)[:-4] in have else None, shots='paths')[0]['text']
+        self.assertIn(ab.PICTURE_LIMITS, told({'c-2'}).splitlines())
+        self.assertNotIn(ab.PICTURE_LIMITS, told(set()))
+
     def test_a_shot_of_a_pin_with_an_unsafe_id_is_never_read(self):
         seen = []
         ab.build_prompt('', [pin('../etc/passwd')], shots_dir='/x', read_file=lambda path: seen.append(path))

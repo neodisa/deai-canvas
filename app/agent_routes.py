@@ -17,12 +17,16 @@ BODY_MAX = 64 * 1024
 #: дав би мосту «відмова» на великий, але чесний запит). Лише цей маршрут; решта `/api/agent/*` — `BODY_MAX`.
 BRIDGE_BODY_MAX = 20 * 1024 * 1024 + 4096
 BRIDGE_PATH = '/api/agent/bridge'
+#: Картинка ходу (C2): JPEG до 2 МіБ у base64. Друге й останнє виключення з `BODY_MAX`.
+PICTURE_PATH = '/api/agent/picture'
+PICTURE_BODY_MAX = 3 * 1024 * 1024
 LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
 #: Модульні змінні, а не значення за замовчуванням аргументів: тест SSE скорочує їх, не чекаючи 15 с.
 SSE_PING_S = 15.0
 SSE_WAIT_S = 1.0
 CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 400, 'bad-config': 400, 'bad-option': 400, 'bad-answer': 400,
-         'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-context': 400, 'context-count': 400, 'context-element': 400, 'context-total': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401}
+         'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-context': 400, 'context-count': 400, 'context-element': 400, 'context-total': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401,
+         'stale': 409, 'too-large': 413}
 
 
 def new_token():
@@ -77,12 +81,16 @@ def _post(hub, runtime, space, task, path, b):
     chat = _s(b, 'chat', 64)
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **({'context': b['context']} if b.get('context') is not None else {}))}
+    if path == 'picture':
+        return hub.picture(space, task, chat, _s(b, 'turn', 40), _s(b, 'side', 8), b.get('dataUrl'), b.get('meta'))
     if path == 'cancel':
-        return {'cancelled': hub.cancel(space, task)}
+        return {'cancelled': hub.cancel(space, task, chat or None)}
     if path == 'queue':
         if b.get('cancel') is not True:
             raise agent_hub.HubError('not-found')
-        return {'back': hub.cancel_queue(space, task)}
+        if b.get('chat') is not None and not isinstance(b['chat'], str):
+            raise agent_hub.HubError('bad-request')
+        return {'back': hub.cancel_queue(space, task, b.get('chat'))}
     if path == 'batch':
         for key in ('add', 'remove'):
             if key in b and not (isinstance(b[key], list) and all(isinstance(i, str) for i in b[key])):
@@ -173,13 +181,22 @@ def post_behaviour(hub, body):
         return CODES.get(e.code, 500), {'error': e.code, 'detail': e.detail}
 
 
+def get_turn(hub, space, task, chat, turn):
+    """GET `/api/agent/turn?chat=&turn=` → `(status, dict)`: відбитки ходу (C2)."""
+    try:
+        return 200, hub.turn_stamps(space, task, chat, turn)
+    except agent_hub.HubError as e:
+        return CODES.get(e.code, 500), {'error': e.code}
+
+
 def get(hub, runtime, space, task, path, fresh=False):
     """GET `/api/agent/<path>` (крім `events`) → `(status, dict)`. `runtime?fresh=1` — повторна перевірка без кешу."""
     try:
         if path == 'runtime':
             return 200, runtime.snapshot(fresh=fresh)
         if path == 'chats':
-            return 200, {'chats': hub.chats(space, task), 'current': hub.current_chat(space, task), 'way': hub.way(space), 'commands': agent_events.opening_commands()}   # B3a: меню «/» живе й до першого чату
+            return 200, {'chats': hub.chats(space, task), 'current': hub.current_chat(space, task), 'way': hub.way(space), 'commands': agent_events.opening_commands(),
+                         'ownCompactOff': hub.own_compaction_off(space)}   # B3a: меню «/» живе й до першого чату
         if path == 'batch':
             return 200, hub.batch_view(space, task)
         if path == 'asks':

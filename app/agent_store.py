@@ -14,8 +14,9 @@ import agent_stream
 from atomic_io import atomic_write_json
 
 PROVIDERS = ('claude',)
-OPTION_KEYS = ('model', 'effort')
-PREVIEW_MAX = 120
+OPTION_KEYS = ('model', 'effort', 'autoCompact')
+SWITCH = ('on', 'off')                  # «Стискати автоматично»
+PREVIEW_MAX = 480                      # із запасом: перелік показує один рядок, а знаки розмітки знімає інтерфейс (`plainText`) ПЕРЕД обрізанням
 CHAT_ID_RE = re.compile(r'a-[0-9a-f]{12}')       # рівно те, що робить `ChatIndex.create`
 ALWAYS_MAX = 50                       # правил «Завжди для цього» на чат
 TITLE_MAX = 80
@@ -39,6 +40,10 @@ def _read(path, default):
         return default
 
 
+def _option_ok(key, v):
+    return isinstance(v, str) and (v in SWITCH if key == 'autoCompact' else bool(agent_stream.VALUE_RE.fullmatch(v)))
+
+
 class Defaults:
     """`<DEAI_HOME>/agent.json`: `{version, mode, providers: {id: {model, effort}}}`. Режим — останній вибір дизайнера для НОВИХ чатів."""
 
@@ -52,7 +57,7 @@ class Defaults:
         provs = {}
         for pid, o in (raw.get('providers') or {}).items() if isinstance(raw.get('providers'), dict) else ():
             if pid in PROVIDERS and isinstance(o, dict):
-                provs[pid] = {k: o[k] for k in OPTION_KEYS if isinstance(o.get(k), str) and agent_stream.VALUE_RE.fullmatch(o[k])}
+                provs[pid] = {k: o[k] for k in OPTION_KEYS if _option_ok(k, o.get(k))}
         return {'version': 1, 'mode': mode, 'providers': provs}
 
     def _put(self, doc):
@@ -68,7 +73,7 @@ class Defaults:
             self._put(doc)
 
     def set_option(self, provider, key, value):
-        if provider not in PROVIDERS or key not in OPTION_KEYS or not isinstance(value, str) or not agent_stream.VALUE_RE.fullmatch(value):
+        if provider not in PROVIDERS or key not in OPTION_KEYS or not _option_ok(key, value):
             raise ValueError('bad-option')
         with self._lock:
             doc = self.get()
@@ -110,7 +115,8 @@ class ChatIndex:
                 'createdAt': num(r.get('createdAt')), 'updatedAt': num(r.get('updatedAt')),
                 'preview': agent_policy.clean_text(r['preview'], PREVIEW_MAX) if isinstance(r.get('preview'), str) else '',
                 'model': r['model'] if _value_ok(r.get('model')) else None, 'effort': r['effort'] if _value_ok(r.get('effort')) else None,
-                'mode': r['mode'] if _mode_ok(r.get('mode')) else agent_policy.DEFAULT_MODE, 'always': clean_always(r.get('always'))}
+                'mode': r['mode'] if _mode_ok(r.get('mode')) else agent_policy.DEFAULT_MODE, 'autoCompact': 'off' if r.get('autoCompact') == 'off' else 'on',
+                'always': clean_always(r.get('always'))}
 
     def _save(self, rows):
         d = os.path.dirname(self.path)
@@ -119,20 +125,21 @@ class ChatIndex:
         atomic_write_json(self.path, {'version': 1, 'chats': rows})
 
     def list(self, space, task):
-        """Чати задачі, свіжі першими."""
-        rows = [r for r in self._all() if r.get('space') == space and r.get('task') == task]
+        """Чати задачі, свіжі першими; з однаковою секундою — новіший за записом перший (сортування стійке, тому беремо з кінця)."""
+        rows = [r for r in reversed(self._all()) if r.get('space') == space and r.get('task') == task]
         return sorted(rows, key=lambda r: r.get('updatedAt') or 0, reverse=True)
 
     def get(self, chat_id):
         return next((r for r in self._all() if r['id'] == chat_id), None)
 
-    def create(self, space, task, provider, *, mode, model=None, effort=None):
+    def create(self, space, task, provider, *, mode, model=None, effort=None, auto_compact=None):
         if not all(isinstance(v, str) for v in (space, task, provider)) or not _mode_ok(mode) \
                 or any(v is not None and not _value_ok(v) for v in (model, effort)):
             raise ValueError('bad-chat')
         now = int(self._clock())
         row = {'id': 'a-' + uuid.uuid4().hex[:12], 'space': space, 'task': task, 'provider': provider, 'sessionId': None, 'title': '',
-               'createdAt': now, 'updatedAt': now, 'preview': '', 'model': model, 'effort': effort, 'mode': mode, 'always': []}
+               'createdAt': now, 'updatedAt': now, 'preview': '', 'model': model, 'effort': effort, 'mode': mode,
+               'autoCompact': 'off' if auto_compact == 'off' else 'on', 'always': []}
         with self._lock:
             rows = self._all()
             rows.append(row)
@@ -140,7 +147,7 @@ class ChatIndex:
         return row
 
     def update(self, chat_id, **fields):
-        """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ 120."""
+        """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ `PREVIEW_MAX`."""
         with self._lock:
             rows = self._all()
             row = next((r for r in rows if r['id'] == chat_id), None)
@@ -158,13 +165,17 @@ class ChatIndex:
                 elif k == 'mode':
                     if not _mode_ok(v):
                         continue
+                elif k == 'autoCompact':
+                    if v not in SWITCH:
+                        continue
                 elif k in ('sessionId', 'model', 'effort'):
                     if v is not None and not (isinstance(v, str) and agent_stream.VALUE_RE.fullmatch(v)):
                         continue                  # значення, що стало б прапором (`--x`), не записуємо: кожен новий чат падав би в `build_flags`
                 else:
                     continue
                 row[k] = v
-            row['updatedAt'] = int(self._clock())
+            if 'title' in fields or 'preview' in fields:      # дата розмови в історії — це повідомлення чи відповідь, а не зміна налаштування чи відновлення сесії
+                row['updatedAt'] = int(self._clock())
             self._save(rows)
             return dict(row)
 

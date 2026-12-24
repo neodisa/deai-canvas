@@ -72,6 +72,36 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   not send survives a reload of the tab. The separate counter button next to the pill is gone: the number sits in the pill, and in «Тут», while no composer is open, the «↑ N» end-cap of the capsule sends the batch
   (never a text you cannot see; when a batch is queued the cap is hollow, and a click takes it back). A failed send says why in the composer. The pill no longer arms a comment: C, G and ⌘K do.
 
+### Додано: розмови й контекст
+- **Conversations of a task.** A clock button in the «Агент» panel head opens the list of this task's conversations: open an earlier one, start «Нова розмова», delete one.
+  A turn that is running goes on when you switch; when another conversation waits for your answer, a line above the composer says so and opens it. Deleting a
+  conversation removes Deai's own history of it, the texts of its messages in the task's batch file included (the results on your pins stay); Claude Code keeps its
+  transcript and removes it by its own schedule. The queue line and its × are about the conversation on screen; turns queued in other conversations are counted.
+  While any conversation of the task waits for your answer, the island says «Чекає»; with the agent closed, a click there opens that conversation.
+- **Context ring.** Left of the model and mode buttons: how full the conversation's context is, with «Стиснути зараз» and «Стискати автоматично». Switching the latter off
+  affects only the processes Deai starts; your Claude Code settings are read, never written.
+
+### Додано: картка «Що змінилось»
+- **What a turn changed, as a picture.** When a turn of the agent changed the page you sent it from, the conversation gets a card with that place before and after: switch between the two, open
+  either one larger, or press «Показати на макеті» to go there. A turn that changed nothing you can see gets no card, and neither does one whose picture could not be taken; a missing card is not an error.
+  The pictures are taken on a hidden copy of the page and stay on this machine. Working while they are taken is safe: the copy cannot take your caret or your typing, and it cannot change the state of the page you look at.
+  For this the canvas keeps one empty hidden page open, about 110 MB in Chromium. Not yet: cards for pages other than the open one, for pages above 4000 elements, for a turn that waited in the queue while the
+  page changed, and for a canvas opened by another address than `localhost`.
+
+### Змінено: розмови й контекст
+- A message sent while another conversation of the same task has a turn waiting now queues its own turn; it no longer moves that turn to your conversation.
+- The options of the agent's question and the queue line are easier to read and to reach from the keyboard.
+
+### Виправлено: знімки пінів
+- **The picture that goes to the agent with a pin now looks like the page.** It was blank while an entrance animation played, and white on white for a dark
+  transparent element. Looping, paused, scroll-driven and script-made animations are caught as they look at that moment, and a full-size gradient or a dark page behind the element is kept. The library that
+  takes the picture now ships with Deai, so it works without the CDN.
+- **Showing a pin no longer hides what it points at.** An element with an entrance animation vanished while its pin flashed and then played its entrance again; the flash now runs on top of the page's own animations.
+- **A picture cropped with `object-fit` is no longer stretched in the shot.** `cover`, `contain`, `none`, `scale-down` and `object-position` look as on the screen, rounded corners included. A picture from another site stays as before.
+- **An icon coloured through a CSS mask is no longer a filled square in the shot** (one picture of the page's own origin or a `data:` address, drawn once).
+- **Web components are no longer blank in the shot.** What is inside an open shadow root is drawn; very large shadow trees count towards the same size limit as the rest of the page.
+- **Taking a pin's picture no longer freezes the page.** Pictures are repaired one at a time within 1.5 s; what does not fit stays as before. A pin that is found only because it is alone must now also look the same.
+
 ## [0.43.1] — 07.12.2026
 
 The «Агент» pill tells the truth about an agent working in the designer's own window, and toasts no longer cover

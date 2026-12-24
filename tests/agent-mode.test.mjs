@@ -191,7 +191,7 @@ test("дії карток: дозвіл, відповідь на питання 
 });
 
 test("пачка: додати, зняти (чип), зняти з черги, повторити (додає пін і відправляє без тексту)", async () => {
-  const f = fake();
+  const f = fake({ batch: { pending: ["p1"], turns: [{ state: "queued", pins: [] }] } });      // × знімає лише свій хід, тож він мусить бути
   const c = mk(f);
   await c.init();
   await c.act("batch-add", { ids: ["p7"] });
@@ -430,14 +430,15 @@ test("подвійний клік «Відправити»: другий зап�
 });
 
 test("× на рядку черги: текст знятого ходу повертається в поле (перед набраним), пачка перечитується", async () => {
-  const f = fake({ replies: { queue: { back: { id: "t2", text: "second batch note", pins: ["p5"] } } } });
+  const mineQueued = { pending: ["p1"], turns: [{ state: "queued", pins: [] }] };
+  const f = fake({ batch: mineQueued, replies: { queue: { back: { id: "t2", text: "second batch note", pins: ["p5"] } } } });
   const c = mk(f); await c.init();
   c.setText("typing");
   const n0 = f.count("get", "batch");
   await c.act("queue-cancel");
   assert.equal(c.state.text, "second batch note\ntyping");
   assert.equal(f.count("get", "batch"), n0 + 1);
-  const g = fake({ replies: { queue: { back: null } } });
+  const g = fake({ batch: mineQueued, replies: { queue: { back: null } } });
   const d = mk(g); await d.init(); d.setText("keep");
   await d.act("queue-cancel");
   assert.equal(d.state.text, "keep", "нічого не було в черзі — поле не чіпаємо");
@@ -1067,14 +1068,14 @@ test("`edited` із пачки: впливає на підпис і малюєт
   assert.equal(parts.at(-1), "head+chat+composer");
 });
 
-test("рядок черги за задачею називає чат із `waitingFor` (назва; без назви — «Чат»); за слотом — як було", async () => {
+test("рядок черги за задачею називає чат із `waitingFor` (назва; без назви — «Без назви»); за слотом — як було", async () => {
   const f = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "task", pins: ["p2"], waitingFor: { chat: "c0", title: "Fix the header" } }] } });
   const c = mk(f);
   await c.init();
-  assert.match(c.composerHTML(), /still working in the chat “Fix the header”/);
+  assert.match(c.composerHTML(), /Queued after the conversation “Fix the header”/);
   const g = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "task", pins: [], waitingFor: { chat: "c0", title: "" } }] } });
   const d = mk(g); await d.init();
-  assert.match(d.composerHTML(), /still working in the chat “Chat”/);
+  assert.match(d.composerHTML(), /Queued after the conversation “Untitled”/);
   const h = fake({ batch: { pending: [], turns: [{ id: "t2", state: "queued", reason: "slot", pins: [], waitingFor: null }] } });
   const e = mk(h); await e.init();
   assert.match(e.composerHTML(), /free slot/);
@@ -1454,7 +1455,7 @@ test("з двома ходами `queued` рядок черги показує �
   ] } });
   const c = mk(f);
   await c.init();
-  assert.match(c.composerHTML(), /still working in the chat “Fix the header”/);
+  assert.match(c.composerHTML(), /Queued after the conversation “Fix the header”/);
   assert.doesNotMatch(c.composerHTML(), /free slot/);
 });
 
