@@ -727,6 +727,7 @@ class Hub:
             raise HubError('runtime-not-ready')
         chat_id = chat_id or self.current_chat(space, task) or self.new_chat(space, task)['id']
         e = self._entry(space, task, chat_id)
+        pins = self.host.read_pins(space, task)
         with self._lock:
             if e.deleting or self._entries.get(chat_id) is not e:      # розмову саме видаляють (чи вже видалили): під тим самим замком, що й черга
                 raise HubError('no-chat')
@@ -742,7 +743,7 @@ class Hub:
                 raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
             try:
                 extra = {'context': elements} if elements else {}          # чи це команда, вирішує сховище по тексту, який піде; команда елементів не бере
-                turn = store.queue(chat_id, text, sealed, **extra)
+                turn = store.queue(chat_id, text, sealed, pins=pins, **extra)
             except agent_context.ContextError as err:           # злитий перелік понад межу: черга й пачка лишаються, як були
                 raise HubError(err.code)
             if not any(q['turn'] == turn['id'] for q in self._queue) and turn['id'] not in self._running.values():
@@ -768,10 +769,16 @@ class Hub:
         """Розмова для ходів карток. Поки що поточна розмова задачі; власна розмова картки — наступна група."""
         return self.current_chat(space, task) or self.new_chat(space, task)['id']
 
+    def _same_way(self, space, way):
+        """Спосіб перевіряється ще раз під замком вузла, яким `set_way` його й пише: перемикання між перевіркою й віддачею не лишає картку не там."""
+        if self.way(space) != way:
+            raise HubError('way-changed')
+
     def send_cards(self, space, task, cards, mode='', model='', effort=''):
-        """Віддати картки: по ходу на кожну, у порядку переліку. Або всі, або жодна: невідомий ключ, піна нема чи він закритий — нічого не стає
-        в чергу. Картка, що вже чекає чи в роботі, пропускається. → `{'turns', 'skipped'}`.
-        `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`, `no-chat`."""
+        """Віддати картки, у порядку переліку. Або всі, або жодна: невідомий ключ, піна нема чи він закритий — нічого не віддано. «Тут» — по ходу
+        на кожну; «Зовні» — ходів нема, картки позначені відданими й чекають, доки їх візьме агент дизайнера. Картка, що вже чекає чи в роботі,
+        пропускається. → `{'turns', 'handed', 'skipped'}`. `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`,
+        `no-chat`, `cards-unreadable`, `cards-unwritable`, `way-changed`."""
         if self._updating:
             raise HubError('updating')
         task_dir = self._task_dir(space, task)
@@ -784,10 +791,17 @@ class Hub:
             if not (value in agent_policy.MODE_VALUES if key == 'mode' else agent_stream.VALUE_RE.fullmatch(value)):
                 raise HubError('bad-config')
             options[key] = value
-        open_ids = {p.get('id') for p in self.host.read_pins(space, task) if isinstance(p, dict) and not agent_batch.is_resolved(p)}
-        missing = [k for k in cards if agent_cards.pin_of(k) not in open_ids]
+        found = {p.get('id'): p for p in self.host.read_pins(space, task) if isinstance(p, dict) and not agent_batch.is_resolved(p)}
+        missing = [k for k in cards if agent_cards.pin_of(k) not in found]
         if missing:
             raise HubError('no-card', missing[0])
+        pins = list(found.values())
+        way = self.way(space)
+        if way == 'outside':
+            with self._lock:
+                self._same_way(space, way)
+                handed, skipped = self._cards_step(lambda: self.store(task_dir).hand(cards, pins))
+            return {'turns': [], 'handed': handed, 'skipped': skipped}
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
         store = self.store(task_dir)
@@ -796,11 +810,21 @@ class Hub:
         with self._lock:
             if e.deleting or self._entries.get(chat_id) is not e:
                 raise HubError('no-chat')
-            turns, skipped = store.queue_cards(chat_id, cards)
+            self._same_way(space, way)
+            turns, skipped = store.queue_cards(chat_id, cards, pins)
             self._options.update({t['id']: options for t in turns})
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()} for t in turns]
         self._pump()
-        return {'turns': turns, 'skipped': skipped}
+        return {'turns': turns, 'handed': [], 'skipped': skipped}
+
+    @staticmethod
+    def _cards_step(step):
+        try:
+            return step()
+        except agent_cards.Unreadable:
+            raise HubError('cards-unreadable')
+        except agent_cards.NotWritten:
+            raise HubError('cards-unwritable')
 
     def options_of(self, turn_id):
         """`{mode, model, effort}`, з якими віддано картку; не задано — `{}`."""
@@ -821,7 +845,11 @@ class Hub:
             mine = row is not None and bool(row.get('card')) and card in (None, row['card'])
             if mine and self.cancel(space, task):
                 out.append(row['card'])
-        return out
+        try:                                  # спершу ходи, позначки — вже потім і без відмови: «Стоп» не залежить від файла карток
+            back = store.take_back(card)
+        except OSError:
+            back = []
+        return back + [k for k in out if k not in back]
 
     def _forget_queued(self, space, task, store):
         """Черга хаба — лише ходи, що й досі чекають у сховищі. Кличеться під замком хаба."""
@@ -1215,20 +1243,29 @@ class Hub:
         return got if got in WAYS else ('inside' if self.runtime.snapshot()['ready'] else 'outside')
 
     def set_way(self, space, way):
-        """«Зовні» → пачка розчиняється в звичайні відкриті піни. «Тут» сам нічого в пачку не кладе: пін потрапляє в чат лише дією дизайнера.
-        Хід, що йде, доходить до кінця."""
+        """«Зовні» → пачка розчиняється в звичайні відкриті піни, картки з черги знову відкриті. «Тут» → віддані, але не взяті зовнішнім агентом картки
+        знову відкриті: мовчки ходів (і витрат) не заводимо. Взяте агентом і хід, що йде, доходять до кінця. «Тут» сам нічого в пачку не кладе."""
         if way not in WAYS or not space:
             raise HubError('bad-way')
         prev = self.way(space)
         try:
-            self.host.set_way(space, way)
+            with self._lock:
+                self.host.set_way(space, way)
         except ValueError as e:           # `spaces.InputError`: невідомий простір чи спосіб
             raise HubError('not-found' if getattr(e, 'code', '') == 'unknown-space' else 'bad-way')
-        if way != prev and way == 'outside':
+        if way != prev:
             for task in self.host.tasks(space):
                 d = self.host.task_dir(space, task)
-                if d:
+                if not d:
+                    continue
+                if way == 'outside':
                     self.store(d).clear_pending()
+                    self.cancel_card_queue(space, task)
+                else:
+                    try:
+                        self.store(d).drop_untaken()
+                    except OSError:
+                        pass
         return way
 
     # ---------- «Хуки» і «Скіли» простору (A3a) ----------
@@ -1278,8 +1315,21 @@ class Hub:
         live = [dict(t, reason=self._reason.get(t['id']), waitingFor=self._waiting_for(space, task, t['id'])) for t in snap['turns'] if t['state'] in agent_batch.LIVE]
         # хід-команда пінів не ніс, хід картки — не пачка чату: галочки попередньої пачки лишаються
         last = next((t for t in reversed(snap['turns']) if t['state'] not in agent_batch.LIVE and not t.get('command') and not t.get('card')), None)
-        return {'pending': snap['pending'], 'turns': live, 'last': last, 'edited': store.edited(pins),
+        return {'pending': snap['pending'], 'handed': self._handed_open(store, pins), 'turns': live, 'last': last, 'edited': store.edited(pins),
                 'external': bool(self.host.external_working(space, task))}
+
+    @staticmethod
+    def _handed_open(store, pins):
+        """Віддані картки без закритих: позначка закритого піна знімається, інакше відкритий знову показувався б «у роботі» й не віддавався б."""
+        handed = store.handed()
+        closed = {f'local:{p.get("id")}' for p in pins if isinstance(p, dict) and agent_batch.is_resolved(p)}
+        done = [h['card'] for h in handed if h['card'] in closed]
+        try:
+            for card in done:
+                store.take_back(card)
+        except OSError:
+            pass
+        return [h for h in handed if h['card'] not in closed]
 
     def _waiting_for(self, space, task, turn_id):
         """Рядок черги називає чат, чий хід тримає задачу (`reason: 'task'`): `{chat, title}`. Хід, що чекає вільного слота (`slot`), нікого не називає."""

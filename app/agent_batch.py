@@ -151,11 +151,18 @@ class BatchStore:
 
     # ---------- пачка ----------
 
-    def add(self, ids):
-        """Додати піни в пачку (порядок додавання); недійсні id, дублі й піни живого ходу — пропуск. → поточний `pending`."""
+    def _held(self, pins):
+        """Піни, що в руках зовнішнього агента: взяті, і він відтоді в треді нічого не сказав. `pins` — піни задачі; без них агентову відповідь не видно."""
+        by_id = {p.get('id'): p for p in pins or () if isinstance(p, dict)}
+        marks = agent_cards.handed(self.task_dir)
+        return {agent_cards.pin_of(k) for k, v in marks.items() if agent_cards.held(v, by_id.get(agent_cards.pin_of(k)))}
+
+    def add(self, ids, pins=None):
+        """Додати піни в пачку (порядок додавання); недійсні id, дублі, піни живого ходу й ті, що в руках зовнішнього агента, — пропуск.
+        → поточний `pending`."""
         with self._lock:
             d = self._load()
-            taken = self._taken(d)
+            taken = self._taken(d) | self._held(pins)
             for i in ids if isinstance(ids, list) else ():
                 if isinstance(i, str) and ID_RE.fullmatch(i) and i not in d['pending'] and i not in taken:
                     d['pending'].append(i)
@@ -181,7 +188,7 @@ class BatchStore:
 
     # ---------- ходи ----------
 
-    def queue(self, chat, text, sealed=(), context=()):
+    def queue(self, chat, text, sealed=(), context=(), pins=None):
         """Відправити: усе з `pending` + текст → хід `queued`. Уже є `queued` хід — друга відправка зливається в ОСТАННІЙ такий (і хід переходить
         до цього чату), крім ходів із `sealed` (id ходів, які вузол уже віддав на старт: для іншого чату вони закриті) — тоді створюється новий
         `queued` хід. Тож на мить можуть бути два `queued`: той, що стартує (запечатаний), і новий за ним. Хід штампується pid і часом старту процесу. Хеші текстів пінів («змінено після відправки») знімає `mark_running`: агент бачить
@@ -196,9 +203,9 @@ class BatchStore:
         command = agent_events.command_of(text)
         with self._lock:
             d = self._load()
-            pins = []
+            held, pins = self._held(pins), []
             if command is None:
-                pins, d['pending'] = list(d['pending']), []
+                pins, d['pending'] = [p for p in d['pending'] if p not in held], []
             q = None
             for t in reversed(d['turns']):
                 if t['state'] != 'queued':
@@ -227,13 +234,13 @@ class BatchStore:
             self._save(d)
             return dict(q)
 
-    def queue_cards(self, chat, keys):
+    def queue_cards(self, chat, keys, pins=None):
         """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом. Хід картки несе рівно свій пін, без тексту, і ні з чим не
         зливається. Пін, що вже в живому ході, пропускається; пін із чипа чату з чипа знімається. Режиму й моделі в ході нема: файл пачки доступний агентові.
         → `(ходи, пропущені ключі)`."""
         with self._lock:
             d = self._load()
-            taken = self._taken(d)
+            taken = self._taken(d) | self._held(pins)
             turns, skipped = [], []
             pid, started = self._stamp()
             for key in keys:
@@ -252,7 +259,21 @@ class BatchStore:
                 gone = {p for t in turns for p in t['pins']}
                 d['pending'] = [p for p in d['pending'] if p not in gone]
                 self._save(d)
+                self._unmark([t['card'] for t in turns])
             return turns, skipped
+
+    def _unmark(self, keys):
+        """Картку забрав хід канваса: позначку віддачі знято. Після запису ходів і без відмови: хід уже в черзі, і невдалий другий запис
+        не лишає його невідомим вузлу (позначка тоді лишається, а пін тримає живий хід)."""
+        try:
+            doc = agent_cards.read(self.task_dir)
+            if doc is None or not any(k in doc['handed'] for k in keys):
+                return
+            for k in keys:
+                doc['handed'].pop(k, None)
+            agent_cards.write(self.task_dir, doc)
+        except OSError:
+            pass
 
     def cancel_card(self, key=None, sealed=()):
         """Зняти з черги хід картки `key` (`None` — усіх карток). Хід, що вже стартує (`sealed`), не чіпаємо: його скасовує хаб. Пін у чат не
@@ -264,6 +285,108 @@ class BatchStore:
                 d['turns'] = [t for t in d['turns'] if t not in gone]
                 self._save(d)
             return [t['card'] for t in gone]
+
+    # ---------- віддані зовнішньому агентові ----------
+
+    def _edit_cards(self, change):
+        """`change(doc, d)` під замком задачі → `(відповідь, писати, піни з чипів геть)`. Нечитний файл карток — `agent_cards.Unreadable`.
+        Спершу позначки, потім чип: чип, який не вдалось зняти, не губить уже записаної віддачі."""
+        with self._lock:
+            doc = agent_cards.read(self.task_dir)
+            if doc is None:
+                raise agent_cards.Unreadable(agent_cards.CARDS_FILE)
+            d = self._load()
+            out, changed, drop = change(doc, d)
+            if changed:
+                if self._ignore:
+                    try:
+                        self._ignore(self.task_dir)
+                    except Exception:  # noqa: BLE001 — те саме, що в `_save`
+                        pass
+                try:
+                    agent_cards.write(self.task_dir, doc)
+                except OSError as ex:
+                    raise agent_cards.NotWritten(str(ex))
+            if drop & set(d['pending']):
+                d['pending'] = [p for p in d['pending'] if p not in drop]
+                try:
+                    self._save(d)
+                except OSError:
+                    pass
+            return out
+
+    def hand(self, keys, pins):
+        """Віддати картки зовнішньому агентові, у порядку `keys`. Вже віддана (крім тієї, в чиєму треді агент відповів після взяття) чи з живим
+        ходом — пропускається. `pins` — піни задачі. → `(віддані, пропущені)`."""
+        by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
+
+        def change(doc, d):
+            live, out, skipped = self._taken(d), [], []
+            for key in keys:
+                pin = agent_cards.pin_of(key)
+                if pin is None:
+                    continue
+                was = doc['handed'].get(key)
+                if pin in live or key in out or (was and not agent_cards.asked_since(was, by_id.get(pin))):
+                    skipped.append(key)
+                    continue
+                doc['seq'] += 1
+                doc['handed'][key] = {'n': doc['seq'], 'at': int(self._clock()), 'taken': None}
+                out.append(key)
+            return (out, skipped), bool(out), {agent_cards.pin_of(k) for k in out}
+        return self._edit_cards(change)
+
+    def take_back(self, key=None):
+        """Дизайнер забирає віддану картку (`None` — усі), взяту агентом теж. → ключі."""
+        def change(doc, d):
+            gone = [k for k in doc['handed'] if key in (None, k)]
+            for k in gone:
+                del doc['handed'][k]
+            return gone, bool(gone), set()
+        return self._edit_cards(change)
+
+    def take(self, ids, by, pins):
+        """Зовнішній агент `by` (`{who, pid, pstart}`) бере піни: віддані на канвасі чи відкриті, про які дизайнер попросив у його вікні. Один пін
+        дістається одному; повторне взяття тим самим — не відмова; іншому — лише вільний (`free_for_another`), і тримачем стає він. → `{'taken': [id], 'refused': {id: 'closed' | 'canvas' | 'taken'}}`."""
+        by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
+
+        def change(doc, d):
+            busy, out, changed = self._taken(d), {'taken': [], 'refused': {}}, False
+            for pid in ids:
+                key, pin = f'local:{pid}', by_id.get(pid)
+                entry = doc['handed'].get(key)
+                mine = entry and entry['taken'] and entry['taken']['by']['who'] == by['who']
+                if pin is None or is_resolved(pin) or not agent_cards.pin_of(key):
+                    out['refused'][pid] = 'closed'
+                elif pid in busy:
+                    out['refused'][pid] = 'canvas'
+                elif entry and entry['taken'] and not mine and not agent_cards.free_for_another(entry, pin):
+                    out['refused'][pid] = 'taken'
+                else:
+                    if not entry:
+                        doc['seq'] += 1
+                        entry = doc['handed'][key] = {'n': doc['seq'], 'at': int(self._clock()), 'taken': None}
+                    replies = agent_cards.agent_replies(pin)
+                    if not mine or entry['taken']['replies'] != replies:          # новий тримач чи нова відповідь: записати
+                        entry['taken'] = {'by': by, 'at': int(self._clock()), 'replies': replies}
+                        changed = True
+                    out['taken'].append(pid)
+            return out, changed, set(out['taken'])
+        return self._edit_cards(change)
+
+    def drop_untaken(self):
+        """Дизайнер перейшов у «Тут»: ще не взяті картки знову просто відкриті; взяті агент доробляє. → ключі."""
+        def change(doc, d):
+            gone = [k for k, v in doc['handed'].items() if not v['taken']]
+            for k in gone:
+                del doc['handed'][k]
+            return gone, bool(gone), set()
+        return self._edit_cards(change)
+
+    def handed(self):
+        """Віддані картки за порядком віддачі: `[{card, n, at, taken}]`."""
+        with self._lock:
+            return sorted(({'card': k, **v} for k, v in agent_cards.handed(self.task_dir).items()), key=lambda x: x['n'])
 
     def cancel_queued(self, sealed=(), chat=None):
         """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. Бере ОСТАННІЙ `queued` хід, що не в `sealed` (хід, який уже стартує,

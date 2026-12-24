@@ -26,7 +26,7 @@ SSE_PING_S = 15.0
 SSE_WAIT_S = 1.0
 CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 400, 'bad-config': 400, 'bad-option': 400, 'bad-answer': 400,
          'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-context': 400, 'context-count': 400, 'context-element': 400, 'context-total': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401,
-         'stale': 409, 'too-large': 413, 'bad-card': 400, 'no-card': 404}
+         'stale': 409, 'too-large': 413, 'bad-card': 400, 'no-card': 404, 'cards-unreadable': 503, 'cards-unwritable': 503, 'way-changed': 409}
 
 
 def new_token():
@@ -106,7 +106,7 @@ def _post(hub, runtime, space, task, path, b):
                 raise agent_hub.HubError('bad-request')              # не список імен пінів: 400, а не збій
         st = hub.store(hub._task_dir(space, task))
         if 'add' in b:
-            return {'pending': st.add(b['add'])}
+            return {'pending': st.add(b['add'], hub.host.read_pins(space, task))}
         if 'remove' in b:
             return {'pending': st.remove(b['remove'])}
         raise agent_hub.HubError('not-found')

@@ -3,10 +3,13 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_agent_http as hh  # noqa: E402
+import agent_batch  # noqa: E402
+import agent_hub  # noqa: E402
 from test_agent_http import wait_for  # noqa: E402
 
 setUpModule, tearDownModule = hh.setUpModule, hh.tearDownModule
@@ -43,6 +46,25 @@ class CardRoutes(hh.Http):
         for body in ({'card': 'local:c-1'}, {'all': True}):
             st, d = self.post('cards/cancel', body)
             self.assertEqual((st, d['cancelled']), (200, []), body)
+
+    def test_the_refusals_of_the_hand_over_have_their_codes(self):
+        for code, status in (('cards-unreadable', 503), ('cards-unwritable', 503), ('way-changed', 409)):
+            with mock.patch.object(agent_hub.Hub, 'send_cards', side_effect=agent_hub.HubError(code)):
+                st, d = self.post('cards/send', {'cards': ['local:c-1']})
+            self.assertEqual((st, d['error']), (status, code))
+
+    def test_the_chat_add_route_skips_what_an_outside_agent_holds(self):
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        with open(path, encoding='utf-8') as f:
+            pins = json.load(f)
+        for name in ('.dc-agent-cards.json', '.dc-agent-batch.json'):
+            self.addCleanup(lambda p=os.path.join(self.a_dir, name): os.path.exists(p) and os.remove(p))
+        agent_batch.BatchStore(self.a_dir).take(['c-1'], {'who': 'x', 'pid': os.getpid(), 'pstart': ''}, pins)
+        self.assertEqual(self.post('batch', {'add': ['c-1']}), (200, {'ok': True, 'pending': []}))
+        pins[0]['replies'] = [{'text': 'q?', 'agent': True}]
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(pins, f)
+        self.assertEqual(self.post('batch', {'add': ['c-1']}), (200, {'ok': True, 'pending': ['c-1']}), 'спитав — картка знову дизайнерова')
 
     def test_the_card_routes_want_the_ui_token(self):
         h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}

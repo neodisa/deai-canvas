@@ -766,7 +766,7 @@ class Slots(Base):
         free = []
         real = agent_batch.BatchStore.queue
 
-        def spy(store, chat, text, sealed=()):
+        def spy(store, chat, text, sealed=(), **kw):
             got = []
 
             def probe():                                   # інший потік: замок хаба тримає той, хто зараз у `queue`, тож узяти його не вдасться
@@ -778,7 +778,7 @@ class Slots(Base):
             th.start()
             th.join(5)
             free.extend(got)
-            return real(store, chat, text, sealed)
+            return real(store, chat, text, sealed, **kw)
         with mock.patch.object(agent_batch.BatchStore, 'queue', spy):
             t = hub.send('s', 't', 'go')
         self.assertEqual(free, [False], 'store.queue іде під замком хаба: інший потік його не бере')
