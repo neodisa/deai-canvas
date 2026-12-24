@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_agent_hub as th  # noqa: E402
 from test_agent_hub import pin, wait_for  # noqa: E402
+import agent_batch  # noqa: E402
 import agent_cards  # noqa: E402
 import agent_hub  # noqa: E402
 
@@ -289,7 +290,8 @@ def asked(i, *after):
 
 
 def holder(who):
-    return {'who': who, 'pid': os.getpid(), 'pstart': 'now'}
+    pid, started = agent_batch.own_stamp()
+    return {'who': who, 'pid': pid, 'pstart': started}            # живий процес: цей самий
 
 
 class Outside(Base):

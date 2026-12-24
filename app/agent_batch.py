@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -67,7 +68,7 @@ def _lstart(pid):
     """Час старту процесу рядком (`ps`); `''` — процесу нема. Пара (pid, lstart) не збігається з перевживаним pid."""
     try:
         out = subprocess.run(['ps', '-o', 'lstart=', '-p', str(int(pid))], capture_output=True, text=True, timeout=5,
-                             env=dict(os.environ, LC_ALL='C')).stdout
+                             env=dict(os.environ, LC_ALL='C', TZ='UTC')).stdout         # `lstart` — місцевий час: порівнюємо в одному поясі
     except (OSError, subprocess.SubprocessError, ValueError):
         return ''
     return ' '.join(out.split())
@@ -83,14 +84,51 @@ def own_stamp():
     return _OWN[0]
 
 
-def process_alive(pid, started):
+#: Найбільший pid: на більший `ps` macOS відповідає помилкою на ВЕСЬ перелік, а таке число пише хіба зіпсований файл.
+PID_MAX = 99999 if sys.platform == 'darwin' else 4194304
+
+
+def processes_alive(stamps):
+    """Які з `{(pid, lstart)}` живі — одним `ps` на всі pid (тримачі карток на один огляд). Свій pid теж у переліку: коли його нема у відповіді,
+    `ps` нічого не сказав (не запустився, відмовив), і всі вважаються живими — «нема» віддає картку далі, тож без відповіді цього не кажемо."""
+    stamps = set(stamps)
+    pids = sorted({p for p, _ in stamps if isinstance(p, int) and not isinstance(p, bool) and 0 < p <= PID_MAX})     # чуже число з файла валить увесь `ps`
+    if not pids:
+        return set()                                    # жодного справжнього pid: таких процесів не буває
+    try:
+        out = subprocess.run(['ps', '-o', 'pid=,lstart=', '-p', ','.join(map(str, pids + [os.getpid()]))], capture_output=True, text=True, timeout=5,
+                             env=dict(os.environ, LC_ALL='C', TZ='UTC')).stdout
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return stamps
+    now = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if parts and parts[0].isdigit():
+            now[int(parts[0])] = ' '.join(parts[1:])
+    if os.getpid() not in now:
+        return stamps
+    return {(p, s) for p, s in stamps if process_alive(p, s, lambda pid: now.get(pid, ''))}
+
+
+def process_alive(pid, started, lstart=None):
     """Чи живий процес, що поставив штамп. Нема штампа (старий файл) — вважаємо живим, не вгадуємо; інакше pid мусить існувати з тим самим часом старту."""
     if isinstance(pid, bool) or not isinstance(pid, int):
         return True
     if (pid, started) == own_stamp() or (pid == os.getpid() and not started):
         return True
-    now = _lstart(pid)
+    now = (lstart or _lstart)(pid)
     return bool(now) and (not started or now == started)
+
+
+def looked(task_dirs, alive=process_alive):
+    """Перевірити тримачів карток цих задач ОДИН раз і наперед: → `alive` з готовою відповіддю, без `ps`. Узяте вже після перевірки вважається
+    живим. Чужий `alive` (тести) повертається як є."""
+    if alive is not process_alive:
+        return alive
+    marks = [agent_cards.handed(d) for d in task_dirs]
+    asked = {(v['taken']['by']['pid'], v['taken']['by']['pstart']) for m in marks for v in m.values() if v['taken']}
+    live = processes_alive(asked) if asked else set()
+    return lambda pid, started: (pid, started) not in asked or (pid, started) in live
 
 
 class BatchStore:
@@ -151,11 +189,24 @@ class BatchStore:
 
     # ---------- пачка ----------
 
+    def looked(self):
+        """Те саме сховище з уже перевіреними тримачами: для кроку під замком вузла, де `ps` запускати не можна."""
+        return BatchStore(self.task_dir, self._clock, self._stamp, looked([self.task_dir], self._alive), self._ignore)
+
+    def _gone_keys(self, marks):
+        """Ключі взятих карток, чиїх тримачів-процесів уже нема (pid із часом старту): такі картки повернулись і самі нікому не переходять."""
+        taken = {k: (v['taken']['by']['pid'], v['taken']['by']['pstart']) for k, v in marks.items() if v.get('taken')}
+        if not taken:
+            return set()
+        live = processes_alive(taken.values()) if self._alive is process_alive else {s for s in set(taken.values()) if self._alive(*s)}
+        return {k for k, s in taken.items() if s not in live}
+
     def _held(self, pins):
         """Піни, що в руках зовнішнього агента: взяті, і він відтоді в треді нічого не сказав. `pins` — піни задачі; без них агентову відповідь не видно."""
         by_id = {p.get('id'): p for p in pins or () if isinstance(p, dict)}
         marks = agent_cards.handed(self.task_dir)
-        return {agent_cards.pin_of(k) for k, v in marks.items() if agent_cards.held(v, by_id.get(agent_cards.pin_of(k)))}
+        gone = self._gone_keys(marks)
+        return {agent_cards.pin_of(k) for k, v in marks.items() if k not in gone and agent_cards.held(v, by_id.get(agent_cards.pin_of(k)))}
 
     def add(self, ids, pins=None):
         """Додати піни в пачку (порядок додавання); недійсні id, дублі, піни живого ходу й ті, що в руках зовнішнього агента, — пропуск.
@@ -321,13 +372,13 @@ class BatchStore:
         by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
 
         def change(doc, d):
-            live, out, skipped = self._taken(d), [], []
+            live, out, skipped, gone = self._taken(d), [], [], self._gone_keys(doc['handed'])
             for key in keys:
                 pin = agent_cards.pin_of(key)
                 if pin is None:
                     continue
                 was = doc['handed'].get(key)
-                if pin in live or key in out or (was and not agent_cards.asked_since(was, by_id.get(pin))):
+                if pin in live or key in out or (was and key not in gone and not agent_cards.asked_since(was, by_id.get(pin))):
                     skipped.append(key)
                     continue
                 doc['seq'] += 1
@@ -351,7 +402,7 @@ class BatchStore:
         by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
 
         def change(doc, d):
-            busy, out, changed = self._taken(d), {'taken': [], 'refused': {}}, False
+            busy, out, changed, gone = self._taken(d), {'taken': [], 'refused': {}}, False, self._gone_keys(doc['handed'])
             for pid in ids:
                 key, pin = f'local:{pid}', by_id.get(pid)
                 entry = doc['handed'].get(key)
@@ -360,7 +411,7 @@ class BatchStore:
                     out['refused'][pid] = 'closed'
                 elif pid in busy:
                     out['refused'][pid] = 'canvas'
-                elif entry and entry['taken'] and not mine and not agent_cards.free_for_another(entry, pin):
+                elif entry and entry['taken'] and not mine and key not in gone and not agent_cards.free_for_another(entry, pin):
                     out['refused'][pid] = 'taken'
                 else:
                     if not entry:
@@ -377,16 +428,74 @@ class BatchStore:
     def drop_untaken(self):
         """Дизайнер перейшов у «Тут»: ще не взяті картки знову просто відкриті; взяті агент доробляє. → ключі."""
         def change(doc, d):
-            gone = [k for k, v in doc['handed'].items() if not v['taken']]
+            dead = self._gone_keys(doc['handed'])
+            gone = [k for k, v in doc['handed'].items() if not v['taken'] or k in dead]
             for k in gone:
                 del doc['handed'][k]
             return gone, bool(gone), set()
         return self._edit_cards(change)
 
     def handed(self):
-        """Віддані картки за порядком віддачі: `[{card, n, at, taken}]`."""
+        """Віддані картки за порядком віддачі: `[{card, n, at, taken, gone}]`; `gone` — тримача вже нема."""
         with self._lock:
-            return sorted(({'card': k, **v} for k, v in agent_cards.handed(self.task_dir).items()), key=lambda x: x['n'])
+            marks = agent_cards.handed(self.task_dir)
+            gone = self._gone_keys(marks)
+            return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
+
+    def _ready(self, doc, d, by, pins):
+        """Що `by`, який чекає, міг би взяти зараз: віддане й не взяте; його власне, на яке дизайнер відповів; чуже з відповіддю дизайнера, коли
+        тримача вже нема. Живому чужому тримачеві не заважаємо. → `[(n, id, позначка, пін)]`."""
+        by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
+        busy, gone, ready = self._taken(d), self._gone_keys(doc['handed']), []
+        for key, entry in doc['handed'].items():
+            pid = agent_cards.pin_of(key)
+            pin = by_id.get(pid)
+            if pin is None or is_resolved(pin) or pid in busy:
+                continue
+            t = entry['taken']
+            if t and not (agent_cards.free_for_another(entry, pin) and (t['by']['who'] == by['who'] or key in gone)):
+                continue
+            ready.append((entry['n'], pid, entry, pin))
+        return sorted(ready, key=lambda r: r[0])
+
+    def waiting(self, by, pins):
+        """Те саме без взяття: `[(at, n, id)]` за порядком віддачі."""
+        with self._lock:
+            doc = agent_cards.read(self.task_dir)
+            if doc is None:
+                raise agent_cards.Unreadable(agent_cards.CARDS_FILE)
+            return [(entry['at'], n, pid) for n, pid, entry, _pin in self._ready(doc, self._load(), by, pins)]
+
+    def asked(self, ask, by, pins):
+        """Картка, взята запитом `by` з номером `ask`, чия відповідь не дійшла: → `(id, номер віддачі)` | `None`."""
+        opened = {p.get('id') for p in pins if isinstance(p, dict) and not is_resolved(p)}
+        for key, entry in sorted(agent_cards.handed(self.task_dir).items(), key=lambda kv: kv[1]['n']):
+            t, pid = entry['taken'], agent_cards.pin_of(key)
+            if t and t.get('ask') == ask and t['by']['who'] == by['who'] and pid in opened:
+                return pid, entry['n']
+        return None
+
+    def wait_next(self, by, pins, ask=''):
+        """Наступна картка задачі для агента, що чекає, — і одразу його; `ask` — номер запиту, за яким її можна знайти, коли відповідь загубиться.
+        → `(id | None, скільки ще чекає)`."""
+        def change(doc, d):
+            ready = self._ready(doc, d, by, pins)
+            if not ready:
+                return (None, 0), False, set()
+            _n, pid, entry, pin = ready[0]
+            entry['taken'] = {'by': by, 'at': int(self._clock()), 'replies': agent_cards.agent_replies(pin), **({'ask': ask} if ask else {})}
+            return (pid, len(ready) - 1), True, {pid}
+        return self._edit_cards(change)
+
+    def release(self, pid, who):
+        """Відповідь із карткою не дійшла до агента `who`: картка знову чекає. Чужу не чіпає. → чи звільнено."""
+        def change(doc, d):
+            entry = doc['handed'].get(f'local:{pid}')
+            if not (entry and entry['taken'] and entry['taken']['by']['who'] == who):
+                return False, False, set()
+            entry['taken'] = None
+            return True, True, set()
+        return self._edit_cards(change)
 
     def cancel_queued(self, sealed=(), chat=None):
         """× на рядку черги: піни повертаються в пачку, текст — дизайнерові. Бере ОСТАННІЙ `queued` хід, що не в `sealed` (хід, який уже стартує,
@@ -515,6 +624,62 @@ class BatchStore:
             for t in self._live_turns(d):
                 out += [i for i, h in t.get('hashes', {}).items() if i in by_id and h != text_hash(by_id[i].get('text'))]
             return out
+
+
+def returning(covered, alive=process_alive):
+    """Чи є серед задач (`{задача: (тека, піни)}`) відкрита картка, яку живий тримач узяв саме чеканням і досі тримає: такий спитає знову, коли доробить. Картка, про яку агент
+    спитав, не рахується: вікно не повинно ховати фразу для копіювання."""
+    stamps = []
+    for task_dir, pins in covered.values():
+        opened = {p.get('id'): p for p in pins if isinstance(p, dict) and not is_resolved(p)}
+        stamps += [(v['taken']['by']['pid'], v['taken']['by']['pstart']) for k, v in agent_cards.handed(task_dir).items()
+                   if v['taken'] and v['taken'].get('ask') and agent_cards.pin_of(k) in opened and agent_cards.held(v, opened[agent_cards.pin_of(k)])]
+    if not stamps:
+        return False
+    if alive is process_alive:
+        return bool(processes_alive(stamps))
+    return any(alive(*s) for s in stamps)
+
+
+def next_card(covered, first, by, ignore=None, alive=process_alive, ask='', everywhere=None):
+    """Наступна картка з кількох задач (`covered` — `{задача: (тека, піни)}`): спершу задачі `first` (відкритої на канвасі), у її порядку, далі — решти
+    за часом віддачі. Бере її. → `(задача | None, id, номер віддачі, скільки ще чекає)`. Тримачів перевіряє один `ps` на всі задачі. `ask` —
+    номер запиту: агент тримає один, доки не дістане відповіді, тож картка, вже взята ним (у `everywhere` чи `covered`), віддається знову.
+    Задача, куди не вдається записати, не тримає решту."""
+    alive = looked([d for d, _pins in covered.values()], alive)
+    stores = {t: BatchStore(d, alive=alive, ignore=ignore) for t, (d, _pins) in covered.items()}
+    ready = []
+    for task, (task_dir, pins) in (everywhere or covered).items() if ask else ():
+        found = BatchStore(task_dir, alive=alive, ignore=ignore).asked(ask, by, pins)
+        if found:
+            left = 0
+            for t, (_d, p) in covered.items():
+                try:
+                    left += len(stores[t].waiting(by, p))
+                except agent_cards.Unreadable:
+                    continue                                # як і нижче: зіпсований файл іншої задачі не глушить решту
+            return task, found[0], found[1], left
+    for task, (_dir, pins) in covered.items():
+        try:
+            found = stores[task].waiting(by, pins)
+        except agent_cards.Unreadable:
+            if len(covered) == 1:
+                raise
+            continue                                        # зіпсований файл однієї задачі не глушить решту
+        ready += [((task != first, 0 if task == first else at, n), task) for at, n, _pid in found]
+    failed = None
+    for _key, task in sorted(ready):
+        try:
+            pid, _left = stores[task].wait_next(by, covered[task][1], ask)
+        except agent_cards.NotWritten as ex:
+            failed = ex                                     # тека лише для читання: картку дістане інша задача
+            continue
+        if pid:
+            entry = agent_cards.handed(covered[task][0]).get(f'local:{pid}')
+            return task, pid, entry['n'] if entry else None, len(ready) - 1
+    if failed:
+        raise failed                                        # віддати нічого, крім незаписаного: про це треба сказати
+    return None, None, None, 0
 
 
 # ---------- промпт ----------

@@ -45,6 +45,8 @@ def _entry(v):
     t = v.get('taken')
     if t is not None and not (isinstance(t, dict) and holder_ok(t.get('by')) and _int(t.get('at')) and _int(t.get('replies'))):
         return None
+    if t is not None and 'ask' in t and not (isinstance(t['ask'], str) and len(t['ask']) <= 64):
+        t = {k: x for k, x in t.items() if k != 'ask'}
     return {'n': v['n'], 'at': v['at'], 'taken': t}
 
 
