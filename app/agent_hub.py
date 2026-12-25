@@ -1922,10 +1922,11 @@ class Hub:
                     e.put({'type': 'silent', 'minutes': int((now - last) // 60)})
 
     def _stop_if_gone(self, e):
-        """Пін картки видалили, поки її хід іде: два тіки поспіль у ПРОЧИТАНОМУ файлі його нема — хід зупиняється. Збій тут не спиняє тік."""
+        """Пін картки видалили, поки її хід іде: два тіки поспіль у ПРОЧИТАНОМУ файлі його нема — хід зупиняється. Нема самого файла (git на кілька
+        секунд перемкнув гілку) — не свідчить ні про що. Збій тут не спиняє тік."""
         try:
             pins = self.host.read_pins_checked(e.space, e.task)
-            if pins is None or any(isinstance(p, dict) and p.get('id') == agent_cards.pin_of(e.row['card']) for p in pins):
+            if pins is None or not self.host.pins_there(e.space, e.task) or any(isinstance(p, dict) and p.get('id') == agent_cards.pin_of(e.row['card']) for p in pins):
                 e.gone_ticks = 0
                 return
             e.gone_ticks += 1

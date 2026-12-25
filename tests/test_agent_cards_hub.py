@@ -2033,6 +2033,19 @@ class TicksOfOneTurn(Base):
         hub.cancel_card('s', 't')
 
 
+class AbsentFileStopsNothing(Base):
+    def test_two_ticks_without_the_file_leave_the_turn_running(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        kept, self.host.pins, self.host.nofile = self.host.pins, [], True
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            hub.tick()
+            hub.tick()
+            self.assertEqual(cancel.call_count, 0)
+        self.host.pins, self.host.nofile = kept, False
+        hub.cancel_card('s', 't')
+
+
 class Recap(Base):
     def send(self, **kw):
         self.hub.send_cards('s', 't', [A], **kw)
