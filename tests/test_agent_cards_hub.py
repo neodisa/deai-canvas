@@ -826,5 +826,65 @@ class Halt(Base):
         self.assertNotIn('note', self.rows()[A])
 
 
+
+class StateList(Base):
+    def view(self, rev=''):
+        return self.hub.cards_view('s', 't', rev)
+
+    def cards(self):
+        return {c['card']: c for c in self.view()['cards']}
+
+    def test_the_list_follows_the_queue_and_the_open_request(self):
+        hub = self.hub_with_pins('long_perm')
+        self.host.pins[0]['meta'] = {'seq': 9}
+        turns = self.working(A, B, C)
+        self.assertTrue(wait_for(lambda: self.cards()[A].get('on') == 'permission'))
+        got = self.view()
+        self.assertEqual([c['card'] for c in got['cards']], [B, C, 'local:c-4', A], 'за номером піна')
+        cards = {c['card']: c for c in got['cards']}
+        self.assertEqual((cards[A]['state'], cards[A]['request'], cards[A]['chat']), ('waiting', hub.asks()[0]['request'], turns[0]['chat']))
+        self.assertEqual([(cards[k]['state'], cards[k]['place'], cards[k]['wait']) for k in (B, C)], [('queued', 1, 'task'), ('queued', 2, 'task')])
+        self.assertEqual(cards['local:c-4']['state'], 'done')
+        self.assertEqual((got['way'], got['listener']), ('inside', 'nobody'))
+
+    def test_a_finished_card_says_how_it_ended_in_the_agents_words(self):
+        self.hub_with_pins('turn_text')
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        card = self.cards()[A]
+        self.assertEqual((card['state'], card['reason'], card['turns'], card['chat']), ('returned', 'no-answer', 1, self.rows()[A]['id']))
+        self.assertTrue(card['words'])
+        kept = self.hub.index.get(card['chat'])['last']
+        store = self.store()
+        with store._lock:                        # пачка забула старий хід — підсумок лишається в розмові
+            d = store._load()
+            d['turns'] = []
+            store._save(d)
+        self.assertEqual((self.cards()[A]['state'], self.cards()[A]['words']), ('returned', kept['words']))
+
+    def test_an_unchanged_list_is_a_few_bytes(self):
+        self.hub_with_pins()
+        first = self.view()
+        self.assertEqual(self.view(first['rev']), {'rev': first['rev'], 'same': True})
+        self.host.pins[0]['status'] = 'resolved'
+        second = self.view(first['rev'])
+        self.assertNotEqual(second['rev'], first['rev'])
+        self.assertEqual(second['cards'][0]['state'], 'done')
+
+    def test_cards_handed_outside_and_a_halted_one(self):
+        hub = self.hub_with_pins()
+        hub.set_way('s', 'outside')
+        hub.send_cards('s', 't', [A])
+        self.assertEqual(self.cards()[A]['state'], 'handed')
+        row = hub._new_row('s', 't', card=B)
+        hub.index.update(row['id'], note={'reason': 'limit', 'resetsAt': 7, 'at': 2 ** 40})
+        self.assertEqual({k: self.cards()[B][k] for k in ('state', 'reason', 'resetsAt')}, {'state': 'open', 'reason': 'limit', 'resetsAt': 7})
+
+    def test_pins_that_were_not_read_are_not_an_empty_list(self):
+        self.hub_with_pins()
+        self.host.unreadable = True
+        self.refused(self.view, 'pins-unreadable')
+
+
 if __name__ == '__main__':
     unittest.main()

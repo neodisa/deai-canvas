@@ -93,5 +93,44 @@ class Marks(Base):
         self.assertIn(cards.CARDS_FILE, serve.TASK_IGNORE)
 
 
+
+class State(unittest.TestCase):
+    def of(self, status='open', replies=(), **kw):
+        pin = {'id': 'c-1', 'status': status, 'replies': [{'text': 'x', 'agent': w == 'a'} for w in replies]}
+        return cards.state_of(pin, **kw)
+
+    def mark(self, taken=None, at=5):
+        return {'at': at, 'n': 1, 'taken': None if taken is None else {'by': {}, 'at': 7, 'replies': taken}}
+
+    def test_a_live_turn_wins_over_everything(self):
+        ask = {'on': 'question', 'request': 'r1'}
+        self.assertEqual(self.of('resolved', live={'state': 'queued', 'place': 2, 'wait': 'task'}), {'state': 'queued', 'place': 2, 'wait': 'task'})
+        self.assertEqual(self.of(live={'state': 'queued', 'place': 1, 'wait': None}), {'state': 'queued', 'place': 1})
+        self.assertEqual(self.of(live={'state': 'working'}), {'state': 'working'})
+        self.assertEqual(self.of(live={'state': 'working', 'ask': ask}), {'state': 'waiting', 'on': 'question', 'request': 'r1'})
+
+    def test_resolved_comes_next(self):
+        self.assertEqual(self.of('resolved', ['a'], mark=self.mark(), ended={'result': 'back', 'reason': 'failed', 'at': 1}), {'state': 'done'})
+
+    def test_the_marks_of_an_outside_agent(self):
+        self.assertEqual(self.of(mark=self.mark()), {'state': 'handed', 'since': 5})
+        self.assertEqual(self.of(mark=self.mark(0)), {'state': 'working', 'by': 'outside', 'since': 7})
+        self.assertEqual(self.of(mark=self.mark(0), gone=True), {'state': 'working', 'by': 'outside', 'since': 7, 'gone': True})
+        self.assertEqual(self.of(replies=['a'], mark=self.mark(0)), {'state': 'waiting', 'on': 'reply'})
+        self.assertEqual(self.of(replies=['a'], mark=self.mark()), {'state': 'handed', 'since': 5}, 'віддану знову ще не взяли')
+        self.assertEqual(self.of(replies=['a', 'd'], mark=self.mark(0)), {'state': 'handed', 'since': 5})
+
+    def test_reply_returned_halted_and_open(self):
+        ended = {'result': 'back', 'reason': 'stopped', 'at': 10}
+        note = {'reason': 'limit', 'resetsAt': 99, 'at': 10}
+        self.assertEqual(self.of(replies=['a'], ended=ended, note=note), {'state': 'waiting', 'on': 'reply'})
+        self.assertEqual(self.of(replies=['a', 'd'], ended=ended), {'state': 'returned', 'reason': 'stopped'})
+        self.assertEqual(self.of(ended=ended, note=note), {'state': 'open', 'reason': 'limit', 'resetsAt': 99})
+        self.assertEqual(self.of(ended=ended, note=dict(note, at=9)), {'state': 'returned', 'reason': 'stopped'})
+        self.assertEqual(self.of(note=dict(note, reason='auth', resetsAt=None)), {'state': 'open', 'reason': 'auth'})
+        self.assertEqual(self.of(ended=dict(ended, result='done')), {'state': 'open'}, 'відкрили знову після зробленого')
+        self.assertEqual(self.of(), {'state': 'open'})
+
+
 if __name__ == '__main__':
     unittest.main()

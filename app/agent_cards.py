@@ -104,6 +104,37 @@ def held(entry, pin):
     return bool(entry.get('taken')) and not asked_since(entry, pin)
 
 
+def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
+    """Стан картки, ніде не записаний: виводиться щоразу. Перше, що підходить: живий хід (`live` — `{state: 'queued' | 'working', place, wait, ask}`);
+    пін закрито; позначка віддачі зовнішньому агентові (`mark`, `gone` — тримача вже нема); агент відповів останнім; минулий хід скінчився без
+    результату (`ended` — `{result, reason, at}`); картку зняли з черги (`note` — `{reason, resetsAt, at}`); відкрита."""
+    if live:
+        if live.get('ask'):
+            return {'state': 'waiting', 'on': live['ask']['on'], 'request': live['ask']['request']}
+        if live['state'] == 'queued':
+            return {'state': 'queued', 'place': live['place'], **({'wait': live['wait']} if live.get('wait') else {})}
+        return {'state': 'working'}
+    if pin.get('status') == 'resolved':
+        return {'state': 'done'}
+    rs = pin.get('replies')
+    last = rs[-1] if isinstance(rs, list) and rs else None
+    asked = isinstance(last, dict) and last.get('agent') is True
+    if mark:
+        if not mark.get('taken'):
+            return {'state': 'handed', 'since': mark['at']}
+        if held(mark, pin):
+            return {'state': 'working', 'by': 'outside', 'since': mark['taken']['at'], **({'gone': True} if gone else {})}
+        if not asked:
+            return {'state': 'handed', 'since': mark['at']}          # дизайнер відповів: агент візьме її знову
+    if asked:
+        return {'state': 'waiting', 'on': 'reply'}
+    if note and (not ended or note['at'] >= ended['at']):
+        return {'state': 'open', 'reason': note['reason'], **({'resetsAt': note['resetsAt']} if note['resetsAt'] is not None else {})}
+    if ended and ended['result'] == 'back':
+        return {'state': 'returned', 'reason': ended['reason']}
+    return {'state': 'open'}
+
+
 class Listeners:
     """Коли агент, що чекає, востаннє питав про задачу. Лише памʼять канваса: після рестарту ніхто не слухає, доки не спитає."""
 

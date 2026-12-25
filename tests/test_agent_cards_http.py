@@ -40,6 +40,13 @@ class CardRoutes(hh.Http):
         with mock.patch.object(agent_store.Defaults, 'get', lambda _: {'version': 1, 'mode': 'plan', 'providers': {'claude': {'model': 'opus', 'effort': 'high'}}}):
             self.assertEqual(self.call('GET', '/t/a/api/agent/chats')[1]['defaults'], {'mode': 'plan', 'model': 'opus', 'effort': 'high'})
 
+    def test_the_list_of_cards(self):
+        st, d = self.call('GET', '/t/a/api/agent/cards')
+        self.assertEqual((st, [(c['card'], c['state']) for c in d['cards']]), (200, [('local:c-1', 'open')]))
+        self.assertEqual(self.call('GET', f'/t/a/api/agent/cards?rev={d["rev"]}'), (200, {'ok': True, 'rev': d['rev'], 'same': True}))
+        h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}
+        self.assertEqual(self.call('GET', '/t/a/api/agent/cards', headers=h), (403, {'ok': False, 'error': 'ui-token'}))
+
     def test_refusals_have_their_codes(self):
         for body, code in (({'cards': ['c-1']}, (400, 'bad-card')), ({'cards': ['local:ghost']}, (404, 'no-card')),
                            ({'cards': ['local:c-1'], 'mode': 'root'}, (400, 'bad-config')), ({}, (400, 'bad-card'))):

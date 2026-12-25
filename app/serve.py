@@ -7659,7 +7659,8 @@ class Handler(SimpleHTTPRequestHandler):
             st, d = agent_routes.get_turn(hub, spaces.request_space_id() or '', tid, (q.get('chat') or [''])[0], (q.get('turn') or [''])[0])
         else:
             tid, _task = self._current_task()
-            st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path, chat=(q.get('chat') or [''])[0])
+            st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path, chat=(q.get('chat') or [''])[0],
+                                     rev=(q.get('rev') or [''])[0])
         self._send_json(dict(d, ok=st == 200), status=st)
 
     def _agent_safe(self, run):

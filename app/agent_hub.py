@@ -5,6 +5,8 @@ Hub не знає про HTTP і про serve.py: усе, що йому потр
 (`agent_runner.Chat`); події чату нормалізуються в `agent_events`, пишуться в кільце й у журнал (`agent_journal`).
 """
 import collections
+import hashlib
+import json
 import os
 import queue
 import sys
@@ -1437,6 +1439,57 @@ class Hub:
             if d and agent_cards.handed(d):
                 covered[tid] = (d, self.host.read_pins(space, tid))
         return 'busy' if agent_batch.returning(covered) else 'nobody'
+
+    def cards_view(self, space, task, rev=''):
+        """Перелік карток задачі — `{rev, cards, listener, way}`; `rev` — відбиток решти відповіді, тож незмінений перелік — це `{rev, same}`,
+        і його можна питати часто. Картки — за номером піна."""
+        task_dir = self._task_dir(space, task)
+        store = self.store(task_dir)
+        pins = self.host.read_pins_checked(space, task)
+        if pins is None:
+            raise HubError('pins-unreadable')                # порожній перелік сказав би, що карток нема
+        rows = self.index.cards(space, task)
+        marks = {h['card']: h for h in store.handed()}
+        with self._lock:
+            turns = store.snapshot()['turns']
+            queued = [q['turn'] for q in self._queue if (q['space'], q['task']) == (space, task)]
+            running = self._running.get((space, task))
+            reasons = dict(self._reason)
+            asks = {x.turn_id: next(iter(x.asks.items()), None) for x in self._entries.values()
+                    if x.space == space and x.task == task and x.turn_id is not None}
+        live, ended = {}, {}
+        for t in turns:
+            for pid in t['pins']:
+                if t['state'] not in agent_batch.LIVE:
+                    ended[pid] = {'result': t['results'].get(pid), 'at': t['at'],
+                                  'reason': t.get('reason') or {'failed': 'failed', 'cancelled': 'stopped'}.get(t['state']) or 'no-answer'}
+                    continue
+                if pid in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
+                    continue
+                item = {'chat': t.get('chat'), 'state': 'queued', 'place': queued.index(t['id']) + 1 if t['id'] in queued else 0,
+                        'wait': reasons.get(t['id'])}
+                if t['id'] == running or t['state'] == 'running':
+                    item['state'] = 'working'
+                    ask = asks.get(t['id'])
+                    if ask:
+                        item['ask'] = {'request': ask[0], 'on': 'permission' if ask[1]['type'] == 'permission' else 'question'}
+                live[pid] = item
+        out = []
+        for p in sorted((p for p in pins if isinstance(p, dict) and isinstance(p.get('id'), str)), key=lambda p: (self._pin_n(p) or 0, p['id'])):
+            key = f'local:{p["id"]}'
+            if not agent_cards.pin_of(key):
+                continue
+            row, mark, now = rows.get(key) or {}, marks.get(key), live.get(p['id'])
+            card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 'chat': (now or {}).get('chat') or row.get('id'),
+                    **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=ended.get(p['id']) or row.get('last'),
+                                           note=row.get('note'))}
+            words = (row.get('last') or {}).get('words')
+            if words:
+                card['words'] = words
+            out.append(card)
+        view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task)}
+        now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
+        return {'rev': now_rev, 'same': True} if rev == now_rev else dict(view, rev=now_rev)
 
     def batch_view(self, space, task):
         """Пачка задачі для UI: `pending`, живі ходи (`turns`, з `reason` черги: `slot` чи `task`), останній завершений (`last`), `edited` (піни,
