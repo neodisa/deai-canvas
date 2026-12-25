@@ -128,6 +128,15 @@ SPECS = [
 ]
 
 
+#: Частина інструкцій сервера лише для агента поза канвасом: агентові канваса картки приходять із ходом, брати нема чого.
+OUTSIDE_ONLY = re.compile(r'<!--outside-->(.*?)<!--/outside-->', re.S)
+
+
+def instructions(text, runner):
+    """Шаблон `mcp-instructions.md` → інструкції: зовнішньому агентові — усе (без позначок), агентові канваса (`runner`) — без позначеного."""
+    return OUTSIDE_ONLY.sub('' if runner else r'\1', text)
+
+
 def tool_list():
     out = []
     for name, title, desc, schema, ann, always in SPECS:

@@ -45,7 +45,7 @@ def main(argv=None, stdin=None, stdout=None):
             box['m'] = importlib.import_module('inbox')
         return box['m']
     with open(INSTRUCTIONS, encoding='utf-8') as fh:
-        instructions = fh.read().strip()
+        instructions = mcp_tools.instructions(fh.read(), os.environ.get('DEAI_AGENT_RUNNER') == '1').strip()
     server = mcp_proto.Server(name='deai', version=version(), instructions=instructions,
                               tools=mcp_tools.Tools(canvas, inbox, space=a.space))
     mcp_proto.serve_stdio(server, stdin or sys.stdin, proto_out)

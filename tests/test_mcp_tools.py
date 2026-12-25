@@ -71,7 +71,7 @@ def free_port():
 class Specs(unittest.TestCase):
     def setUp(self):
         self.tools = mt.tool_list()
-        self.instructions = _read(INSTRUCTIONS).strip()
+        self.instructions = mt.instructions(_read(INSTRUCTIONS), runner=False).strip()     # те, що бачить зовнішній агент
 
     def test_names_and_schemas(self):
         names = [t['name'] for t in self.tools]
