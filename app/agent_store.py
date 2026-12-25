@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 
+import agent_cards
 import agent_policy
 import agent_stream
 import space_context
@@ -39,6 +40,40 @@ def _items_ok(v):
 def _ctx_ok(v):
     """Підпис контексту простору: 16 шістнадцяткових знаків."""
     return isinstance(v, str) and re.fullmatch(r'[0-9a-f]{16}', v) is not None
+
+
+#: Що памʼятає розмова картки про себе: чим скінчився її останній хід і чому її зняли з черги.
+CARD_RESULTS = ('done', 'question', 'back', 'deleted')
+CARD_REASONS = ('stopped', 'failed', 'limit', 'auth', 'billing', 'restart', 'no-answer', 'edited', 'unreadable')
+CARD_HALTS = ('limit', 'auth', 'billing')
+WORDS_MAX = 280
+
+
+def _count(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def _last_ok(v):
+    """Підсумок останнього ходу картки: `{turn, result, reason, words, at}`."""
+    return (isinstance(v, dict) and set(v) == {'turn', 'result', 'reason', 'words', 'at'} and isinstance(v['turn'], str) and len(v['turn']) <= 40
+            and v['result'] in CARD_RESULTS and (v['reason'] is None or v['reason'] in CARD_REASONS)
+            and isinstance(v['words'], str) and len(v['words']) <= WORDS_MAX and _count(v['at']))
+
+
+def _note_ok(v):
+    """Чому картку зняли з черги: `{reason, resetsAt, at}`."""
+    return (isinstance(v, dict) and set(v) == {'reason', 'resetsAt', 'at'} and v['reason'] in CARD_HALTS
+            and (v['resetsAt'] is None or _count(v['resetsAt'])) and _count(v['at']))
+
+
+_CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok}
+
+
+def _card_fields(r):
+    """Поля розмови картки з рядка індексу; лише в рядка з ключем картки."""
+    if not agent_cards.pin_of(r.get('card')):
+        return {}
+    return {'card': r['card'], **{k: r[k] for k, ok in _CARD_FIELDS.items() if ok(r.get(k))}}
 
 
 def _value_ok(v):
@@ -130,7 +165,8 @@ class ChatIndex:
                 'preview': agent_policy.clean_text(r['preview'], PREVIEW_MAX) if isinstance(r.get('preview'), str) else '',
                 'model': r['model'] if _value_ok(r.get('model')) else None, 'effort': r['effort'] if _value_ok(r.get('effort')) else None,
                 'mode': r['mode'] if _mode_ok(r.get('mode')) else agent_policy.DEFAULT_MODE, 'autoCompact': 'off' if r.get('autoCompact') == 'off' else 'on',
-                'always': clean_always(r.get('always')), **({'ctx': r['ctx']} if _ctx_ok(r.get('ctx')) else {}), **({'items': r['items']} if _items_ok(r.get('items')) else {})}
+                'always': clean_always(r.get('always')), **({'ctx': r['ctx']} if _ctx_ok(r.get('ctx')) else {}), **({'items': r['items']} if _items_ok(r.get('items')) else {}),
+                **_card_fields(r)}
 
     def _save(self, rows):
         d = os.path.dirname(self.path)
@@ -139,21 +175,28 @@ class ChatIndex:
         atomic_write_json(self.path, {'version': 1, 'chats': rows})
 
     def list(self, space, task):
-        """Чати задачі, свіжі першими; з однаковою секундою — новіший за записом перший (сортування стійке, тому беремо з кінця)."""
-        rows = [r for r in reversed(self._all()) if r.get('space') == space and r.get('task') == task]
+        """Чати задачі, свіжі першими; з однаковою секундою — новіший за записом перший (сортування стійке, тому беремо з кінця).
+        Розмов карток тут нема: їх дає `cards`."""
+        rows = [r for r in reversed(self._all()) if r.get('space') == space and r.get('task') == task and not r.get('card')]
         return sorted(rows, key=lambda r: r.get('updatedAt') or 0, reverse=True)
+
+    def cards(self, space, task):
+        """Розмови карток задачі: `{ключ картки: рядок}`."""
+        return {r['card']: r for r in self._all() if r['space'] == space and r['task'] == task and r.get('card')}
 
     def get(self, chat_id):
         return next((r for r in self._all() if r['id'] == chat_id), None)
 
-    def create(self, space, task, provider, *, mode, model=None, effort=None, auto_compact=None):
+    def create(self, space, task, provider, *, mode, model=None, effort=None, auto_compact=None, card=None):
         if not all(isinstance(v, str) for v in (space, task, provider)) or not _mode_ok(mode) \
-                or any(v is not None and not _value_ok(v) for v in (model, effort)):
+                or any(v is not None and not _value_ok(v) for v in (model, effort)) or (card is not None and not agent_cards.pin_of(card)):
             raise ValueError('bad-chat')
         now = int(self._clock())
         row = {'id': 'a-' + uuid.uuid4().hex[:12], 'space': space, 'task': task, 'provider': provider, 'sessionId': None, 'title': '',
                'createdAt': now, 'updatedAt': now, 'preview': '', 'model': model, 'effort': effort, 'mode': mode,
                'autoCompact': 'off' if auto_compact == 'off' else 'on', 'always': []}
+        if card:
+            row['card'] = card
         with self._lock:
             rows = self._all()
             rows.append(row)
@@ -179,6 +222,12 @@ class ChatIndex:
                 elif k in ('ctx', 'items'):
                     if not (_ctx_ok if k == 'ctx' else _items_ok)(v):
                         row.pop(k, None)      # нічого не сказано: поля нема
+                        continue
+                elif k in _CARD_FIELDS:
+                    if not row.get('card'):
+                        continue
+                    if not _CARD_FIELDS[k](v):
+                        row.pop(k, None)      # `None` — прибрати
                         continue
                 elif k == 'mode':
                     if not _mode_ok(v):
