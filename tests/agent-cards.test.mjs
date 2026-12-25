@@ -49,7 +49,8 @@ test("«Зовні»: віддана чекає агента (ніхто не с
   const heard = run([pin("a")], { batch: { handed: [h("local:a")], listener: "listening" } });
   assert.deepEqual([group(heard, "work"), row(heard, "a").state], [["a"], "queued"]);
   const taken = run([pin("a"), pin("b")], { batch: { handed: [h("local:a", by), h("local:b", by, true)] } });
-  assert.deepEqual([row(taken, "a").state, row(taken, "a").who, row(taken, "a").cancel], ["taken", "Claude Code", true]);
+  assert.deepEqual([row(taken, "a").state, row(taken, "a").who, row(taken, "a").since, row(taken, "a").cancel], ["taken", "Claude Code", 1, true]);
+  assert.equal(row(run([pin("a")], { batch: { handed: [h("local:a", { ...by, by: { who: "mcp-0a1b2c3d4e5f" } })] } }), "a").who, "", "внутрішній номер сервера замість імені не показуємо");
   assert.deepEqual([row(taken, "b").state, row(taken, "b").send, row(taken, "b").cancel, taken.sendKeys], ["gone", true, true, ["local:b"]]);
   const asked = run([pin("a", "awaiting", { thread: [{ who: "agent", text: "?" }] })], { batch: { handed: [h("local:a", by)] } });
   assert.deepEqual(group(asked, "waiting"), ["a"]);

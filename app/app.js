@@ -1720,7 +1720,9 @@ function paintIslandAgent() {
   const waits = cards.show || !!agm?.asking?.();        // чекає будь-яка розмова задачі на екрані, не лише та, чиї картки над острівцем
   const islCards = agmIslandCards();
   /* Хід картки іншої ітерації не видно в переліку, але агент усе одно працює. */
-  const busy = !!islCards && agm.batch().turns.some((x) => x.state === 'running') && (state0 === 'idle' || state0 === 'done');
+  const asked = new Set((islCards?.groups.find((g) => g.id === 'waiting')?.rows ?? []).map((r) => r.key));
+  const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || (outWay() && agm.batch().handed.some((h) => h.taken && !h.gone && !asked.has(h.card))));
+  const busy = atWork && (state0 === 'idle' || state0 === 'done');
   const state = waits && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
   const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
@@ -3799,7 +3801,7 @@ function agmCardList(model) {
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
   return cardsModel({ sections: model.sections, batch: agm.batch(), asking: agm.askingChats(), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
 }
-const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who])]), agentUi.cards.done.map((r) => [r.item.key, r.recent])]) : '');
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since])]), agentUi.cards.done.map((r) => [r.item.key, r.recent])]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
 let agmSaid = null;
 function agmAnnounce() {
@@ -4039,7 +4041,12 @@ function agmReconcile() {
 }
 /** Чужий агент (вікно дизайнера) працює в цій задачі — композер попереджає: прапорець дає сервер (`external` у пачці), опит іде на тому ж таймері, що й острівець. */
 function agmExternalSync() {
-  if (agm && agentOpen) { agm.poll(); ctxView.sync(); }
+  if (!agm) return;
+  /* «Зовні» потоку подій нема: взяття, репліку й стан слухача приносить лише опит — поки агента видно чи поки є віддані картки (номер на торці й пігулка). */
+  const handed = outWay() ? agm.batch().handed : [];
+  if (agentOpen || (islandCmpOpen && outWay()) || handed.length) agm.poll();
+  if (handed.some((h) => h.taken)) cmtRefreshLocal();   // репліка зовнішнього агента лежить у файлі пінів
+  if (agentOpen) ctxView.sync();
 }
 window.__dcAgm = () => (agm ? { key: agm.key, task: currentTaskId, way: agm.way() } : null);   // живі тести: контролер якої задачі тримає панель
 window.__dcAgmPaint = () => paintAgent();
@@ -4211,7 +4218,7 @@ function paintOutCard() {
   const at = agentAt();
   if (!at) { outShown = false; outFocusDrop(); return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
   if (!outShown) { outShown = true; refreshHookState(); }      // відкрито: хук перечитати. Фокус тут НЕ беремо: його просить лише той, хто відкрив картку (`openIslandComposer`, `openAgent`)
-  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, place: at, canIsland: true, busy: outBusy }));
+  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, cards: agmIslandCards(), listener: agm.batch().listener, place: at, canIsland: true, busy: outBusy }));
   if (html !== outHtml) {
     outHtml = html;
     outPrompt?.destroy(); outPrompt = null;
@@ -4450,7 +4457,7 @@ async function onAgentEvent(ev) {
   /* Відповідь на картці, де агент чекає, — це й віддача: спершу репліка в нитку, потім картка йде агенту. Репліка не лягла — нічого не віддаємо. */
   const answers = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && (r.state === 'waiting' || r.state === 'gone')) : null;
   const res = await routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
-  if (answers && res && res.ok !== false) await agm?.act('card-send', { keys: [answers.key] });
+  if (answers && res && res.ok !== false) await agm?.act('card-send', { keys: [answers.key], again: true });
   return res;
 }
 /** Кнопки карток: «↑», × чи «зупинити», «Відкрити чат», «Додати в чат», «Віддати всі». */

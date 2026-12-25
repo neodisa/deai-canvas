@@ -16,15 +16,15 @@ assert.equal(r.status, 0, r.stderr);
 const TOOLS = Object.fromEntries(JSON.parse(r.stdout).map((t) => [t.name, t]));
 const INSTRUCTIONS = readFileSync(new URL("../app/templates/mcp-instructions.md", import.meta.url), "utf8");
 
-test("слова спеки не змінено: uk — «Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.», en — той самий сенс", () => {
-  assert.equal(DICT.uk.agOwnPrompt, "Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.");
-  assert.equal(DICT.en.agOwnPrompt, "Take the open comments from Deai Canvas and work through them.");
+test("слова спеки (екран карток): uk і en просять ВІДДАНІ коментарі й стежити далі", () => {
+  assert.equal(DICT.uk.agOwnPrompt, "Візьми віддані коментарі з Deai Canvas, відпрацюй їх і далі стеж за новими.");
+  assert.equal(DICT.en.agOwnPrompt, "Take the comments handed over in Deai Canvas, work through them and keep watching for new ones.");
 });
 
 test("фраза називає місце тими самими словами, що інструкція сервера: «Deai Canvas» — її перші слова; «comments» — назва інструмента й початок його опису", () => {
   assert.match(INSTRUCTIONS, /^Deai Canvas: /);
   assert.match(DICT.en.agOwnPrompt, /\bDeai Canvas\b/);
-  assert.match(DICT.en.agOwnPrompt, /\bopen comments\b/);
+  assert.match(DICT.en.agOwnPrompt, /\bcomments\b/);
   assert.ok(TOOLS.comments, "інструмент `comments` є");
   assert.match(TOOLS.comments.description, /^Open comments\b/);
 });

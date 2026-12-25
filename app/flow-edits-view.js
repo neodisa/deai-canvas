@@ -266,7 +266,9 @@ const pinIcon = (it) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ n: Numb
 
 /** Слово стану картки в рядку «де»: лише те, чого не видно з групи. */
 const WORD_OF = { queued: "agkQueued", working: "agkWorking", unheard: "agkUnheard", gone: "agkGone" };
-const rowWord = (r, t) => (!r || !r.key ? "" : r.state === "taken" ? t("agkTaken", r.who) : WORD_OF[r.state] ? t(WORD_OF[r.state]) : "");
+/** Година, з якої зовнішній агент тримає картку (`at` — секунди від епохи), місцевим часом «ГГ:ХХ»; нема позначки — порожньо. */
+const clock = (at) => (at > 0 ? new Date(at * 1000).toTimeString().slice(0, 5) : "");
+const rowWord = (r, t) => (!r || !r.key ? "" : r.state === "taken" ? t("agkTaken", r.who, clock(r.since)) : WORD_OF[r.state] ? t(WORD_OF[r.state]) : "");
 
 /** Кнопки картки, що ведуть її до агента: «↑», × (черга, віддача) чи «зупинити» (хід іде). Видно завжди; `data-fk` лишає фокус, коли кнопка міняє зміст. */
 function goHTML(it, r, t) {

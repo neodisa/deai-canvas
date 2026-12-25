@@ -25,6 +25,8 @@ export function outsideModel({ sum = {}, inside = false, outside = false, open =
 /* ───────── картка «агент у вашому вікні» (O5): що в ній показати. Розмітку будує `ownCardHTML` (`agent-views.js`). ───────── */
 /** Скільки елементів черги картка малює (захист розмітки; більше відкритих елементів агента не буває на практиці). */
 export const OWN_ITEMS_MAX = 100;
+/** Стани картки, у яких вона віддана агентові у вікні дизайнера. */
+const HANDED = new Set(["queued", "unheard", "taken", "gone"]);
 /** Назва агента, чий хук Deai ставить у `.claude/settings.local.json` (`claude_hook.py`): коли хук `ok`, саме цей агент підключений. */
 const HOOK_AGENT = "Claude Code";
 const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -42,13 +44,18 @@ function connectedNames(hook, agents) {
  * Підключення — хук `ok` або будь-який рядок агента `ok` / `shared`; інакше (і коли ще не читали) — ні, і картка тоді не каже нічого про підключення, якого нема. `name` — усі підключені.
  * → `{ state: "connected" | "missing", name, rows, items, place, canIsland, busy }`; `rows` — рядки агентів лише коли не підключено; `items` — що чекає й що в роботі.
  */
-export function ownCardModel({ hook = null, agents = null, queue = [], place = "island", canIsland = false, busy = false } = {}) {
+export function ownCardModel({ hook = null, agents = null, queue = [], cards = null, listener = "nobody", place = "island", canIsland = false, busy = false } = {}) {
   const names = connectedNames(hook, agents);
-  const connected = names.length > 0;
-  const items = (Array.isArray(queue) ? queue : []).filter((it) => it && it.source !== "tuner" && (it.state === "working" || (it.state === "new" && it.inBatch !== true))).slice(0, OWN_ITEMS_MAX).map((it, i) => {
+  const listens = listener === "listening" || listener === "busy" ? listener : "nobody";   // агент, що чекає чи спитає знову, — підключений, хоч би що казали конфіги
+  const connected = names.length > 0 || listens !== "nobody";
+  /* Є картки: піни — лише віддані агентові (решта чекає «↑» у переліку), а в панелі картка переліку не повторює зовсім. */
+  const handed = new Map((cards ? cards.groups.flatMap((g) => g.rows) : []).filter((r) => HANDED.has(r.state)).map((r) => [r.item.key, r.state]));
+  const waits = (it) => (!cards ? it.state === "working" || (it.state === "new" && it.inBatch !== true) : it.source === "pin" ? handed.has(it.key) : it.state === "working" || it.state === "new");
+  const source = cards && place === "panel" ? [] : Array.isArray(queue) ? queue : [];
+  const items = source.filter((it) => it && it.source !== "tuner" && waits(it)).slice(0, OWN_ITEMS_MAX).map((it, i) => {
     const n = it.source === "pin" && Number.isInteger(it.n) && it.n >= 1 ? it.n : null;
-    return { key: oneLine(it.key) || `item-${i}`, label: oneLine(it.title) || (n ? `#${n}` : oneLine(it.where)) || "—", n, source: String(it.source ?? ""), working: it.state === "working" };
+    return { key: oneLine(it.key) || `item-${i}`, label: oneLine(it.title) || (n ? `#${n}` : oneLine(it.where)) || "—", n, source: String(it.source ?? ""), working: it.state === "working" || handed.get(it.key) === "taken" };
   });
-  return { state: connected ? "connected" : "missing", name: names.join(", "), rows: connected ? [] : agentRows(agents), items,
+  return { state: connected ? "connected" : "missing", listener: listens, name: names.join(", "), rows: connected ? [] : agentRows(agents), items,
     place: place === "panel" ? "panel" : "island", canIsland: canIsland === true, busy: busy === true };
 }

@@ -207,10 +207,11 @@ export function slashMenuHTML({ items = [], active = 0, id = "agc-slash", label 
 const OWN_ICON = Object.freeze({ team: "comment", flow: "flowedit" });
 export function ownCardHTML(m) {
   const connected = m.state === "connected";
-  const dot = `<div class="agc-own__status"><span class="agc-own__dot" aria-hidden="true"></span><span>${esc(connected ? tr("agOwnConnected", m.name) : tr("agOwnMissing"))}</span></div>`;
+  const dot = `<div class="agc-own__status"><span class="agc-own__dot" aria-hidden="true"></span><span>${esc(!connected ? tr("agOwnMissing") : tr(m.listener === "listening" ? "agOwnListening" : "agOwnConnected", m.name))}</span></div>`;
   const head = `<div class="agc-own__head">${dot}<div class="agc-own__top">${placeButtonsHTML({ place: m.place, canIsland: m.canIsland })}</div></div>`;
   let body = "";
-  if (connected) body = `<p class="agc-own__line">${esc(tr("agOwnLine"))}</p>${promptHTML({ text: tr("agOwnPrompt"), copyLabel: tr("agOwnCopy"), copiedLabel: tr("agOwnCopied"), attrs: 'data-own="prompt"' })}`;
+  if (m.listener === "listening" || m.listener === "busy") body = "";   // агент уже чекає на картки: фраза не потрібна
+  else if (connected) body = `<p class="agc-own__line">${esc(tr("agOwnLine"))}</p>${promptHTML({ text: tr("agOwnPrompt"), copyLabel: tr("agOwnCopy"), copiedLabel: tr("agOwnCopied"), attrs: 'data-own="prompt"' })}`;
   else if (m.rows.length) body = `<p class="agc-own__line">${esc(tr("agOwnConnect"))}</p><div class="set-rows fr-run agc-own__rows">${m.rows.map((r) => agentRowHTML(r, m.busy)).join("")}</div>`;
   let list = "";
   if (m.items.length) {

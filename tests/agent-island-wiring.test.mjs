@@ -197,7 +197,8 @@ test("торець у капсулі: `send` з моделі, число піл�
   const p = fn("paintIslandAgent");
   assert.match(p, /const cap = capOf\(agmCapModel\(islCards\)\);/);
   assert.match(p, /g\.id === 'waiting'[^]*agm\.askingChats\(\)/);
-  assert.match(p, /const busy = [^\n]*turns\.some\(\(x\) => x\.state === 'running'\)/, "хід картки іншої ітерації — теж «Працює»");
+  assert.match(p, /const atWork = [^\n]*turns\.some\(\(x\) => x\.state === 'running'\)/, "хід картки іншої ітерації — теж «Працює»");
+  assert.match(p, /handed\.some\(\(h\) => h\.taken && !h\.gone && !asked\.has\(h\.card\)\)/, "«Зовні»: взята картка без питання — теж «Працює»");
   assert.match(p, /send: cap, count: out\.count/, "B3a: число пілюлі дає модель, а не вираз у проводці");
   assert.match(p, /if \(key !== islandAgentKey\) \{\n    islandAgentKey = key;\n    updateIsland\(islandEl, agent, islandEnv\);\n  \}/);
 });

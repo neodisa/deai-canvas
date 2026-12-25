@@ -5,6 +5,9 @@ const arr = (x) => (Array.isArray(x) ? x : []);
 /** Ключ картки в маршрутах `cards/*`. */
 export const cardKey = (pinId) => `local:${pinId}`;
 
+/** Імʼя тримача для людини; внутрішній номер MCP-сервера (`mcp-…`) дизайнерові нічого не каже. */
+const holderName = (who) => (/^mcp-[0-9a-f]+$/.test(String(who || "")) ? "" : String(who || ""));
+
 const agentReplies = (item) => arr(item.thread).filter((m) => m && m.who === "agent").length;
 
 /** Групи переліку в порядку показу. */
@@ -24,7 +27,7 @@ function pinRow(item, { turns, pending, handed, listener, asking }) {
   const mark = handed.find((h) => h && h.card === base.key);
   if (mark && !mark.taken) return { ...base, state: listener === "nobody" ? "unheard" : "queued", cancel: true };
   if (mark && !(agentReplies(item) > (mark.taken.replies | 0))) {
-    return mark.gone ? { ...base, state: "gone", send: true, cancel: true } : { ...base, state: "taken", cancel: true, who: String(mark.taken.by?.who || "") };
+    return mark.gone ? { ...base, state: "gone", send: true, cancel: true } : { ...base, state: "taken", cancel: true, who: holderName(mark.taken.by?.who), since: Number(mark.taken.at) || 0 };
   }
   if (item.state === "awaiting") return { ...base, state: "waiting" };
   return { ...base, state: "open", send: true };

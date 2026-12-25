@@ -528,7 +528,7 @@ export function createAgentMode({
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
       if (dead) { if (name === "way") changed(["head"]); return; }
       if (HIST_ACTS.has(name)) { await historyAct(name, data); return; }    // інші дії лишаються без зайвого очікування: охоронці подвійного кліку синхронні
-      if (name === "card-send") { await sendCards(data.keys); return; }
+      if (name === "card-send") { await sendCards(data.keys, data.again === true); return; }
       if (name === "card-cancel") { await cancelCard(data.key); return; }
       if (name === "card-chat") { closeHistory(false); st.tab = "chat"; changed(); if (data.chat && data.chat !== st.chatId) await controller.act("chat-open", { chat: data.chat }); else reopenIfClosed(); return; }
       const scoped = CHAT_ACTIONS.has(name);
@@ -601,14 +601,14 @@ export function createAgentMode({
 
   /** «↑» картки й «Віддати всі»: по ходу на картку («Тут») чи позначка для агента у вікні дизайнера («Зовні»). Повторний натиск, поки запит іде, нічого не шле;
    *  пачку перечитуємо до й після — застаріле вікно не віддає вдруге те, що вже віддало інше (а решту пропускає сервер). */
-  async function sendCards(keys) {
+  async function sendCards(keys, again = false) {
     const wanted = arr(keys).filter((k) => typeof k === "string" && !st.cardsBusy.has(k));
     if (dead || disposed || !wanted.length || st.waying) return;
     for (const k of wanted) st.cardsBusy.add(k);
     st.sendError = null;
     try {
       await loadBatch().catch(swallow);
-      const taken = new Set([...st.batch.turns.map((t) => t.card), ...st.batch.handed.filter((h) => !h.gone).map((h) => h.card)]);
+      const taken = new Set([...st.batch.turns.map((t) => t.card), ...st.batch.handed.filter((h) => !h.gone && !again).map((h) => h.card)]);   // відповідь на картці (`again`): сервер віддає її тому самому агентові знову
       const cards = wanted.filter((k) => !taken.has(k));
       if (cards.length) {
         const config = st.chat.config || configOf(rowOf()) || EMPTY_CONFIG;
