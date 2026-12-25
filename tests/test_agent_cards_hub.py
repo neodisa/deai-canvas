@@ -1955,5 +1955,38 @@ class Recap(Base):
 
 
 
+
+class AlwaysDiesWithItsPins(Base):
+    NEW = [{'id': 'new-1', 'text': 'x', 'status': 'open', 'meta': {'seq': 1}, 'thread': [], 'replies': []}]
+
+    asked, allow = AlwaysOfTheTask.asked, AlwaysOfTheTask.allow
+
+    def granted(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        return hub
+
+    def test_a_new_task_with_the_same_id_is_asked_again(self):
+        hub = self.granted()
+        self.host.pins = list(self.NEW)                            # задачу видалили й знищили, нова має те саме імʼя й інші піни
+        self.assertNotIn('always', hub.cards_view('s', 't'))
+        self.assertEqual(hub.forget_card_always('s', 't'), {'tools': [], 'commands': 0})
+        self.assertEqual(self.rows()[A]['always'], [], 'забрати однаково забирає все')
+
+    def test_the_new_card_does_not_borrow_it(self):
+        hub = self.granted()
+        self.host.pins = list(self.NEW)
+        hub.send_cards('s', 't', ['local:new-1'])
+        self.asked()
+
+    def test_a_closed_pin_still_lends_and_an_unreadable_file_lends_nothing(self):
+        hub = self.granted()
+        self.host.pins[0]['status'] = 'resolved'
+        self.assertEqual(hub.cards_view('s', 't')['always'], {'tools': ['Write'], 'commands': 0})
+        self.host.unreadable = True
+        self.assertEqual(hub._task_always('s', 't'), set())
+
+
 if __name__ == '__main__':
     unittest.main()

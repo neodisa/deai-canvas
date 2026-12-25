@@ -831,12 +831,17 @@ class Hub:
         options = dict(self.new_chat_options(), auto_compact=auto)
         return {k: self._entry(space, task, self.index.card_row(space, task, k, 'claude', **options)['id']) for k in dict.fromkeys(keys)}
 
-    def _task_always(self, space, task):
+    def _task_always(self, space, task, pins=None):
         """«Завжди для цього» задачі для розмов карток: те, що дано в будь-якій із них, зі своїх рядків індексу й живих чатів. Список — у домі Deai, не в
-        теці задачі (туди пише агент); у чат дизайнера й з нього не переходить."""
+        теці задачі (туди пише агент); у чат дизайнера й з нього не переходить. Дають лише розмови пінів, що зараз є у файлі задачі (відкриті чи
+        закриті): нова задача з тим самим іменем чужих дозволів не успадковує; файл, що не прочитався, не позичає нічого."""
         names = set()
-        for row in self.index.cards(space, task).values():       # чат пише свій список у рядок з кожною подією: попередній хід задачі вже записав
-            names.update(row.get('always') or ())
+        if pins is None:
+            pins = self.host.read_pins_checked(space, task)
+        here = {f'local:{p.get("id")}' for p in pins or () if isinstance(p, dict)}
+        for key, row in self.index.cards(space, task).items():   # чат пише свій список у рядок з кожною подією: попередній хід задачі вже записав
+            if key in here:
+                names.update(row.get('always') or ())
         return names
 
     def _apply_options(self, e, chat, turn_id):
@@ -1163,7 +1168,7 @@ class Hub:
         if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
             e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
         if turn.get('card'):
-            e.chat.lend(self._task_always(e.space, e.task))
+            e.chat.lend(self._task_always(e.space, e.task, list(pins.values())))
         if turn.get('card') and sent:
             e.said_before = agent_cards.agent_replies(sent[0])
         return turn, sent
@@ -1682,7 +1687,7 @@ class Hub:
         view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
                 'defaults': self.new_chat_options(),
                 'pins': hashlib.sha1(json.dumps(pins, sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
-        always = agent_policy.always_summary(self._task_always(space, task))
+        always = agent_policy.always_summary(self._task_always(space, task, pins))
         if always['tools'] or always['commands']:     # лише коли є що забрати
             view['always'] = always
         now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
