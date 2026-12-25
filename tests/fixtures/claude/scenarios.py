@@ -87,6 +87,20 @@ def hook_calls(space):
                        text('Done.')]]}
 
 
+def without_standing_rule(argv):
+    """Прапори запуску без сталого правила «спитай про відповідь і закриття»: воно є в кожній розмові, і його перевіряє `TeamConversation`."""
+    if '--settings' not in argv:
+        return argv
+    i = argv.index('--settings') + 1
+    said = json.loads(argv[i])
+    rules = said.get('permissions', {})
+    if rules.get('ask') == ['mcp__deai__comment_reply', 'mcp__deai__comment_resolve']:
+        del rules['ask']
+    if not rules:
+        said.pop('permissions', None)
+    return argv[:i - 1] + argv[i + 1:] if not said else argv[:i] + [json.dumps(said, separators=(',', ':'))] + argv[i + 1:]
+
+
 def write_scenario(dirpath, name_or_dict):
     """Записує сценарій у `dirpath` і повертає шлях."""
     doc = SCENARIOS[name_or_dict] if isinstance(name_or_dict, str) else name_or_dict

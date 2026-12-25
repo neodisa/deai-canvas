@@ -45,8 +45,8 @@ def _ctx_ok(v):
 
 
 #: Що памʼятає розмова картки про себе: чим скінчився її останній хід і чому її зняли з черги.
-CARD_RESULTS = ('done', 'question', 'back', 'deleted')
-CARD_REASONS = ('stopped', 'failed', 'limit', 'auth', 'billing', 'restart', 'no-answer', 'edited', 'unreadable')
+CARD_RESULTS = ('done', 'question', 'back', 'deleted', 'made')
+CARD_REASONS = ('stopped', 'failed', 'limit', 'auth', 'billing', 'restart', 'no-answer', 'edited', 'unreadable', 'team-unavailable')
 CARD_HALTS = ('limit', 'auth', 'billing')
 WORDS_MAX = 280
 
@@ -56,8 +56,11 @@ def _count(v):
 
 
 def _last_ok(v):
-    """Підсумок останнього ходу картки: `{turn, result, reason, words, at}`, коли хтось відповів — `model`, і `hash` тексту коментаря на старті ходу."""
-    return (isinstance(v, dict) and set(v) - {'model', 'hash'} == {'turn', 'result', 'reason', 'words', 'at'} and ('hash' not in v or isinstance(v['hash'], str) and len(v['hash']) <= 40) and ('model' not in v or _value_ok(v['model'])) and isinstance(v['turn'], str) and len(v['turn']) <= 40
+    """Підсумок останнього ходу картки: `{turn, result, reason, words, at}`, коли хтось відповів — `model`, і `hash` тексту коментаря на старті
+    ходу; у командної картки — ще й відбиток треду (`replies`)."""
+    if isinstance(v, dict) and not all(k not in v or isinstance(v[k], str) and len(v[k]) <= 40 for k in ('hash', 'replies')):
+        return False
+    return (isinstance(v, dict) and set(v) - {'model', 'hash', 'replies'} == {'turn', 'result', 'reason', 'words', 'at'} and ('model' not in v or _value_ok(v['model'])) and isinstance(v['turn'], str) and len(v['turn']) <= 40
             and v['result'] in CARD_RESULTS and (v['reason'] is None or v['reason'] in CARD_REASONS)
             and isinstance(v['words'], str) and len(v['words']) <= WORDS_MAX and _count(v['at']))
 

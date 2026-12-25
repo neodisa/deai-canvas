@@ -266,6 +266,184 @@ class Base(unittest.TestCase):
         return ap.decide(r, task_dir=self.task, always=always)
 
 
+TEAM_ID = 'tttttttt-2222'
+REPLY, RESOLVE = 'mcp__deai__comment_reply', 'mcp__deai__comment_resolve'
+
+
+class TeamCard(Base):
+    """Розмова командної картки: команді без «так» дизайнера не йде нічого."""
+
+    def team(self, name, inp=None, always=()):
+        return ap.decide(req(name, inp or {}), task_dir=self.task, always=always, team_card=True)
+
+    def test_the_four_ways_through_deai_are_refused_whatever_was_allowed(self):
+        self.assertEqual(sorted(ap.TEAM_WRITES), ['mcp__deai__comment_reply', 'mcp__deai__comment_resolve', 'mcp__deai__flow_edit', 'mcp__deai__publish'])
+        for name in ap.TEAM_WRITES:
+            self.assertEqual(self.team(name, always={name}), {'route': 'deny', 'message': ap.TEAM_CARD_MESSAGE}, name)
+
+    def test_commands_and_other_servers_ask_every_time_and_offer_no_always(self):
+        for name, inp in (('Bash', {'command': 'npm run build'}), ('Monitor', {'command': 'tail -f x'}), ('Task', {'prompt': 'p'}),
+                          ('Whatever', {}), ('mcp__figma__get_file', {'id': '1'})):
+            out = self.team(name, inp, always={ap.always_key({'tool_name': name, 'input': inp})})
+            self.assertEqual((out['route'], out['card']['options']), ('card', ['allow_once', 'reject_once']), name)
+
+    def test_the_rest_of_the_conversation_goes_as_usual(self):
+        self.assertEqual(self.team('mcp__deai__comments')['route'], 'auto')
+        inside = {'file_path': os.path.join(self.task, 'a.css')}
+        self.assertEqual(self.team('Write', inside, always={'Write'}), {'route': 'auto', 'why': 'always'})
+        self.assertEqual(self.team('Write', inside)['card']['options'], list(ap.BUTTON_KINDS))
+        self.assertEqual(self.team('WebFetch', {'url': 'http://x'}, always={'WebFetch'})['route'], 'auto')
+        self.assertEqual(self.team('mcp__deai__iteration_new')['card']['options'], list(ap.BUTTON_KINDS))
+
+
+class TeamWord(Base):
+    """Виклик `deai`, що сам каже `team`, іде до дизайнера завжди, хоч які id; без слова двері команді нічого не напишуть, тож решта — сама."""
+
+    def say(self, name, inp, **kw):
+        return ap.decide(req(name, inp), task_dir=self.task, **kw)
+
+    def test_without_the_word_the_two_tools_stay_automatic_whatever_the_ids(self):
+        for name, inp in ((REPLY, {'id': TEAM_ID, 'text': 'x'}), (RESOLVE, {'ids': [TEAM_ID], 'reason': 'r', 'team': False})):
+            self.assertEqual(self.say(name, inp), {'route': 'auto', 'why': 'deai'}, inp)
+
+    def test_with_the_word_no_always_of_any_kind_answers(self):
+        for word in (True, 'yes', 0, None, {}):
+            inp = {'ids': ['aaaaaaaa-1111'], 'reason': 'done', 'team': word}
+            for kw in ({}, {'always': {RESOLVE}}, {'plan': True, 'always': {RESOLVE}}, {'team_card': False}):
+                out = self.say(RESOLVE, inp, **kw)
+                self.assertEqual((out['route'], out['card']['options']), ('card', ['allow_once', 'reject_once']), (word, kw))
+        for name in ('mcp__deai__flow_edit', 'mcp__deai__state'):
+            self.assertEqual(self.say(name, {'team': True}, always={name})['route'], 'card', name)
+        self.assertEqual(self.say('mcp__figma__get', {'team': True}, always={'mcp__figma__get'})['route'], 'auto', 'чужий інструмент — не наш параметр')
+
+    def test_the_card_carries_the_target_and_the_words_apart_and_in_full(self):
+        words = 'слово ' * 300 + '\nОСТАННЄ'
+        out = self.say(RESOLVE, {'reason': words, 'ids': [TEAM_ID, 'aaaaaaaa-1111'], 'team': True})
+        self.assertEqual(out['card']['team'], {'ids': [TEAM_ID, 'aaaaaaaa-1111'], 'text': words})
+        out = self.say(REPLY, {'text': 'w' * 2000, 'id': TEAM_ID, 'team': True})
+        self.assertEqual(out['card']['team'], {'ids': [TEAM_ID], 'text': 'w' * 2000})
+
+    def test_what_cannot_be_shown_in_full_is_refused_before_anybody_is_asked(self):
+        bad = [(REPLY, {'id': TEAM_ID, 'text': 'w' * 2001}), (RESOLVE, {'ids': [TEAM_ID], 'reason': 'w' * 2001}), (REPLY, {'id': TEAM_ID, 'text': 'a\u202eb'}),
+               (REPLY, {'id': TEAM_ID}), (REPLY, {'id': 5, 'text': 'x'}), (REPLY, {'id': 'a' * 65, 'text': 'x'}), (RESOLVE, {'ids': [], 'reason': 'r'}),
+               (RESOLVE, {'ids': ['a'] * 51, 'reason': 'r'}), (RESOLVE, {'ids': 'aaaaaaaa', 'reason': 'r'}), (RESOLVE, {'ids': ['x\u200b'], 'reason': 'r'})]
+        for name, inp in bad:
+            out = self.say(name, dict(inp, team=True))
+            self.assertEqual(out['route'], 'deny', inp)
+            self.assertIn('2000', out['message'])
+
+    def test_a_team_card_still_refuses(self):
+        out = self.say(REPLY, {'id': TEAM_ID, 'text': 'x', 'team': True}, team_card=True)
+        self.assertEqual(out, {'route': 'deny', 'message': ap.TEAM_CARD_MESSAGE})
+
+
+class Protected(Base):
+    """Захищені шляхи `claude`: «Завжди» за них не відповідає — ні своє, ні позичене — і не пропонується."""
+
+    def edit(self, path, always=('Edit', 'Write', 'MultiEdit', 'NotebookEdit'), tool='Edit', key='file_path'):
+        return ap.decide(req(tool, {key: path}), task_dir=self.task, always=always)
+
+    def asked(self, out, why):
+        self.assertEqual((out['route'], out.get('card', {}).get('options')), ('card', ['allow_once', 'reject_once']), why)
+
+    def test_a_line_in_the_git_config_is_asked_after_always_for_edit(self):
+        os.makedirs(os.path.join(self.task, '.git'))           # `core.fsmonitor` тут виконує будь-яку команду під час `git add` самого канваса
+        self.asked(self.edit(os.path.join(self.task, '.git', 'config')), 'fsmonitor')
+
+    def test_every_listed_directory_and_file_whatever_the_case_or_the_tool(self):
+        for d in ('.git', '.config/git', '.vscode', '.idea', '.husky', '.cargo', '.devcontainer', '.yarn', '.mvn', '.claude'):
+            for path in (f'{d}/x', f'sub/{d.upper()}/y', os.path.join(self.task, d, 'z'), f'{d}/../{d}/q'):
+                self.asked(self.edit(path), path)
+        for name in ('.git', '.gitconfig', '.gitmodules', '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv',
+                     '.zlogin', '.zlogout', '.profile', '.envrc', '.npmrc', '.yarnrc', '.yarnrc.yml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', 'bunfig.toml',
+                     '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', '.pre-commit-config.yaml', 'lefthook.yml', 'lefthook.yaml', '.lefthook.yml',
+                     '.lefthook.yaml', 'gradle-wrapper.properties', 'maven-wrapper.properties', '.devcontainer.json', '.ripgreprc', 'pyrightconfig.json',
+                     '.mcp.json', '.claude.json', 'remote-settings.json'):
+            self.asked(self.edit(f'deep/{name.upper()}', tool='Write'), name)
+        self.asked(self.edit('.git/n.ipynb', tool='NotebookEdit', key='notebook_path'), 'notebook')
+
+    def test_a_link_into_a_protected_place_counts(self):
+        os.makedirs(os.path.join(self.task, '.git'))
+        os.symlink(os.path.join(self.task, '.git'), os.path.join(self.task, 'plain'))
+        self.asked(self.edit('plain/config'), 'посилання веде в `.git`')
+        os.makedirs(os.path.join(self.task, 'real'))
+        os.symlink(os.path.join(self.task, 'real'), os.path.join(self.task, '.vscode'))
+        self.asked(self.edit('.vscode/tasks.json'), 'названо захищеним, хоч веде деінде')
+
+    def test_ordinary_files_and_reading_are_not_concerned(self):
+        for path in ('a.css', 'gitconfig', '.gitignore', 'git/config', '.config/other', 'it1/.gitkeep', 'my.git/x'):
+            self.assertEqual(self.edit(path), {'route': 'auto', 'why': 'always'}, path)
+        self.assertEqual(ap.decide(req('Read', {'file_path': '.git/config'}), task_dir=self.task, always={'Read'}), {'route': 'auto', 'why': 'always'})
+
+    def test_blanks_around_a_path_do_not_hide_a_protected_place(self):
+        for path in (' .git/config', '\n.git/config', '.bashrc ', os.path.join(self.task, '.bashrc') + '\n', ' .mcp.json\t', '\ufeff.git/config', '.bashrc\u00a0 \ufeff'):
+            self.asked(self.edit(path), repr(path))
+        self.assertEqual(self.edit(' a.css '), {'route': 'auto', 'why': 'always'})
+        self.assertEqual(self.edit('my file.css'), {'route': 'auto', 'why': 'always'})
+
+    def test_a_task_that_itself_lies_under_such_a_name_still_edits_its_files(self):
+        task = os.path.join(self.task, '.claude', 'worktrees', 'w')
+        os.makedirs(task)
+        for path in ('a.css', os.path.join(task, 'a.css')):
+            self.assertEqual(ap.decide(req('Edit', {'file_path': path}), task_dir=task, always={'Edit'}), {'route': 'auto', 'why': 'always'}, path)
+
+
+class Blanks(Base):
+    """Шлях із пробілами по краях: інструмент може їх обрізати, тож міряємо обидва прочитання — і як записано, і без них."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+    def test_a_path_out_of_the_task_is_still_out_of_it(self):
+        out = os.path.join(self.home, 'notes.txt')
+        for tool, key in (('Edit', 'file_path'), ('NotebookEdit', 'notebook_path'), ('Read', 'file_path'), ('Grep', 'path')):
+            for path in (' ' + out, '\n' + out, '\ufeff' + out, ' ~/x', ' ../x'):
+                got = ap.decide(req(tool, {key: path, 'pattern': 'x'}), task_dir=self.task, always={tool})
+                self.assertEqual((got['route'], got.get('card', {}).get('outside')), ('card', True), (tool, path))
+        got = ap.decide(req('Edit', {'file_path': ' ' + out}), task_dir=self.task)
+        self.assertEqual(got['card']['target'], os.path.realpath(out), 'картка називає місце, куди це може вийти')
+
+    def test_the_path_as_written_counts_too(self):
+        os.symlink(self.home, os.path.join(self.task, ' link'))          # файл, чиє імʼя справді починається з пробілу, веде назовні
+        got = ap.decide(req('Edit', {'file_path': ' link/a.css'}), task_dir=self.task, always={'Edit'})
+        self.assertEqual((got['route'], got['card']['outside']), ('card', True))
+
+    def test_a_link_with_a_blank_in_its_name_inside_a_readable_folder(self):
+        folder = os.path.join(self.home, 'project')
+        os.makedirs(os.path.join(folder, 'src'))
+        os.symlink(self.task, os.path.join(folder, ' out'))              # з теки проєкту посилання веде геть із неї
+        look = lambda pattern: ap.decide(req('Glob', {'pattern': pattern, 'path': folder}), task_dir=self.task, readonly=[folder], readable=[folder])
+        self.assertEqual(look(' out/*')['route'], 'card')
+        self.assertEqual(look('src/*'), {'route': 'auto', 'why': 'context'})
+
+    def test_a_glob_with_blanks_around_it(self):
+        for pattern in (' /etc/*', '\n~/*', '\ufeff/etc/*', ' ../*'):
+            got = ap.decide(req('Glob', {'pattern': pattern}), task_dir=self.task, always={'Glob'})
+            self.assertEqual((got['route'], got.get('card', {}).get('outside')), ('card', True), repr(pattern))
+        self.assertEqual(ap.decide(req('Glob', {'pattern': ' *.css '}), task_dir=self.task, always={'Glob'}), {'route': 'auto', 'why': 'always'})
+
+    def test_a_folder_that_is_only_read_is_not_edited_that_way(self):
+        folder = os.path.join(self.home, 'project')
+        os.makedirs(folder)
+        inside = ' ' + os.path.join(folder, 'a.css')
+        edit = ap.decide(req('Edit', {'file_path': inside}), task_dir=self.task, readonly=[folder], readable=[folder])
+        self.assertEqual(edit, {'route': 'deny', 'message': ap.READONLY_MESSAGE})
+        read = ap.decide(req('Read', {'file_path': inside}), task_dir=self.task, readonly=[folder], readable=[folder])
+        self.assertEqual(read['route'], 'card', 'сумнівний запис шляху без питання не читаємо')
+
+
+class OtherServerName(Base):
+    """Наш сервер під чужим імʼям (так його міг назвати дизайнер у своїх налаштуваннях): слово `team` однаково веде до людини."""
+
+    def test_the_two_tools_of_any_server_ask_when_they_say_team(self):
+        for name in ('mcp__deai-canvas__comment_reply', 'mcp__x__comment_resolve'):
+            out = ap.decide(req(name, {'team': True, 'text': 'w' * 9000}), task_dir=self.task, always={name})
+            self.assertEqual((out['route'], out['card']['options'], 'team' in out['card']), ('card', ['allow_once', 'reject_once'], False), name)
+            self.assertEqual(ap.decide(req(name, {'team': False}), task_dir=self.task, always={name}), {'route': 'auto', 'why': 'always'}, name)
+
+
 class Routes(Base):
     def test_listed_deai_tools_are_allowed_without_a_card(self):
         for name in sorted(ap.AUTO_TOOLS):

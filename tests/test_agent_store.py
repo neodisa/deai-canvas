@@ -322,7 +322,7 @@ class CardChats(Base):
         self.assertEqual(ix.cards('s', 'x')['local:c-1']['id'], other['id'])
 
     def test_a_key_that_is_not_a_card_is_refused(self):
-        for bad in ('c-1', 'team:1', 'local:a b', 5):
+        for bad in ('c-1', 'flow:1', 'local:a b', 5):
             with self.assertRaises(ValueError):
                 self.make(bad)
 
