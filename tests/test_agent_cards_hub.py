@@ -46,8 +46,11 @@ class Base(th.Base):
         out = self.hub.send_cards('s', 't', list(cards))
         first = out['turns'][0]['id']
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', first) == 'running'))
-        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'waiting'))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't', out['turns'][0]['chat']).state == 'waiting'))
         return out['turns']
+
+    def rows(self):
+        return self.hub.index.cards('s', 't')
 
 
 class HandOver(Base):
@@ -224,7 +227,7 @@ class Cancel(Base):
         self.assertEqual(hub.cancel_card('s', 't', C), [])
         self.assertEqual(hub.cancel_card('s', 't', B), [B])
         self.assertEqual(self.turn_state('s', 't', first['id']), 'running')
-        self.assertEqual(self.chat_of('s', 't').state, 'waiting')
+        self.assertEqual(self.chat_of('s', 't', first['chat']).state, 'waiting')
         hub.cancel_card('s', 't')
 
     def test_a_working_chat_turn_is_not_stopped_by_cancel_all(self):
@@ -564,6 +567,75 @@ class Outside(Base):
         self.refused(lambda: hub.send_cards('s', 't', [A]), 'cards-unreadable')
         with open(self.cards_file(), encoding='utf-8') as f:
             self.assertEqual(f.read(), '{nope')
+
+
+
+class Conversations(Base):
+    def test_each_card_has_its_own_conversation_and_keeps_it(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A, B])
+        self.assertTrue(self.all_over())
+        first = {t['card']: t['chat'] for t in self.turns()}
+        self.assertEqual(len(set(first.values())), 2)
+        self.assertEqual({k: r['id'] for k, r in self.rows().items()}, first)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.turns()[-1]['chat'], first[A])
+        self.assertEqual(len(self.rows()), 2)
+        said = [e['pins'][0]['id'] for e in hub.ring('s', 't', first[B]).since(0) if e['type'] == 'user']
+        self.assertEqual(said, ['c-2'], 'у розмові картки — лише вона')
+        self.assertEqual((hub.current_chat('s', 't'), hub.chats('s', 't')), (None, []), 'в історії чатів їх нема, поточною жодна не стала')
+
+    def test_a_new_card_conversation_takes_the_defaults_of_the_picker(self):
+        hub = self.hub_with_pins()
+        hub.defaults.set_mode('plan')
+        hub.defaults.set_option('claude', 'model', 'opus')
+        self.assertEqual(hub.new_chat_options(), {'mode': 'plan', 'model': 'opus', 'effort': None})
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.rows()[A]['mode'], self.rows()[A]['model']), ('plan', 'opus'))
+
+    def test_a_card_chat_opens_but_takes_no_typed_message(self):
+        hub = self.hub_with_pins()
+        mine = hub.new_chat('s', 't')['id']
+        cid = hub.send_cards('s', 't', [A])['turns'][0]['chat']
+        self.assertTrue(self.all_over())
+        self.assertEqual(hub.open_chat('s', 't', cid)['id'], cid)
+        self.assertEqual(hub.current_chat('s', 't'), mine)
+        self.store().add(['c-2'])
+        self.refused(lambda: hub.send('s', 't', 'go', cid), 'card-chat')
+        self.assertEqual((self.store().snapshot()['pending'], hub.busy()), (['c-2'], 0))
+
+    def test_idle_card_processes_go_before_the_designers_chat(self):
+        hub = self.hub_with_pins(max_live=2)
+        t = hub.send('s', 't', 'hello')
+        self.assertTrue(self.finished('s', 't', t['id']))
+        mine = self.chat_of('s', 't')
+        hub.send_cards('s', 't', [A, B, C])
+        self.assertTrue(self.all_over())
+        self.assertEqual(mine.state, 'idle', 'чат дизайнера лишився живим')
+
+    def test_a_lost_session_costs_one_turn_and_the_next_one_starts_anew(self):
+        hub = self.hub_with_pins('gone', log=True)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertTrue(self.rows()[A]['sessionId'])
+        hub.close_all()
+        with mock.patch('sys.stderr'):
+            hub.send_cards('s', 't', [A])
+            self.assertTrue(self.all_over())
+        self.assertEqual((self.turns()[-1]['state'], self.rows()[A]['sessionId']), ('failed', None))
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.turns()[-1]['state'], 'partial')
+        argvs = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        self.assertNotIn('--resume', argvs[-1])
+
+    def test_an_open_request_names_its_card(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        self.assertTrue(wait_for(lambda: hub.asks()))
+        self.assertEqual(hub.asks()[0]['card'], A)
 
 
 if __name__ == '__main__':

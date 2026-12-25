@@ -33,6 +33,13 @@ class CardRoutes(hh.Http):
         with open(os.path.join(self.a_dir, '.gitignore'), encoding='utf-8') as f:
             self.assertIn('.dc-agent-cards.json', f.read().split())
 
+    def test_the_chats_answer_says_what_a_new_conversation_will_run_with(self):
+        import agent_store
+        d = self.call('GET', '/t/a/api/agent/chats')[1]['defaults']
+        self.assertEqual(sorted(d), ['effort', 'mode', 'model'])
+        with mock.patch.object(agent_store.Defaults, 'get', lambda _: {'version': 1, 'mode': 'plan', 'providers': {'claude': {'model': 'opus', 'effort': 'high'}}}):
+            self.assertEqual(self.call('GET', '/t/a/api/agent/chats')[1]['defaults'], {'mode': 'plan', 'model': 'opus', 'effort': 'high'})
+
     def test_refusals_have_their_codes(self):
         for body, code in (({'cards': ['c-1']}, (400, 'bad-card')), ({'cards': ['local:ghost']}, (404, 'no-card')),
                            ({'cards': ['local:c-1'], 'mode': 'root'}, (400, 'bad-config')), ({}, (400, 'bad-card'))):

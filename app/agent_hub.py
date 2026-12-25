@@ -255,12 +255,19 @@ class Hub:
             out.append(dict(row, busy=busy, live=live, current=self._current.get((space, task)) == row['id'], pending=e.chat.pending() if e and e.chat else []))
         return out
 
-    def new_chat(self, space, task):
-        self._task_dir(space, task)
+    def new_chat_options(self):
+        """З чим піде нова розмова: `{mode, model, effort}`; `model` і `effort` — `None`, коли вирішує `claude`."""
         d = self.defaults.get()
         prov = d['providers'].get('claude', {})
-        row = self.index.create(space, task, 'claude', mode=d['mode'], model=prov.get('model'), effort=prov.get('effort'),
-                                auto_compact=prov.get('autoCompact'))
+        return {'mode': d['mode'], 'model': prov.get('model'), 'effort': prov.get('effort')}
+
+    def _new_row(self, space, task, card=None):
+        auto = self.defaults.get()['providers'].get('claude', {}).get('autoCompact')
+        return self.index.create(space, task, 'claude', auto_compact=auto, card=card, **self.new_chat_options())
+
+    def new_chat(self, space, task):
+        self._task_dir(space, task)
+        row = self._new_row(space, task)
         with self._lock:
             self._current[(space, task)] = row['id']
         self._entry(space, task, row['id'])
@@ -277,8 +284,9 @@ class Hub:
     def open_chat(self, space, task, chat_id):
         """Зробити чат поточним; закритий з історією — підняти з `--resume` у фоні (історія вже в кільці: з журналу)."""
         e = self._entry(space, task, chat_id)
-        with self._lock:
-            self._current[(space, task)] = chat_id
+        if not e.row.get('card'):                     # розмова картки відкривається, але поточною не стає: набране не йде в неї
+            with self._lock:
+                self._current[(space, task)] = chat_id
         chat = self._chat_of(e)
         self._replay(e)
         e.norm.tell_commands()                        # B3a: перелік команд для меню «/» — після `_replay` (кільце з подією не відтворюється)
@@ -435,7 +443,8 @@ class Hub:
                 return
             if len(live | self._reserved) >= self.max_live:
                 idle = sorted((x for x in self._live() if x.chat.state == 'idle' and x.turn_id is None
-                               and x.id not in self._reserved and not x.leaving), key=lambda x: x.chat.last_active)
+                               and x.id not in self._reserved and not x.leaving),
+                              key=lambda x: (not x.row.get('card'), x.chat.last_active))      # спершу простої розмови карток, чат дизайнера — останнім
                 if not idle:
                     raise HubError('limit')
                 victim = idle[0]
@@ -727,6 +736,8 @@ class Hub:
             raise HubError('runtime-not-ready')
         chat_id = chat_id or self.current_chat(space, task) or self.new_chat(space, task)['id']
         e = self._entry(space, task, chat_id)
+        if e.row.get('card'):
+            raise HubError('card-chat')
         pins = self.host.read_pins(space, task)
         looked = store.looked()                                        # `ps` — не під замком вузла
         with self._lock:
@@ -766,9 +777,17 @@ class Hub:
 
     # ---------- картки ----------
 
-    def _card_chat(self, space, task):
-        """Розмова для ходів карток. Поки що поточна розмова задачі; власна розмова картки — наступна група."""
-        return self.current_chat(space, task) or self.new_chat(space, task)['id']
+    def _card_entries(self, space, task, keys):
+        """Розмова кожної картки: своя, одна на картку; нема — заводиться. → `{ключ: Entry}`."""
+        have = self.index.cards(space, task)
+        return {k: self._entry(space, task, (have.get(k) or self._new_row(space, task, card=k))['id']) for k in dict.fromkeys(keys)}
+
+    def _forget_session(self, e):
+        """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
+        if e.chat is not None:
+            e.chat.spec.session_id = None
+        e.row['sessionId'] = None
+        self.index.update(e.id, sessionId=None, seen=0)
 
     def _same_way(self, space, stored):
         """Записаний спосіб перевіряється ще раз під замком вузла, яким `set_way` його й пише: перемикання між перевіркою й віддачею не лишає
@@ -811,16 +830,15 @@ class Hub:
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
         store = self.store(task_dir)
-        chat_id = self._card_chat(space, task)
-        e = self._entry(space, task, chat_id)
+        entries = self._card_entries(space, task, cards)
         looked = store.looked()
         with self._lock:
-            if e.deleting or self._entries.get(chat_id) is not e:
+            if any(e.deleting or self._entries.get(e.id) is not e for e in entries.values()):
                 raise HubError('no-chat')
             self._same_way(space, stored)
-            turns, skipped = looked.queue_cards(chat_id, cards, pins)
+            turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
             self._options.update({t['id']: options for t in turns})
-            self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': chat_id, 'at': self._clock()} for t in turns]
+            self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
         self._pump()
         return {'turns': turns, 'handed': [], 'skipped': skipped}
 
@@ -1078,6 +1096,8 @@ class Hub:
         except Exception:  # noqa: BLE001 — читання впало: картка «не прочиталась», а не «видалена»
             pins = None if (store.get(payload.get('id') or e.turn_id) or {}).get('card') else []
         turn = store.finish(payload.get('id') or e.turn_id, pins, outcome) or {}
+        if payload.get('error') == 'gone' and e.row.get('card'):
+            self._forget_session(e)
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e))
@@ -1370,7 +1390,8 @@ class Hub:
         out = []
         for e in list(self._entries.values()):
             for req, a in list(e.asks.items()):
-                out.append({'space': e.space, 'task': e.task, 'chat': e.id, 'request': req, 'type': a['type'], 'title': a['title']})
+                out.append({'space': e.space, 'task': e.task, 'chat': e.id, 'request': req, 'type': a['type'], 'title': a['title'],
+                            **({'card': e.row['card']} if e.row.get('card') else {})})
         return out
 
     def busy(self):

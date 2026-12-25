@@ -286,7 +286,7 @@ class BatchStore:
             return dict(q)
 
     def queue_cards(self, chat, keys, pins=None):
-        """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом. Хід картки несе рівно свій пін, без тексту, і ні з чим не
+        """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом; `chat` — розмова всім чи `{ключ: розмова}`. Хід картки несе рівно свій пін, без тексту, і ні з чим не
         зливається. Пін, що вже в живому ході, пропускається; пін із чипа чату з чипа знімається. Режиму й моделі в ході нема: файл пачки доступний агентові.
         → `(ходи, пропущені ключі)`."""
         with self._lock:
@@ -302,7 +302,7 @@ class BatchStore:
                     skipped.append(key)
                     continue
                 taken.add(pin)
-                q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat, 'card': key, 'pins': [pin], 'text': '', 'at': int(self._clock()),
+                q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat[key] if isinstance(chat, dict) else chat, 'card': key, 'pins': [pin], 'text': '', 'at': int(self._clock()),
                      'state': 'queued', 'results': {}, 'hashes': {}, 'pid': pid, 'pstart': started}
                 d['turns'].append(q)
                 turns.append(dict(q))
