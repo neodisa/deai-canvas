@@ -987,6 +987,8 @@ class StateList(Base):
         self.assertTrue(self.all_over())
         self.host.pins[0]['status'] = 'open'
         self.assertEqual(self.shown(), ('open', None, False))
+        self.chat_turn()                         # і ще один хід чату з піном як контекстом не повертає старих слів картки
+        self.assertEqual(self.shown(), ('open', None, False))
 
     def test_the_words_stay_after_the_store_forgot_the_turn_and_a_chat_turn_ran(self):
         self.ran()
@@ -1010,6 +1012,7 @@ class StateList(Base):
     def test_the_row_takes_a_last_turn_with_or_without_the_hash_of_the_comment(self):
         last = {'turn': 't-1', 'result': 'back', 'reason': 'no-answer', 'words': 'w', 'at': 1}
         self.assertEqual([agent_store._last_ok(v) for v in (last, dict(last, hash='abc'), dict(last, hash=5), dict(last, hash='x' * 41))], [True, True, False, False])
+        self.assertEqual([agent_store._last_ok(dict(last, replies=v)) for v in ('abc', 5, None, 'x' * 41)], [True, False, False, False])
 
     def test_an_unchanged_list_is_a_few_bytes(self):
         self.hub_with_pins()

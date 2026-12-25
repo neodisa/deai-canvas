@@ -1584,7 +1584,7 @@ class Hub:
                 'words': self._words(e, None if team else pin, result), 'at': int(time.time()), **({'model': e.answered} if e.answered else {})}
         if turn.get('hashes', {}).get(pid):           # з яким текстом коментаря хід стартував: змінений потім коментар знімає очікування
             last['hash'] = turn['hashes'][pid]
-        if result == 'made' and (turn.get('threads') or {}).get(pid) is not None:
+        if (turn.get('threads') or {}).get(pid) is not None:      # лише в командної: з яким тредом
             last['replies'] = turn['threads'][pid]
         e.row['last'], e.row['turns'] = last, (e.row.get('turns') or 0) + 1
         self.index.update(e.id, last=last, turns=e.row['turns'])
