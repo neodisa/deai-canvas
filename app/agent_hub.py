@@ -1879,13 +1879,10 @@ class Hub:
     @staticmethod
     def _card_model(row, mark, now, before):
         """id моделі того ходу, який картка показує: того, що йде (доки ніхто не відповів — `None`); у черзі — останньої відповіді картки; у
-        зовнішнього агента — нічия; хід чату — його, коли пачка його ще памʼятає; інакше останній хід самої картки."""
-        last = (row.get('last') or {}).get('model')
+        зовнішнього агента — нічия; інакше того ходу, що скінчився (`before`: з пачки, чатовий чи картки, або останній із рядка картки)."""
         if now:
-            return now.get('model') if now['state'] == 'working' else last
-        if mark:
-            return None
-        return before.get('model') if before and before['via'] == 'chat' else last
+            return now.get('model') if now['state'] == 'working' else (row.get('last') or {}).get('model')
+        return None if mark else (before or {}).get('model')
 
     def batch_view(self, space, task):
         """Пачка задачі для UI: `pending`, живі ходи (`turns`, з `reason` черги: `slot` чи `task`), останній завершений (`last`), `edited` (піни,
