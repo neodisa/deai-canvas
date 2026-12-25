@@ -815,7 +815,7 @@ def replies_to_send(pin, seen=0):
     out, size = [], 0
     for text in designer_replies(pin)[seen:]:
         text = agent_policy.clean_text(text, REPLIES_SIZE_MAX)
-        if out and size + len(text) > REPLIES_SIZE_MAX:
+        if size + len(text) > REPLIES_SIZE_MAX:
             break
         out.append(text)
         size += len(text)

@@ -1313,6 +1313,12 @@ class LastChoice(Base):
         self.assertEqual((self.rows()[A]['mode'], self.rows()[A]['effort']), ('plan', 'medium'))
         self.assertEqual((self.flag('--permission-mode'), self.flag('--effort')), ('plan', 'medium'))
 
+    def test_a_choice_of_one_setting_keeps_the_others_of_the_hand_over(self):
+        hub, cid = self.waiting_behind(mode='acceptEdits', effort='high')
+        hub.config('s', 't', cid, 'mode', 'plan')
+        self.release(hub)
+        self.assertEqual((self.flag('--permission-mode'), self.flag('--effort')), ('plan', 'high'))
+
     def test_a_choice_in_one_conversation_does_not_touch_the_others(self):
         hub = self.hub_with_pins('long_perm')
         self.working(B)
@@ -1386,6 +1392,7 @@ class FailedStart(Base):
         hub._stop.clear()
         e = hub._entries[self.rows()[A]['id']]
         e.chat = None
+        self.host.pins[0]['replies'].append({'text': 'said after that turn', 'agent': True})
         with mock.patch.object(hub, '_open', side_effect=agent_hub.HubError('process')):
             hub.send_cards('s', 't', [A])
             self.assertTrue(self.all_over())
@@ -1534,17 +1541,18 @@ class NoteAsTheTurnEnds(Base):
 
     def test_written_while_the_finished_turn_is_dropping_its_words(self):
         hub = self.hub_with_pins(log=True)
-        real_drop, real_save, threads = hub.index.drop_typed, hub.index._save, []
+        real_drop, real_get, threads = hub.index.drop_typed, hub.index.get, []
 
-        def save(rows):
-            if not threads:
+        def get(chat_id):
+            row = real_get(chat_id)
+            if not threads:                  # між прочитаним і записаним
                 threads.append(threading.Thread(target=self.send_second))
                 threads[0].start()
                 threads[0].join(0.5)
-            real_save(rows)
+            return row
 
         def drop(chat_id, n):
-            with mock.patch.object(hub.index, '_save', save if not threads else real_save):
+            with mock.patch.object(hub.index, 'get', get if not threads else real_get):
                 real_drop(chat_id, n)
 
         with mock.patch.object(hub.index, 'drop_typed', drop):

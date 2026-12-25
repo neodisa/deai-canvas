@@ -1263,8 +1263,7 @@ class Hub:
         if payload.get('error') == 'gone' and e.row.get('card'):
             self._forget_session(e)
         elif e.row.get('card') and e.heard is not None and outcome == 'done':
-            e.row['seen'] = e.heard                  # збійний і спинений ходи не рахуються: ті самі слова підуть ще раз
-            self.index.update(e.id, seen=e.heard)
+            self.index.update(e.id, seen=e.heard)    # збійний і спинений ходи не рахуються: ті самі слова підуть ще раз
             if e.typed:                              # лише те, що цей хід справді поніс
                 self.index.drop_typed(e.id, len(e.typed))
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
