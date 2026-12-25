@@ -61,6 +61,7 @@ import agent_clients  # «Підключити» агентів: пакет ху
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
+import agent_journal  # журнали чатів: прибрати їх разом зі знищеною задачею
 import agent_hub  # режим агента: чати `claude`, пачки пінів, черга слотів (0.44)
 import agent_host  # міст канваса для вузла агента
 import own_agent  # упізнавання власного агента канваса за процесом клієнта запиту (A3a)
@@ -6823,6 +6824,18 @@ def _agent_stop_task(tid):
         _agent_call(lambda a: a.stop_task(sp['id'], tid), 'зупинка задачі')
 
 
+def _agent_forget_task(space, task):
+    """Задачу знищено з кошика: її чати й журнали в домі Deai теж. Збій знищення задачі помилкою не робить."""
+    try:
+        if _AGENT is not None:
+            _AGENT.forget_task(space, task)
+        else:
+            home = spaces.home()
+            agent_hub.forget_task_files(home, agent_store.ChatIndex(home), agent_journal.Journal(home), space, task)
+    except Exception as e:  # noqa: BLE001
+        print('агент: розмови знищеної задачі не прибрано (%s)' % type(e).__name__, file=sys.stderr)
+
+
 def _leave_late():
     time.sleep(EXIT_MAX_S)
     os._exit(0)
@@ -10494,7 +10507,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._space_error(404, 'not-in-trash', 'task is not in the trash')
             return
         with TASK_CRUD_LOCK:
-            if self._payload_space(payload) is None:
+            sp = self._payload_space(payload)
+            if sp is None:
                 return
             cfg = load_tasks()
             try:
@@ -10510,6 +10524,8 @@ class Handler(SimpleHTTPRequestHandler):
             except OSError as e:
                 self._space_error(500, 'task-purge-failed', str(e)[:300])
                 return
+            if tid not in (cfg.get('tasks') or {}):        # жива задача з тим самим іменем (приїхала синком) свого не втрачає
+                _agent_forget_task(sp['id'], tid)
         self._send_json({'ok': True, 'id': tid})
 
     def _adopt_source(self, sp, tid, src, payload, tdir):

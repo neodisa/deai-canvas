@@ -19,6 +19,7 @@ import agent_cards  # noqa: E402
 import agent_host  # noqa: E402
 import agent_counts  # noqa: E402
 import agent_hub  # noqa: E402
+import agent_journal  # noqa: E402
 import agent_policy  # noqa: E402
 import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
@@ -1983,6 +1984,35 @@ class HandedAsksOutsideTheLock(Base):
         with mock.patch.object(store, '_gone_keys', ask):
             self.assertEqual([h['card'] for h in store.handed(polled=True)], [A])
         self.assertEqual(free, [True])
+
+
+class PurgedTask(Base):
+    def granted(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        hub.send('s', 't', 'go')
+        self.assertTrue(self.all_over())
+        card, chat = self.rows()[A]['id'], hub.current_chat('s', 't')
+        other = hub.index.card_row('s', 'other', A, 'claude', mode='plan')['id']
+        return hub, card, chat, other
+
+    def gone(self, hub, card, chat, other):
+        self.assertEqual((hub.index.cards('s', 't'), hub.index.list('s', 't')), ({}, []))
+        self.assertEqual((hub.journal.replay(card), hub.journal.replay(chat)), ([], []))
+        self.assertEqual(hub.index.get(other)['id'], other, 'чужа задача лишилась')
+
+    def test_its_conversations_and_journals_go(self):
+        hub, card, chat, other = self.granted()
+        hub.forget_task('s', 't')
+        self.gone(hub, card, chat, other)
+        self.assertNotIn(card, hub._entries)
+        self.assertIsNone(hub.current_chat('s', 't'))
+
+    def test_without_a_hub_the_files_go_the_same(self):
+        hub, card, chat, other = self.granted()
+        agent_hub.forget_task_files(hub.home, agent_store.ChatIndex(hub.home), agent_journal.Journal(hub.home), 's', 't')
+        self.gone(hub, card, chat, other)
 
 
 class TicksOfOneTurn(Base):

@@ -312,6 +312,15 @@ class ChatIndex:
             self._save(rows)
             return dict(row)
 
+    def delete_task(self, space, task):
+        """Прибрати всі рядки задачі (чати й розмови карток) → їхні id."""
+        with self._lock:
+            rows = self._all()
+            keep = [r for r in rows if (r['space'], r['task']) != (space, task)]
+            if len(keep) != len(rows):
+                self._save(keep)
+            return [r['id'] for r in rows if (r['space'], r['task']) == (space, task)]
+
     def delete(self, chat_id):
         with self._lock:
             rows = self._all()

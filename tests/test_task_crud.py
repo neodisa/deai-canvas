@@ -153,6 +153,19 @@ class TaskCrudApi(Fixture):
         self.assertFalse(os.path.exists(td))
         self.assertIn('purged', _read(self.p_file)['trash']['x'])
 
+    def test_purge_drops_the_conversations_of_the_task_and_a_delete_does_not(self):
+        self.snapshot_p()
+        with mock.patch.object(serve, '_agent_forget_task') as forget:
+            self.post('/api/task-delete', {'id': 'x'})
+            forget.assert_not_called()
+            self.post('/api/task-purge', {'id': 'x', 'space': self.p_id})
+        forget.assert_called_once_with(self.p_id, 'x')
+
+    def test_a_failure_to_drop_them_is_not_a_failure_of_the_purge(self):
+        for hub in (None, mock.Mock(**{'forget_task.side_effect': OSError('disk')})):
+            with mock.patch.object(serve, '_AGENT', hub), mock.patch('agent_hub.forget_task_files', side_effect=OSError('disk')), mock.patch('sys.stderr'):
+                self.assertIsNone(serve._agent_forget_task('p', 'x'))
+
     def test_purge_rmtree_failure_keeps_record(self):
         self.snapshot_p()
         self.post('/api/task-delete', {'id': 'x'})

@@ -478,6 +478,20 @@ class Hub:
             if self._current.get((space, task)) == chat_id:
                 self._current.pop((space, task), None)
 
+    def forget_task(self, space, task):
+        """Задачу знищено назавжди: її чати, розмови карток і їхні журнали зникають — нова з тим самим іменем чужого не покаже."""
+        with self._lock:
+            gone = [e for e in self._entries.values() if (e.space, e.task) == (space, task)]
+            for e in gone:
+                e.deleting = True
+            self._current.pop((space, task), None)
+        for e in gone:                                     # процеси вже зупинив `stop_task` перед кошиком
+            self._stop_worker(e)
+        forget_task_files(self.home, self.index, self.journal, space, task)
+        with self._lock:
+            for e in gone:
+                self._entries.pop(e.id, None)
+
     def _live(self):
         return [e for e in self._entries.values() if e.chat and e.chat.state not in ('closed', 'error')]
 
@@ -1975,3 +1989,14 @@ class Hub:
             self._stop_worker(e, max(0.1, end - time.monotonic()))
         if self._maint is not threading.current_thread():
             self._maint.join(max(0.1, end - time.monotonic()))
+
+
+def forget_task_files(home, index, journal, space, task):
+    """Те на диску, що лишає по собі задача в домі Deai. Без вузла агента теж: його після перезапуску канваса може ще не бути."""
+    for chat_id in index.delete_task(space, task):
+        journal.delete(chat_id)
+        for name in (f'agent-{chat_id}.log', f'agent-{chat_id}.log.1'):
+            try:
+                os.remove(os.path.join(home, 'logs', name))
+            except OSError:
+                pass
