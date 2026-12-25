@@ -604,6 +604,15 @@ class Records(Base):
                 self.rereads(n)
             self.assertEqual(self.probes(), i + 1, repr(at)[:20])
 
+    def test_the_list_of_a_record_from_before_time_began_is_not_carried(self):
+        m = self.make()
+        self.settled(m)
+        saved = self.cache()
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump(dict(saved, at=-1), f)
+        self.runtime.use({'turns': [], 'probe': 'error'})
+        self.assertEqual(self.settled(self.again()), {'state': 'unavailable', 'list': []})
+
     def test_a_record_of_this_very_moment_counts(self):
         m = self.make()
         self.settled(m)
@@ -643,6 +652,7 @@ class Records(Base):
             self.settled(b, fresh=True)
         a = self.slow_failure(meanwhile)
         self.assertEqual((self.cache()['state'], len(self.cache()['list'])), ('unavailable', 2))
+        self.assertEqual(self.cache()['at'], self.clock.now)          # чужа невдача не заважає записати свою, пізнішу
         self.assertEqual(len(a.view()['list']), 2)
 
 
