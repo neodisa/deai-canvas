@@ -383,6 +383,8 @@ class Fake:
 
     def op_tool(self, op):
         name, inp, tid = op['name'], op['input'], op['id']
+        if op.get('only_mode') and self.mode != op['only_mode']:      # `ExitPlanMode` кличуть лише в режимі плану
+            return
         self.tool_use(tid, name, inp)
         if op.get('permission') and name not in self.rules:
             body = self.ask_bridge(name, inp, tid)
@@ -391,6 +393,8 @@ class Fake:
             if body['behavior'] == 'deny':
                 self.tool_result(tid, body['message'], True)
                 return
+            if name == 'ExitPlanMode' and 'after_plan' in self.sc:   # план прийнято: наступні `init` ЦЬОГО процесу скажуть інший режим (який саме — не задокументовано)
+                self.mode = self.sc['after_plan']
             for rule in body.get('updatedPermissions') or ():
                 if rule.get('destination') == 'session':
                     self.rules.update(r['toolName'] for r in rule['rules'])

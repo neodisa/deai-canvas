@@ -1,0 +1,255 @@
+"""Режим плану: прийнятий план (`ExitPlanMode` дозволено) не лишає розмову мертвою на наступному повідомленні.
+
+У який режим `claude` переходить після дозволу, не задокументовано, тож наступне повідомлення запускає процес наново з явним режимом і `--resume`."""
+import os
+import sys
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'app'))
+sys.path.insert(0, os.path.join(HERE, 'fixtures', 'claude'))
+sys.path.insert(0, HERE)
+import agent_hub  # noqa: E402
+import agent_store  # noqa: E402
+import scenarios  # noqa: E402
+import test_agent_cards_hub as tc  # noqa: E402
+import test_agent_hub as th  # noqa: E402
+import test_agent_runner as tr  # noqa: E402
+
+A = 'local:c-1'
+TEXT = {'op': 'text', 'chunks': ['ok']}
+
+
+def exit_plan(tid='toolu_p'):
+    return {'op': 'tool', 'id': tid, 'name': 'ExitPlanMode', 'input': {'plan': 'p'}, 'permission': True, 'result': 'ok', 'only_mode': 'plan'}
+
+
+def plan(*ops, after='default'):
+    """Кожен процес грає `ops` щоразу з початку; `ExitPlanMode` — лише поки він у режимі плану."""
+    return {'after_plan': after, 'turns': [list(ops) or [exit_plan(), TEXT]]}
+
+
+def flag(argv, name):
+    return argv[argv.index(name) + 1] if name in argv else None
+
+
+class Base(tc.Base):
+    def argvs(self):
+        return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+
+    def modes(self):
+        return [flag(a, '--permission-mode') for a in self.argvs()]
+
+    def planning(self, scenario=None, **kw):
+        """Розмова дизайнера в режимі плану; хід чекає на відповідь про план. → (hub, id чату, хід)."""
+        hub = self.make(scenario or plan(), log=True, **kw)
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'mode', 'plan')
+        turn = hub.send('s', 't', 'plan it')
+        self.asked(cid)
+        return hub, cid, turn
+
+    def asked(self, cid, n=None):
+        chat = lambda: self.chat_of('s', 't', cid)
+        self.assertTrue(th.wait_for(lambda: chat().pending()), 'no card')
+        return chat().pending()[0]['request']
+
+    def answer(self, cid, kind='allow_once'):
+        request = self.asked(cid)
+        self.hub.answer_permission('s', 't', cid, request, kind)
+
+    def row(self, cid):
+        return next(r for r in self.hub.chats('s', 't') if r['id'] == cid)
+
+    def done(self, turn):
+        self.assertTrue(self.finished('s', 't', turn['id']))
+        self.assertEqual(self.turn_state('s', 't', turn['id']), 'done')
+
+    def next_message(self, want, text='go on'):
+        """Наступне повідомлення проходить, а його процес запущено з `want` і `--resume` тієї самої сесії."""
+        n = len(self.argvs())
+        self.done(self.hub.send('s', 't', text))
+        self.assertEqual(len(self.argvs()), n + 1, 'the process was not started again')
+        argv = self.argvs()[-1]
+        self.assertEqual((flag(argv, '--permission-mode'), flag(argv, '--resume')), (want, scenarios.SID))
+
+
+class Accepted(Base):
+    def test_whatever_mode_claude_says_next_the_second_message_goes_through(self):
+        for after in ('default', 'acceptEdits', 'plan'):
+            with self.subTest(after=after):
+                hub, cid, turn = self.planning(plan(after=after))
+                self.answer(cid)
+                self.done(turn)
+                self.next_message('acceptEdits')
+                self.assertEqual(self.row(cid)['mode'], 'acceptEdits')
+                self.assertEqual(hub.defaults.get()['mode'], 'plan', 'the defaults of new chats do not change')
+
+    def test_the_window_and_the_index_learn_it_at_once(self):
+        hub, cid, turn = self.planning(plan(exit_plan(), {'op': 'wait'}))
+        self.answer(cid)
+        self.assertEqual(self.row(cid)['mode'], 'acceptEdits')
+        ring = hub.ring('s', 't', cid)
+        configs = lambda: [e for e in ring.since(0) if e['type'] == 'config']
+        self.assertTrue(th.wait_for(lambda: configs() and configs()[-1]['held'] == {'mode': 'acceptEdits'}), configs())
+
+    def test_allow_and_then_stop(self):
+        hub, cid, turn = self.planning(plan(exit_plan(), {'op': 'wait'}))
+        self.answer(cid)
+        self.assertTrue(th.wait_for(lambda: self.chat_of('s', 't', cid).state == 'running'))
+        hub.cancel('s', 't', cid)
+        self.assertTrue(self.finished('s', 't', turn['id']))
+        self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
+        self.next_message('acceptEdits')
+
+    def test_allow_and_then_the_canvas_restarts(self):
+        hub, cid, turn = self.planning(plan(exit_plan(), {'op': 'wait'}))
+        self.answer(cid)
+        hub.shutdown()
+        self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
+        self.hub = agent_hub.Hub(home=self.home, runtime=self.runtime, host=self.host, index=agent_store.ChatIndex(self.home),
+                                 defaults=agent_store.Defaults(self.home), tick_s=3600, canvas_port=lambda: self.bridge.port)
+        self.addCleanup(self.hub.shutdown)
+        self.assertEqual(self.row(cid)['mode'], 'acceptEdits')
+        self.done(self.hub.send('s', 't', 'go on', chat_id=cid))
+        self.assertEqual((self.modes()[-1], flag(self.argvs()[-1], '--resume')), ('acceptEdits', scenarios.SID))
+
+    def test_allow_with_a_second_message_already_queued(self):
+        hub, cid, turn = self.planning()
+        second = hub.send('s', 't', 'and then this')
+        self.assertNotEqual(second['id'], turn['id'])
+        self.answer(cid)
+        self.done(turn)
+        self.done(second)
+        self.assertEqual(self.modes(), ['plan', 'acceptEdits'])
+
+    def test_a_refused_plan_changes_nothing(self):
+        hub, cid, turn = self.planning()
+        self.answer(cid, 'reject_once')
+        self.done(turn)
+        self.assertEqual(self.row(cid)['mode'], 'plan')
+        second = hub.send('s', 't', 'again')
+        self.answer(cid, 'reject_once')
+        self.done(second)
+        self.assertEqual(self.modes(), ['plan'], 'the same process still plans')
+
+    def test_refused_then_allowed_in_one_turn(self):
+        hub, cid, turn = self.planning(plan(exit_plan('toolu_1'), exit_plan('toolu_2'), TEXT))
+        self.answer(cid, 'reject_once')
+        self.assertTrue(th.wait_for(lambda: self.chat_of('s', 't', cid).pending()))
+        self.assertEqual(self.row(cid)['mode'], 'plan')
+        self.answer(cid)
+        self.done(turn)
+        self.next_message('acceptEdits')
+
+    def test_the_choice_made_after_the_accept_wins(self):
+        for mode in ('plan', 'manual', 'auto'):
+            with self.subTest(mode=mode):
+                hub, cid, turn = self.planning(plan(exit_plan(), {'op': 'hold'}))
+                self.answer(cid)
+                hub.config('s', 't', cid, 'mode', mode)
+                open(self.log + '.release', 'w').close()
+                self.done(turn)
+                os.remove(self.log + '.release')
+                self.assertEqual(self.row(cid)['mode'], mode)
+                self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
+                self.next_message(mode)
+
+    def test_the_choice_made_after_the_turn_wins_too(self):
+        hub, cid, turn = self.planning()
+        self.answer(cid)
+        self.done(turn)
+        hub.config('s', 't', cid, 'mode', 'plan')
+        self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
+        self.next_message('plan')
+
+    def test_a_mode_chosen_while_the_plan_was_being_made_stays(self):
+        hub, cid, turn = self.planning()
+        hub.config('s', 't', cid, 'mode', 'auto')
+        self.answer(cid)
+        self.done(turn)
+        self.assertEqual(self.row(cid)['mode'], 'auto')
+        self.next_message('auto')
+
+    def test_plan_chosen_while_the_plan_was_being_made_is_not_a_choice_to_keep_planning(self):
+        hub, cid, turn = self.planning()
+        hub.config('s', 't', cid, 'mode', 'plan')
+        self.answer(cid)
+        self.done(turn)
+        self.next_message('acceptEdits')
+
+    def test_always_counts_again_for_the_rest_of_the_turn(self):
+        write = scenarios.write_tool(tid='toolu_w')
+        for kind, cards in (('allow_once', 1), ('reject_once', 2)):
+            with self.subTest(kind=kind):
+                hub = self.make(plan(exit_plan(), write, TEXT), log=True)
+                cid = hub.new_chat('s', 't')['id']
+                hub.index.update(cid, always=['Write'])            # до першого `Chat`: він читає рядок один раз
+                hub.config('s', 't', cid, 'mode', 'plan')
+                turn = hub.send('s', 't', 'go')
+                self.answer(cid, kind)
+                if cards == 2:
+                    self.answer(cid, 'allow_once')
+                self.done(turn)
+                asks = [e for e in hub.ring('s', 't', cid).since(0) if e['type'] == 'permission']
+                self.assertEqual(len(asks), cards)
+
+    def test_the_new_process_plans_no_more_than_it_was_told(self):
+        """Після перезапуску з `plan` «Завжди» знову не діє."""
+        write = scenarios.write_tool(tid='toolu_w')
+        hub = self.make(plan(exit_plan(), TEXT), log=True)
+        cid = hub.new_chat('s', 't')['id']
+        hub.index.update(cid, always=['Write'])
+        hub.config('s', 't', cid, 'mode', 'plan')
+        turn = hub.send('s', 't', 'go')
+        self.answer(cid)
+        self.done(turn)
+        hub.config('s', 't', cid, 'mode', 'plan')
+        self.runtime.sc = scenarios.write_scenario(self.home, plan(write, TEXT))
+        second = hub.send('s', 't', 'again')
+        self.answer(cid)                                 # без картки запису `answer` тут не дочекався б
+        self.done(second)
+
+
+class Card(Base):
+    def test_the_conversation_of_a_card_does_the_same_and_a_named_mode_still_wins(self):
+        hub = self.hub_with_pins(plan(), log=True)
+        before = hub.defaults.get()
+        out = hub.send_cards('s', 't', [A], mode='plan')
+        cid = out['turns'][0]['chat']
+        self.answer(cid)
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.rows()[A]['mode'], hub.defaults.get()), ('acceptEdits', before))
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.modes(), ['plan', 'acceptEdits'])
+        hub.send_cards('s', 't', [A], mode='plan')
+        self.answer(cid)
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.modes(), ['plan', 'acceptEdits', 'plan'])
+
+
+class Race(unittest.TestCase):
+    def test_a_turn_that_starts_the_moment_the_chat_is_free_gets_the_new_mode(self):
+        h = tr.Harness(self, plan(), spec=None)
+        h.chat.set_config('mode', 'plan')
+        h.open()
+        h.go('one')
+        card = tr.card(h)
+        sink = h.chat.sink
+
+        def slow(kind, payload):
+            sink(kind, payload)
+            if kind == 'state' and payload.get('state') == 'idle':
+                time.sleep(0.5)                          # «вільний» уже видно, а решту кроків кінця ходу ще не зроблено
+        h.chat.sink = slow
+        h.chat.answer_permission(card['request'], 'allow_once')
+        self.assertTrue(tr.wait_for(lambda: h.chat.state == 'idle'))
+        h.chat.run_turn('two')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(h.flag('--permission-mode'), 'acceptEdits')
+
+
+if __name__ == '__main__':
+    unittest.main()

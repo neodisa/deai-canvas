@@ -1479,12 +1479,15 @@ class Hub:
         e = self._entry(space, task, chat_id)
         if e.chat is None:
             raise HubError('no-chat')
-        try:
-            e.chat.answer_permission(request, kind)
-        except KeyError:
-            raise HubError('not-found')
-        except agent_policy.PolicyError:
-            raise HubError('bad-option')
+        with e.choosing:                  # `config` після прийнятого плану пише свій режим ПІСЛЯ цього запису, а не перед ним
+            try:
+                mode = e.chat.answer_permission(request, kind)
+            except KeyError:
+                raise HubError('not-found')
+            except agent_policy.PolicyError:
+                raise HubError('bad-option')
+            if mode:                      # прийнятий план: режим переживає перезапуск канваса; умовчання нових чатів не чіпаємо
+                self.index.update(e.id, mode=mode)
 
     def answer_question(self, space, task, chat_id, request, action, answers=None):
         e = self._entry(space, task, chat_id)
