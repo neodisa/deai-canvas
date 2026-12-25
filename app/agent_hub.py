@@ -52,6 +52,10 @@ class HubError(Exception):
 UNSENT_MAX = 280
 
 
+#: Стільки піна має не бути, щоб розмову його картки прибрати: файл пінів на хвилину може зникнути й сам (git у теці задачі).
+GONE_S = 7 * 86400
+
+
 class Entry:
     """Чат у памʼяті: процес-обгортка, кільце подій, нормалізатор, відкриті запити до дизайнера."""
 
@@ -72,6 +76,7 @@ class Entry:
         self.started = 0                              # номер старту ходу (`Hub._order`)
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
+        self.gone_ticks = 0                           # скільки тіків поспіль піна картки, чий хід іде, нема у файлі
         self.last_event = time.monotonic()
         self.silent_told = False
         self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
@@ -1649,6 +1654,7 @@ class Hub:
         if pins is None:
             raise HubError('pins-unreadable')                # порожній перелік сказав би, що карток нема
         rows = self.index.cards(space, task)
+        self._forget_missing(space, task, pins, rows)
         marks = {h['card']: h for h in store.handed(polled=True)}
         turns, queued, running, reasons, on_air = self._turns_now(space, task, store)
         live, ended = self._by_pin(turns, queued, running, reasons, on_air)
@@ -1863,6 +1869,8 @@ class Hub:
                         e.leaving = False
                         self._pump()
             elif c.state in ('running', 'waiting'):
+                if e.row.get('card') and e.turn_id is not None:
+                    self._stop_if_gone(e)
                 if now - self._beat_at.get(e.id, 0) >= self.beat_s:
                     self._beat_at[e.id] = now
                     self._beat(e, 'in_progress' if c.state == 'running' else 'waiting')
@@ -1870,6 +1878,36 @@ class Hub:
                 if c.state == 'running' and now - last > self.silent_s and not e.silent_told:
                     e.silent_told = True
                     e.put({'type': 'silent', 'minutes': int((now - last) // 60)})
+
+    def _stop_if_gone(self, e):
+        """Пін картки видалили, поки її хід іде: два тіки поспіль у ПРОЧИТАНОМУ файлі його нема — хід зупиняється. Збій тут не спиняє тік."""
+        try:
+            pins = self.host.read_pins_checked(e.space, e.task)
+            if pins is None or any(isinstance(p, dict) and p.get('id') == agent_cards.pin_of(e.row['card']) for p in pins):
+                e.gone_ticks = 0
+                return
+            e.gone_ticks += 1
+            if e.gone_ticks >= 2:
+                e.gone_ticks = 0
+                self.cancel_card(e.space, e.task, e.row['card'])
+        except (HubError, OSError):
+            pass
+
+    def _forget_missing(self, space, task, pins, rows):
+        """Розмови карток, чиїх пінів нема вже `GONE_S`: позначка «нема відтоді» в рядку, повернення піна її знімає. `pins` — лише прочитані."""
+        here = {p.get('id') for p in pins if isinstance(p, dict)}
+        now = int(time.time())
+        for key, row in rows.items():
+            if agent_cards.pin_of(key) in here:
+                if row.get('missing') is not None:
+                    self.index.update(row['id'], missing=None)
+            elif row.get('missing') is None:
+                self.index.update(row['id'], missing=now)
+            elif now - row['missing'] >= GONE_S:
+                try:
+                    self.delete_chat(space, task, row['id'], card_too=True)
+                except (HubError, OSError):
+                    pass                                    # ще зайнята чи диск не пише: наступного разу
 
     def close_all(self, reason='shutdown'):
         """Усі процеси чатів — зупинити (перед перезапуском канваса: `execv` лишив би їх сиротами). Hub лишається робочим: чат відкриється знову."""

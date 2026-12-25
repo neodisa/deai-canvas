@@ -1798,5 +1798,88 @@ class WhatPasses(Base):
         self.assertEqual(got, {'tools': ['Write'], 'commands': 1})
 
 
+
+class GonePins(Base):
+    def run_one(self):
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        return self.rows()[A]['id']
+
+    def view(self):
+        return self.hub.cards_view('s', 't')
+
+    def test_the_turn_of_a_deleted_pin_is_stopped_after_two_ticks(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        del self.host.pins[0]
+        hub.tick()
+        self.assertEqual(self.states(), [(A, 'running')], 'один тік — ще не видалений')
+        hub.tick()
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.states(), [(A, 'cancelled')])
+
+    def test_the_tick_reads_pins_only_for_a_task_with_a_running_card_turn(self):
+        hub = self.hub_with_pins('long_perm')
+        with mock.patch.object(self.host, 'read_pins_checked', wraps=self.host.read_pins_checked) as read:
+            hub.tick()
+            hub.send('s', 't', 'go')
+            self.assertTrue(wait_for(lambda: hub.asks()))
+            hub.tick()
+            self.assertEqual(read.call_count, 0, 'ні спокій, ні хід чату пінів не читають')
+            hub.cancel('s', 't', hub.asks()[0]['chat'])
+            self.assertTrue(self.all_over())
+            self.working(A)
+            read.reset_mock()
+            hub.tick()
+            self.assertEqual(read.call_args_list, [mock.call('s', 't')])
+        hub.cancel_card('s', 't')
+
+    def test_a_pin_that_came_back_starts_the_count_again(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        first = self.host.pins[0]
+        for _ in range(2):
+            del self.host.pins[0]
+            hub.tick()
+            self.host.pins.insert(0, first)
+            hub.tick()
+        self.assertEqual(self.states(), [(A, 'running')])
+        hub.cancel_card('s', 't')
+
+    def test_a_pin_file_that_was_not_read_stops_nothing(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        with mock.patch.object(self.host, 'read_pins_checked', return_value=None):
+            hub.tick()
+            hub.tick()
+        self.assertEqual(self.states(), [(A, 'running')])
+        hub.cancel_card('s', 't')
+
+    def test_the_conversation_goes_after_seven_days_without_its_pin(self):
+        hub = self.hub_with_pins()
+        cid = self.run_one()
+        del self.host.pins[0]
+        with mock.patch('time.time', return_value=1000000.0):
+            self.view()
+        self.assertEqual(self.rows()[A]['missing'], 1000000)
+        with mock.patch('time.time', return_value=1000000.0 + agent_hub.GONE_S - 1):
+            self.view()
+        self.assertIn(A, self.rows())
+        with mock.patch('time.time', return_value=1000000.0 + agent_hub.GONE_S):
+            self.view()
+        self.assertNotIn(A, self.rows())
+        self.assertEqual(hub.journal.replay(cid), [])
+
+    def test_a_returned_pin_forgets_the_count(self):
+        self.hub_with_pins()
+        self.run_one()
+        first = self.host.pins.pop(0)
+        self.view()
+        self.host.pins.insert(0, first)
+        self.view()
+        self.assertNotIn('missing', self.rows()[A])
+
+
+
 if __name__ == '__main__':
     unittest.main()
