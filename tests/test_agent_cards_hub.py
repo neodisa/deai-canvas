@@ -1417,5 +1417,52 @@ class Rest(Base):
         self.assertEqual(self.rows()[A]['seen'], 1)
 
 
+class HeardOutside(Base):
+    def card(self):
+        return next(c for c in self.hub.cards_view('s', 't')['cards'] if c['card'] == A)
+
+    def ran(self):
+        hub = self.hub_with_pins(log=True)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.host.pins[0]['replies'] = [{'text': 'again please'}, {'text': 'done, see it', 'agent': True}]
+        return hub
+
+    def test_what_the_outside_agent_read_is_not_unheard_nor_sent_again(self):
+        hub = self.ran()
+        self.assertTrue(self.card()['unheard'])
+        hub.index.took('s', 't', {A: 1, B: 3})
+        self.assertNotIn('unheard', self.card())
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertNotIn('again please', json.dumps(self.log_lines()[-1]))
+
+    def test_an_answer_that_did_not_reach_the_agent_gives_the_count_back(self):
+        hub = self.ran()
+        hub.index.took('s', 't', {A: 1})
+        hub.index.took('s', 't', {A: 1})             # той самий запит ще раз: що було «до», не губиться
+        hub.index.gave_back('s', 't', A)
+        self.assertEqual(self.rows()[A]['seen'], 0)
+        hub.index.took('s', 't', {A: 1})
+        hub.index.gave_back('s', 't', A)
+        hub.index.gave_back('s', 't', A)
+        hub.index.gave_back('s', 't', B)
+        self.assertEqual((self.rows()[A]['seen'], 'was' in self.rows()[A]), (0, False))
+
+    def test_a_take_never_lowers_the_count(self):
+        hub = self.ran()
+        hub.index.took('s', 't', {A: 2})
+        hub.index.took('s', 't', {A: 1})
+        self.assertEqual(self.rows()[A]['seen'], 2)
+
+    def test_a_chat_turn_with_the_pin_leaves_the_flag_because_it_carried_no_thread(self):
+        hub = self.ran()
+        self.store().add(['c-1'])
+        t = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t['id']))
+        self.assertNotIn('again please', json.dumps(self.log_lines()[-1]))
+        self.assertTrue(self.card()['unheard'])
+
+
 if __name__ == '__main__':
     unittest.main()

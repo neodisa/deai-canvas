@@ -646,6 +646,29 @@ class Live(base.Fixture):
         except urllib.error.HTTPError as e:
             return e.code, None
 
+    def test_taking_a_card_counts_the_replies_of_its_thread_as_heard(self):
+        import agent_store
+        index = agent_store.ChatIndex(serve.spaces.home())
+        index.create(self.p_id, 'x', 'claude', mode='plan', card='local:aaaaaaaa-1')
+        row = lambda: index.cards(self.p_id, 'x')['local:aaaaaaaa-1']
+        pin_ = self.pin('aaaaaaaa-1')
+        pin_['replies'] = [{'id': 'r-1', 'text': 'one'}, {'id': 'r-2', 'text': 'a', 'agent': True}, {'id': 'r-3', 'text': 'two'}]
+        self.pins(pin_)
+        self.hand('aaaaaaaa-1')
+        self.assertEqual(self.post_wait()[1]['card']['id'], 'aaaaaaaa-1')
+        self.assertEqual(row()['seen'], 2)
+        self.post_wait(release='aaaaaaaa-1')
+        self.assertEqual(row()['seen'], 0)
+        self.ok('comment_take', ids=['aaaaaaaa-1'])
+        self.assertEqual(row()['seen'], 2)
+
+    def test_an_index_that_does_not_write_does_not_fail_the_take(self):
+        import agent_store
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        with mock.patch.object(agent_store.ChatIndex, 'took', side_effect=OSError), mock.patch('sys.stderr'):
+            self.assertEqual(self.post_wait()[1]['card']['id'], 'aaaaaaaa-1')
+
     def test_the_wait_route_gives_the_next_card_taken_and_hears_who_listens(self):
         agent_cards.LISTENERS = agent_cards.Listeners()
         self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))

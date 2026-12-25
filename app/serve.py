@@ -6760,6 +6760,18 @@ def _agent(port=None):
         return _AGENT
 
 
+def _heard_outside(step):
+    """Позначки «прочитано» в розмовах карток (`chats.json` домі Deai): зовнішній агент узяв картку чи не дістав її. Збій запису не валить видачу картки."""
+    try:
+        step(agent_store.ChatIndex(spaces.home()))
+    except OSError as e:
+        print('агент: лічильник відповідей не записано (%s)' % type(e).__name__, file=sys.stderr)
+
+
+def _thread_heard(pins, ids):
+    return {f'local:{p["id"]}': len(agent_batch.designer_replies(p)) for p in pins if isinstance(p, dict) and p.get('id') in ids}
+
+
 def _agent_call(fn, what):
     """Крок над вузлом агента, що не сміє валити канвас: збій — один рядок у stderr (лише імʼя винятку)."""
     if _AGENT is None:
@@ -11248,15 +11260,16 @@ class Handler(SimpleHTTPRequestHandler):
                 and agent_cards.holder_ok(by)):
             self._send_json({'ok': False, 'error': 'bad-request'}, status=400)
             return
+        pins = agent_counts.read_local(task)
         try:
-            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, {k: by[k] for k in ('who', 'pid', 'pstart')},
-                                                                                        agent_counts.read_local(task))
+            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, {k: by[k] for k in ('who', 'pid', 'pstart')}, pins)
         except agent_cards.Unreadable:
             self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
             return
         except agent_cards.NotWritten:
             self._send_json({'ok': False, 'error': 'cards-unwritable'}, status=503)
             return
+        _heard_outside(lambda index: index.took(payload['space'], payload['task'], _thread_heard(pins, got['taken'])))
         self._send_json(dict(got, ok=True))
 
     def _agent_wait_post(self, payload):
@@ -11285,7 +11298,10 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if release is not None:
                 store = agent_batch.BatchStore(covered[named]['dir'], ignore=ensure_task_gitignore)
-                self._send_json({'ok': True, 'released': store.release(release, by['who'])})
+                released = store.release(release, by['who'])
+                if released:
+                    _heard_outside(lambda index: index.gave_back(entry['id'], named, f'local:{release}'))
+                self._send_json({'ok': True, 'released': released})
                 return
             holder = {k: by[k] for k in ('who', 'pid', 'pstart')}
             if isinstance(by.get('client'), str) and by['client']:
@@ -11306,6 +11322,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({'ok': False, 'error': 'cards-unwritable'}, status=503)
             return
         card = next((p for p in found[tid][1] if p.get('id') == pid), None) if pid else None
+        if card:
+            _heard_outside(lambda index: index.took(entry['id'], tid, _thread_heard([card], [pid])))
         self._send_json({'ok': True, 'task': tid, 'card': card, 'order': order, 'remaining': remaining})
 
     def _agent_show_get(self):

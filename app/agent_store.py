@@ -69,7 +69,7 @@ def _note_ok(v):
 TYPED_MAX = 20000                  # слова, набрані на картці, що ще не дійшли до агента
 
 _CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok,
-                'typed': lambda v: isinstance(v, str) and 0 < len(v) <= TYPED_MAX}
+                'typed': lambda v: isinstance(v, str) and 0 < len(v) <= TYPED_MAX, 'was': _count}
 
 
 def _card_fields(r):
@@ -192,6 +192,23 @@ class ChatIndex:
                 if have is None or (r.get('turns') or 0, r['updatedAt']) > (have.get('turns') or 0, have['updatedAt']):
                     found[r['card']] = r
         return found
+
+    def took(self, space, task, heard):
+        """Зовнішній агент узяв картки й читає їхні треди: `heard` — `{ключ: скільки в треді відповідей дизайнера}`. Лічильник лише росте; що було
+        до цього, лишається в `was`, доки відповідь агентові не дійшла напевно."""
+        with self._lock:
+            rows = self.cards(space, task)
+            for card, n in heard.items():
+                row = rows.get(card)
+                if row and n > (row.get('seen') or 0):
+                    self.update(row['id'], was=row.get('seen') or 0, seen=n)
+
+    def gave_back(self, space, task, card):
+        """Відповідь із карткою до агента не дійшла: відповіді треду знову нечуті."""
+        with self._lock:
+            row = self.cards(space, task).get(card)
+            if row and 'was' in row:
+                self.update(row['id'], seen=row['was'], was=None)
 
     def card_row(self, space, task, card, provider, **options):
         """Рядок розмови картки: наявний, а нема — новий. Під замком індексу: дві віддачі з двох вікон дістають одну розмову."""

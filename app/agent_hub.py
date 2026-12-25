@@ -1088,6 +1088,8 @@ class Hub:
             if turn is None:                   # × на рядку черги встиг раніше: хід скасовано
                 raise HubError('cancelled')
             sent = [pins[i] for i in turn['pins'] if i in pins]
+            if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
+                e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
             if turn.get('card') and sent:
                 e.said_before = agent_cards.agent_replies(sent[0])
             blocks = self._prompt(e, turn, sent, 'blocks')
