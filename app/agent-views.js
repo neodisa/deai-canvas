@@ -12,6 +12,7 @@ import { badgeHTML, itemChipHTML } from "./ds-tag.js";
 import { promptHTML } from "./ds-prompt.js";
 import { agentRowHTML } from "./first-run.js";
 import { composerChipsHTML, composerNoteHTML, composerShellHTML } from "./ds-composer.js";
+import { screenChipHTML } from "./screen-chip.js";
 import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
@@ -251,7 +252,7 @@ export function contextChipsHTML(items) {
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
 const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
 
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined, card = null } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined, card = null, screen = null } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ ready, pending: n, external: externalWorking, draft: text, t: tr });
   const label = tr("agmInputLabel");
@@ -264,12 +265,13 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const send = command
     ? buttonHTML({ label: tr("agmSendCommand"), icon: "up", iconOnly: true, kind: ready ? "primary" : "ghost", size: "sm", disabled: !ready, attrs: 'data-agm-act="send"' })
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
-  const chips = chipsHTML(pins) + contextChipsHTML(context);
+  const screenChip = command || card ? "" : screenChipHTML(screen);
+  const chips = screenChip + chipsHTML(pins) + contextChipsHTML(context);
   const place_ = card ? "" : placeButtonsHTML({ place, canIsland });
   const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() ? "primary" : "ghost", size: "sm", disabled: !text.trim(), attrs: 'data-agm-act="send"' }) : "";
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
-  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: "",
+  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr(screenChip ? "agmChipsAll" : "agmChipsLabel")), top: "",
     note: noteHTML(error, limitNote({ rate, now, t: tr })), placeholder: card ? tr("agkReplyOn", card.n) : tr("agmInputPh"), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
     right: stop + place_ + (sendCard || send), field, text };
 }

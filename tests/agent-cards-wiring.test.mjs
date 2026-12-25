@@ -10,7 +10,7 @@ const run = (deps, code) => new Function(...Object.keys(deps), code)(...Object.v
 
 test("вкладка задачі памʼятається: новий контролер стартує з тієї, що була", () => {
   const made = [];
-  const deps = { agmAllowed: () => true, spaceNow: () => ({ id: "s" }), currentTaskId: "t", isStale: () => false, agmDrop() {}, agmClient: {}, agmPinInfo() {}, agmPinIds() {}, cmtSnap: null,
+  const deps = { agmAllowed: () => true, spaceNow: () => ({ id: "s" }), currentTaskId: "t", isStale: () => false, agmDrop() {}, agmScreen: () => null, agmClient: {}, agmPinInfo() {}, agmPinIds() {}, cmtSnap: null,
     agmOpened: new Set(), agmTabs: new Map([["s|t", "chat"]]), createAgentMode: (o) => { made.push(o.tab); return { init() {}, openChat() {} }; }, agmSchedule() {}, agmSendFailed() {},
     pollAgentAsks() {}, turnShot: null, agmContextStore: null, agmDraftStore: null, agmLostText() {}, agmApplyBack() {} };
   run(deps, `let agm = null, agmWant = null;\n${cut("function agmEnsure() {")}agmEnsure();`);

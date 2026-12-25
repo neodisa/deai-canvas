@@ -45,7 +45,7 @@ const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
   client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], onReopen = async () => true, snapMark = null, now = () => Date.now(),
-  tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
+  tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), screen = () => null, warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
     runtime: null, way: "outside", cards: null, rev: "", card: null, answering: new Set(), chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
@@ -102,7 +102,7 @@ export function createAgentMode({
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
     return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q),
-      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
+      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), screen: screen(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
   /* Вкладка, перелік і розмова визначають, що на екрані. Кожен запит малювання запамʼятовує, з яким станом його зроблено. */
   const drawn = {};
@@ -817,13 +817,14 @@ export function createAgentMode({
         const text = name === "send" ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
         /* Елементи їдуть лише з повідомленням із композера (не з командою) і зникають тільки після прийняття. */
         const elements = name === "send" && !commandNow() ? contextNow().slice() : [];
+        const seen = name === "send" && !commandNow() ? screen() : null;   // екран у мить відправки: той самий, що на чипі
         if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         if (elements.length) contexts.sendStart(key, elements);
         try {
           at.chat ||= await ensureChat();
           if (!at.chat) throw Object.assign(new Error("busy"), { code: "busy" });   // відкрили іншу розмову, поки створювалась ця: нічого не шлемо, текст вертається
           if (!st.stop) await openStream();
-          const body = { text, chat: at.chat, ...(elements.length ? { context: elements } : {}) };
+          const body = { text, chat: at.chat, ...(elements.length ? { context: elements } : {}), ...(seen ? { screen: seen } : {}) };
           if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
           /* «Було» знімається паралельно: відправка його не чекає (C2). */
           const shot = turnShot?.sending(name === "retry" ? [...st.batch.pending, data.pin] : st.batch.pending);

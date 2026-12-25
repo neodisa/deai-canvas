@@ -3653,7 +3653,7 @@ function paintAgent(force = false) {
   agentEl.setAttribute('aria-label', t('agTitle'));
   const model = agentModel();
   agmHead(model);
-  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}|${agentUi.ctxHTML}|${agmCardSig()}`;
+  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}|${agentUi.ctxHTML}|${agmCardSig()}|${JSON.stringify(agmScreen())}`;
   if (!force && agentPainted === model && agmHeadSig === sig) return;
   agentPainted = model;
   agmHeadSig = sig;
@@ -3671,11 +3671,19 @@ function paintAgent(force = false) {
 }
 
 /* ═══ Режим агента «Тут» (A3) ═══ */
-/** «Тут» пропонуємо лише в просторі з текою на звичайній сторінці задачі: не в неявному просторі (шар просторів вимкнено → `spaceNow()` дає `null`; запис без `path`
- *  теж не годиться), не в «Огляді» й не у «Флоу». Публічні превʼю цей `app.js` не вантажать. Поза цими умовами вкладок способу нема, а панель працює як працювала. */
+/** «Тут» пропонуємо на задачі в просторі з текою, однаково в «Макеті», «Флоу» й «Огляді» (крок 6: одна панель, ті самі картки й чат): не в неявному просторі
+ *  (шар просторів вимкнено → `spaceNow()` дає `null`; запис без `path` теж не годиться). Публічні превʼю цей `app.js` не вантажать. Поза цими умовами вкладок способу
+ *  нема, а панель працює як працювала. Відкритої сторінки потребують лише вибір елемента й пара «було/стало» — вони питають `mode3()` самі. */
 function agmAllowed() {
   const sp = spaceNow();
-  return !!currentTaskId && !!sp && !!sp.path && mode3() === 'layout';
+  return !!currentTaskId && !!sp && !!sp.path;
+}
+/** Що дизайнер має на екрані (`screen` повідомлення й чип у полі): у «Макеті» — відкрита сторінка з назвою, в інших видах — сам вид. Нема чого назвати — `null`. */
+function agmScreen() {
+  const view = mode3();
+  if (view !== 'layout') return { view };
+  const pg = picked && pickedPage ? flattenPages(panelPages).find((f) => f.page.id === pickedPage)?.page : null;
+  return pg ? { view, it: picked, id: pg.id, page: pg.name || pg.id } : null;
 }
 /** Піни пачки для чипів композера: номер і текст беремо з джерела панелі (`agentSources`). */
 function agmPinInfo(ids) {
@@ -3687,7 +3695,7 @@ function agmPinInfo(ids) {
  *  вічно (відправка йшла б у попередню задачу). Ключ `простір|задача` розрізняє: контролер, чий ключ уже не збігається, знімається тут. */
 /** Розмова, яку просили відкрити з тоста, поки контролера її задачі ще нема: `{key, chat}`. */
 let agmWant = null;
-/** Вкладка «Картки»/«Чат» кожної задачі, поки жива сторінка: контролер знімають і в «Огляді», а дизайнер повертається туди, де був. */
+/** Вкладка «Картки»/«Чат» кожної задачі, поки жива сторінка: контролер знімають з іншою задачею, а дизайнер повертається туди, де був. */
 const agmTabs = new Map();
 function agmEnsure() {
   if (!agmAllowed()) { if (agm) agmDrop(); return null; }
@@ -3695,7 +3703,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), snapMark: () => cmtSnap,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), snapMark: () => cmtSnap, screen: agmScreen,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
@@ -3946,8 +3954,9 @@ function agmPaintComposer() {
   const slot = composerEl;
   if (!agm || !composerPlaced()) return;   // композер ніде не стоїть (панель закрита, острівцевого нема): малювати нікуди
   if (!agm.hostWanted()) return;
-  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: { on: !!composerPick?.active, can: !composerPickBlocked() } };
-  composerPickCan = opts.pick.can;
+  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: mode3() === 'layout' ? { on: !!composerPick?.active, can: !composerPickBlocked() } : null };   // вибирати елемент є на чому лише у «Макеті»
+  composerPickCan = opts.pick ? opts.pick.can : null;
+  if (!opts.pick) composerPick?.cancel();
   const parts = agm.composerParts(opts);
   if (!parts) composerPick?.cancel();          // композер ховається: вибирати нема куди
   if (!parts) { if (slot.firstElementChild) slot.hidden = true; return; }
@@ -4170,13 +4179,13 @@ function agmPressPaint() {
 }
 function agmSavedPlace() { try { return readPlace(localStorage); } catch (e) { return null; } }
 function agmPlaceKnown() {
-  return placeKnown({ booting: curTask === null && !tasksErr && mode3() === 'layout', controller: !!agm, loaded: !!agm && agm.loaded(), failed: !!agm && agm.loadFailed(),
+  return placeKnown({ booting: curTask === null && !tasksErr, controller: !!agm, loaded: !!agm && agm.loaded(), failed: !!agm && agm.loadFailed(),
     way: agm ? agm.way() : undefined, runtimeSeen: !!agm && agm.state.runtime !== null });
 }
 const focusPill = () => islandEl.querySelector('[data-island="agent"]')?.focus({ preventScroll: true });
 
 /* ═══ «Зовні»: картка «агент у вашому вікні» (B3a, O5) ═══ */
-/** «Зовні» на сторінці задачі, читання чатів уже було: замість композера — картка. «Флоу», «Огляд», «Дім», простір без теки й спосіб «Тут» її не мають (C9). */
+/** «Зовні» на задачі, читання чатів уже було: замість композера — картка, у всіх трьох видах. «Дім», простір без теки й спосіб «Тут» її не мають (C9). */
 const outWay = () => !!agm && agmAllowed() && agm.state.loaded && agm.way() === 'outside';
 /** ОДИН вузол картки: над острівцем його несе `setIslandTop`, у панелі він останній у `#agent-panel`; вміст — з чистих `ownCardModel` / `ownCardHTML`, і переписується лише коли розмітка змінилась. */
 /** Стан хука читається ще раз щоразу, коли картка відкривається (він міг змінитись поза канвасом); поки відповіді нема, лишається останній відомий — картка не блимає «не підключено». Збій читання нічого не міняє. */
