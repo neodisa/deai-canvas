@@ -27,7 +27,7 @@ async function handed(t, port, scenario, text) {
   return page;
 }
 
-test("1: картка в роботі відкривається своєю розмовою; «↑» чекає; Esc вертає в перелік і фокус на заголовок", async (t) => {
+test("1: картка в роботі відкривається своєю розмовою; дописане тримає сервер і × його забирає; Esc вертає в перелік і фокус на заголовок", async (t) => {
   const page = await handed(t, PORT_BASE, "long", "Альфа");
   await page.waitForFunction(() => /працює/.test(document.querySelector("#agent-panel .ag-body .ag-w")?.textContent ?? ""), null, { timeout: 20000 });
   await rowOf(page, "Альфа").locator("button.ag-t").click();
@@ -35,10 +35,12 @@ test("1: картка в роботі відкривається своєю ро
   await page.waitForFunction(() => /start/.test(document.querySelector("#agent-panel .agc-chat")?.textContent ?? ""), null, { timeout: 20000 });
   assert.equal(await field(page).getAttribute("placeholder"), "Відповісти по коментарю 1");
   await field(page).fill("ще слово");
-  assert.equal(await send(page).isDisabled(), true);
-  assert.match(await page.locator(`${P} .agc-note`).textContent(), /Агент ще зайнятий/);
+  await send(page).click();                                                  // картка в роботі: слова тримає сервер
+  await page.waitForFunction(() => /ще слово/.test(document.querySelector("#agent-panel .agc-kept")?.textContent ?? ""), null, { timeout: 20000 });
+  assert.equal(await field(page).inputValue(), "");
+  await page.locator(`${P} .agc-kept button`).click();
+  await page.locator(`${P} .agc-kept`).waitFor({ state: "detached", timeout: 20000 });
   assert.equal(await page.locator(`${P} [data-agm="tabs"]`).count(), 0);
-  await field(page).fill("");
   await field(page).press("Escape");
   await page.waitForSelector(`${P} [data-agm="tabs"]`);
   assert.equal(await page.locator(`${P} .agc-cardhead`).count(), 0);

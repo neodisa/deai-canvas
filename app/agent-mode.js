@@ -97,7 +97,7 @@ export function createAgentMode({
     if (st.card) {
       const config = { ...(st.chat.config || configOf(rowOf()) || noChat()), ...(st.chatId ? {} : st.card.choice) };
       return { usage: st.chat.usage, ownOff: st.ownOff, config, pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
-        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: pinInfo([st.card.key.slice("local:".length)])[0]?.n ?? "", blocked: cardBlocked() } };
+        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: pinInfo([st.card.key.slice("local:".length)])[0]?.n ?? "" } };
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
     return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
@@ -246,8 +246,6 @@ export function createAgentMode({
   }
   /* ---------- відкрита картка ---------- */
   const cardOf = (k) => arr(st.cards?.cards).find((c) => c && c.card === k) || null;
-  /** Поки сервер не вміє тримати слова для картки, що чекає чи в роботі, вікно їх не шле й каже чому (чернетка лишається). */
-  const cardBlocked = () => { const s = st.card ? cardOf(st.card.key)?.state : null; return s === "queued" || s === "working" || s === "waiting" && cardOf(st.card.key).on !== "reply" || s === "handed"; };
   async function readCardRow(card) {
     const r = await client.taskGet(task, `cards/chat?card=${encodeURIComponent(card.key)}`);
     if (r && r.chat) card.row = r.chat;
@@ -289,10 +287,11 @@ export function createAgentMode({
     ensureStream();
     return true;
   }
-  /** «↑» поля відкритої картки: слова йдуть разом із карткою (`cards/send` із `note`), у тред піна не пишуться. Закриту картку спершу відкриваємо знову. */
+  /** «↑» поля відкритої картки: слова йдуть разом із карткою (`cards/send` із `note`), у тред піна не пишуться; картку в черзі чи в роботі сервер тримає їх сам
+   *  (`kept`), що з ними — каже перелік (`next`, `unsent`). Закриту картку спершу відкриваємо знову. */
   async function sendNote() {
     const card = st.card, text = st.text;
-    if (!card || st.sending || st.waying || !text.trim() || cardBlocked()) return;
+    if (!card || st.sending || st.waying || !text.trim()) return;
     st.sending = true; st.sendError = null;
     const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* не валить */ } };
     try {
@@ -545,7 +544,7 @@ export function createAgentMode({
     /** Підпис пачки й ходів: ключ мемо моделі панелі (піни в пачці не рахуються «очікує агента»). Прапорець `external` сюди не входить. */
     batchSig: () => sigOf(st.batch),
     /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
-    canSendNow: () => st.way === "inside" && !st.waying && !st.sending && st.card ? !!st.text.trim() && !cardBlocked() : st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: false }),
+    canSendNow: () => st.way === "inside" && !st.waying && !st.sending && st.card ? !!st.text.trim() : st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: false }),
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
     batch: () => st.batch,

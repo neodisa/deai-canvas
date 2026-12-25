@@ -1744,7 +1744,7 @@ test("картка відкривається своєю розмовою з в�
   c.dispose();
 });
 
-test("«↑» поля картки — `cards/send` із `note`; поки картка в черзі чи в роботі, нічого не шле й чернетка лишається; закриту спершу відкриває знову", async () => {
+test("«↑» поля картки — `cards/send` із `note`, і в черзі та в роботі теж: сервер тримає слова, поле порожніє; пропущену картку — ні; закриту спершу відкриває знову", async () => {
   const view = { cards: [{ card: "local:p1", state: "open" }], row: null };
   const f = withCards(fake(), view);
   const reopened = [];
@@ -1759,19 +1759,25 @@ test("«↑» поля картки — `cards/send` із `note`; поки ка�
   await c.act("send");
   assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], note: "ще слово", mode: "plan" }]);
   assert.deepEqual([c.state.text, posts(f, "chat").length, posts(f, "send").length, reopened], ["", 0, 0, []]);
-  for (const state of ["queued", "working", "handed"]) {
-    view.cards = [{ card: "local:p1", state }]; view.rev = state;
+  let n = 1;
+  for (const state of ["queued", "working"]) {
+    view.cards = [{ card: "local:p1", state, next: "почекай" }]; view.rev = state;
     await c.act("card-close"); await c.act("card-open", { key: "local:p1" });
     c.setText("почекай");
-    assert.equal(c.canSendNow(), false, state);
+    assert.equal(c.canSendNow(), true, state);
     await c.act("send");
-    assert.equal(posts(f, "cards/send").length, 1, state);
-    assert.equal(c.state.text, "почекай", state);
+    assert.deepEqual([posts(f, "cards/send").length, c.state.text], [n += 1, ""], state);
+    assert.match(c.bodyHTML(), /agc-kept[^]*Queued:<\/b> почекай/, state);
   }
   view.cards = [{ card: "local:p1", state: "done" }]; view.rev = "done";
   await c.act("card-close"); await c.act("card-open", { key: "local:p1" });
+  c.setText("і ще");
   await c.act("send");
-  assert.deepEqual([reopened, posts(f, "cards/send").length], [["p1"], 2]);
+  assert.deepEqual([reopened, posts(f, "cards/send").length], [["p1"], n + 1]);
+  f.replies["cards/send"] = { turns: [], skipped: { "local:p1": "taken" } };
+  c.setText("не лягло");
+  await c.act("send");
+  assert.equal(c.state.text, "не лягло");
   c.dispose();
 });
 
@@ -1850,7 +1856,7 @@ test("«Чат» показує чергу лише своїх ходів: че�
 
 test("рядки під карткою: причина з часом, слова наступним ходом і недонесені з ×, непрочитана відповідь", () => {
   const h = cardNotesHTML({ reason: "limit", resetsAt: 1766660400, next: "<далі>", unread: true }, { drop: "data-x" });
-  assert.match(h, /Limit reached · resets at \d\d:\d\d[^]*Goes next:<\/b> &lt;далі&gt;[^]*data-x/);
+  assert.match(h, /Limit reached · resets at \d\d:\d\d[^]*Queued:<\/b> &lt;далі&gt;[^]*data-x/);
   assert.doesNotMatch(h, /has not read/);
   assert.match(cardNotesHTML({ unread: true }), /has not read/);
   assert.equal(cardNotesHTML({ reason: "constructor" }), "");

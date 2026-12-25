@@ -266,11 +266,11 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
   const chips = chipsHTML(pins) + contextChipsHTML(context);
   const place_ = card ? "" : placeButtonsHTML({ place, canIsland });
-  const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() && !card.blocked ? "primary" : "ghost", size: "sm", disabled: !text.trim() || card.blocked, attrs: 'data-agm-act="send"' + (card.blocked ? ' data-blocked' : "") }) : "";
+  const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() ? "primary" : "ghost", size: "sm", disabled: !text.trim(), attrs: 'data-agm-act="send"' }) : "";
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
   return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: "",
-    note: noteHTML(error, limitNote({ rate, now, t: tr })) || (card?.blocked ? `<span class="agc-note">${esc(tr("agkBusyNote"))}</span>` : ""), placeholder: card ? tr("agkReplyOn", card.n) : tr("agmInputPh"), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
+    note: noteHTML(error, limitNote({ rate, now, t: tr })), placeholder: card ? tr("agkReplyOn", card.n) : tr("agmInputPh"), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
     right: stop + place_ + (sendCard || send), field, text };
 }
 

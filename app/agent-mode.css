@@ -235,7 +235,6 @@ button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .agc-wait{display:flex;align-items:center;gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5);padding:var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-always{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-3);padding:var(--ds-g-3) var(--ds-g-5);color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-host .agc-chat>:is(.agc-why,.agc-kept){margin-inline:var(--ds-g-5)}
-.agc-note{color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .ag-all{flex:none;display:flex;padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4);border-top:1px solid var(--ds-line-1)}
 .ag-all__b{flex:1;justify-content:center}
 .ag-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
