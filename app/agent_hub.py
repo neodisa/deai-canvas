@@ -872,6 +872,17 @@ class Hub:
             raise HubError('bad-card')
         if note and len(cards) != 1:
             raise HubError('bad-request')
+        options = self._asked_options(mode, model, effort)
+        pins = self._pins_of(space, task, cards)
+        noted = self._noted(space, task)
+        stored = self.host.get_way(space)
+        if self._way_of(stored) == 'outside':
+            return self._hand_outside(space, task_dir, cards, pins, stored, noted, note)
+        return self._queue_here(space, task, task_dir, cards, pins, stored, noted, options, note)
+
+    @staticmethod
+    def _asked_options(mode, model, effort):
+        """Названі при віддачі режим, модель і зусилля; хибне значення — `bad-config`."""
         options = {}
         for key, value in (('mode', mode), ('model', model), ('effort', effort)):
             if not value:
@@ -879,6 +890,10 @@ class Hub:
             if not (value in agent_policy.MODE_VALUES if key == 'mode' else agent_stream.VALUE_RE.fullmatch(value)):
                 raise HubError('bad-config')
             options[key] = value
+        return options
+
+    def _pins_of(self, space, task, cards):
+        """Відкриті піни задачі, серед яких є всі названі картки."""
         read = self.host.read_pins_checked(space, task)
         if read is None:                                    # «не прочитали» — не те, що «такої картки нема»
             raise HubError('pins-unreadable')
@@ -886,24 +901,28 @@ class Hub:
         missing = [k for k in cards if agent_cards.pin_of(k) not in found]
         if missing:
             raise HubError('no-card', missing[0])
-        pins = list(found.values())
-        noted = self._noted(space, task)
-        stored = self.host.get_way(space)
-        if self._way_of(stored) == 'outside':
-            if note:                                        # зовнішній агент читає тред піна, а не цей запит
-                raise HubError('bad-request')
-            looked = self.store(task_dir).looked()
-            with self._lock:
-                self._same_way(space, stored)
-                handed, skipped = self._cards_step(lambda: looked.hand(cards, pins))
-            self._clear_notes(noted, handed)
-            return {'turns': [], 'handed': handed, 'skipped': skipped}
-        if not self.runtime.snapshot()['ready']:
-            raise HubError('runtime-not-ready')
+        return list(found.values())
+
+    def _hand_outside(self, space, task_dir, cards, pins, stored, noted, note):
+        if note:                                        # зовнішній агент читає тред піна, а не цей запит
+            raise HubError('bad-request')
+        looked = self.store(task_dir).looked()
+        with self._lock:
+            self._same_way(space, stored)
+            handed, skipped = self._cards_step(lambda: looked.hand(cards, pins))
+        self._clear_notes(noted, handed)
+        return {'turns': [], 'handed': handed, 'skipped': skipped}
+
+    def _room_for_note(self, space, task, cards, note):
         if note:                            # набране не ріжеться ніколи: не вміщується разом із тим, що ще чекає, — відмова, доки нічого не записано
             kept = (self.index.cards(space, task).get(cards[0]) or {}).get('typed')
             if len(kept + '\n' + note if kept else note) > agent_store.TYPED_MAX:
                 raise HubError('note-too-long')
+
+    def _queue_here(self, space, task, task_dir, cards, pins, stored, noted, options, note):
+        if not self.runtime.snapshot()['ready']:
+            raise HubError('runtime-not-ready')
+        self._room_for_note(space, task, cards, note)
         store = self.store(task_dir)
         entries = self._card_entries(space, task, cards)
         looked = store.looked()
@@ -1053,89 +1072,122 @@ class Hub:
         self._release(item['space'], item['task'], None)
 
     def _start(self, item):
-        if self._card_over(item):
+        e = self._take_start(item)
+        if e is None:
             return
+        try:
+            store, chat = self._ready_chat(e, item)
+            turn, sent = self._claim(e, store, item)
+            blocks = self._blocks(e, turn, sent)
+            self._announce(e, turn, sent)
+            self._send_off(e, chat, turn, sent, blocks)
+        except HubError as ex:
+            self._start_stopped(e, item, ex)
+        except Exception as ex:  # noqa: BLE001
+            self._unstick(e.chat)
+            self._fail_start(e, item['turn'], type(ex).__name__)
+
+    def _take_start(self, item):
+        """Чи хід ще має стартувати; так — розмова з ознаками нового ходу, ні — `None` (слот уже віддано)."""
+        if self._card_over(item):
+            return None
         try:
             e = self._entry(item['space'], item['task'], item['chat'])
         except HubError:
             self._abandon(item)
-            return
+            return None
         if e.deleting:                         # чат видаляють: хід не стартує, слот вільний (як для чату, якого вже нема)
             self._abandon(item)
-            return
+            return None
         if self._halted(e):                    # хаб вимкнено чи чат зупинено: процес не стартує, синку нема
             self._cancel_unstarted(e, item)
-            return
+            return None
         e.turn_id = item['turn']
         e.last_error = None
         e.heard = e.typed = e.said_before = None
         e.last_text, e.last_mid = '', None             # рядок картки — лише з цього ходу, навіть коли він не стартує
         e.step = e.step_shown = None
         e.started = next(self._order)
+        return e
+
+    def _ready_chat(self, e, item):
+        """Тека задачі, сховище пачки й живий вільний чат із режимом картки."""
+        self._follow_task(e)               # задачу могли перейменувати чи перенести: тека, сховище пачки й cwd процесу — нові
+        store = self.store(e.task_dir)
+        chat = self._chat_of(e)
+        if e.cancel_flag:
+            raise HubError('cancelled')
+        self._apply_options(e, chat, item['turn'])
+        self._open(e)
+        self._settle(e, chat)
+        if e.cancel_flag:
+            raise HubError('cancelled')
+        if chat.state != 'idle':
+            raise HubError('process', 'chat did not open')
+        return store, chat
+
+    def _claim(self, e, store, item):
+        """Хід стає `running`; → він і піни, які понесе."""
+        pins = {p['id']: p for p in self.host.read_pins(e.space, e.task) if isinstance(p, dict) and 'id' in p}
+        turn = store.mark_running(item['turn'], {i: p.get('text') for i, p in pins.items()})
+        if turn is None:                   # × на рядку черги встиг раніше: хід скасовано
+            raise HubError('cancelled')
+        sent = [pins[i] for i in turn['pins'] if i in pins]
+        if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
+            e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
+        if turn.get('card') and sent:
+            e.said_before = agent_cards.agent_replies(sent[0])
+        return turn, sent
+
+    def _blocks(self, e, turn, sent):
+        """Вміст повідомлення; нема чого відправляти чи вже вимикаємось — `cancelled`."""
+        blocks = self._prompt(e, turn, sent, 'blocks')
+        if not blocks:                     # ні тексту, ні пінів (їх видалили, поки хід чекав): адаптеру нічого відправляти
+            raise HubError('cancelled')
+        if self._halted(e):
+            raise HubError('cancelled')
+        return blocks
+
+    def _announce(self, e, turn, sent):
+        """Що дизайнер бачить у розмові до відправки: його слова, початок ходу, назва."""
+        said = {'type': 'user', 'text': turn['text'], 'turn': turn['id'],
+                'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]}
+        if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
+            new = agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
+            said['card'] = turn['card']
+            lines = new + [agent_policy.clean_text(e.typed or '', agent_batch.USER_TEXT_MAX)]
+            said['text'] = '\n'.join(t for t in lines if t)
+        if turn.get('context'):
+            said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
+        if turn.get('command'):
+            said['command'] = agent_events.COMMAND_HINTS.get(turn['command'], '')    # ключ підказки, а не назва: веб за ним пише «Стискаю розмову»
+        e.put(said)
+        e.put({'type': 'turn', 'phase': 'start', 'id': turn['id'], 'stamps': self._stamps(e)})
+        e.last_text, e.last_mid = '', None
+        if not turn.get('command') and not (self.index.get(e.id) or {}).get('title'):
+            self.index.update(e.id, title=turn['text'] or (sent[0].get('text') if sent else '') or '')
+        if self._halted(e):                # останній шлагбаум перед відправкою
+            raise HubError('cancelled')
+
+    def _send_off(self, e, chat, turn, sent, blocks):
         try:
-            self._follow_task(e)               # задачу могли перейменувати чи перенести: тека, сховище пачки й cwd процесу — нові
-            store = self.store(e.task_dir)
-            chat = self._chat_of(e)
-            if e.cancel_flag:
-                raise HubError('cancelled')
-            self._apply_options(e, chat, item['turn'])
-            self._open(e)
-            self._settle(e, chat)
-            if e.cancel_flag:
-                raise HubError('cancelled')
-            if chat.state != 'idle':
-                raise HubError('process', 'chat did not open')
-            pins = {p['id']: p for p in self.host.read_pins(e.space, e.task) if isinstance(p, dict) and 'id' in p}
-            turn = store.mark_running(item['turn'], {i: p.get('text') for i, p in pins.items()})
-            if turn is None:                   # × на рядку черги встиг раніше: хід скасовано
-                raise HubError('cancelled')
-            sent = [pins[i] for i in turn['pins'] if i in pins]
-            if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
-                e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
-            if turn.get('card') and sent:
-                e.said_before = agent_cards.agent_replies(sent[0])
-            blocks = self._prompt(e, turn, sent, 'blocks')
-            if not blocks:                     # ні тексту, ні пінів (їх видалили, поки хід чекав): адаптеру нічого відправляти
-                raise HubError('cancelled')
-            if self._halted(e):
-                raise HubError('cancelled')
-            said = {'type': 'user', 'text': turn['text'], 'turn': turn['id'],
-                    'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]}
-            if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
-                new = agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
-                said['card'] = turn['card']
-                lines = new + [agent_policy.clean_text(e.typed or '', agent_batch.USER_TEXT_MAX)]
-                said['text'] = '\n'.join(t for t in lines if t)
-            if turn.get('context'):
-                said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
-            if turn.get('command'):
-                said['command'] = agent_events.COMMAND_HINTS.get(turn['command'], '')    # ключ підказки, а не назва: веб за ним пише «Стискаю розмову»
-            e.put(said)
-            e.put({'type': 'turn', 'phase': 'start', 'id': turn['id'], 'stamps': self._stamps(e)})
-            e.last_text, e.last_mid = '', None
-            if not turn.get('command') and not (self.index.get(e.id) or {}).get('title'):
-                self.index.update(e.id, title=turn['text'] or (sent[0].get('text') if sent else '') or '')
-            if self._halted(e):                # останній шлагбаум перед відправкою
-                raise HubError('cancelled')
-            try:
-                chat.run_turn(blocks)
-            except ValueError as bad:          # base64-блоки не пройшли перевірку виду чи розміру: знімки лишаються файлами в теці задачі, у тексті — шляхи
-                if str(bad) not in ('too-large', 'bad-content'):
-                    raise                      # `empty` і чужі помилки — не привід слати інший текст
-                chat.run_turn(self._prompt(e, turn, sent, 'paths'))
-            if e.cancel_flag:           # «Стоп» натиснули між перевіркою й відправкою
-                chat.cancel()
-        except HubError as ex:
-            if ex.code == 'cancelled' and self._halted(e):
-                self._cancel_unstarted(e, item)
-            elif ex.code == 'cancelled':
-                self._sink(e, 'turn_end', {'stopReason': 'cancelled', 'error': None, 'cancelled': True, 'id': item['turn']})
-            else:
-                self._unstick(e.chat)
-                self._fail_start(e, item['turn'], ex.detail or ex.code, 'task-missing' if ex.code == 'task-missing' else 'process')
-        except Exception as ex:  # noqa: BLE001
+            chat.run_turn(blocks)
+        except ValueError as bad:          # base64-блоки не пройшли перевірку виду чи розміру: знімки лишаються файлами в теці задачі, у тексті — шляхи
+            if str(bad) not in ('too-large', 'bad-content'):
+                raise                      # `empty` і чужі помилки — не привід слати інший текст
+            chat.run_turn(self._prompt(e, turn, sent, 'paths'))
+        if e.cancel_flag:           # «Стоп» натиснули між перевіркою й відправкою
+            chat.cancel()
+
+    def _start_stopped(self, e, item, ex):
+        """Старт не дійшов до відправки: «Стоп», вимкнення чи збій."""
+        if ex.code == 'cancelled' and self._halted(e):
+            self._cancel_unstarted(e, item)
+        elif ex.code == 'cancelled':
+            self._sink(e, 'turn_end', {'stopReason': 'cancelled', 'error': None, 'cancelled': True, 'id': item['turn']})
+        else:
             self._unstick(e.chat)
-            self._fail_start(e, item['turn'], type(ex).__name__)
+            self._fail_start(e, item['turn'], ex.detail or ex.code, 'task-missing' if ex.code == 'task-missing' else 'process')
 
     @staticmethod
     def _pin_n(p):
@@ -1556,12 +1608,31 @@ class Hub:
             raise HubError('pins-unreadable')                # порожній перелік сказав би, що карток нема
         rows = self.index.cards(space, task)
         marks = {h['card']: h for h in store.handed(polled=True)}
+        turns, queued, running, reasons, on_air = self._turns_now(space, task, store)
+        live, ended = self._by_pin(turns, queued, running, reasons, on_air)
+        out = []
+        for p in sorted((p for p in pins if isinstance(p, dict) and isinstance(p.get('id'), str)), key=lambda p: (self._pin_n(p) or 0, p['id'])):
+            card = self._card_of(p, rows, marks, live, ended)
+            if card:
+                out.append(card)
+        view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
+                'defaults': self.new_chat_options(),
+                'pins': hashlib.sha1(json.dumps(pins, sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
+        now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
+        return {'rev': now_rev, 'same': True} if rev == now_rev else dict(view, rev=now_rev)
+
+    def _turns_now(self, space, task, store):
+        """Ходи пачки й те, що про них знає лише памʼять хаба, одним кроком під замком."""
         with self._lock:
             turns = store.snapshot()['turns']
             queued = [q['turn'] for q in self._queue if (q['space'], q['task']) == (space, task)]
             running = self._running.get((space, task))
             reasons = dict(self._reason)
             on_air = {x.turn_id: x for x in self._entries.values() if x.space == space and x.task == task and x.turn_id is not None}
+        return turns, queued, running, reasons, on_air
+
+    def _by_pin(self, turns, queued, running, reasons, on_air):
+        """→ `(живий хід піна, чим скінчився минулий)`."""
         live, ended = {}, {}
         for t in turns:
             for pid in t['pins']:
@@ -1571,47 +1642,48 @@ class Hub:
                     continue
                 if pid in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
                     continue
-                item = {'chat': t.get('chat'), 'state': 'queued', 'place': queued.index(t['id']) + 1 if t['id'] in queued else 0,
-                        'wait': reasons.get(t['id']), 'via': 'card' if t.get('card') else 'chat'}
-                if t['id'] == running or t['state'] == 'running':
-                    item['state'] = 'working'
-                    e = on_air.get(t['id'])
-                    if e is not None:
-                        item['step'] = self._step_of(e)
-                        ask = next(iter(list(e.asks.items())), None)
-                        if ask:                             # той самий обʼєкт, що в `chats[].pending`, і чат, якому відповідати
-                            found = next((w for w in (e.chat.pending() if e.chat else ()) if w.get('request') == ask[0]), None)
-                            item['ask'] = {'on': 'permission' if ask[1]['type'] == 'permission' else 'question',
-                                           'request': dict(found or {'request': ask[0], 'type': ask[1]['type']}, chat=e.id)}
+                item = self._live_item(t, queued, running, reasons, on_air)
                 live[pid] = item
-        out = []
-        for p in sorted((p for p in pins if isinstance(p, dict) and isinstance(p.get('id'), str)), key=lambda p: (self._pin_n(p) or 0, p['id'])):
-            key = f'local:{p["id"]}'
-            if not agent_cards.pin_of(key):
-                continue
-            row, mark, now = rows.get(key) or {}, marks.get(key), live.get(p['id'])
-            before = ended.get(p['id'])
-            if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
-                before = dict(row['last'], ended=row['last']['at'], via='card')
-            card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 'chat': (now or {}).get('chat') or row.get('id'),
-                    'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
-                    'model': None,                               # хто справді відповів — група 3
-                    **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
-            if card['state'] == 'working':
-                card['step'] = (now or {}).get('step')
-            if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):
-                card['unheard'] = True                          # у треді є слова дизайнера, які ще не пішли жодним вдалим ходом
-            if row.get('typed') and (now or {}).get('via') != 'card':
-                card['unsent'] = row['typed'][:UNSENT_MAX]     # набране, якого не несе жоден хід: піде з наступною «↑»
-            words = (row.get('last') or {}).get('words')
-            if words:
-                card['words'] = words
-            out.append(card)
-        view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
-                'defaults': self.new_chat_options(),
-                'pins': hashlib.sha1(json.dumps(pins, sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
-        now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
-        return {'rev': now_rev, 'same': True} if rev == now_rev else dict(view, rev=now_rev)
+        return live, ended
+
+    def _live_item(self, t, queued, running, reasons, on_air):
+        item = {'chat': t.get('chat'), 'state': 'queued', 'place': queued.index(t['id']) + 1 if t['id'] in queued else 0,
+                'wait': reasons.get(t['id']), 'via': 'card' if t.get('card') else 'chat'}
+        if t['id'] == running or t['state'] == 'running':
+            item['state'] = 'working'
+            e = on_air.get(t['id'])
+            if e is not None:
+                item['step'] = self._step_of(e)
+                ask = next(iter(list(e.asks.items())), None)
+                if ask:                             # той самий обʼєкт, що в `chats[].pending`, і чат, якому відповідати
+                    found = next((w for w in (e.chat.pending() if e.chat else ()) if w.get('request') == ask[0]), None)
+                    item['ask'] = {'on': 'permission' if ask[1]['type'] == 'permission' else 'question',
+                                   'request': dict(found or {'request': ask[0], 'type': ask[1]['type']}, chat=e.id)}
+        return item
+
+    def _card_of(self, p, rows, marks, live, ended):
+        """Картка одного піна; id не годиться в ключ — `None`."""
+        key = f'local:{p["id"]}'
+        if not agent_cards.pin_of(key):
+            return None
+        row, mark, now = rows.get(key) or {}, marks.get(key), live.get(p['id'])
+        before = ended.get(p['id'])
+        if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
+            before = dict(row['last'], ended=row['last']['at'], via='card')
+        card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 'chat': (now or {}).get('chat') or row.get('id'),
+                'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
+                'model': None,                               # хто справді відповів — група 3
+                **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
+        if card['state'] == 'working':
+            card['step'] = (now or {}).get('step')
+        if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):
+            card['unheard'] = True                          # у треді є слова дизайнера, які ще не пішли жодним вдалим ходом
+        if row.get('typed') and (now or {}).get('via') != 'card':
+            card['unsent'] = row['typed'][:UNSENT_MAX]     # набране, якого не несе жоден хід: піде з наступною «↑»
+        words = (row.get('last') or {}).get('words')
+        if words:
+            card['words'] = words
+        return card
 
     def batch_view(self, space, task):
         """Пачка задачі для UI: `pending`, живі ходи (`turns`, з `reason` черги: `slot` чи `task`), останній завершений (`last`), `edited` (піни,
