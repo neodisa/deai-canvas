@@ -10,6 +10,7 @@ import time
 import uuid
 
 import agent_cards
+import agent_pictures
 import agent_policy
 import agent_stream
 import space_context
@@ -74,9 +75,21 @@ def _typed_ok(v):
     return isinstance(v, list) and bool(v) and all(isinstance(x, str) and x for x in v) and len('\n'.join(v)) <= TYPED_MAX
 
 
+def _turn_ok(v):
+    return isinstance(v, str) and bool(agent_pictures.TURN_RE.fullmatch(v))
+
+
+def _picture_ok(v):
+    """Пара картинок картки: хід, два наші імені файлів, ділянка й рядки, за якими «Показати на макеті» відкриє той самий стан."""
+    return (isinstance(v, dict) and _turn_ok(v.get('turn')) and isinstance(v.get('box'), dict)
+            and all(isinstance(v.get(k), str) and agent_pictures.NAME_RE.fullmatch(v[k]) for k in ('before', 'after'))
+            and all(isinstance(v.get(k), str) for k in ('it', 'page', 'selector', 'state', 'hash')))
+
+
 _CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok,
                 'typed': lambda v: _typed_ok(v), 'was': _count,
-                'missing': _count, 'missingDay': _count, 'recap': lambda v: v is True}
+                'missing': _count, 'missingDay': _count, 'recap': lambda v: v is True,
+                'shot': _turn_ok, 'picture': _picture_ok, 'pictureOff': lambda v: v in ('queued', 'chat', 'outside')}
 
 
 def _card_fields(r):
@@ -210,7 +223,7 @@ class ChatIndex:
                 row = rows.get(card)
                 if row:
                     seen = row.get('seen') or 0
-                    self.update(row['id'], was=seen, seen=max(seen, n))
+                    self.update(row['id'], was=seen, seen=max(seen, n), pictureOff='outside')
 
     def gave_back(self, space, task, card):
         """Відповідь із карткою до агента не дійшла: відповіді треду знову нечуті."""
@@ -268,6 +281,39 @@ class ChatIndex:
             rows.append(row)
             self._save(rows)
         return row
+
+    def outdated(self, space, task, keys, why):
+        """Пін карток `keys` змінили вже після пари: з чату (`chat`) чи зовнішній агент (`outside`). Пара лишається в рядку (її файли рахує ліміт пар),
+        але на картці її нема."""
+        with self._lock:
+            rows = self.cards(space, task)
+            for key in keys:
+                if key in rows:
+                    self.update(rows[key]['id'], pictureOff=why)
+
+    def _restore(self, before):
+        with self._lock:
+            for chat_id, fields in before.items():
+                self.update(chat_id, **fields)
+
+    def handed_cards(self, marks):
+        """Нова віддача карток, одним записом: стара пара йде, `shot` — хід, чия пара тепер стане на картку, `pictureOff` — чому її не буде.
+        `marks` — `{chat_id: (хід або None, 'queued' або None)}`.
+        → `undo()`: повертає рядки, якими вони були (черга так і не записалась), разом із набраним, що відтоді дописали."""
+        with self._lock:
+            rows, touched, before = self._all(), False, {}
+            for row in rows:
+                if row['id'] not in marks or not row.get('card'):
+                    continue
+                before[row['id']] = {k: row.get(k) for k in ('shot', 'pictureOff', 'picture', 'typed')}
+                for k, v in zip(('shot', 'pictureOff', 'picture'), (*marks[row['id']], None)):
+                    if v is None:
+                        touched = row.pop(k, None) is not None or touched
+                    else:
+                        row[k], touched = v, True
+            if touched:
+                self._save(rows)
+        return lambda: self._restore(before)
 
     def update(self, chat_id, **fields):
         """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ `PREVIEW_MAX`."""

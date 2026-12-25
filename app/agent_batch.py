@@ -302,10 +302,11 @@ class BatchStore:
             self._save(d)
             return dict(q)
 
-    def queue_cards(self, chat, keys, pins=None):
+    def queue_cards(self, chat, keys, pins=None, first=None):
         """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом; `chat` — розмова всім чи `{ключ: розмова}`. Хід картки несе рівно свій пін, без тексту, і ні з чим не
         зливається. Пін, що вже в живому ході (`busy`) чи в руках зовнішнього агента (`taken`), пропускається; пін із чипа чату з чипа знімається. Режиму й
-        моделі в ході нема: файл пачки доступний агентові. → `(ходи, {пропущений ключ: причина})`."""
+        моделі в ході нема: файл пачки доступний агентові. `first(ходи)` — те, що мусить лягти ДО запису черги: його збій лишає чергу нетронутою.
+        → `(ходи, {пропущений ключ: причина})`."""
         with self._lock:
             d = self._load()
             live, held = self._taken(d), self._held(pins)
@@ -324,6 +325,8 @@ class BatchStore:
                 d['turns'].append(q)
                 turns.append(dict(q))
             if turns:
+                if first:
+                    first(turns)
                 gone = {p for t in turns for p in t['pins']}
                 d['pending'] = [p for p in d['pending'] if p not in gone]
                 self._save(d)
