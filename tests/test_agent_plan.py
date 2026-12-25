@@ -3,6 +3,7 @@
 У який режим `claude` переходить після дозволу, не задокументовано, тож наступне повідомлення запускає процес наново з явним режимом і `--resume`."""
 import os
 import sys
+import threading
 import time
 import unittest
 
@@ -228,6 +229,67 @@ class Card(Base):
         self.answer(cid)
         self.assertTrue(self.all_over())
         self.assertEqual(self.modes(), ['plan', 'acceptEdits', 'plan'])
+
+
+class Locks(unittest.TestCase):
+    """`answer_permission` відповідає мосту під замком чату. Порядок один: замок чату → замок реєстру; у зворотний бік ніхто не йде."""
+
+    def asked(self):
+        h = tr.Harness(self, plan(exit_plan(), {'op': 'wait'}))
+        h.chat.set_config('mode', 'plan')
+        h.open()
+        h.go('one')
+        return h, tr.card(h)['request']
+
+    def finish(self, threads):
+        for t in threads:
+            t.join(10)
+        self.assertEqual([t.name for t in threads if t.is_alive()], [], 'deadlock')
+
+    def answer(self, h, request, out):
+        def go():
+            try:
+                out.append(h.chat.answer_permission(request, 'allow_once'))
+            except KeyError:
+                out.append('gone')
+        return threading.Thread(target=go, name='answer', daemon=True)
+
+    def test_stop_and_exit_while_the_answer_is_inside_the_chat_lock(self):
+        """Відповідь уже тримає замок чату й іде на замок реєстру; «Стоп», вихід процесу й відмова всім (вона бере реєстр) приходять у ту саму мить."""
+        h, request = self.asked()
+        stream = h.chat._stream
+        inside, real = threading.Event(), h.chat._bridge.answer
+
+        def slow(key, body):
+            if body.get('behavior') == 'allow':
+                inside.set()
+                time.sleep(0.3)
+            return real(key, body)
+        h.chat._bridge.answer = slow
+        out = []
+        answer = self.answer(h, request, out)
+        answer.start()
+        self.assertTrue(inside.wait(10))
+        info = {'code': 1, 'signal': None, 'saw_init': True, 'saw_result': False, 'stopping': False, 'malformed': 0, 'oversized': 0}
+        others = [threading.Thread(target=h.chat.cancel, name='stop', daemon=True), threading.Thread(target=h.chat._on_exit, args=(stream, info), name='exit', daemon=True),
+                  threading.Thread(target=h.chat._deny_all, args=('no',), name='deny', daemon=True)]
+        for t in others:
+            t.start()
+        self.finish([answer] + others)
+        self.assertEqual(len(out), 1)
+        stream.stop()
+
+    def test_many_answers_against_stop(self):
+        for i in range(15):
+            h, request = self.asked()
+            out = []
+            threads = [self.answer(h, request, out), threading.Thread(target=h.chat.cancel, name='stop', daemon=True)]
+            for t in threads[::1 if i % 2 else -1]:
+                t.start()
+            self.finish(threads)
+            self.assertIn(out[0], ('acceptEdits', 'gone'))
+            h._close()
+            self.assertEqual(h.chat._bridge.pending(), [])
 
 
 class Race(unittest.TestCase):
