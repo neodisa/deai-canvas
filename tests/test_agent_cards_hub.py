@@ -1,5 +1,6 @@
 """Картки у вузлі (`app/agent_hub.py`): віддача по одній, по ходу на картку, скасування за карткою, нічого зайвого в чаті."""
 import json
+import base64
 import os
 import shutil
 import tempfile
@@ -20,6 +21,7 @@ import agent_host  # noqa: E402
 import agent_counts  # noqa: E402
 import agent_hub  # noqa: E402
 import agent_journal  # noqa: E402
+import agent_pictures  # noqa: E402
 import agent_policy  # noqa: E402
 import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
@@ -2168,6 +2170,125 @@ class AlwaysDiesWithItsPins(Base):
         self.assertEqual(hub.cards_view('s', 't')['always'], {'tools': ['Write'], 'commands': 0})
         self.host.unreadable = True
         self.assertEqual(hub._task_always('s', 't'), set())
+
+
+
+class CardPictures(Base):
+    META = {'it': 'v1', 'page': 'main', 'theme': '', 'width': 1280, 'before': 1.5, 'after': 2.5, 'pins': 1, 'box': {'x': 0, 'y': 10, 'w': 320, 'h': 200},
+            'selector': 'main > a', 'state': 'step=2', 'hash': '#x'}
+    URL = 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8\xff' + b'0' * 40).decode('ascii')
+
+    def stamped(self, scenario='turn_text'):
+        hub = self.hub_with_pins(scenario)
+        said = []
+        self.host.stamps = lambda space, task: {'v1': said.pop(0) if said else 1.5}
+        return hub, said
+
+    def hand(self, hub, said, *cards):
+        said[:] = [1.5, 2.5]                                    # старт і кінець першого ходу
+        return hub.send_cards('s', 't', list(cards))['turns']
+
+    def shoot(self, hub, turn):
+        hub.picture('s', 't', turn['chat'], turn['id'], 'before', self.URL)
+        hub.picture('s', 't', turn['chat'], turn['id'], 'after', self.URL, dict(self.META))
+
+    def card(self, key=A):
+        return next(c for c in self.hub.cards_view('s', 't')['cards'] if c['card'] == key)
+
+    def pair(self, hub, said):
+        turn, = self.hand(hub, said, A)
+        self.assertTrue(turn['picture'])
+        self.assertTrue(self.all_over())
+        self.shoot(hub, turn)
+        return turn
+
+    def test_a_card_that_started_at_once_keeps_its_pair_until_a_file_goes(self):
+        hub, said = self.stamped()
+        turn = self.pair(hub, said)
+        card = self.card()
+        self.assertEqual(card['picture'], {'turn': turn['id'], 'before': f'chg-{turn["id"]}-b.jpg', 'after': f'chg-{turn["id"]}-a0.jpg',
+                                           **{k: self.META[k] for k in ('it', 'page', 'box', 'selector', 'state', 'hash')}})
+        self.assertNotIn('pictureOff', card)
+        os.remove(os.path.join(self.host.task_dir('s', 't'), '.dc-local-shots', f'chg-{turn["id"]}-b.jpg'))
+        self.assertNotIn('picture', self.card())
+        self.assertNotIn('pictureOff', self.card())
+
+    def test_of_several_cards_only_the_first_gets_a_picture(self):
+        hub, said = self.stamped()
+        turns = self.hand(hub, said, A, B)
+        self.assertEqual([t['picture'] for t in turns], [True, False])
+        self.assertEqual((self.card(A).get('pictureOff'), self.card(B).get('pictureOff')), (None, 'queued'))
+        self.assertTrue(self.all_over())
+
+    def test_a_busy_task_and_no_free_slot_give_no_picture(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        self.assertEqual([t['picture'] for t in hub.send_cards('s', 't', [B])['turns']], [False])
+        hub.cancel_card('s', 't')
+        self.assertTrue(self.all_over())
+        hub.max_live = 0
+        self.assertEqual([t['picture'] for t in hub.send_cards('s', 't', [C])['turns']], [False])
+        hub.cancel_card('s', 't')
+
+    def test_another_task_that_only_waits_for_a_slot_takes_it_first(self):
+        hub = self.hub_with_pins()
+        wait = lambda task: {'turn': 't-0', 'space': 's', 'task': task, 'chat': 'x', 'at': 0}
+        with hub._lock:
+            hub._queue.append(wait('other'))
+            hub.max_live = 1
+            self.assertFalse(hub._starts_now(('s', 't')))
+            hub.max_live = 2
+            self.assertTrue(hub._starts_now(('s', 't')))
+            hub._running[('s', 'other')] = 't-1'                  # той, хто вже йде й має ще хід у черзі, слот не бере двічі
+            self.assertTrue(hub._starts_now(('s', 't')))
+            hub._queue[:] = [wait('t')]
+            hub._running.clear()
+            self.assertFalse(hub._starts_now(('s', 't')), 'у задачі вже хтось чекає')
+            hub._queue.clear()
+            hub._updating = True
+            self.assertFalse(hub._starts_now(('s', 't')))
+            hub._updating = False
+
+    def test_a_new_hand_over_drops_the_pair_and_a_late_after_does_not_bring_it_back(self):
+        hub, said = self.stamped()
+        old = self.pair(hub, said)
+        hub.index.handed_cards({old['chat']: ('t-' + '0' * 12, None)})      # віддали знову
+        self.assertNotIn('picture', self.card())
+        self.assertNotIn('picture', self.rows()[A])
+        real = hub.journal.replay
+        with mock.patch.object(hub.journal, 'replay', lambda chat: [ev for ev in real(chat) if ev.get('type') != 'picture']):
+            hub.picture('s', 't', old['chat'], old['id'], 'after', self.URL, dict(self.META))
+        self.assertNotIn('picture', self.card())
+        new, = self.hand(hub, said, A)
+        self.assertTrue(self.all_over())
+        self.shoot(hub, new)
+        self.assertEqual(self.card()['picture']['turn'], new['id'])
+
+    def test_the_outside_way_says_outside_and_takes_the_old_pair(self):
+        hub, said = self.stamped()
+        self.pair(hub, said)
+        hub.set_way('s', 'outside')
+        self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A])
+        card = self.card()
+        self.assertEqual((card.get('picture'), card['pictureOff']), (None, 'outside'))
+        self.assertNotIn('picture', self.rows()[A])
+
+    def test_a_turn_from_the_chat_says_chat(self):
+        hub = self.hub_with_pins()
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.card()['pictureOff'], 'chat')
+
+    def test_the_pairs_of_cards_are_outside_the_limits_of_the_chat(self):
+        hub, said = self.stamped()
+        first = self.pair(hub, said)
+        self.assertEqual(hub._card_pairs('s', 't'), {first['id']})
+        with mock.patch.object(agent_pictures, 'prune') as prune:
+            second, = self.hand(hub, said, B)
+            self.assertTrue(self.all_over())
+            self.shoot(hub, second)
+        self.assertEqual([c.kwargs['kept'] for c in prune.call_args_list], [{first['id']}, {first['id'], second['id']}])
 
 
 if __name__ == '__main__':

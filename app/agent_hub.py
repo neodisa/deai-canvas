@@ -700,6 +700,21 @@ class Hub:
         with self._lock:
             return {q['turn'] for q in self._queue} | {e.turn_id for e in self._entries.values() if e.turn_id} | set(last.values()) | set(self._awaiting)
 
+    def _card_pairs(self, space, task):
+        """Ходи, чиї пари зараз стоять на картках задачі: їх прибирання чату не чіпає."""
+        return {r['picture']['turn'] for r in self.index.cards(space, task).values() if 'picture' in r}
+
+    @staticmethod
+    def _add_picture(card, row, mark, task_dir):
+        """Пара на картці, доки обидва файли є; інакше — чому її не буде (`pictureOff`), а коли ще може прийти чи вікно не змогло — ні того, ні того."""
+        pair = row.get('picture')
+        if pair and all(os.path.isfile(agent_pictures.path(task_dir, pair[k]) or '') for k in ('before', 'after')):
+            card['picture'] = pair
+            return
+        off = 'outside' if mark else 'chat' if card.get('via') == 'chat' else row.get('pictureOff')
+        if off:
+            card['pictureOff'] = off
+
     def turn_stamps(self, space, task, chat_id, turn):
         """Відбитки ходу з журналу розмови: вікно знає, коли хід почався й скінчився, навіть коли ця розмова не на екрані.
         `end: None` — хід ще йде. `HubError`: `no-chat`, `bad-request`, `not-found` — ходу вже нема в пачці (знятий із черги в іншому вікні)."""
@@ -740,7 +755,7 @@ class Hub:
                     agent_pictures.save(task_dir, before, raw)
                 with self._lock:
                     self._awaiting.append(turn)
-                agent_pictures.prune(task_dir, pending=self._pending(task_dir))
+                agent_pictures.prune(task_dir, pending=self._pending(task_dir), kept=self._card_pairs(space, task))
                 return {'stored': True}
             got = self._picture_meta(meta)
             if got is None:
@@ -770,10 +785,15 @@ class Hub:
                 e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
                        'pins': got['pins'], 'total': len(row.get('pins') or []), 'box': got['box'], 'selector': got['selector'], 'state': got['state'],
                        'hash': got['hash']})
+            if row.get('card'):
+                with self._lock:                  # нова віддача йде під тим самим замком: пізнє «стало» старого ходу не вернеться на картку
+                    if (self.index.get(e.id) or {}).get('shot') == turn:
+                        self.index.update(e.id, picture={'turn': turn, 'before': before, 'after': after,
+                                                         **{k: got[k] for k in ('it', 'page', 'box', 'selector', 'state', 'hash')}})
             with self._lock:
                 while turn in self._awaiting:
                     self._awaiting.remove(turn)
-            agent_pictures.prune(task_dir, pending=self._pending(task_dir))
+            agent_pictures.prune(task_dir, pending=self._pending(task_dir), kept=self._card_pairs(space, task))
             return {'stored': True}
         except ValueError as ex:
             raise HubError(str(ex) if str(ex) in ('bad-request', 'too-large') else 'bad-request')
@@ -929,7 +949,7 @@ class Hub:
         noted = self._noted(space, task)
         stored = self.host.get_way(space)
         if self._way_of(stored) == 'outside':
-            return self._hand_outside(space, task_dir, cards, pins, stored, noted, note)
+            return self._hand_outside(space, task, task_dir, cards, pins, stored, noted, note)
         return self._queue_here(space, task, task_dir, cards, pins, stored, noted, options, note)
 
     @staticmethod
@@ -955,15 +975,24 @@ class Hub:
             raise HubError('no-card', missing[0])
         return list(found.values())
 
-    def _hand_outside(self, space, task_dir, cards, pins, stored, noted, note):
+    def _hand_outside(self, space, task, task_dir, cards, pins, stored, noted, note):
         if note:                                        # зовнішній агент читає тред піна, а не цей запит
             raise HubError('bad-request')
         looked = self.store(task_dir).looked()
         with self._lock:
             self._same_way(space, stored)
             handed, skipped = self._cards_step(lambda: looked.hand(cards, pins))
+            rows = self.index.cards(space, task)
+            self.index.handed_cards({rows[k]['id']: (None, None) for k in handed if k in rows})
         self._clear_notes(noted, handed)
         return {'turns': [], 'handed': handed, 'skipped': skipped}
+
+    def _starts_now(self, key):
+        """Чи стартує хід, поставлений у чергу цієї миті: у задачі нічого не йде й не чекає, а слот є й після тих, хто чекає лише слота.
+        Викликати під `_lock`. Картинку дістає лише такий хід: вікно мусить зняти «було» до перших правок."""
+        waiting = {(q['space'], q['task']) for q in self._queue}
+        return (not self._updating and key not in self._running and key not in waiting
+                and len(self._running) + len(waiting - set(self._running)) < self.max_live)
 
     def _room_for_note(self, space, task, cards, note):
         if note:                            # набране не ріжеться ніколи: не вміщується разом із тим, що ще чекає, — відмова, доки нічого не записано
@@ -983,7 +1012,11 @@ class Hub:
                 raise HubError('no-chat')
             self._same_way(space, stored)
             self._room_for_note(space, task, cards, note)      # ще раз під замком: поки картки готували, друге вікно могло дописати
+            free = self._starts_now((space, task))             # до черги: після неї в задачі вже є хід
             turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
+            for i, t in enumerate(turns):
+                t['picture'] = free and not i and not self._entries[t['chat']].leaving
+            self.index.handed_cards({t['chat']: (t['id'], None if t['picture'] else 'queued') for t in turns})
             self._options.update({t['id']: dict(options, chat=t['chat']) for t in turns})
             if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
                 for t in turns:
@@ -1705,6 +1738,7 @@ class Hub:
         for p in sorted((p for p in pins if isinstance(p, dict) and isinstance(p.get('id'), str)), key=lambda p: (self._pin_n(p) or 0, p['id'])):
             card = self._card_of(p, rows, marks, live, ended)
             if card:
+                self._add_picture(card, rows.get(card['card']) or {}, marks.get(card['card']), task_dir)
                 out.append(card)
         view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
                 'defaults': self.new_chat_options(),

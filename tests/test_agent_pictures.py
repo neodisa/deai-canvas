@@ -109,6 +109,17 @@ class FilesTest(unittest.TestCase):
         agent_pictures.prune(self.d, cap=450)
         self.assertEqual([n[:18] for n in self.left()], ['chg-t-000000000002'] * 2 + ['chg-t-000000000003'] * 2)
 
+    def test_the_pairs_of_cards_are_outside_both_limits_and_have_their_own(self):
+        for turn in (1, 2, 3, 4):
+            self.put(turn, 1000 + turn, size=100)
+            self.put(turn, 1000 + turn, size=100, side='a0')
+        self.put(5, 1005, size=100)                                        # на картці, але пари ще нема: звичайні межі
+        kept = {f't-{n:012x}' for n in (1, 2, 5)}
+        agent_pictures.prune(self.d, keep=1, cap=350, kept=kept, kept_cap=500)
+        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (1, 1, 2, 2, 4, 4, 5)])
+        agent_pictures.prune(self.d, kept=kept, kept_cap=399)             # понад свою межу йде найстаріша пара карток
+        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (2, 2, 4, 4, 5)])
+
 
 class HubTest(Base):
     def turn(self, stamps=((1.5, 2.5),), pins=()):
@@ -222,7 +233,7 @@ class HubTest(Base):
         seen = []
         with mock.patch.object(agent_pictures, 'prune', lambda d, **kw: seen.append(kw)):
             hub.picture('s', 't', cid, t['id'], 'before', url())
-        self.assertEqual(seen, [{'pending': {t['id']}}])
+        self.assertEqual(seen, [{'pending': {t['id']}, 'kept': set()}])
 
     def test_the_last_finished_turn_of_each_conversation_is_pending_until_it_has_a_card(self):
         hub, cid, first = self.turn()
@@ -237,7 +248,7 @@ class HubTest(Base):
         with mock.patch.object(agent_pictures, 'prune', lambda d, **kw: seen.append(kw)):
             self.held(first)
             hub.picture('s', 't', cid, first, 'after', url(), self.META)
-        self.assertEqual(seen, [{'pending': {second, third}}])
+        self.assertEqual(seen, [{'pending': {second, third}, 'kept': set()}])
 
     def test_the_turn_records_the_stamp_of_each_iteration_at_its_start_and_at_its_end(self):
         hub, cid, _tid = self.turn()
