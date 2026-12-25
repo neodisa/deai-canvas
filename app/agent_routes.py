@@ -80,7 +80,7 @@ def post(hub, runtime, space, task, path, body):
 def _post(hub, runtime, space, task, path, b):
     chat = _s(b, 'chat', 64)
     if path == 'send':
-        return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **({'context': b['context']} if b.get('context') is not None else {}))}
+        return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **{k: b[k] for k in ('context', 'screen') if b.get(k) is not None})}
     if path == 'cards/send':
         return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1))   # довше за межу вузол відхиляє, а не ріже
     if path == 'cards/drop-note':

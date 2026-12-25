@@ -843,7 +843,7 @@ class Hub:
 
     # ---------- відправка ----------
 
-    def send(self, space, task, text='', chat_id=None, context=None):
+    def send(self, space, task, text='', chat_id=None, context=None, screen=None):
         """Відправити пачку й текст. → хід (стан `queued` чи `running`). `HubError`: `runtime-not-ready`, `empty`, `no-chat`, `limit`."""
         if self._updating:                            # оновлення застосовується: нова відправка не стартує процес, дизайнер бачить причину
             raise HubError('updating')
@@ -879,6 +879,9 @@ class Hub:
                 raise HubError('empty')            # порожня відправка з іншого чату не зливається в запечатаний хід і не робить привидного
             try:
                 extra = {'context': elements} if elements else {}          # чи це команда, вирішує сховище по тексту, який піде; команда елементів не бере
+                seen = agent_context.screen(screen)
+                if seen:
+                    extra['screen'] = seen
                 turn = looked.queue(chat_id, text, sealed, pins=pins, **extra)
             except agent_context.ContextError as err:           # злитий перелік понад межу: черга й пачка лишаються, як були
                 raise HubError(err.code)
@@ -1453,7 +1456,7 @@ class Hub:
         except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде
             skills = ''
         blocks = agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
-                                          shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots, context=turn.get('context') or ())
+                                          shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots, context=turn.get('context') or (), screen=turn.get('screen'))
         if turn.get('card') and sent:
             blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
             seen = e.row.get('seen') or 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
