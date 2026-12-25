@@ -299,6 +299,15 @@ class Routes(Base):
         self.assertEqual(self.d(npm, always={'Bash'})['route'], 'card', 'саме імʼя команди нічого не дозволяє')
         self.assertEqual(self.d(npm, always={ap.always_key(npm)})['route'], 'auto')
 
+    def test_in_plan_mode_always_answers_neither_an_edit_nor_an_exact_input(self):
+        edit = req('Write', {'file_path': os.path.join(self.task, 'a.css')})
+        run = req('Bash', {'command': 'ls'})
+        for r, route in ((edit, 'card'), (run, 'card'), (req('WebSearch', {}), 'auto'), (req('mcp__mail__send', {}), 'auto'),
+                         (req('Grep', {'path': self.task}), 'auto')):
+            given = {ap.always_key(r)}
+            self.assertEqual(self.d(r, always=given)['route'], 'auto', r)
+            self.assertEqual(ap.decide(r, task_dir=self.task, always=given, plan=True)['route'], route, r)
+
     def test_the_question_tool_is_never_auto_and_never_a_file_card(self):
         q = {'questions': [{'question': 'Q?', 'options': [{'label': 'a'}]}]}
         for always in ((), {'AskUserQuestion'}):

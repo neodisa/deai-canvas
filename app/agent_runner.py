@@ -811,10 +811,11 @@ class Chat:
         with self._lock:
             stopped = self._cancelled and self.state in ('running', 'waiting')
             always = frozenset(self._always) | self._lent
+            plan = self._used.get('mode', self.spec.mode) == 'plan'       # з чим запущено процес, що питає
             readonly, readable, answered = (tuple(self._ctx[k]) for k in ('held', 'folders', 'answered')) if self._ctx else ((), (), ())
         if stopped:                           # «Стоп» уже натиснуто, SIGINT ще в дорозі: нова картка нікому не потрібна
             return agent_policy.deny(agent_policy.STOP_MESSAGE)
-        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered)
+        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered, plan=plan)
         if d['route'] == 'deny':
             return agent_policy.deny(d['message'])
         if d['route'] == 'auto':

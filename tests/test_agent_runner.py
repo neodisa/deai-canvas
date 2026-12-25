@@ -1288,13 +1288,23 @@ class Asks(unittest.TestCase):
         body = fake_bridge_answers(h)['toolu_1']['body']
         self.assertNotIn('updatedPermissions', body, '«Завжди» тримає Deai, а не сесія claude: інакше не забрати')
         self.assertEqual(len(h.of('permission')), 1, 'другий Write пішов за правилом сесії, не питаючи')
-        h.chat.set_config('mode', 'plan')                                   # перезапуск процесу: правило сесії Claude Code зникло, правило моста лишилось
+        h.chat.set_config('mode', 'auto')                                   # перезапуск процесу: правило моста лишилось
         self.assertTrue(wait_for(lambda: h.chat._stream is None))
         h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'perm_write'), h.log)
         h.go('again')
         self.assertTrue(h.wait_kind('turn_end', 2))
         self.assertEqual(len(h.of('permission')), 1, '«Завжди для цього» тримає міст у межах чату')
         self.assertEqual(fake_bridge_answers(h)['toolu_1']['body']['behavior'], 'allow')
+
+    def test_in_plan_mode_an_allowed_edit_asks_again(self):
+        h = start_turn(self, 'perm_write')
+        h.chat.answer_permission(card(h)['request'], 'allow_always')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.go('again')
+        self.assertTrue(wait_for(lambda: len(h.of('permission')) == 2))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'reject_once')
 
     def test_allow_always_does_not_cover_a_path_outside_the_task(self):
         h = start_turn(self, 'perm_write')

@@ -369,11 +369,11 @@ def _context_call(req, task_dir, readonly, readable, answered):
     return 'read' if all(project(t) for t in targets) else None
 
 
-def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None):
+def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None, plan=False):
     """`{'route': 'auto'|'question'|'card'|'deny', …}`. `readonly` — теки контексту, які не редагують: правка в них — `deny` (раніше за
     «Завжди»). `readable` — ті з них, які зараз можна читати без питань: читання лише з них — `auto`. `answered` — ті, чий диск
     відповів для цього запуску (типово всі `readable`): лише їх диск тут і питають. Решта: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
-    (лише для виклику в межах задачі); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
+    (лише для виклику в межах задачі; у режимі плану — не для правок і не для того, що дозволено за точним входом); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
     always = frozenset(always or ())          # рядок не має стати перевіркою підрядка
     answered = readable if answered is None else answered
     silent = tuple(d for d in (*readonly, *readable) if d not in answered)
@@ -388,7 +388,8 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None)
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS:
         return {'route': 'auto', 'why': 'deai'}
-    if always_key(req) in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
+    held = plan and (name in EDIT_TOOLS or not keyed_by_name(name))
+    if not held and always_key(req) in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
         return {'route': 'auto', 'why': 'always'}
     return {'route': 'card', 'card': describe(req, task_dir, silent)}
 
