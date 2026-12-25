@@ -64,6 +64,7 @@ class Entry:
         self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
         self.said_before = 0                          # хід картки: скільки відповідей агента було в треді на старті
         self.typed = None                             # набране на картці, що пішло з цим ходом
+        self.choosing = threading.Lock()              # режим і модель картки: вибір при віддачі й `config` не перетинаються
         self.started = 0                              # номер старту ходу (`Hub._order`)
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
@@ -824,14 +825,14 @@ class Hub:
     def _apply_options(self, e, chat, turn_id):
         """Режим і модель, з якими віддано картку, — її розмові, ДО запуску процесу; живий простий процес з іншими перезапускається з `--resume`.
         Не задане лишається, як було в розмові. Умовчання нових чатів вибір картки не міняє."""
-        options = self.options_of(turn_id)
-        if not options:
-            return
         self._replay(e)                  # спершу історія з журналу, як у `config`
         self._settle(e, chat)
-        for key, value in options.items():
-            chat.set_config(key, value)
-        self.index.update(e.id, **options)
+        with e.choosing:                 # `config` посеред цього кроку стане після нього, а не буде переписаний ним
+            options = self.options_of(turn_id)
+            for key, value in options.items():
+                chat.set_config(key, value)
+            if options:
+                self.index.update(e.id, **options)
 
     def _clear_notes(self, space, task, keys):
         """Картки віддано наново: причина, з якою їх колись прибрали з черги, більше не про них."""
@@ -1394,13 +1395,15 @@ class Hub:
         e = self._entry(space, task, chat_id)
         chat = self._chat_of(e)
         self._replay(e)                  # спершу історія з журналу: подія `config` у порожньому кільці сховала б її назавжди
-        try:
-            held = chat.set_config(config_id, value)['held']
-        except ValueError:
-            raise HubError('bad-config')
-        self.index.update(chat_id, **{config_id: value})
-        if e.row.get('card'):                 # вибір у розмові картки — лише про неї
-            return held
+        with e.choosing:
+            try:
+                held = chat.set_config(config_id, value)['held']
+            except ValueError:
+                raise HubError('bad-config')
+            self.index.update(chat_id, **{config_id: value})
+            if e.row.get('card'):             # вибір у розмові картки — лише про неї
+                self._choose_for_waiting(e, config_id, value)
+                return held
         try:
             if config_id == 'mode':
                 self.defaults.set_mode(value)
@@ -1409,6 +1412,16 @@ class Hub:
         except ValueError:
             pass
         return held
+
+    def _choose_for_waiting(self, e, key, value):
+        """Останній вибір перемагає: ходи цієї картки, що ще не стартували, підуть уже з ним, а не з тим, що був при віддачі."""
+        if key not in ('mode', 'model', 'effort'):
+            return
+        store = self.store(e.task_dir)
+        with self._lock:
+            for t in store.snapshot()['turns']:
+                if t.get('chat') == e.id and t['state'] in agent_batch.LIVE:
+                    self._options[t['id']] = {**self._options.get(t['id'], {}), key: value}
 
     def own_compaction_off(self, space):
         """Чи власні налаштування дизайнера вже вимикають автостиснення (тоді прапорець Deai нічого не ввімкне, і інтерфейс це каже). Лише читання;

@@ -1274,5 +1274,64 @@ class LongNotes(Base):
         self.assertEqual(self.rows(), {})
 
 
+class LastChoice(Base):
+    def waiting_behind(self, **kw):
+        """Картка A вже має розмову з режимом `plan`, картка B тримає задачу, A чекає в черзі з `kw`."""
+        hub = self.hub_with_pins(log=True)
+        hub.send_cards('s', 't', [A], mode='plan', effort='low')
+        self.assertTrue(self.all_over())
+        cid = self.rows()[A]['id']
+        import scenarios
+        quick, hub.runtime.sc = hub.runtime.sc, scenarios.write_scenario(hub.runtime.home, 'long_perm')
+        self.working(B)
+        hub.send_cards('s', 't', [A], **kw)
+        hub.runtime.sc = quick
+        return hub, cid
+
+    def release(self, hub):
+        hub.cancel_card('s', 't', B)
+        self.assertTrue(self.all_over())
+
+    def flag(self, name):
+        argv = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][-1]
+        return argv[argv.index(name) + 1]
+
+    def test_a_choice_made_while_the_card_waits_wins(self):
+        hub, cid = self.waiting_behind(mode='acceptEdits', effort='high')
+        hub.config('s', 't', cid, 'mode', 'plan')
+        hub.config('s', 't', cid, 'effort', 'medium')
+        self.release(hub)
+        self.assertEqual((self.rows()[A]['mode'], self.rows()[A]['effort']), ('plan', 'medium'))
+        self.assertEqual((self.flag('--permission-mode'), self.flag('--effort')), ('plan', 'medium'))
+
+    def test_a_choice_in_one_conversation_does_not_touch_the_others(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(B)
+        hub.send_cards('s', 't', [A, C], mode='acceptEdits')
+        turns = {t['card']: t for t in self.turns()}
+        hub.config('s', 't', turns[A]['chat'], 'mode', 'plan')
+        self.assertEqual((hub.options_of(turns[A]['id']), hub.options_of(turns[C]['id'])), ({'mode': 'plan'}, {'mode': 'acceptEdits'}))
+        hub.cancel_card('s', 't')
+
+    def test_a_choice_made_while_the_turn_is_starting_is_not_put_back(self):
+        hub = self.hub_with_pins()
+        real, threads = hub.options_of, []
+
+        def options_of(turn_id):
+            got = real(turn_id)
+            if not threads:
+                cid = self.turns()[-1]['chat']
+                threads.append(threading.Thread(target=hub.config, args=('s', 't', cid, 'mode', 'plan')))
+                threads[0].start()
+                threads[0].join(0.3)
+            return got
+
+        with mock.patch.object(hub, 'options_of', options_of):
+            hub.send_cards('s', 't', [A], mode='acceptEdits')
+            self.assertTrue(self.all_over())
+        threads[0].join(5)
+        self.assertEqual(self.rows()[A]['mode'], 'plan')
+
+
 if __name__ == '__main__':
     unittest.main()
