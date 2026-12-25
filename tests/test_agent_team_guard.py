@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _d in ('app', 'bin', 'tests'):
     sys.path.insert(0, os.path.join(ROOT, _d))
 
+import test_agent_cards_hub as ch  # noqa: E402
 import test_mcp_tools as base_tools  # noqa: E402
 import deai_modules as dm  # noqa: E402
 import mcp_tools as mt  # noqa: E402
@@ -280,6 +281,52 @@ def calls_into_modules(source, name):
             walk(child, inner)
     walk(tree, '')
     return out
+
+
+class CardLife(ch.Base):
+    """Командна картка крізь вузол агента: замість модуля коментарів — та сама пастка, читає справжній `ProjectComments`."""
+
+    def life(self, scenario='turn_text'):
+        hub = self.hub_with_pins(scenario, log=True)
+        with mock.patch.object(serve.spaces, 'layer_on', return_value=False):
+            pc = serve.ProjectComments({'id': 's'})
+        self.host.read_team = lambda space, task: (list(pc.pins({}, task)), True)
+        return hub
+
+    def over(self):
+        self.assertTrue(self.all_over())
+
+    def test_a_team_card_reads_and_never_writes(self):
+        trap, card = Trap(self), f'team:{TEAM_ID}'
+        for scenario, state in (('turn_text', 'done'), ('crash', 'failed'), ('limit_error', 'failed'), ('long_perm', 'cancelled')):
+            hub = self.life(scenario)
+            hub.send_cards('s', 't', [card])
+            if scenario == 'long_perm':
+                self.assertTrue(ch.wait_for(lambda: hub.asks()))
+                hub.tick()
+                hub.cancel_card('s', 't', card)
+            self.over()
+            self.assertEqual(self.turns()[-1]['state'], state, scenario)
+            hub.cards_view('s', 't')
+            hub.tick()
+        hub = self.life('long_perm')
+        hub.send_cards('s', 't', [card])
+        self.assertTrue(ch.wait_for(lambda: hub.asks()))
+        hub.shutdown()                                             # рестарт канваса посеред ходу
+        self.over()
+        hub = self.life()
+        hub.send_cards('s', 't', [card])
+        self.over()
+        hub.delete_chat('s', 't', hub.card_chat('s', 't', card)['id'], card_too=True)
+        hub.send_cards('s', 't', [card])
+        self.over()
+        hub.forget_task('s', 't')
+        self.assertEqual(trap.writes(), [])
+        self.assertIn('list', trap.calls)
+
+
+for _name in [n for n in dir(ch.Base) if n.startswith('test_')]:
+    setattr(CardLife, _name, None)
 
 
 def team_words(source, name):

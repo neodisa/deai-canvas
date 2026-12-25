@@ -310,7 +310,7 @@
     },
     "team": {
      "type": "boolean",
-     "description": "Team comment: the designer is asked first."
+     "description": "Only when an answer told you to: this is a team comment, and in the canvas the designer is asked."
     }
    },
    "additionalProperties": false,
@@ -351,7 +351,7 @@
     },
     "team": {
      "type": "boolean",
-     "description": "Team comment: the designer is asked first."
+     "description": "Only when an answer told you to: this is a team comment, and in the canvas the designer is asked."
     }
    },
    "additionalProperties": false,

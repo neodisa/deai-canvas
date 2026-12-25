@@ -15,7 +15,7 @@ class Copies:
         self._rows = {}
 
     def _row(self, key):
-        return self._rows.setdefault(key, {'pins': [], 'state': 'unchecked', 'read': None, 'due': None, 'fails': 0, 'busy': False, 'running': 0, 'asked': 0, 'got': 0})
+        return self._rows.setdefault(key, {'pins': [], 'state': 'unchecked', 'read': None, 'due': None, 'fails': 0, 'busy': False, 'running': 0, 'asked': 0, 'got': 0, 'complete': False})
 
     def look(self, space, task):
         """Те, що є, без чекання → `(піни, стан, коли їх прочитано)`; стара копія — читання у фоні. `коли` — лише для `unavailable`."""
@@ -27,6 +27,13 @@ class Copies:
         if start:
             threading.Thread(target=self.read, args=(space, task), name='agent-team', daemon=True).start()
         return out
+
+    def whole(self, space, task):
+        """`(піни, номер читання)`, коли остання копія — повне вдале читання; інакше `None`: тоді відсутність коментаря ні про що не каже.
+        Мережі не чіпає й читання не починає."""
+        with self._lock:
+            row = self._row((space, task))
+            return (row['pins'], row['got']) if row['state'] == 'ok' and row['complete'] else None
 
     def busy(self, space, task):
         with self._lock:
@@ -56,6 +63,7 @@ class Copies:
                 row['fails'] += 1
             else:
                 row['state'], row['pins'] = ('off', []) if got == 'off' else ('ok', got[0])
+                row['complete'] = got != 'off' and got[1]
                 row['read'], row['fails'], wait = int(time.time()), 0, TTL_S
             row['due'] = self._clock() + wait
         return got
