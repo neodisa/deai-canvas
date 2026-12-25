@@ -376,5 +376,26 @@ class ClearNotes(unittest.TestCase):
             self.assertEqual([index.get(i).get('note') for i in ids], [None, None, new])
 
 
+class TypedWords(unittest.TestCase):
+    def test_a_row_keeps_a_list_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as home:
+            index = st.ChatIndex(home)
+            i = index.create('s', 't', 'claude', mode='plan', card='local:c-1')['id']
+            for bad in ('words', [''], [5], ['a' * st.TYPED_MAX, 'b'], []):
+                index.update(i, typed=['ok'])
+                index.update(i, typed=bad)
+                self.assertNotIn('typed', index.get(i), repr(bad)[:40])
+            index.add_typed(i, 'a' * (st.TYPED_MAX - 2))
+            index.add_typed(i, 'b')
+            self.assertEqual([len(x) for x in index.get(i)['typed']], [st.TYPED_MAX - 2, 1])
+            index.drop_typed(i, 1)
+            self.assertEqual(index.get(i)['typed'], ['b'])
+            index.drop_typed(i, 5)
+            self.assertNotIn('typed', index.get(i))
+            index.drop_typed(i, 1)
+            index.add_typed('nope', 'x')
+            index.drop_typed('nope', 1)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -68,8 +68,13 @@ def _note_ok(v):
 
 TYPED_MAX = 20000                  # слова, набрані на картці, що ще не дійшли до агента
 
+def _typed_ok(v):
+    """Набране, що ще не дійшло: список записів, як їх віддавали; разом, із переносами між ними, — не довше за `TYPED_MAX`."""
+    return isinstance(v, list) and bool(v) and all(isinstance(x, str) and x for x in v) and len('\n'.join(v)) <= TYPED_MAX
+
+
 _CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok,
-                'typed': lambda v: isinstance(v, str) and 0 < len(v) <= TYPED_MAX, 'was': _count}
+                'typed': lambda v: _typed_ok(v), 'was': _count}
 
 
 def _card_fields(r):
@@ -219,6 +224,19 @@ class ChatIndex:
                 del r['note']
             if gone:
                 self._save(rows)
+
+    def add_typed(self, chat_id, note):
+        with self._lock:
+            row = self.get(chat_id)
+            if row:
+                self.update(chat_id, typed=row.get('typed', []) + [note])
+
+    def drop_typed(self, chat_id, n):
+        """Прибрати перші `n` записів — ті, що поніс хід; дописане тим часом лишається. Один крок під замком індексу."""
+        with self._lock:
+            row = self.get(chat_id)
+            if row and row.get('typed'):
+                self.update(chat_id, typed=row['typed'][n:])
 
     def card_row(self, space, task, card, provider, **options):
         """Рядок розмови картки: наявний, а нема — новий. Під замком індексу: дві віддачі з двох вікон дістають одну розмову."""

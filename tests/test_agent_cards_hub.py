@@ -1152,7 +1152,7 @@ class TypedWordsStay(Base):
     def test_words_of_a_card_taken_from_the_queue_go_with_the_next_hand_over(self):
         hub = self.queued_behind_a_card()
         hub.cancel_card('s', 't', B)
-        self.assertEqual(self.rows()[B]['typed'], 'SECRET words')
+        self.assertEqual(self.rows()[B]['typed'], ['SECRET words'])
         hub.cancel_card('s', 't')
         self.assertTrue(self.all_over())
         hub.send_cards('s', 't', [B], note='and more')
@@ -1165,7 +1165,7 @@ class TypedWordsStay(Base):
         hub.cancel_card('s', 't')
         self.assertTrue(self.all_over())
         hub._entries.clear()
-        self.assertEqual(agent_store.ChatIndex(hub.home).cards('s', 't')[B]['typed'], 'SECRET words')
+        self.assertEqual(agent_store.ChatIndex(hub.home).cards('s', 't')[B]['typed'], ['SECRET words'])
 
     def test_a_failed_and_a_stopped_turn_keep_the_words_and_the_replies(self):
         for scenario in ('auth_error', 'long_perm'):
@@ -1178,7 +1178,7 @@ class TypedWordsStay(Base):
                     hub.cancel_card('s', 't', B)
                 self.assertTrue(self.all_over())
                 row = self.rows()[B]
-                self.assertEqual((row['typed'], row.get('seen') or 0), ('SECRET words', 0))
+                self.assertEqual((row['typed'], row.get('seen') or 0), (['SECRET words'], 0))
 
     def test_a_turn_that_worked_drops_them(self):
         hub = self.hub_with_pins(log=True)
@@ -1274,7 +1274,7 @@ class LongNotes(Base):
         self.assertEqual((self.turns(), self.rows()[A]), before)
         hub.send_cards('s', 't', [A], note='n' * 7999)
         self.assertTrue(self.all_over())
-        self.assertEqual(self.rows()[A]['typed'], 'k' * 12000 + '\n' + 'n' * 7999)
+        self.assertEqual(self.rows()[A]['typed'], ['k' * 12000, 'n' * 7999])
 
     def test_one_note_over_the_limit_is_refused(self):
         hub = self.hub_with_pins()
@@ -1493,6 +1493,56 @@ class Notes(Base):
                     self.assertTrue(self.all_over())
                 self.assertEqual(seen, [(False, 2)])
                 self.assertEqual([r.get('note') for r in self.rows().values()], [None, None])
+
+
+class NoteAsTheTurnEnds(Base):
+    """Слова, набрані в ту мить, коли хід картки вже вільна, а ще не дописаний: дійти раз, і лише раз."""
+
+    def second_turn_prompt(self):
+        self.assertTrue(wait_for(lambda: len(self.turns()) == 2 and self.all_over()))
+        return json.dumps([m['msg'] for m in self.log_lines() if m['kind'] == 'user'][-1])
+
+    def check(self, hub):
+        got = self.second_turn_prompt()
+        self.assertEqual((got.count('SECOND'), got.count('FIRST')), (1, 0))
+        self.assertNotIn('typed', self.rows()[A])
+
+    def send_second(self):
+        self.hub.send_cards('s', 't', [A], note='SECOND')
+
+    def test_written_before_the_finished_turn_drops_its_words(self):
+        hub = self.hub_with_pins(log=True)
+        real, once = hub._card_result, []
+
+        def card_result(e, turn, pins):
+            real(e, turn, pins)
+            if not once:
+                once.append(1)
+                self.send_second()
+
+        with mock.patch.object(hub, '_card_result', card_result):
+            hub.send_cards('s', 't', [A], note='FIRST')
+            self.check(hub)
+
+    def test_written_while_the_finished_turn_is_dropping_its_words(self):
+        hub = self.hub_with_pins(log=True)
+        real_drop, real_save, threads = hub.index.drop_typed, hub.index._save, []
+
+        def save(rows):
+            if not threads:
+                threads.append(threading.Thread(target=self.send_second))
+                threads[0].start()
+                threads[0].join(0.5)
+            real_save(rows)
+
+        def drop(chat_id, n):
+            with mock.patch.object(hub.index, '_save', save if not threads else real_save):
+                real_drop(chat_id, n)
+
+        with mock.patch.object(hub.index, 'drop_typed', drop):
+            hub.send_cards('s', 't', [A], note='FIRST')
+            self.check(hub)
+        threads[0].join(5)
 
 
 if __name__ == '__main__':

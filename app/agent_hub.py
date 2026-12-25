@@ -915,8 +915,8 @@ class Hub:
 
     def _room_for_note(self, space, task, cards, note):
         if note:                            # набране не ріжеться ніколи: не вміщується разом із тим, що ще чекає, — відмова, доки нічого не записано
-            kept = (self.index.cards(space, task).get(cards[0]) or {}).get('typed')
-            if len(kept + '\n' + note if kept else note) > agent_store.TYPED_MAX:
+            kept = (self.index.cards(space, task).get(cards[0]) or {}).get('typed') or []
+            if len('\n'.join(kept + [note])) > agent_store.TYPED_MAX:
                 raise HubError('note-too-long')
 
     def _queue_here(self, space, task, task_dir, cards, pins, stored, noted, options, note):
@@ -934,8 +934,7 @@ class Hub:
             self._options.update({t['id']: options for t in turns})
             if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
                 for t in turns:
-                    had = (self.index.get(t['chat']) or {}).get('typed')
-                    self.index.update(t['chat'], typed=(had + '\n' + note) if had else note)
+                    self.index.add_typed(t['chat'], note)
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
         self._clear_notes(noted, [t['card'] for t in turns])
         self._pump()
@@ -1155,7 +1154,7 @@ class Hub:
         if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
             new = agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
             said['card'] = turn['card']
-            lines = new + [agent_policy.clean_text(e.typed or '', agent_batch.USER_TEXT_MAX)]
+            lines = new + [agent_policy.clean_text('\n'.join(e.typed or ()), agent_batch.USER_TEXT_MAX)]
             said['text'] = '\n'.join(t for t in lines if t)
         if turn.get('context'):
             said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
@@ -1221,7 +1220,7 @@ class Hub:
             e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(agent_batch.replies_to_send(sent[0], seen))
             e.typed = (self.index.get(e.id) or {}).get('typed')
             if e.typed:
-                blocks.append(agent_batch.designer_note(e.typed))
+                blocks.append(agent_batch.designer_note('\n'.join(e.typed)))
         return blocks
 
     def _settle(self, e, chat):
@@ -1265,8 +1264,8 @@ class Hub:
         elif e.row.get('card') and e.heard is not None and outcome == 'done':
             e.row['seen'] = e.heard                  # збійний і спинений ходи не рахуються: ті самі слова підуть ще раз
             self.index.update(e.id, seen=e.heard)
-            if e.typed and (self.index.get(e.id) or {}).get('typed') == e.typed:
-                self.index.update(e.id, typed=None)
+            if e.typed:                              # лише те, що цей хід справді поніс
+                self.index.drop_typed(e.id, len(e.typed))
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e))
@@ -1679,7 +1678,7 @@ class Hub:
         if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):
             card['unheard'] = True                          # у треді є слова дизайнера, які ще не пішли жодним вдалим ходом
         if row.get('typed') and (now or {}).get('via') != 'card':
-            card['unsent'] = row['typed'][:UNSENT_MAX]     # набране, якого не несе жоден хід: піде з наступною «↑»
+            card['unsent'] = '\n'.join(row['typed'])[:UNSENT_MAX]     # набране, якого не несе жоден хід: піде з наступною «↑»
         words = (row.get('last') or {}).get('words')
         if words:
             card['words'] = words
