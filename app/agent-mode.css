@@ -183,7 +183,7 @@ body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist):not(.home-open) .
 /* картка «агент у вашому вікні» («Зовні»): замість композера, над острівцем чи внизу панелі; DS-блок фрази й рядки агентів — свої, тут лише розкладка */
 .agc-own{display:flex;flex-direction:column;gap:var(--ds-g-3);min-width:0;box-sizing:border-box;padding:var(--ds-g-4) var(--ds-g-4) var(--ds-g-3)}
 .agc-own-slot:empty{display:none}
-.insp.ag>.agc-own-slot .agc-own{padding-inline:var(--ds-g-5)}
+.insp.ag>.agc-own-slot .agc-own{padding-inline:calc(var(--ds-g-5) + var(--ds-g-1))}   /* 14px: лівий край заголовків груп і значків карток */
 .insp.ag>.agc-own-slot{flex:none;border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
 .agc-own__head{display:flex;align-items:center;gap:var(--ds-g-3)}
 .agc-own__status{flex:1;min-width:0;display:flex;align-items:center;gap:var(--ds-g-3);color:var(--ds-fg-1);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3)}
