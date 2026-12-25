@@ -2466,23 +2466,56 @@ class KeptWords(Base):
         self.assertEqual(sum('alpha' in p for p in self.prompts()), 1)
         self.assertEqual((self.typed(B), self.rows()[B]['mode']), ([], 'plan'))
 
-    def test_a_turn_that_has_not_read_the_words_yet_still_takes_them(self):
-        hub = self.hub_with_pins(log=True)
-        gate, entered = threading.Event(), threading.Event()
+    def modes(self):
+        return [self.flag(m['msg'], '--permission-mode') for m in self.log_lines() if m['kind'] == 'argv']
+
+    @staticmethod
+    def flag(argv, name):
+        return argv[argv.index(name) + 1]
+
+    def gate_prompt(self, nth=1):
+        """`_prompt` n-го ходу й далі чекає: хід уже поза чергою, а рядка `claude` ще нема."""
+        gate, entered, calls = threading.Event(), threading.Event(), []
 
         def skills(space):
-            entered.set()
-            gate.wait(8)
+            calls.append(1)
+            if len(calls) >= nth:
+                entered.set()
+                gate.wait(8)
             return ''
 
-        hub.host.skills_line = skills                    # `_prompt` кличе його перед тим, як читає `typed`
-        hub.send_cards('s', 't', [A])
+        self.host.skills_line = skills
+        return gate, entered
+
+    def test_a_turn_that_left_the_queue_takes_no_more_words_and_the_named_mode_holds(self):
+        self.hub_with_pins(log=True)
+        gate, entered = self.gate_prompt()
+        self.hub.send_cards('s', 't', [A])
         self.assertTrue(entered.wait(8))
-        self.assertEqual(self.note('alpha')['kept'], {A: 'joined'})
+        self.assertEqual(self.note('alpha', mode='plan')['kept'], {A: 'next'})
+        self.assertEqual(self.words(), ('alpha', None))
         gate.set()
-        self.over(1)
-        self.assertIn('alpha', self.prompts()[0])
-        self.assertEqual(self.typed(), [])
+        self.over(2)
+        self.assertEqual(['alpha' in p for p in self.prompts()], [False, True])
+        self.assertEqual((set(self.modes()), self.rows()[A]['mode']), ({'plan'}, 'plan'))
+
+    def test_a_mode_chosen_after_the_words_wins(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        self.note('alpha', mode='acceptEdits')
+        hub.config('s', 't', first['chat'], 'mode', 'plan')
+        self.release()
+        self.over(2)
+        self.assertEqual((self.modes()[-1], self.rows()[A]['mode']), ('plan', 'plan'))
+
+    def test_a_config_after_the_words_of_a_waiting_turn_wins(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held(A, B)
+        self.note('alpha', B, mode='acceptEdits')
+        hub.config('s', 't', self.rows()[B]['id'], 'mode', 'plan')
+        self.release()
+        self.over(2)
+        self.assertEqual((self.modes()[-1], self.rows()[B]['mode']), ('plan', 'plan'))
 
     def test_words_for_a_running_card_go_by_themselves_once_with_the_last_options(self):
         hub = self.hub_with_pins('hold_release', log=True)
@@ -2500,6 +2533,7 @@ class KeptWords(Base):
         self.assertTrue('alpha' in second and 'beta' in second)
         self.assertNotIn('alpha', self.prompts()[0])
         self.assertEqual((self.typed(), [self.rows()[A][k] for k in ('mode', 'effort')]), ([], ['plan', 'high']))
+        self.assertEqual(self.modes()[-1], 'plan')
         self.assertEqual(self.words(), (None, None))
 
     def test_a_stopped_card_keeps_the_words_for_the_next_send(self):
@@ -2540,7 +2574,7 @@ class KeptWords(Base):
 
     def test_a_halted_turn_drops_every_wish(self):
         hub = self.hub_with_pins('limit_error')
-        hub._wishes[('s', 'x', B)] = {'turn': 't-other', 'options': {}, 'done': False}
+        hub._wishes[('s', 'x', B)] = {'turn': 't-other', 'done': False}
         hub.send_cards('s', 't', [A])
         self.assertTrue(self.all_over())
         self.assertEqual(hub._wishes, {})
@@ -2596,6 +2630,7 @@ class KeptWords(Base):
         self.release()
         self.assertTrue(self.all_over())
         self.assertEqual((len(self.turns()), self.words()), (1, (None, 'alpha')), 'кінець чужого ходу наміру не оживляє')
+        self.assertEqual(hub._wishes, {})
 
     def test_a_pin_closed_or_deleted_by_the_turn_is_not_written_and_the_words_wait(self):
         for name in ('closed', 'deleted'):
@@ -2750,6 +2785,85 @@ class KeptWords(Base):
             self.assertTrue(self.all_over())
         time.sleep(0.2)
         self.assertEqual((len(self.turns()), self.typed()), (1, ['alpha']))
+
+    def test_stop_task_while_the_card_is_being_queued_leaves_nothing_behind(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        inside, go = threading.Event(), threading.Event()
+        real = hub._pins_of
+
+        def slow(*args):
+            inside.set()
+            go.wait(8)
+            return real(*args)
+
+        hub._pins_of = slow
+        self.release()
+        self.assertTrue(inside.wait(8))
+        hub.stop_task('s', 't')
+        go.set()
+        self.over(1)
+
+    def waiting_by_itself(self):
+        """Картка сама стала в чергу й чекає: її розмова «закривається», тож `_pump` хода не бере."""
+        hub = self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        self.note('alpha')
+        entry = hub._entries[first['chat']]
+        entry.leaving = True
+        self.release()
+        self.assertTrue(wait_for(lambda: len(self.turns()) == 2 and not hub._wishes))
+        self.assertEqual(self.words(), ('alpha', None))
+        return hub, entry
+
+    def test_the_words_taken_back_take_the_turn_the_card_made_for_them(self):
+        hub, entry = self.waiting_by_itself()
+        self.assertEqual(hub.drop_note('s', 't', A), {'dropped': True})
+        entry.leaving = False
+        self.assertEqual(self.states(), [(A, 'partial')], 'другий хід знято з черги')
+        self.assertEqual(self.words(), (None, None))
+
+    def test_the_designers_own_send_keeps_the_turn(self):
+        hub, entry = self.waiting_by_itself()
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], {A: 'busy'})
+        self.assertEqual(hub.drop_note('s', 't', A), {'dropped': True})
+        entry.leaving = False
+        hub._pump()
+        self.over(2)
+        self.assertNotIn('alpha', self.prompts()[-1])
+
+    def test_a_turn_the_designer_made_stays_when_the_words_are_taken_back(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held(A, B)
+        self.note('beta', B)
+        hub.drop_note('s', 't', B)
+        self.assertEqual(self.states()[1], (B, 'queued'))
+        self.release()
+        self.over(2)
+
+    def test_whatever_empties_or_stops_the_queue_forgets_the_wishes(self):
+        for name, stop in (('drain', lambda hub: hub._drain('s', 't')), ('cards off the queue', lambda hub: hub.cancel_card_queue('s', 't')),
+                           ('a row off the queue', lambda hub: hub.cancel_queue('s', 't')), ('update', lambda hub: hub.begin_update()),
+                           ('shutdown', lambda hub: hub.shutdown()), ('a turn gone without an end', lambda hub: hub._release('s', 't', None, 't-x'))):
+            with self.subTest(name):
+                hub = self.hub_with_pins()
+                hub._wishes[('s', 't', A)] = {'turn': 't-x', 'done': False}
+                hub._wishes[('s', 'other', A)] = {'turn': 't-y', 'done': False}
+                stop(hub)
+                self.assertNotIn(('s', 't', A), hub._wishes)
+
+    def test_the_card_chat_says_the_words_as_the_list_does(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        hub.send_cards('s', 't', [A], note='alpha')
+        self.assertTrue(wait_for(lambda: self.prompts()))
+        chat = lambda: {k: v for k, v in hub.card_chat('s', 't', A).items() if k in ('typed', 'next', 'unsent')}
+        self.assertEqual(chat(), {})
+        self.note('beta')
+        self.assertEqual(chat(), {'next': 'beta'})
+        hub.cancel_card('s', 't', A)
+        self.assertTrue(self.all_over())
+        self.assertEqual(chat(), {'unsent': 'alpha\nbeta'})
 
     def test_words_over_the_limit_are_refused_before_anything_is_written(self):
         hub = self.hub_with_pins('hold_release', log=True)
