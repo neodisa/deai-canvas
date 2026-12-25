@@ -266,7 +266,8 @@ class Hub:
             row = self.index.get(e.id) or e.row
             spec = agent_runner.ChatSpec(chat_id=e.id, space=e.space, task=e.task, task_dir=e.task_dir, session_id=row.get('sessionId'),
                                          mode=row.get('mode') or agent_policy.DEFAULT_MODE, model=row.get('model'), effort=row.get('effort'),
-                                         autoCompact=row.get('autoCompact') or 'on', always=tuple(row.get('always') or ()), ctx=row.get('ctx') or '', items=row.get('items'))
+                                         autoCompact=row.get('autoCompact') or 'on', always=tuple(row.get('always') or ()), ctx=row.get('ctx') or '', items=row.get('items'),
+                                         team=agent_cards.kind_of(row.get('card')) == 'team')
             extra = {k: v for k, v in (('interrupt_wait_s', self.interrupt_wait_s), ('bridge_script', self.bridge_script)) if v is not None}
             deps = agent_runner.Deps(home=self.home, launch_argv=self.runtime.launch_argv, claude_path=self.runtime.claude_path,
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task),
@@ -1250,7 +1251,8 @@ class Hub:
         if not turn.get('card'):           # з чату цей пін міняють уже після пари: на картці її більше нема
             self.index.outdated(e.space, e.task, {f'local:{i}' for i in turn['pins']}, 'chat')
         if turn.get('card'):
-            e.chat.lend(self._task_always(e.space, e.task, list(pins.values())))
+            own = agent_cards.kind_of(turn['card']) == 'local'       # командна картка не позичає й не дає
+            e.chat.lend(self._task_always(e.space, e.task, list(pins.values())) if own else ())
         if turn.get('card') and sent:
             e.said_before = agent_cards.agent_replies(sent[0])
         return turn, sent

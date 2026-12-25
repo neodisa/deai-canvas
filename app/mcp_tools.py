@@ -236,6 +236,14 @@ def _pin(p, store, ib):
             'it': tgt[0], 'page': tgt[1] or None, 'where': _cut(ib.ctx_line(meta.get('ctx')), 300) or None, 'replies': _replies(p)}
 
 
+def _nameless(item):
+    """Пін для агента без `author` — і в нього, і в його відповідей."""
+    out = {k: v for k, v in item.items() if k != 'author'}
+    if isinstance(out.get('replies'), list):
+        out['replies'] = [{k: v for k, v in r.items() if k != 'author'} for r in out['replies']]
+    return out
+
+
 def _paged(key, items, args, extra=None):
     """`{key: items[offset:offset + limit], …}` не довше `MAX_CHARS` у JSON; урізано — `truncated` і `next_offset`."""
     offset, limit = _int(args.get('offset'), 0), _int(args.get('limit'), None)
@@ -428,6 +436,8 @@ class Tools:
                     proj = ib.project_comments().pins(task, tid)
                 mine = proj if args.get('all') else agent_counts.team_mine(proj)
                 team = [_pin(p, 'team', ib) for p in agent_counts.open_pins(mine)]
+                if self.env.get('DEAI_TEAM_READONLY') == '1':       # у розмову командної картки імена авторів не йдуть
+                    team = [_nameless(x) for x in team]
             except ib.spaces.RoleOff:
                 note = 'this space has no team comments'
             except Exception as e:  # noqa: BLE001 — модуль коментарів мовчить: локальні все одно є

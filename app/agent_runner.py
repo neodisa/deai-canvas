@@ -67,6 +67,14 @@ class ChatSpec:
     always: tuple = ()                    # «Завжди для цього»: імена інструментів; вузол агента (A2) дописує їх у індекс чатів і подає назад при відновленні
     ctx: str = ''                        # підпис контексту простору, який розмові вже сказано (D2); порожній — нічого не казали
     items: dict | None = None             # що розмові сказано про кожен пункт контексту (`context_launch.merge`); `None` — не записано
+    team: bool = False                    # розмова командної картки: команді без «так» дизайнера не йде нічого
+
+    def __post_init__(self):
+        self.mode = self.allowed_mode(self.mode)
+
+    def allowed_mode(self, mode):
+        """У командній картці `auto` стає `acceptEdits`: інакше claude дозволяв би сам те, про що мають питати."""
+        return 'acceptEdits' if self.team and mode == 'auto' else mode
 
 
 @dataclasses.dataclass
@@ -318,10 +326,14 @@ class Chat:
         script = self.deps.bridge_script or os.path.join(ROOT, 'bin', 'deai-permission-mcp.py')
         perm = {'command': sys.executable, 'args': ['-B', script],
                 'env': {'DEAI_PORT': str(self.deps.canvas_port()), 'DEAI_CHAT': self.spec.chat_id, 'DEAI_BRIDGE_SECRET': self._secret.new()}}
+        servers = self.deps.mcp_servers()
+        if self.spec.team:                # двері Deai до команди зачинені і в процесі `claude`, і в його сервері `deai`
+            env['DEAI_TEAM_READONLY'] = '1'
+            servers = [dict(x, env=[*x['env'], {'name': 'DEAI_TEAM_READONLY', 'value': '1'}]) if x.get('name') == agent_policy.AUTO_SERVER else x for x in servers]
         cfg_path = os.path.join(self.deps.home, 'agent', 'run', self.spec.chat_id + '.mcp.json')
         stream = None
         try:
-            agent_stream.write_private_json(cfg_path, agent_stream.mcp_config(self.deps.mcp_servers(), perm))
+            agent_stream.write_private_json(cfg_path, agent_stream.mcp_config(servers, perm))
             with self._lock:
                 self._cfg_path = cfg_path     # ОДРАЗУ після запису: збій далі не лишає файл із живим секретом
             used = self._flags_for()
@@ -336,7 +348,9 @@ class Chat:
             resume = self.spec.session_id
             flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=used['effort'], resume=resume,
                                              hooks_off=off, auto_compact=used['autoCompact'] != 'off', append_prompt=prompt,
-                                             allow=ctx['allow'] if ctx else (), deny=ctx['deny'] if ctx else ())
+                                             allow=ctx['allow'] if ctx else (),
+                                             deny=[*(ctx['deny'] if ctx else ()), *(agent_policy.TEAM_WRITES if self.spec.team else ())],
+                                             ask=agent_policy.TEAM_ASK if self.spec.team else ())
             log = os.path.join(self.deps.home, 'logs', f'agent-{self.spec.chat_id}.log')
             holder = []
             stream = agent_stream.Stream(list(argv) + flags, env, self.spec.task_dir, log, lambda o: self._on_line(holder[0], o),
@@ -429,6 +443,8 @@ class Chat:
         (лише коли значення справді змінилось). Під час ходу — відкласти до його кінця (`mode` змінив би політику посеред ходу). → `{'held': bool}`.
         Хибне значення — `ValueError('bad-config')`."""
         self._check_config(config_id, value)
+        if config_id == 'mode':
+            value = self.spec.allowed_mode(value)
         with self._lock:
             if self.state in ('running', 'waiting', 'starting'):
                 self.held[config_id] = value
@@ -815,7 +831,8 @@ class Chat:
             readonly, readable, answered = (tuple(self._ctx[k]) for k in ('held', 'folders', 'answered')) if self._ctx else ((), (), ())
         if stopped:                           # «Стоп» уже натиснуто, SIGINT ще в дорозі: нова картка нікому не потрібна
             return agent_policy.deny(agent_policy.STOP_MESSAGE)
-        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered, plan=plan)
+        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered, plan=plan,
+                                team_card=self.spec.team, task=self.spec.task)
         if d['route'] == 'deny':
             return agent_policy.deny(d['message'])
         if d['route'] == 'auto':
@@ -888,7 +905,7 @@ class Chat:
         if w is None:
             raise KeyError(key)
         req = w.meta['req']
-        if kind == 'allow_always' and (not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']) or req['tool_name'] in agent_policy.NEVER_ALWAYS):
+        if kind == 'allow_always' and (kind not in w.meta['payload']['options'] or not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']) or req['tool_name'] in agent_policy.NEVER_ALWAYS):
             kind = 'allow_once'               # «Завжди» лише для імені, що годиться в правило й не є виходом з плану; інакше — дозвіл на раз
         if kind == 'reject_once':
             body = agent_policy.deny(agent_policy.DECLINE_MESSAGE)

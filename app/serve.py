@@ -4224,6 +4224,9 @@ def for_agent(c, store):
     return agent_counts.for_agent_team(c)     # одне правило й для стану канваса (`agent_counts`): числа не розходяться
 
 
+TEAM_READS = ('list', 'recent')       # усе інше в модулі коментарів — запис, доки не сказано інакше
+
+
 class ProjectComments:
     """Хто веде проєктні коментарі простору `space` для АГЕНТА (див. таблицю вище). Рішення береться ОДИН раз у
     конструкторі, з явного `space`; решта методів лише виконують його для задачі `(task, tid)`.
@@ -4301,6 +4304,9 @@ class ProjectComments:
         Простір без постачальника ролі (`kind == 'off'`) сюди не доходить: `_check` відмовляє раніше (`RoleOff` — `OSError`, а не
         `ModuleError`: наявні `except OSError` деградують чесно). Умови «є інтеграції» тут нема: їх рішення — наявність явного запису
         `supabase-comments` (4d-4b), а закон ізоляції тримає `comments_route`."""
+        if fn not in TEAM_READS and os.environ.get('DEAI_TEAM_READONLY') == '1':
+            # Розмова командної картки: крім двох читань, нічого — і функція, якої сьогодні ще нема.
+            raise deai_modules.ModuleError('module-error', message='comments: this conversation writes nothing to the team')
         try:
             mod, ctx, channel = comments_route(self.space, self.prov)
             return deai_modules.call(mod, fn, ctx, channel(task, tid, internal), *args,

@@ -46,7 +46,7 @@ def cap_prompt(text, limit=APPEND_PROMPT_MAX):
 
 
 def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks_off=True, auto_compact=True, append_prompt=None,
-                allow=(), deny=()):
+                allow=(), deny=(), ask=()):
     """Прапори `claude` після імені програми. Режим, модель і рівень міркування — прапори КОЖНОГО запуску (спека A2): чат не покладається
     на режим CLI за замовчуванням. Значення перевіряються: рядок, що починається з `-`, не став би прапором.
 
@@ -79,7 +79,7 @@ def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks
         off['disableAllHooks'] = True
     if not auto_compact:
         off['autoCompactEnabled'] = False
-    rules = {k: list(v) for k, v in (('allow', allow), ('deny', deny)) if v}
+    rules = {k: list(v) for k, v in (('allow', allow), ('deny', deny), ('ask', ask)) if v}
     if rules:
         off['permissions'] = rules
     if off:

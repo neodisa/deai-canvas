@@ -757,6 +757,75 @@ def fake_bridge_answers(h):
     return {r['kind'].split(':', 1)[1]: r['msg'] for r in h.records() if r['kind'].startswith('bridge:')}
 
 
+class TeamConversation(unittest.TestCase):
+    """Процес розмови командної картки: прапорець, правила запуску, режим, «Завжди»."""
+
+    def spec(self, **kw):
+        return ar.ChatSpec(chat_id='a-00000000000a', space='s1', task='t1', task_dir='x', team=True, **kw)
+
+    def run_one(self, scenario='handshake', spec=None, **kw):
+        h = start_turn(self, scenario, spec=spec, **kw)
+        self.assertTrue(wait_for(lambda: h.argvs()))
+        return h
+
+    def cfg(self, h):
+        with open(h.flag('--mcp-config')) as f:
+            return json.load(f)['mcpServers']
+
+    def test_the_launch_carries_the_flag_the_four_deny_rules_and_asks_for_commands(self):
+        h = self.run_one(spec=self.spec())
+        said = json.loads(h.flag('--settings'))['permissions']
+        self.assertEqual(said, {'deny': list(agent_policy.TEAM_WRITES), 'ask': ['Bash', 'Monitor']})
+        self.assertEqual(self.cfg(h)['deai']['env'], {'DEAI_PORT': '1', 'DEAI_TEAM_READONLY': '1'})
+        self.assertNotIn('DEAI_TEAM_READONLY', self.cfg(h)['deai_perm']['env'])
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertIn('DEAI_TEAM_READONLY', h.records('env')[0]['msg'])
+        self.assertNotIn('--strict-mcp-config', h.argvs()[0])
+
+    def test_any_other_conversation_has_none_of_it(self):
+        h = self.run_one()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertNotIn('permissions', json.loads(h.flag('--settings')))
+        self.assertEqual(self.cfg(h)['deai']['env'], {'DEAI_PORT': '1'})
+        self.assertNotIn('DEAI_TEAM_READONLY', h.records('env')[0]['msg'])
+
+    def test_auto_mode_becomes_accept_edits(self):
+        h = self.run_one(spec=self.spec(mode='auto'))
+        self.assertEqual(h.flag('--permission-mode'), 'acceptEdits')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        h.chat.set_config('mode', 'auto')
+        time.sleep(0.2)
+        self.assertIsNotNone(h.chat._stream, 'той самий режим — без перезапуску')
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(h.flag('--permission-mode'), 'plan')
+
+    def test_a_command_is_asked_again_after_an_answer_of_always(self):
+        h = start_turn(self, 'long', spec=self.spec(always=('mcp__figma__get_file',)))
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        for n, ask in enumerate(({'tool_name': 'Bash', 'input': {'command': 'npm test'}}, {'tool_name': 'mcp__figma__get_file', 'input': {}})):
+            th, box = ask_async(h, secret, ask)
+            self.assertTrue(wait_for(lambda: h.chat.pending()))
+            self.assertEqual(h.chat.pending()[0]['options'], ['allow_once', 'reject_once'])
+            h.chat.answer_permission(h.chat.pending()[0]['request'], 'allow_always')
+            th.join(3)
+            self.assertEqual(box['r']['behavior'], 'allow')
+            self.assertEqual(h.of('permission.done')[n]['outcome'], 'allow_once')
+        self.assertEqual(h.chat.always(), ['mcp__figma__get_file'])
+        h.chat._fail('process')
+
+    def test_a_write_to_the_team_is_refused_at_the_bridge(self):
+        h = start_turn(self, 'long', spec=self.spec())
+        self.assertTrue(h.wait_kind('line', 2))
+        out = bounded_ask(h, h.chat._secret._value, {'tool_name': 'mcp__deai__comment_reply', 'input': {'id': 'c-1', 'task': 't1', 'text': 'x'}})
+        self.assertEqual(out, {'behavior': 'deny', 'message': agent_policy.TEAM_CARD_MESSAGE})
+        h.chat._fail('process')
+
+
 class SpaceContext(unittest.TestCase):
     """Контекст простору на запуску процесу й між ходами (план D2)."""
 

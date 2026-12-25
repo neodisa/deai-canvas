@@ -2225,6 +2225,12 @@ class TeamKeys(Base):
         self.store().finish(turn['id'], None, 'failed')
         self.assertEqual(next(c for c in hub.cards_view('s', 't')['cards'] if c['card'] == A)['state'], 'open')
 
+    def test_the_process_of_a_team_conversation_is_built_as_one(self):
+        hub = self.hub_with_pins()
+        for key, team in ((T, True), (A, False)):
+            chat = hub._chat_of(hub._entry('s', 't', self.team_row(key)))
+            self.assertIs(chat.spec.team, team, key)
+
     def test_a_team_conversation_lends_nothing(self):
         hub = self.hub_with_pins()
         self.team_row(always=['Write'])

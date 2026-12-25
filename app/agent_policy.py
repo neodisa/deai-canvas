@@ -11,6 +11,7 @@ import os
 import re
 import unicodedata
 
+import agent_counts
 import space_context
 import spaces
 
@@ -43,6 +44,14 @@ STOP_MESSAGE = 'Stopped by the designer'
 READONLY_MESSAGE = 'This folder is part of the space context and is read only: read it, never edit it. Write your changes inside the task folder.'
 UNREACHABLE_MESSAGE = 'Deai could not ask the designer'
 
+#: Розмова командної картки: чим агент міг би написати команді через Deai. Відмова і тут, і правилом запуску.
+TEAM_WRITES = ('mcp__deai__comment_reply', 'mcp__deai__comment_resolve', 'mcp__deai__flow_edit', 'mcp__deai__publish')
+#: Команди тієї розмови claude мусить питати, хоч би що дозволяли режим чи власні правила дизайнера (правило `ask` запуску).
+TEAM_ASK = ('Bash', 'Monitor')
+TEAM_CARD_MESSAGE = ('This card is a team comment: nothing is written to the team from here. Change the files and say what you did in your last message; '
+                     'the designer answers and closes the comment.')
+PIN_PREFIX_MIN = 6              # як `inbox.MIN_PREFIX`: коротший id — лише повний
+
 
 class PolicyError(ValueError):
     pass
@@ -52,6 +61,32 @@ def keyed_by_name(name):
     """Для цих інструментів «Завжди» — про інструмент: правки, читання, веб і MCP (що вони роблять, людина знає з назви; правкам і читанню
     межу тримає `decide`)."""
     return isinstance(name, str) and (name in EDIT_TOOLS | READ_TOOLS | OPEN_TOOLS or tool_parts(name)[0] is not None)
+
+
+def _asks_each_time(name):
+    """У командній картці: команди, невідомі інструменти й чужі сервери MCP — щоразу питання, без «Завжди»."""
+    return not keyed_by_name(name) or tool_parts(name)[0] not in (None, AUTO_SERVER)
+
+
+def _may_reach_the_team(req, task_dir, task):
+    """Чи може ця відповідь чи закриття піти в командний коментар. «Ні» — лише коли кожен id називає локальний пін задачі цієї розмови (так само,
+    як добирає `inbox`: спершу локальні відкриті) і задачу названо саме її: інакше інструмент піде в ту, що відкрита на машині."""
+    name, inp = req['tool_name'], req['input']
+    if name not in TEAM_WRITES[:2]:
+        return False
+    ids = [inp.get('id')] if name == TEAM_WRITES[0] else inp.get('ids')
+    if task is None or inp.get('task') != task or not isinstance(ids, list) or not ids:
+        return True
+    pins = agent_counts.read_local({'dir': task_dir})
+
+    def local(i):
+        i = i.strip().lower()
+        for p in pins:
+            pid = str(p.get('id') or '').lower()
+            if pid and (pid == i or len(i) >= PIN_PREFIX_MIN and p.get('status') != 'resolved' and pid.startswith(i)):
+                return True
+        return False
+    return not all(isinstance(i, str) and local(i) for i in ids)
 
 
 def always_key(req):
@@ -370,7 +405,7 @@ def _context_call(req, task_dir, readonly, readable, answered):
     return 'read' if all(project(t) for t in targets) else None
 
 
-def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None, plan=False):
+def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None, plan=False, team_card=False, task=None):
     """`{'route': 'auto'|'question'|'card'|'deny', …}`. `readonly` — теки контексту, які не редагують: правка в них — `deny` (раніше за
     «Завжди»). `readable` — ті з них, які зараз можна читати без питань: читання лише з них — `auto`. `answered` — ті, чий диск
     відповів для цього запуску (типово всі `readable`): лише їх диск тут і питають. Решта: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
@@ -386,13 +421,19 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None,
         return {'route': 'deny', 'message': READONLY_MESSAGE}
     if touches == 'read':
         return {'route': 'auto', 'why': 'context'}
+    if team_card and name in TEAM_WRITES:
+        return {'route': 'deny', 'message': TEAM_CARD_MESSAGE}
+    once = _asks_each_time(name) if team_card else _may_reach_the_team(req, task_dir, task)
     server, tool = tool_parts(name)
-    if server == AUTO_SERVER and tool in AUTO_TOOLS:
+    if server == AUTO_SERVER and tool in AUTO_TOOLS and not once:
         return {'route': 'auto', 'why': 'deai'}
     held = plan and (name in EDIT_TOOLS or not keyed_by_name(name))
-    if not held and always_key(req) in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
+    if not (held or once) and always_key(req) in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
         return {'route': 'auto', 'why': 'always'}
-    return {'route': 'card', 'card': describe(req, task_dir, silent)}
+    card = describe(req, task_dir, silent)
+    if once:
+        card['options'] = [k for k in card['options'] if k != 'allow_always']
+    return {'route': 'card', 'card': card}
 
 
 # ---------- відповіді мосту: рівно ОДИН текстовий блок MCP, без `structuredContent` ----------
