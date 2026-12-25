@@ -1,6 +1,8 @@
 """Картки у вузлі (`app/agent_hub.py`): віддача по одній, по ходу на картку, скасування за карткою, нічого зайвого в чаті."""
 import json
 import os
+import shutil
+import tempfile
 import sys
 import threading
 import time
@@ -11,9 +13,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_agent_hub as th  # noqa: E402
 from test_agent_hub import pin, wait_for  # noqa: E402
+import scenarios  # noqa: E402
 import agent_batch  # noqa: E402
 import agent_cards  # noqa: E402
+import agent_host  # noqa: E402
+import agent_counts  # noqa: E402
 import agent_hub  # noqa: E402
+import agent_journal  # noqa: E402
+import agent_policy  # noqa: E402
+import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
 
 A, B, C = 'local:c-1', 'local:c-2', 'local:c-3'
@@ -1617,6 +1625,549 @@ class AtTheVeryEnd(Base):
             self.assertTrue(wait_for(lambda: got and got[0] is not None))
         self.assertTrue(self.all_over())
         self.assertEqual(got, [[A]])
+
+
+
+class AlwaysOfTheTask(Base):
+    def asked(self):
+        self.assertTrue(wait_for(lambda: self.hub.asks()))
+        return self.hub.asks()[0]
+
+    def forget(self, *cards):
+        # як після рестарту: розмови (усі чи названих карток) зникають із памʼяті разом із процесами й потоками подій
+        ids = {self.rows()[c]['id'] for c in cards}
+        for e in [x for x in list(self.hub._entries.values()) if not cards or x.id in ids]:
+            if e.chat is not None:
+                self.hub._close(e.chat, 'test')
+            self.hub._stop_worker(e)
+            del self.hub._entries[e.id]
+
+    def allow(self, kind='allow_always'):
+        a = self.asked()
+        self.hub.answer_permission(a['space'], a['task'], a['chat'], a['request'], kind)
+        self.assertTrue(self.all_over())
+
+    def quiet(self, *cards):
+        self.hub.send_cards('s', 't', list(cards))
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.hub.asks(), [])
+
+    def test_always_given_on_one_card_holds_for_the_next_card_of_the_task(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.quiet(B)
+        self.assertEqual(self.rows()[A]['always'], ['Write'])
+        self.assertEqual(self.rows()[B]['always'], [], 'позичене не переписується в чужу картку')
+
+    def test_it_goes_with_the_conversation_it_was_given_in(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.quiet(B)
+        hub.delete_chat('s', 't', self.rows()[A]['id'], card_too=True)
+        hub.send_cards('s', 't', [B])                 # розмова B жива: позичене все одно забрано
+        self.allow('reject_once')
+
+    def test_it_holds_after_the_canvas_restarts(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.forget()
+        self.quiet(B)
+
+    def test_allow_once_stays_with_its_card(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow('allow_once')
+        hub.send_cards('s', 't', [B])
+        self.allow('reject_once')
+
+    def test_it_does_not_reach_the_chat_of_the_designer(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        hub.send('s', 't', 'go')
+        self.allow('reject_once')
+
+    def test_what_was_allowed_in_the_chat_does_not_reach_a_card(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        hub.send_cards('s', 't', [A])
+        self.allow('reject_once')
+
+    def test_another_task_asks_for_itself(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        hub.send_cards('s', 'u', [A])
+        self.assertEqual(self.asked()['task'], 'u')
+        a = self.asked()
+        hub.answer_permission('s', 'u', a['chat'], a['request'], 'reject_once')
+
+    def test_a_name_that_may_not_be_always_is_not_lent(self):
+        chat = agent_runner.Chat.__new__(agent_runner.Chat)
+        chat._lock = threading.Lock()
+        chat.lend(['ExitPlanMode', 'bad name', 5, 'Read'])
+        self.assertEqual(chat._lent, {'Read'})
+
+
+
+class TakingAlwaysBack(Base):
+    asked, allow, quiet, forget = AlwaysOfTheTask.asked, AlwaysOfTheTask.allow, AlwaysOfTheTask.quiet, AlwaysOfTheTask.forget
+
+    def names(self):
+        return self.hub.cards_view('s', 't').get('always')
+
+    def test_a_conversation_clears_its_own_and_the_cards_of_the_task_stop_using_it(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.assertEqual(self.names(), {'tools': ['Write'], 'commands': 0})
+        self.quiet(B)
+        cid = self.rows()[A]['id']
+        self.assertEqual(hub.card_chat('s', 't', A)['always'], {'tools': ['Write'], 'commands': 0})
+        hub.config('s', 't', cid, 'always', [])
+        self.assertEqual((self.rows()[A]['always'], self.names(), hub.card_chat('s', 't', A)['always']), ([], None, {'tools': [], 'commands': 0}))
+        hub.send_cards('s', 't', [B])                 # процес B живий
+        self.allow('reject_once')
+
+    def test_the_chat_clears_its_own_in_the_same_process(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        cid = hub.current_chat('s', 't')
+        hub.config('s', 't', cid, 'always', [])
+        hub.send('s', 't', 'again')
+        self.allow()                                  # дано вдруге — і вдруге записано
+        self.assertEqual(hub.index.get(cid)['always'], ['Write'])
+
+    def test_taking_back_reaches_a_conversation_whose_process_is_not_built_yet(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        cid = hub.current_chat('s', 't')
+        self.assertTrue(self.all_over())
+        e = hub._entries[cid]
+        hub._close(e.chat, 'test')
+        e.chat = None                                    # як після перенесення задачі: запис є, `Chat` ще нема
+        hub.config('s', 't', cid, 'always', [])
+        hub.send('s', 't', 'again')
+        self.allow('reject_once')
+
+    def test_only_an_empty_list_is_taken(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        cid = hub.current_chat('s', 't')
+        for value in (['Bash'], '', None, ['Write']):
+            self.refused(lambda: hub.config('s', 't', cid, 'always', value), 'bad-config')
+        self.assertEqual(hub.index.get(cid)['always'], ['Write'])
+
+    def test_one_call_clears_every_card_and_leaves_the_chat(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.forget(A)                                    # одна розмова вже не в памʼяті
+        self.assertEqual(hub.forget_card_always('s', 't'), {'tools': ['Write'], 'commands': 0})
+        self.assertEqual((self.rows()[A]['always'], self.names()), ([], None))
+        self.assertEqual(hub.index.get(hub.current_chat('s', 't'))['always'], ['Write'])
+        self.assertEqual(hub.forget_card_always('s', 't'), {'tools': [], 'commands': 0})
+
+    def test_a_running_card_loses_what_it_borrowed(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        import scenarios
+        hub.runtime.sc = scenarios.write_scenario(hub.runtime.home, 'long_perm')
+        turn = hub.send_cards('s', 't', [B])['turns'][0]
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', turn['id']) == 'running' and hub._entries[turn['chat']].chat.state == 'running'))
+        chat = hub._entries[turn['chat']].chat
+        self.assertEqual(chat._lent, {'Write'})
+        hub.config('s', 't', self.rows()[A]['id'], 'always', [])
+        self.assertEqual(chat._lent, frozenset())
+        hub.cancel_card('s', 't')
+
+
+class WhatPasses(Base):
+    KEY = agent_policy.always_key({'tool_name': 'Bash', 'input': {'command': 'ls'}})
+
+    def test_only_edits_reads_deai_and_the_same_command_pass_to_another_card(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        given = [self.KEY, 'Edit', 'mcp__deai__flow_edit', 'mcp__mail__send', 'WebFetch', 'WebSearch', 'Task', 'Bash']
+        hub.index.update(self.rows()[A]['id'], always=given)
+        AlwaysOfTheTask.forget(self)
+        hub.send_cards('s', 't', [B])
+        self.assertTrue(self.all_over())
+        self.assertEqual(hub._entries[self.rows()[B]['id']].chat._lent, {self.KEY, 'Edit', 'mcp__deai__flow_edit'})
+        self.assertEqual(hub.cards_view('s', 't')['always'],
+                         {'tools': ['Edit', 'WebFetch', 'WebSearch', 'mcp__deai__flow_edit', 'mcp__mail__send'], 'commands': 1})
+
+    def test_the_row_of_a_chat_tells_names_and_only_the_count_of_commands(self):
+        hub = self.hub_with_pins()
+        hub.send('s', 't', 'go')
+        cid = hub.current_chat('s', 't')
+        hub.index.update(cid, always=[self.KEY, 'Write'])
+        hub._entries[cid].row['always'] = [self.KEY, 'Write']
+        got = hub.chats('s', 't')[0]['always']
+        self.assertEqual(got, {'tools': ['Write'], 'commands': 1})
+
+
+
+class GonePins(Base):
+    def run_one(self):
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        return self.rows()[A]['id']
+
+    def view(self):
+        return self.hub.cards_view('s', 't')
+
+    def test_the_turn_of_a_deleted_pin_is_stopped_after_two_ticks(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        del self.host.pins[0]
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            hub.tick()
+            self.assertEqual(cancel.call_count, 0, 'один тік — ще не видалений')
+        hub.tick()
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.states(), [(A, 'cancelled')])
+
+    def test_the_tick_reads_pins_only_for_a_task_with_a_running_card_turn(self):
+        hub = self.hub_with_pins('long_perm')
+        with mock.patch.object(self.host, 'read_pins_checked', wraps=self.host.read_pins_checked) as read:
+            hub.tick()
+            hub.send('s', 't', 'go')
+            self.assertTrue(wait_for(lambda: hub.asks()))
+            hub.tick()
+            self.assertEqual(read.call_count, 0, 'ні спокій, ні хід чату пінів не читають')
+            hub.cancel('s', 't', hub.asks()[0]['chat'])
+            self.assertTrue(self.all_over())
+            self.working(A)
+            read.reset_mock()
+            hub.tick()
+            self.assertEqual(read.call_args_list, [mock.call('s', 't')])
+        hub.cancel_card('s', 't')
+
+    def test_a_pin_that_came_back_starts_the_count_again(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        first = self.host.pins[0]
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            for _ in range(2):
+                del self.host.pins[0]
+                hub.tick()
+                self.host.pins.insert(0, first)
+                hub.tick()
+            self.assertEqual(cancel.call_count, 0)
+        hub.cancel_card('s', 't')
+
+    def test_a_pin_file_that_was_not_read_stops_nothing(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        with mock.patch.object(self.host, 'read_pins_checked', return_value=None):
+            hub.tick()
+            hub.tick()
+        self.assertEqual(self.states(), [(A, 'running')])
+        hub.cancel_card('s', 't')
+
+    def look(self, day):
+        with mock.patch('time.time', return_value=86400.0 * (1000 + day) + 5):
+            self.view()
+
+    def test_the_conversation_goes_on_the_seventh_day_that_found_no_pin(self):
+        hub = self.hub_with_pins()
+        cid = self.run_one()
+        del self.host.pins[0]
+        for day in (0, 0, 1, 2, 3, 4, 5, 5):
+            self.look(day)
+        self.assertEqual(self.rows()[A]['missing'], 6, 'той самий день двічі не рахується')
+        self.look(30)
+        self.assertNotIn(A, self.rows())
+        self.assertEqual(hub.journal.replay(cid), [])
+
+    def test_two_looks_a_week_apart_are_two_days_and_a_returned_pin_starts_over(self):
+        self.hub_with_pins()
+        self.run_one()
+        first = self.host.pins.pop(0)
+        self.look(0)                                     # файл на мить без піна
+        self.look(8)                                     # і знову на мить, через вісім днів
+        self.assertEqual(self.rows()[A]['missing'], 2)
+        self.host.pins.insert(0, first)
+        self.look(8)
+        self.assertEqual((self.rows()[A].get('missing'), self.rows()[A].get('missingDay')), (None, None))
+
+    def test_a_clock_that_jumps_back_and_forth_does_not_count_again(self):
+        self.hub_with_pins()
+        self.run_one()
+        del self.host.pins[0]
+        for day in (5, 4, 5, 4, 5, 4, 5, 4):
+            self.look(day)
+        self.assertEqual((self.rows()[A]['missing'], self.rows()[A]['missingDay']), (1, 1005))
+
+    def test_an_absent_file_counts_nothing_and_an_empty_list_counts(self):
+        self.hub_with_pins()
+        self.run_one()
+        self.host.pins = []
+        self.host.nofile = True
+        self.look(0)
+        self.assertNotIn('missing', self.rows()[A])
+        self.host.nofile = False
+        self.look(0)
+        self.assertEqual(self.rows()[A]['missing'], 1)
+
+    def test_the_canvas_host_tells_an_absent_file_from_an_empty_one(self):
+        d = tempfile.mkdtemp(prefix='nofile-')
+        self.addCleanup(shutil.rmtree, d, True)
+        host = agent_host.CanvasHost.__new__(agent_host.CanvasHost)
+        host.task = lambda space, task: {'dir': d} if task == 't' else None
+        self.assertFalse(host.pins_there('s', 't'))
+        with open(os.path.join(d, agent_counts.LOCAL_FILE), 'w') as fh:
+            fh.write('[]')
+        self.assertEqual((host.pins_there('s', 't'), host.pins_there('s', 'ghost')), (True, False))
+
+
+class RecapWithoutRepeats(Base):
+    def test_what_this_turn_sends_is_left_out_of_the_recap(self):
+        hub = self.hub_with_pins('gone', log=True)
+        hub.send_cards('s', 't', [A], note='NOTEWORD')
+        self.assertTrue(self.all_over())
+        hub.close_all()
+        hub._stop.clear()
+        self.host.pins[0]['replies'] = [{'text': 'REPLYWORD\nsecond line'}]
+        with mock.patch('sys.stderr'):
+            hub.send_cards('s', 't', [A], note='LOSTWORD')       # хід не дійшов: слова й лишились чекати, і стоять у розмові
+            self.assertTrue(self.all_over())
+        self.assertTrue(self.rows()[A]['recap'])
+        hub.runtime.sc = scenarios.write_scenario(hub.runtime.home, 'turn_text')
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        said = [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user'][-1]
+        self.assertEqual([said.count(w) for w in ('NOTEWORD', 'LOSTWORD', 'REPLYWORD', 'second line')], [1, 1, 1, 1], said)
+
+    def test_each_typed_message_is_a_part_of_its_own(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        cid = self.rows()[A]['id']
+        for words in ('first words', 'second words'):          # двоє, що чекали: переказ прибиратиме кожне окремо
+            hub.index.add_typed(cid, words)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        said = [ev for ev in hub.journal.replay(cid) if ev['type'] == 'user'][-1]
+        self.assertEqual((said['parts'], said['text']), (['first words', 'second words'], 'first words\nsecond words'))
+
+    def said(self, carried, *events):
+        hub = self.hub
+        rows = [dict(ev, id=str(i)) for i, ev in enumerate(events)]
+        with mock.patch.object(hub.journal, 'replay', return_value=rows):
+            return hub._said(mock.Mock(id='c'), 't-9', carried)
+
+    def test_a_carried_message_goes_whole_and_no_single_lines(self):
+        self.hub_with_pins()
+        old = 'Do not touch:\nthe header'
+        mine = {'type': 'user', 'turn': 't-1', 'text': old + '\nkeep me', 'parts': [old, 'keep me']}
+        for carried, left in ((['Make wider:\nthe header'], old + '\nkeep me'), (['the header'], old + '\nkeep me'),
+                              ([old], 'keep me'), ([old, 'keep me'], None)):
+            self.assertEqual(self.said(carried, mine), [('designer', left)] if left else [], carried)
+
+    def test_an_event_without_parts_is_one_message_and_agent_words_stay(self):
+        self.hub_with_pins()
+        events = ({'type': 'user', 'turn': 't-1', 'text': 'ok\nmore'}, {'type': 'text', 'text': 'ok'}, {'type': 'text', 'text': ' '},
+                  {'type': 'user', 'turn': 't-2', 'text': 'ok'})
+        self.assertEqual(self.said(['ok'], *events), [('designer', 'ok\nmore'), ('agent', 'ok')])
+
+
+class ChatInTheList(Base):
+    def test_a_conversation_with_nothing_in_it_is_not_named(self):
+        hub = self.hub_with_pins()
+        hub.index.card_row('s', 't', A, 'claude', mode='plan')
+        card = lambda: next(c for c in hub.cards_view('s', 't')['cards'] if c['card'] == A)
+        self.assertIsNone(card()['chat'])
+        cid = self.rows()[A]['id']
+        for field in ({'turns': 1}, {'typed': ['words']}, {'last': {'turn': 't-' + '0' * 12, 'result': 'back', 'reason': 'restart', 'words': '', 'at': 1}}):
+            hub.index.update(cid, turns=None, typed=None, last=None)
+            hub.index.update(cid, **field)
+            self.assertEqual(card()['chat'], cid, field)
+
+
+class HandedAsksOutsideTheLock(Base):
+    def test_ps_is_asked_with_the_store_lock_free(self):
+        self.hub_with_pins()
+        store = self.store()
+        store.hand([A], self.host.pins)
+        free = []
+
+        def ask(marks, ask=None):
+            def probe():
+                got = store._lock.acquire(blocking=False)
+                free.append(got)
+                if got:
+                    store._lock.release()
+            t = threading.Thread(target=probe)
+            t.start()
+            t.join()
+            return set()
+
+        with mock.patch.object(store, '_gone_keys', ask):
+            self.assertEqual([h['card'] for h in store.handed(polled=True)], [A])
+        self.assertEqual(free, [True])
+
+
+class PurgedTask(Base):
+    def granted(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        hub.send('s', 't', 'go')
+        self.assertTrue(self.all_over())
+        card, chat = self.rows()[A]['id'], hub.current_chat('s', 't')
+        other = hub.index.card_row('s', 'other', A, 'claude', mode='plan')['id']
+        return hub, card, chat, other
+
+    def gone(self, hub, card, chat, other):
+        self.assertEqual((hub.index.cards('s', 't'), hub.index.list('s', 't')), ({}, []))
+        self.assertEqual((hub.journal.replay(card), hub.journal.replay(chat)), ([], []))
+        self.assertEqual(hub.index.get(other)['id'], other, 'чужа задача лишилась')
+
+    def test_its_conversations_and_journals_go(self):
+        hub, card, chat, other = self.granted()
+        hub.forget_task('s', 't')
+        self.gone(hub, card, chat, other)
+        self.assertNotIn(card, hub._entries)
+        self.assertIsNone(hub.current_chat('s', 't'))
+
+    def test_without_a_hub_the_files_go_the_same(self):
+        hub, card, chat, other = self.granted()
+        agent_hub.forget_task_files(hub.home, agent_store.ChatIndex(hub.home), agent_journal.Journal(hub.home), 's', 't')
+        self.gone(hub, card, chat, other)
+
+
+class TicksOfOneTurn(Base):
+    def test_a_miss_of_the_last_turn_does_not_count_in_the_next(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        first = self.host.pins.pop(0)
+        hub.tick()
+        self.host.pins.insert(0, first)
+        hub.cancel_card('s', 't')
+        self.assertTrue(self.all_over())
+        self.working(A)
+        self.host.pins.pop(0)
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            hub.tick()
+            self.assertEqual(cancel.call_count, 0)
+        self.host.pins.insert(0, first)
+        hub.cancel_card('s', 't')
+
+
+class AbsentFileStopsNothing(Base):
+    def test_two_ticks_without_the_file_leave_the_turn_running(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        kept, self.host.pins, self.host.nofile = self.host.pins, [], True
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            hub.tick()
+            hub.tick()
+            self.assertEqual(cancel.call_count, 0)
+        self.host.pins, self.host.nofile = kept, False
+        hub.cancel_card('s', 't')
+
+
+class Recap(Base):
+    def send(self, **kw):
+        self.hub.send_cards('s', 't', [A], **kw)
+        self.assertTrue(self.all_over())
+
+    def prompts(self):
+        return [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user']
+
+    def test_a_new_conversation_after_a_lost_one_is_told_what_was_said_once(self):
+        hub = self.hub_with_pins('gone', log=True)
+        self.send(note='make it wider')
+        hub.close_all()
+        with mock.patch('sys.stderr'):
+            self.send()
+        self.assertTrue(self.rows()[A]['recap'])
+        self.send()
+        got = self.prompts()[-1]
+        self.assertIn('was lost', got)
+        self.assertIn('make it wider', got)
+        self.assertIn('agent', got)
+        self.assertNotIn('recap', self.rows()[A])
+        self.send()
+        self.assertNotIn('was lost', self.prompts()[-1])
+
+    def test_a_conversation_that_was_not_lost_gets_no_recap(self):
+        self.hub_with_pins(log=True)
+        self.send(note='make it wider')
+        self.send()
+        self.assertNotIn('was lost', self.prompts()[-1])
+
+    def test_the_recap_is_short_and_quoted(self):
+        got = agent_batch.recap_note([('designer', 'd%d' % i) for i in range(20)] + [('agent', 'a\nb @x.md ' + 'z' * 900)])['text']
+        self.assertNotIn('d12', got)
+        self.assertIn('d13', got)
+        self.assertLess(len(got), 1200)
+        self.assertNotIn(' @x', got)
+
+    def test_chunks_of_one_message_are_one_line(self):
+        hub = self.hub_with_pins()
+        self.send()
+        e = hub._entries[self.turns()[0]['chat']]
+        events = [{'type': 'user', 'text': 'u'}, {'type': 'text', 'id': 'm', 'text': 'he'}, {'type': 'text', 'id': 'm', 'text': 'llo'},
+                  {'type': 'tool', 'id': 't'}, {'type': 'thought', 'id': 'q', 'text': 'private'}, {'type': 'text', 'id': 'n', 'text': 'bye'}, {'type': 'user', 'text': ''},
+                  {'type': 'user', 'text': 'now', 'turn': 'T'}]
+        with mock.patch.object(hub.journal, 'replay', return_value=events):
+            self.assertEqual(hub._said(e, 'T'), [('designer', 'u'), ('agent', 'hello'), ('agent', 'bye')])
+
+    def test_a_recap_turn_that_failed_carries_it_again(self):
+        hub = self.hub_with_pins('limit_error')
+        self.send()
+        hub.index.update(self.rows()[A]['id'], recap=True)
+        AlwaysOfTheTask.forget(self)
+        self.send()
+        self.assertTrue(self.rows()[A]['recap'])
+
+
+
+
+class AlwaysDiesWithItsPins(Base):
+    NEW = [{'id': 'new-1', 'text': 'x', 'status': 'open', 'meta': {'seq': 1}, 'thread': [], 'replies': []}]
+
+    asked, allow = AlwaysOfTheTask.asked, AlwaysOfTheTask.allow
+
+    def granted(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        return hub
+
+    def test_a_new_task_with_the_same_id_is_asked_again(self):
+        hub = self.granted()
+        self.host.pins = list(self.NEW)                            # задачу видалили й знищили, нова має те саме імʼя й інші піни
+        self.assertNotIn('always', hub.cards_view('s', 't'))
+        self.assertEqual(hub.forget_card_always('s', 't'), {'tools': [], 'commands': 0})
+        self.assertEqual(self.rows()[A]['always'], [], 'забрати однаково забирає все')
+
+    def test_the_new_card_does_not_borrow_it(self):
+        hub = self.granted()
+        self.host.pins = list(self.NEW)
+        hub.send_cards('s', 't', ['local:new-1'])
+        self.asked()
+
+    def test_a_closed_pin_still_lends_and_an_unreadable_file_lends_nothing(self):
+        hub = self.granted()
+        self.host.pins[0]['status'] = 'resolved'
+        self.assertEqual(hub.cards_view('s', 't')['always'], {'tools': ['Write'], 'commands': 0})
+        self.host.unreadable = True
+        self.assertEqual(hub._task_always('s', 't'), set())
 
 
 if __name__ == '__main__':

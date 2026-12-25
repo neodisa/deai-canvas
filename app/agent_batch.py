@@ -457,8 +457,8 @@ class BatchStore:
         до `POLL_ALIVE_S` давня годиться."""
         with self._lock:
             marks = agent_cards.handed(self.task_dir)
-            gone = self._gone_keys(marks, alive_polled if polled else None)
-            return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
+        gone = self._gone_keys(marks, alive_polled if polled else None)    # `ps` (до 5 с) — поза замком: під ним чекав би й хаб
+        return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
 
     def _ready(self, doc, d, by, pins):
         """Що `by`, який чекає, міг би взяти зараз: віддане й не взяте; його власне, на яке дизайнер відповів; чуже з відповіддю дизайнера, коли
@@ -838,6 +838,18 @@ CARD_SAID = 'The designer wrote to you on this card; answer to that:\n'
 def designer_note(note):
     """Блок зі словами, які дизайнер набрав на картці (не в треді піна)."""
     return _foreign(CARD_SAID + json.dumps([agent_policy.clean_text(note, USER_TEXT_MAX)], ensure_ascii=False))
+
+
+CARD_LOST = ('The earlier conversation about this card was lost, and this one starts anew. What was said in it, oldest first, in case it helps; '
+             'the files are the source of truth:')
+RECAP_ITEMS = 8                  # стільки останніх реплік вистачає, щоб не переробляти вже зроблене
+RECAP_TEXT_MAX = 300
+
+
+def recap_note(said):
+    """Блок короткого переказу: `said` — `[('designer' | 'agent', текст)]` з журналу розмови."""
+    rows = [{who: one(text, RECAP_TEXT_MAX)} for who, text in said[-RECAP_ITEMS:]]
+    return _foreign(CARD_LOST + '\n' + json.dumps(rows, ensure_ascii=False))
 
 
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):

@@ -167,6 +167,7 @@ class Chat:
         self._lock = threading.RLock()
         self._bridge = agent_bridge.Waits()
         self._secret = agent_bridge.Secret()
+        self._lent = frozenset()                  # «Завжди», дані в інших розмовах карток задачі: діють тут, але не зберігаються й claude не кажуться
         self._always = set(spec.always or ())  # «Завжди для цього»: імена інструментів; переживає перезапуск процесу, а через `ChatSpec.always` — і закриття чату
         self._want = {}                       # нові значення налаштувань: застосуються при наступному запуску процесу
         self._used = {}                       # прапори поточного процесу
@@ -809,11 +810,12 @@ class Chat:
         req = agent_policy.parse_request(payload)
         with self._lock:
             stopped = self._cancelled and self.state in ('running', 'waiting')
-            always = frozenset(self._always)
+            always = frozenset(self._always) | self._lent
+            plan = self._used.get('mode', self.spec.mode) == 'plan'       # з чим запущено процес, що питає
             readonly, readable, answered = (tuple(self._ctx[k]) for k in ('held', 'folders', 'answered')) if self._ctx else ((), (), ())
         if stopped:                           # «Стоп» уже натиснуто, SIGINT ще в дорозі: нова картка нікому не потрібна
             return agent_policy.deny(agent_policy.STOP_MESSAGE)
-        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered)
+        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered, plan=plan)
         if d['route'] == 'deny':
             return agent_policy.deny(d['message'])
         if d['route'] == 'auto':
@@ -859,6 +861,16 @@ class Chat:
         """`time.monotonic()` останнього рядка від процесу (чи його запуску): для правила «агент мовчить» (спека A8a)."""
         return self._last_event
 
+    def lend(self, names):
+        """Позичені дозволи на цей хід: набір ЗАМІНЮЄТЬСЯ, тож прибрана розмова забирає свої з собою. У `always()` вони не входять."""
+        with self._lock:
+            self._lent = frozenset(n for n in names if agent_policy.shared_always(n))
+
+    def forget_always(self):
+        """Забрати свої «Завжди для цього»: наступний запит процесу вже питає дизайнера. Позичене замінює хаб (`lend`)."""
+        with self._lock:
+            self._always.clear()
+
     def always(self):
         """Імена інструментів, дозволених «Завжди для цього» в цьому чаті (вузол агента зберігає їх в індексі чатів)."""
         with self._lock:
@@ -878,17 +890,15 @@ class Chat:
         req = w.meta['req']
         if kind == 'allow_always' and (not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']) or req['tool_name'] in agent_policy.NEVER_ALWAYS):
             kind = 'allow_once'               # «Завжди» лише для імені, що годиться в правило й не є виходом з плану; інакше — дозвіл на раз
-        if kind == 'allow_once':
-            body = agent_policy.allow(req['input'])
-        elif kind == 'allow_always':
-            body = agent_policy.allow_always(req['input'], req['tool_name'])
-        else:
+        if kind == 'reject_once':
             body = agent_policy.deny(agent_policy.DECLINE_MESSAGE)
+        else:                             # «Завжди» теж лише дозвіл на цей виклик: список тримає Deai й відповідає сам, тож його можна забрати
+            body = agent_policy.allow(req['input'])
         if not self._bridge.answer(key, body):
             raise KeyError(key)
         if kind == 'allow_always':
             with self._lock:
-                self._always.add(req['tool_name'])        # правило — лише після того, як відповідь справді прийнято
+                self._always.add(agent_policy.always_key(req))     # правило — лише після того, як відповідь справді прийнято
         self._done(key, 'permission', kind)
 
     def answer_question(self, key, action, answers=None):

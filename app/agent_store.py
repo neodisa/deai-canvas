@@ -20,7 +20,8 @@ OPTION_KEYS = ('model', 'effort', 'autoCompact')
 SWITCH = ('on', 'off')                  # «Стискати автоматично»
 PREVIEW_MAX = 480                      # із запасом: перелік показує один рядок, а знаки розмітки знімає інтерфейс (`plainText`) ПЕРЕД обрізанням
 CHAT_ID_RE = re.compile(r'a-[0-9a-f]{12}')       # рівно те, що робить `ChatIndex.create`
-ALWAYS_MAX = 50                       # правил «Завжди для цього» на чат
+ALWAYS_MAX = 50                       # правил «Завжди для цього» (інструменти) на чат
+COMMANDS_MAX = 200                    # і стільки ж окремо — дозволених команд
 TITLE_MAX = 80
 _LOCK = threading.RLock()              # один на всі екземпляри: хаб може створити їх кілька, а записи рідкісні
 
@@ -74,7 +75,8 @@ def _typed_ok(v):
 
 
 _CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok,
-                'typed': lambda v: _typed_ok(v), 'was': _count}
+                'typed': lambda v: _typed_ok(v), 'was': _count,
+                'missing': _count, 'missingDay': _count, 'recap': lambda v: v is True}
 
 
 def _card_fields(r):
@@ -144,7 +146,8 @@ def clean_always(names):
     for n in names if isinstance(names, (list, tuple)) else ():
         if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n) and n not in agent_policy.NEVER_ALWAYS and n not in out:
             out.append(n)
-    return out[:ALWAYS_MAX]
+    commands = [n for n in out if agent_policy.COMMAND_KEY_RE.fullmatch(n)]
+    return [n for n in out if n not in commands][:ALWAYS_MAX] + commands[:COMMANDS_MAX]
 
 
 class ChatIndex:
@@ -308,6 +311,15 @@ class ChatIndex:
                 row['updatedAt'] = int(self._clock())
             self._save(rows)
             return dict(row)
+
+    def delete_task(self, space, task):
+        """Прибрати всі рядки задачі (чати й розмови карток) → їхні id."""
+        with self._lock:
+            rows = self._all()
+            keep = [r for r in rows if (r['space'], r['task']) != (space, task)]
+            if len(keep) != len(rows):
+                self._save(keep)
+            return [r['id'] for r in rows if (r['space'], r['task']) == (space, task)]
 
     def delete(self, chat_id):
         with self._lock:

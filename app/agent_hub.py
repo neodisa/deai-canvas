@@ -52,6 +52,10 @@ class HubError(Exception):
 UNSENT_MAX = 280
 
 
+#: Стільки піна має не бути, щоб розмову його картки прибрати: файл пінів на хвилину може зникнути й сам (git у теці задачі).
+GONE_DAYS = 7
+
+
 class Entry:
     """Чат у памʼяті: процес-обгортка, кільце подій, нормалізатор, відкриті запити до дизайнера."""
 
@@ -72,6 +76,7 @@ class Entry:
         self.started = 0                              # номер старту ходу (`Hub._order`)
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
+        self.gone_ticks = 0                           # скільки тіків поспіль піна картки, чий хід іде, нема у файлі
         self.last_event = time.monotonic()
         self.silent_told = False
         self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
@@ -294,7 +299,7 @@ class Hub:
         # `busy`: історія розмов каже «Працює» й не дає видалити (та сама умова, за якою `delete_chat` відмовляє)
         busy = 'running' if e and (e.turn_id is not None or live in ('running', 'waiting')) else 'queued' if row['id'] in queued else None
         # `pending`: відкриті запити (ті самі картки, що йшли подіями): перезавантажена вкладка відновлює їх звідси
-        return dict(row, busy=busy, live=live, current=self._current.get((space, task)) == row['id'], pending=e.chat.pending() if e and e.chat else [])
+        return dict(row, busy=busy, live=live, current=self._current.get((space, task)) == row['id'], always=agent_policy.always_summary(row.get('always')), pending=e.chat.pending() if e and e.chat else [])
 
     def new_chat_options(self):
         """З чим піде нова розмова: `{mode, model, effort}`; `model` і `effort` — `None`, коли вирішує `claude`."""
@@ -472,6 +477,19 @@ class Hub:
             self._entries.pop(chat_id, None)
             if self._current.get((space, task)) == chat_id:
                 self._current.pop((space, task), None)
+
+    def forget_task(self, space, task):
+        """Задачу знищено назавжди: її чати, розмови карток і їхні журнали зникають — нова з тим самим іменем чужого не покаже."""
+        with self._lock:
+            gone = [e for e in self._entries.values() if (e.space, e.task) == (space, task)]
+            for e in gone:
+                e.deleting = True
+        for e in gone:                                     # процеси вже зупинив `stop_task` перед кошиком
+            self._stop_worker(e)
+        forget_task_files(self.home, self.index, self.journal, space, task)
+        with self._lock:
+            for e in gone:
+                self._entries.pop(e.id, None)
 
     def _live(self):
         return [e for e in self._entries.values() if e.chat and e.chat.state not in ('closed', 'error')]
@@ -826,6 +844,19 @@ class Hub:
         options = dict(self.new_chat_options(), auto_compact=auto)
         return {k: self._entry(space, task, self.index.card_row(space, task, k, 'claude', **options)['id']) for k in dict.fromkeys(keys)}
 
+    def _task_always(self, space, task, pins=None):
+        """«Завжди для цього» задачі для розмов карток: те, що дано в будь-якій із них, зі своїх рядків індексу й живих чатів. Список — у домі Deai, не в
+        теці задачі (туди пише агент); у чат дизайнера й з нього не переходить. Дають лише розмови пінів, що зараз є у файлі задачі (відкриті чи
+        закриті): нова задача з тим самим іменем чужих дозволів не успадковує; файл, що не прочитався, не позичає нічого."""
+        names = set()
+        if pins is None:
+            pins = self.host.read_pins_checked(space, task)
+        here = {f'local:{p.get("id")}' for p in pins or () if isinstance(p, dict)}
+        for key, row in self.index.cards(space, task).items():   # чат пише свій список у рядок з кожною подією: попередній хід задачі вже записав
+            if key in here:
+                names.update(row.get('always') or ())
+        return names
+
     def _apply_options(self, e, chat, turn_id):
         """Режим і модель, з якими віддано картку, — її розмові, ДО запуску процесу; живий простий процес з іншими перезапускається з `--resume`.
         Не задане лишається, як було в розмові. Умовчання нових чатів вибір картки не міняє."""
@@ -850,8 +881,29 @@ class Hub:
         """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
         if e.chat is not None:
             e.chat.spec.session_id = None
-        e.row['sessionId'], e.row['seen'] = None, 0
-        self.index.update(e.id, sessionId=None, seen=0)
+        e.row['sessionId'], e.row['seen'], e.row['recap'] = None, 0, True
+        self.index.update(e.id, sessionId=None, seen=0, recap=True)
+
+    def _said(self, e, turn_id, carried=()):
+        """Що в розмові вже казали, з журналу: слова дизайнера й тексти агента (шматки одного повідомлення — разом). `carried` — те, що цей хід
+        і так несе: такі повідомлення дизайнера прибрано цілими, щоб агент не читав їх двічі; окремих рядків не викидаємо."""
+        going = {agent_policy.clean_text(x, agent_batch.USER_TEXT_MAX) for x in carried}
+        out, last = [], None
+        for ev in self.journal.replay(e.id):
+            kind, text = ev.get('type'), ev.get('text')
+            if kind not in ('user', 'text') or not isinstance(text, str) or not text.strip() or (kind == 'user' and ev.get('turn') == turn_id):
+                continue
+            if kind == 'text' and last is not None and ev.get('id') == last:
+                out[-1] = ('agent', out[-1][1] + text)
+                continue
+            if kind == 'user':
+                parts = ev.get('parts') or [text]
+                text = '\n'.join(p for p in parts if agent_policy.clean_text(p, agent_batch.USER_TEXT_MAX) not in going)
+                if not text.strip():
+                    continue
+            out.append(('designer' if kind == 'user' else 'agent', text))
+            last = ev.get('id') if kind == 'text' else None
+        return out
 
     def _same_way(self, space, stored):
         """Записаний спосіб перевіряється ще раз під замком вузла, яким `set_way` його й пише: перемикання між перевіркою й віддачею не лишає
@@ -1135,6 +1187,9 @@ class Hub:
         sent = [pins[i] for i in turn['pins'] if i in pins]
         if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
             e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
+        e.gone_ticks = 0                   # промах минулого ходу в цьому не рахується
+        if turn.get('card'):
+            e.chat.lend(self._task_always(e.space, e.task, list(pins.values())))
         if turn.get('card') and sent:
             e.said_before = agent_cards.agent_replies(sent[0])
         return turn, sent
@@ -1155,8 +1210,9 @@ class Hub:
         if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
             new = agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
             said['card'] = turn['card']
-            lines = new + [agent_policy.clean_text('\n'.join(e.typed or ()), agent_batch.USER_TEXT_MAX)]
-            said['text'] = '\n'.join(t for t in lines if t)
+            lines = new + [agent_policy.clean_text(t, agent_batch.USER_TEXT_MAX) for t in e.typed or ()]
+            said['parts'] = [t for t in lines if t]                 # межі повідомлень: переказ прибирає лише ціле
+            said['text'] = '\n'.join(said['parts'])
         if turn.get('context'):
             said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
         if turn.get('command'):
@@ -1220,6 +1276,10 @@ class Hub:
             seen = e.row.get('seen') or 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
             e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(agent_batch.replies_to_send(sent[0], seen))
             e.typed = (self.index.get(e.id) or {}).get('typed')
+            if e.row.get('recap'):
+                said = self._said(e, turn['id'], agent_batch.replies_to_send(sent[0], seen) + list(e.typed or ()))
+                if said:
+                    blocks.append(agent_batch.recap_note(said))
             if e.typed:
                 blocks.append(agent_batch.designer_note('\n'.join(e.typed)))
         return blocks
@@ -1264,6 +1324,9 @@ class Hub:
             self._forget_session(e)
         elif e.row.get('card') and e.heard is not None and outcome == 'done':
             self.index.update(e.id, seen=e.heard)    # збійний і спинений ходи не рахуються: ті самі слова підуть ще раз
+            if e.row.get('recap'):                   # переказ дійшов разом із ходом: удруге він не потрібен
+                e.row['recap'] = None
+                self.index.update(e.id, recap=None)
             if e.typed:                              # лише те, що цей хід справді поніс
                 self.index.drop_typed(e.id, len(e.typed))
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
@@ -1454,6 +1517,12 @@ class Hub:
         """Налаштування чату: сам чат (`Chat.set_config`: під час ходу чекає його кінця, інакше застосується при наступному запуску процесу з
         `--resume`, і лише коли значення справді змінилось) + умовчання нових чатів. → `held`: `True`, коли значення чекає кінця ходу."""
         e = self._entry(space, task, chat_id)
+        if config_id == 'always':             # лише забрати: дозвіл дають тільки відповіддю на запит
+            if value != []:
+                raise HubError('bad-config')
+            self._drop_always(e.id)
+            self._relend(space, task)
+            return False
         chat = self._chat_of(e)
         self._replay(e)                  # спершу історія з журналу: подія `config` у порожньому кільці сховала б її назавжди
         with e.choosing:
@@ -1473,6 +1542,29 @@ class Hub:
         except ValueError:
             pass
         return held
+
+    def _drop_always(self, chat_id):
+        with self._lock:
+            e = self._entries.get(chat_id)
+        if e is not None and e.chat is not None:
+            e.chat.forget_always()
+        self.index.update(chat_id, always=[])          # `_chat_of` читає звідси
+
+    def _relend(self, space, task):
+        """Живі розмови карток задачі дістають позичене наново: забране в одній не лишається в інших."""
+        names = self._task_always(space, task)
+        for e in list(self._entries.values()):
+            if e.space == space and e.task == task and e.row.get('card') and e.chat is not None:
+                e.chat.lend(names)
+
+    def forget_card_always(self, space, task):
+        """Забрати «Завжди» в усіх карток задачі одним викликом. → які імена були."""
+        self._task_dir(space, task)
+        had = agent_policy.always_summary(self._task_always(space, task))
+        for row in self.index.cards(space, task).values():
+            self._drop_always(row['id'])
+        self._relend(space, task)
+        return had
 
     def _choose_for_waiting(self, e, key, value):
         """Останній вибір перемагає: ходи цієї картки, що ще не стартували, підуть уже з ним, а не з тим, що був при віддачі."""
@@ -1605,6 +1697,7 @@ class Hub:
         if pins is None:
             raise HubError('pins-unreadable')                # порожній перелік сказав би, що карток нема
         rows = self.index.cards(space, task)
+        self._forget_missing(space, task, pins, rows)
         marks = {h['card']: h for h in store.handed(polled=True)}
         turns, queued, running, reasons, on_air = self._turns_now(space, task, store)
         live, ended = self._by_pin(turns, queued, running, reasons, on_air)
@@ -1616,6 +1709,9 @@ class Hub:
         view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
                 'defaults': self.new_chat_options(),
                 'pins': hashlib.sha1(json.dumps(pins, sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
+        always = agent_policy.always_summary(self._task_always(space, task, pins))
+        if always['tools'] or always['commands']:     # лише коли є що забрати
+            view['always'] = always
         now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
         return {'rev': now_rev, 'same': True} if rev == now_rev else dict(view, rev=now_rev)
 
@@ -1668,7 +1764,8 @@ class Hub:
         before = ended.get(p['id'])
         if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
             before = dict(row['last'], ended=row['last']['at'], via='card')
-        card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 'chat': (now or {}).get('chat') or row.get('id'),
+        card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
+                'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
                 'model': None,                               # хто справді відповів — група 3
                 **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
@@ -1816,6 +1913,8 @@ class Hub:
                         e.leaving = False
                         self._pump()
             elif c.state in ('running', 'waiting'):
+                if e.row.get('card') and e.turn_id is not None:
+                    self._stop_if_gone(e)
                 if now - self._beat_at.get(e.id, 0) >= self.beat_s:
                     self._beat_at[e.id] = now
                     self._beat(e, 'in_progress' if c.state == 'running' else 'waiting')
@@ -1823,6 +1922,44 @@ class Hub:
                 if c.state == 'running' and now - last > self.silent_s and not e.silent_told:
                     e.silent_told = True
                     e.put({'type': 'silent', 'minutes': int((now - last) // 60)})
+
+    def _stop_if_gone(self, e):
+        """Пін картки видалили, поки її хід іде: два тіки поспіль у ПРОЧИТАНОМУ файлі його нема — хід зупиняється. Нема самого файла (git на кілька
+        секунд перемкнув гілку) — не свідчить ні про що. Збій тут не спиняє тік."""
+        try:
+            pins = self.host.read_pins_checked(e.space, e.task)
+            if pins is None or not self.host.pins_there(e.space, e.task) or any(isinstance(p, dict) and p.get('id') == agent_cards.pin_of(e.row['card']) for p in pins):
+                e.gone_ticks = 0
+                return
+            e.gone_ticks += 1
+            if e.gone_ticks >= 2:
+                e.gone_ticks = 0
+                self.cancel_card(e.space, e.task, e.row['card'])
+        except (HubError, OSError):
+            pass
+
+    def _forget_missing(self, space, task, pins, rows):
+        """Розмови карток, чиї піни не знайшлись `GONE_DAYS` різних днів: у рядку — скільки таких днів і останній із них; погляд, що знайшов пін,
+        стирає обидва. Дні, а не час: між поглядами файла не бачить ніхто, і годинник може стрибнути. Нема самого файла — не свідчить ні про що.
+        `pins` — лише прочитані."""
+        if not self.host.pins_there(space, task):
+            return
+        here = {p.get('id') for p in pins if isinstance(p, dict)}
+        day = int(time.time() // 86400)
+        for key, row in rows.items():
+            if agent_cards.pin_of(key) in here:
+                if row.get('missing') is not None:
+                    self.index.update(row['id'], missing=None, missingDay=None)
+                continue
+            seen = row.get('missing') or 0
+            if day > (row.get('missingDay') or 0):      # лише пізніший день: годинник, що скаче через північ, не рахує двічі
+                seen += 1
+                self.index.update(row['id'], missing=seen, missingDay=day)
+            if seen >= GONE_DAYS:
+                try:
+                    self.delete_chat(space, task, row['id'], card_too=True)
+                except (HubError, OSError):
+                    pass                                    # ще зайнята чи диск не пише: наступного разу
 
     def close_all(self, reason='shutdown'):
         """Усі процеси чатів — зупинити (перед перезапуском канваса: `execv` лишив би їх сиротами). Hub лишається робочим: чат відкриється знову."""
@@ -1854,3 +1991,14 @@ class Hub:
             self._stop_worker(e, max(0.1, end - time.monotonic()))
         if self._maint is not threading.current_thread():
             self._maint.join(max(0.1, end - time.monotonic()))
+
+
+def forget_task_files(home, index, journal, space, task):
+    """Те на диску, що лишає по собі задача в домі Deai. Без вузла агента теж: його після перезапуску канваса може ще не бути."""
+    for chat_id in index.delete_task(space, task):
+        journal.delete(chat_id)
+        for name in (f'agent-{chat_id}.log', f'agent-{chat_id}.log.1'):
+            try:
+                os.remove(os.path.join(home, 'logs', name))
+            except OSError:
+                pass

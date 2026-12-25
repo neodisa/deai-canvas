@@ -71,6 +71,7 @@ class Host:
         self.lock = threading.Lock()
         self.ways = {}
         self.external = False
+        self.nofile = False                             # файла пінів задачі нема (git перемкнув гілку)
         self.renames = {}                               # задача → нова назва теки (імітація перейменування)
         self.gone = set()                               # задачі, теки яких уже нема
 
@@ -87,6 +88,9 @@ class Host:
 
     def read_pins_checked(self, space, task):
         return None if getattr(self, 'unreadable', False) else self.read_pins(space, task)
+
+    def pins_there(self, space, task):
+        return not self.nofile
 
     def mcp_servers(self, space):
         return []
@@ -1648,6 +1652,7 @@ class TaskMove(Base):
         evs = hub.ring('s', 't', hub.current_chat('s', 't')).since(0)
         self.assertEqual([x['kind'] for x in evs if x['type'] == 'error'], ['task-missing'])
         self.assertEqual([x['error'] for x in evs if x['type'] == 'turn' and x.get('phase') == 'end'][-1], 'task-missing')
+        self.assertTrue(wait_for(self.argvs))                             # підробка пише свій argv уже зі свого процесу
         self.assertEqual(len(self.argvs()), 1, 'процес у теці, якої нема, не запускався')
 
 

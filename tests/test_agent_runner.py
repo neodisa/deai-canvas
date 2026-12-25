@@ -1286,15 +1286,25 @@ class Asks(unittest.TestCase):
         h.chat.answer_permission(c['request'], 'allow_always')
         self.assertTrue(h.wait_kind('turn_end'))
         body = fake_bridge_answers(h)['toolu_1']['body']
-        self.assertEqual(body['updatedPermissions'], [{'type': 'addRules', 'rules': [{'toolName': 'Write'}], 'behavior': 'allow', 'destination': 'session'}])
+        self.assertNotIn('updatedPermissions', body, '«Завжди» тримає Deai, а не сесія claude: інакше не забрати')
         self.assertEqual(len(h.of('permission')), 1, 'другий Write пішов за правилом сесії, не питаючи')
-        h.chat.set_config('mode', 'plan')                                   # перезапуск процесу: правило сесії Claude Code зникло, правило моста лишилось
+        h.chat.set_config('mode', 'auto')                                   # перезапуск процесу: правило моста лишилось
         self.assertTrue(wait_for(lambda: h.chat._stream is None))
         h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'perm_write'), h.log)
         h.go('again')
         self.assertTrue(h.wait_kind('turn_end', 2))
         self.assertEqual(len(h.of('permission')), 1, '«Завжди для цього» тримає міст у межах чату')
         self.assertEqual(fake_bridge_answers(h)['toolu_1']['body']['behavior'], 'allow')
+
+    def test_in_plan_mode_an_allowed_edit_asks_again(self):
+        h = start_turn(self, 'perm_write')
+        h.chat.answer_permission(card(h)['request'], 'allow_always')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.go('again')
+        self.assertTrue(wait_for(lambda: len(h.of('permission')) == 2))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'reject_once')
 
     def test_allow_always_does_not_cover_a_path_outside_the_task(self):
         h = start_turn(self, 'perm_write')
@@ -2455,7 +2465,24 @@ class ReviewFixes(unittest.TestCase):
         h.chat._bridge.answer = real
         h.chat.answer_permission(key, 'allow_always')
         th.join(3)
-        self.assertEqual(h.chat.always(), ['Fancy_Tool-1'])
+        self.assertRegex(' '.join(h.chat.always()), '^cmd:[0-9a-f]{64}$')       # інструмент невідомий: дозвіл — на рівно цей вхід
+
+    def test_always_on_a_command_holds_for_that_text_only_and_keeps_no_text(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        bash = lambda command: {'tool_name': 'Bash', 'input': {'command': command}}  # noqa: E731
+        th, box = ask_async(h, secret, bash('echo SECRET-TOKEN'))
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'allow_always')
+        th.join(3)
+        self.assertEqual(h.chat.always(), [agent_policy.always_key(dict(bash('echo SECRET-TOKEN'), tool_use_id=None))])
+        self.assertEqual(bounded_ask(h, secret, bash('echo SECRET-TOKEN'))['behavior'], 'allow')
+        th, box = ask_async(h, secret, bash('echo other'))
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'reject_once')
+        th.join(3)
+        self.assertEqual(box['r']['behavior'], 'deny')
 
     # ---------- 7. картка після власного .done ----------
 
