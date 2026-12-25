@@ -570,11 +570,12 @@ class BatchStore:
             t = self._turn(self._load(), tid)
             return dict(t) if t else None
 
-    def finish(self, tid, pins, outcome, reason=None):
+    def finish(self, tid, pins, outcome, reason=None, model=None):
         """Кінець ходу. `pins` — поточні піни задачі (список обʼєктів); `outcome` — `done | cancelled | failed`. Результат на пін:
         закритий — `done`; останньою відповів агент — `question`; піна вже нема — `deleted`; інакше `back` (пін іде в пачку).
         Пін, текст якого змінили після відправки, — теж `back`. `pins` — `None`, коли файл пінів не прочитався (лише для ходу картки): нічого не
-        «видалено», картка повертається з причиною `unreadable`. `reason` — чому збій, коли це ліміт, вхід чи оплата. → хід (копія) з `state` і `results`."""
+        «видалено», картка повертається з причиною `unreadable`. `reason` — чому збій, коли це ліміт, вхід чи оплата. `model` — id моделі, що
+        відповіла. → хід (копія) з `state` і `results`."""
         unread = pins is None
         by_id = {p.get('id'): p for p in pins or () if isinstance(p, dict)}
         with self._lock:
@@ -600,6 +601,8 @@ class BatchStore:
                 else:
                     res[pid] = 'back'
             t['results'], t['ended'] = res, int(self._clock())
+            if model:
+                t['model'] = model
             if t.get('card') and 'back' in res.values():
                 edited = any(p in by_id and p in t.get('hashes', {}) and t['hashes'][p] != text_hash(by_id[p].get('text')) for p in t['pins'])
                 t['reason'] = reason or {'failed': 'failed', 'cancelled': 'stopped'}.get(outcome) or ('unreadable' if unread else 'edited' if edited else 'no-answer')

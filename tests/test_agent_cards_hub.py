@@ -324,6 +324,23 @@ class Outside(Base):
     def cards_file(self):
         return os.path.join(self.host.task_dir('s', 't'), '.dc-agent-cards.json')
 
+    def test_the_card_names_its_holder_and_the_name_enters_rev(self):
+        hub = self.outside()
+        hub.send_cards('s', 't', [A])
+        self.store().take(['c-1'], holder('one'), self.host.pins)                       # без імені
+        view = hub.cards_view('s', 't')
+        card = next(c for c in view['cards'] if c['card'] == A)
+        self.assertEqual((card['state'], card['by'], card['who']), ('working', 'outside', None))
+        self.assertTrue(agent_cards.holder_ok(holder('one')))
+        with open(self.cards_file(), encoding='utf-8') as f:
+            doc = json.load(f)
+        doc['handed'][A]['taken']['by']['client'] = 'claude-code'                       # лише імʼя змінилось — новий `rev`
+        with open(self.cards_file(), 'w', encoding='utf-8') as f:
+            json.dump(doc, f)
+        again = hub.cards_view('s', 't', view['rev'])
+        self.assertNotIn('same', again)
+        self.assertEqual(next(c for c in again['cards'] if c['card'] == A)['who'], 'claude-code')
+
     def test_the_batch_answer_says_whether_somebody_listens(self):
         hub = self.outside()
         with mock.patch.object(agent_cards, 'LISTENERS', agent_cards.Listeners()):

@@ -84,6 +84,31 @@ class Legacy(unittest.TestCase):
         self.assertEqual(r['content'][1], {'type': 'image', 'data': 'AAAA', 'mimeType': 'image/webp'})
 
 
+class ClientName(unittest.TestCase):
+    """Інструменти, яким треба знати, хто кличе (`client`), дістають імʼя і без чекання."""
+
+    def run_call(self, tools, params=None, meta=None, init=None):
+        s = mp.Server(name='deai', version='0', instructions='', tools=tools)
+        s.handle(req(1, 'initialize', dict({'protocolVersion': '2025-11-25'}, **(init or {}))))
+        s.handle(req(2, 'tools/call', {'name': 'state', 'arguments': {}}, meta))
+
+    def test_from_initialize_and_from_meta_cut_to_sixty(self):
+        tools = FakeTools()
+        tools.client = ''
+        self.run_call(tools, init={'clientInfo': {'name': 'old-era'}})
+        self.assertEqual(tools.client, 'old-era')
+        self.run_call(tools, init={'clientInfo': {'name': 'old'}}, meta=dict(CAPS, **{mp.META_CLIENT: {'name': 'n' * 90}}))
+        self.assertEqual(tools.client, 'n' * 60)
+        self.run_call(tools)                                 # не назвався: попереднє імʼя не переписується порожнім, виклик іде
+        self.assertEqual((tools.client, len(tools.calls)), ('n' * 60, 3))
+
+    def test_tools_that_keep_no_name_get_none(self):
+        tools = FakeTools()
+        self.run_call(tools, init={'clientInfo': {'name': 'c'}})
+        self.assertFalse(hasattr(tools, 'client'))
+        self.assertEqual(len(tools.calls), 1)
+
+
 class Modern(unittest.TestCase):
     def test_discover(self):
         r = server().handle(req(1, 'server/discover', meta=CAPS))['result']

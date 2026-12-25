@@ -113,7 +113,7 @@ class State(unittest.TestCase):
             self.assertEqual(self.of(replies=['a'], ended=ended), {'state': 'returned', 'reason': reason}, reason)
         self.assertEqual(self.of(replies=['a'], ended={'result': 'back', 'reason': 'edited', 'at': 9}), {'state': 'waiting', 'on': 'reply'})
         stopped = {'result': 'back', 'reason': 'stopped', 'at': 9}
-        self.assertEqual(self.of(replies=['a'], ended=stopped, mark=self.mark(0)), {'state': 'waiting', 'on': 'reply'}, 'відтоді віддано назовні')
+        self.assertEqual(self.of(replies=['a'], ended=stopped, mark=self.mark(0)), {'state': 'waiting', 'on': 'reply', 'who': None}, 'відтоді віддано назовні')
         self.assertEqual(self.of(ended=stopped, note={'reason': 'limit', 'resetsAt': None, 'at': 10}), {'state': 'open', 'reason': 'limit'})
 
     def test_a_live_turn_wins_over_everything(self):
@@ -128,11 +128,23 @@ class State(unittest.TestCase):
 
     def test_the_marks_of_an_outside_agent(self):
         self.assertEqual(self.of(mark=self.mark()), {'state': 'handed', 'since': 5})
-        self.assertEqual(self.of(mark=self.mark(0)), {'state': 'working', 'by': 'outside', 'since': 7})
-        self.assertEqual(self.of(mark=self.mark(0), gone=True), {'state': 'working', 'by': 'outside', 'since': 7, 'gone': True})
-        self.assertEqual(self.of(replies=['a'], mark=self.mark(0)), {'state': 'waiting', 'on': 'reply'})
+        self.assertEqual(self.of(mark=self.mark(0)), {'state': 'working', 'by': 'outside', 'since': 7, 'who': None})
+        self.assertEqual(self.of(mark=self.mark(0), gone=True), {'state': 'working', 'by': 'outside', 'since': 7, 'who': None, 'gone': True})
+        self.assertEqual(self.of(replies=['a'], mark=self.mark(0)), {'state': 'waiting', 'on': 'reply', 'who': None})
         self.assertEqual(self.of(replies=['a'], mark=self.mark()), {'state': 'handed', 'since': 5}, 'віддану знову ще не взяли')
         self.assertEqual(self.of(replies=['a', 'd'], mark=self.mark(0)), {'state': 'handed', 'since': 5})
+
+    def test_the_holder_of_a_taken_card_is_named(self):
+        """`who` — як клієнт назвав себе: очищено, до 60 знаків; не назвав чи не рядок — `None`."""
+        def mark(client):
+            return {'at': 5, 'n': 1, 'taken': {'by': {'client': client}, 'at': 7, 'replies': 0}}
+        for client, who in (('claude-code', 'claude-code'), ('co\x1bde\n\u202ex', 'code x'), ('n' * 90, 'n' * 59 + '…'), ('', None), ('\x00 ', None),
+                            (5, None), (None, None), (['a'], None)):
+            self.assertEqual(self.of(mark=mark(client))['who'], who, repr(client)[:20])
+            self.assertEqual(self.of(replies=['a'], mark=mark(client))['who'], who, repr(client)[:20])
+        self.assertNotIn('who', self.of(replies=['a'], mark={'at': 5, 'n': 1, 'taken': None}))
+        self.assertNotIn('who', self.of(replies=['a']))
+        self.assertNotIn('who', self.of(replies=['a', 'd'], mark=mark('x')), 'віддану знову ніхто не тримає')
 
     def test_reply_returned_halted_and_open(self):
         ended = {'result': 'back', 'reason': 'stopped', 'at': 10}

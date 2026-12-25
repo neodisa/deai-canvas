@@ -21,6 +21,7 @@ import agent_cards
 import agent_context
 import agent_events
 import agent_journal
+import agent_models
 import agent_pictures
 import agent_policy
 import agent_runner
@@ -79,6 +80,7 @@ class Entry:
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
         self.gone_ticks = 0                           # скільки тіків поспіль піна картки, чий хід іде, нема у файлі
+        self.answered = None                          # id моделі, що відповіла в цьому ході
         self.last_event = time.monotonic()
         self.silent_told = False
         self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
@@ -115,7 +117,7 @@ class Entry:
 class Hub:
     def __init__(self, *, home, runtime, host, index, defaults, version='0', clock=time.monotonic, tick_s=5.0, max_live=MAX_LIVE,
                  idle_close_s=IDLE_CLOSE_S, silent_s=SILENT_S, beat_s=BEAT_S, snapshot_s=5.0, grace_s=5.0, journal=None,
-                 canvas_port=lambda: 0, interrupt_wait_s=None, bridge_script=None, settle_s=SETTLE_S, drain_s=DRAIN_S):
+                 canvas_port=lambda: 0, interrupt_wait_s=None, bridge_script=None, settle_s=SETTLE_S, drain_s=DRAIN_S, models_of=None):
         self.home, self.runtime, self.host, self.index, self.defaults = home, runtime, host, index, defaults
         self.version, self._clock = version, clock
         self.team = agent_team.Copies(lambda space, task: self.host.read_team(space, task))
@@ -144,6 +146,8 @@ class Hub:
         self._updating = False          # оновлення застосовується: нових ходів і процесів хаб не стартує (`begin_update`/`end_update`)
         self._cv = threading.Condition(self._lock)       # хід закінчився (`stop_task` чекає на це)
         self._stop = threading.Event()
+        # Перелік моделей (`agent_models.Models`); `models_of=None` — вузол без нього. Проби нема, поки канвас оновлюється чи вимикається.
+        self.models = models_of(home, runtime, paused=lambda: self._updating or self._stop.is_set()) if models_of else None
         self._beat_at = {}
         self._maint = threading.Thread(target=self._loop, args=(tick_s,), name='agent-maint', daemon=True)
         self._maint.start()
@@ -163,6 +167,19 @@ class Hub:
                 if row and row.get('card') == t['card']:
                     self.index.update(row['id'], last={'turn': t['id'], 'result': 'back', 'reason': 'restart', 'words': '', 'at': int(time.time())})
         return s
+
+    # ---------- моделі ----------
+
+    def models_view(self, fresh=False):
+        """`{state, list}` для меню моделей; нічого не чекає."""
+        return self.models.view(fresh) if self.models else {'state': 'unavailable', 'list': []}
+
+    def _model_ok(self, value, stored):
+        """Чи годиться новий вибір моделі з вікна. Відмовляємо лише з готовим переліком; те, що там уже записано, лишається."""
+        view = self.models_view()
+        if view['state'] != 'ready':
+            return True
+        return value in agent_models.ALIASES or value == stored or any(value in (m['value'], m['id']) for m in view['list'])
 
     def _task_dir(self, space, task):
         d = self.host.task_dir(space, task)
@@ -303,7 +320,7 @@ class Hub:
         # `busy`: історія розмов каже «Працює» й не дає видалити (та сама умова, за якою `delete_chat` відмовляє)
         busy = 'running' if e and (e.turn_id is not None or live in ('running', 'waiting')) else 'queued' if row['id'] in queued else None
         # `pending`: відкриті запити (ті самі картки, що йшли подіями): перезавантажена вкладка відновлює їх звідси
-        return dict(row, busy=busy, live=live, current=self._current.get((space, task)) == row['id'], always=agent_policy.always_summary(row.get('always')), pending=e.chat.pending() if e and e.chat else [])
+        return dict(row, answered=agent_models.answered(row.get('answered')), busy=busy, live=live, current=self._current.get((space, task)) == row['id'], always=agent_policy.always_summary(row.get('always')), pending=e.chat.pending() if e and e.chat else [])
 
     def new_chat_options(self):
         """З чим піде нова розмова: `{mode, model, effort}`; `model` і `effort` — `None`, коли вирішує `claude`."""
@@ -626,9 +643,13 @@ class Hub:
 
     @staticmethod
     def _note_line(e, line):
-        """Останній текст агента цього ходу (з нього — `preview` чату): повні блоки `text` рядків `assistant`."""
+        """Останній текст агента цього ходу (з нього — `preview` чату): повні блоки `text` рядків `assistant`. І хто відповів: модель з останнього
+        такого рядка не від підагента (`<synthetic>` — не id)."""
         if line.get('type') != 'assistant' or not isinstance(line.get('message'), dict):
             return
+        model = line['message'].get('model')
+        if not line.get('parent_tool_use_id') and isinstance(model, str) and agent_stream.VALUE_RE.fullmatch(model):
+            e.answered = model
         for b in line['message'].get('content') or []:
             if isinstance(b, dict) and b.get('type') == 'text' and isinstance(b.get('text'), str):
                 mid = line['message'].get('id')
@@ -966,6 +987,10 @@ class Hub:
         stored = self.host.get_way(space)
         if self._way_of(stored) == 'outside':
             return self._hand_outside(space, task, task_dir, cards, pins, stored, noted, note)
+        if options.get('model'):                            # у кожній із розмов; картці без розмови — те, з чим піде нова
+            rows, new = self.index.cards(space, task), self.new_chat_options()['model']
+            if not all(self._model_ok(options['model'], rows[k].get('model') if k in rows else new) for k in cards):
+                raise HubError('bad-config')
         return self._queue_here(space, task, task_dir, cards, pins, stored, noted, options, note)
 
     @staticmethod
@@ -1218,6 +1243,7 @@ class Hub:
         e.last_error = None
         e.heard = e.typed = e.said_before = None
         e.last_text, e.last_mid = '', None             # рядок картки — лише з цього ходу, навіть коли він не стартує
+        e.answered = None
         e.step = e.step_shown = None
         e.started = next(self._order)
         return e
@@ -1373,7 +1399,9 @@ class Hub:
         except Exception:  # noqa: BLE001 — читання впало: картка «не прочиталась», а не «видалена»
             pins = None if (store.get(payload.get('id') or e.turn_id) or {}).get('card') else []
         halt = payload.get('error') if payload.get('error') in agent_store.CARD_HALTS else None
-        turn = store.finish(payload.get('id') or e.turn_id, pins, outcome, halt) or {}
+        turn = store.finish(payload.get('id') or e.turn_id, pins, outcome, halt, model=e.answered) or {}
+        if e.answered:                                   # рядок чату памʼятає, хто відповів востаннє; `model` — вибір дизайнера, інше поле
+            self.index.update(e.id, answered=e.answered)
         if turn.get('card'):
             self._card_result(e, turn, pins)
         if halt:
@@ -1394,7 +1422,8 @@ class Hub:
                 self.index.drop_typed(e.id, len(e.typed))
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
-        return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e))
+        return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e),
+                    model=agent_models.answered(e.answered))
 
     def _card_result(self, e, turn, pins):
         """Чим скінчився хід картки — у рядок її розмови: пачка тримає лише останні ходи, а перелік карток показує це й далі."""
@@ -1402,7 +1431,7 @@ class Hub:
         result = turn['results'].get(pid)
         pin = next((p for p in pins or () if isinstance(p, dict) and p.get('id') == pid), None)
         last = {'turn': turn['id'], 'result': result, 'reason': turn.get('reason'),
-                'words': self._words(e, pin, result), 'at': int(time.time())}
+                'words': self._words(e, pin, result), 'at': int(time.time()), **({'model': e.answered} if e.answered else {})}
         e.row['last'], e.row['turns'] = last, (e.row.get('turns') or 0) + 1
         self.index.update(e.id, last=last, turns=e.row['turns'])
 
@@ -1542,12 +1571,15 @@ class Hub:
         e = self._entry(space, task, chat_id)
         if e.chat is None:
             raise HubError('no-chat')
-        try:
-            e.chat.answer_permission(request, kind)
-        except KeyError:
-            raise HubError('not-found')
-        except agent_policy.PolicyError:
-            raise HubError('bad-option')
+        with e.choosing:                  # `config` після прийнятого плану пише свій режим ПІСЛЯ цього запису, а не перед ним
+            try:
+                mode = e.chat.answer_permission(request, kind)
+            except KeyError:
+                raise HubError('not-found')
+            except agent_policy.PolicyError:
+                raise HubError('bad-option')
+            if mode:                      # прийнятий план: режим переживає перезапуск канваса; умовчання нових чатів не чіпаємо
+                self.index.update(e.id, mode=mode)
 
     def answer_question(self, space, task, chat_id, request, action, answers=None):
         e = self._entry(space, task, chat_id)
@@ -1589,6 +1621,8 @@ class Hub:
         chat = self._chat_of(e)
         self._replay(e)                  # спершу історія з журналу: подія `config` у порожньому кільці сховала б її назавжди
         with e.choosing:
+            if config_id == 'model' and not self._model_ok(value, (self.index.get(e.id) or e.row).get('model')):
+                raise HubError('bad-config')
             try:
                 held = chat.set_config(config_id, value)['held']
             except ValueError:
@@ -1773,7 +1807,7 @@ class Hub:
                 self._add_picture(card, rows.get(card['card']) or {}, marks.get(card['card']), task_dir)
                 out.append(card)
         view = {'cards': out, 'team': {'state': state, 'at': read_at}, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
-                'defaults': self.new_chat_options(),
+                'defaults': self.new_chat_options(), 'models': self.models_view(),
                 'pins': hashlib.sha1(json.dumps([pins, team], sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
         always = agent_policy.always_summary(self._task_always(space, task, pins))
         if always['tools'] or always['commands']:     # лише коли є що забрати
@@ -1815,6 +1849,7 @@ class Hub:
             e = on_air.get(t['id'])
             if e is not None:
                 item['step'] = self._step_of(e)
+                item['model'] = e.answered
                 ask = next(iter(list(e.asks.items())), None)
                 if ask:                             # той самий обʼєкт, що в `chats[].pending`, і чат, якому відповідати
                     found = next((w for w in (e.chat.pending() if e.chat else ()) if w.get('request') == ask[0]), None)
@@ -1836,7 +1871,7 @@ class Hub:
         card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
                 'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
-                'model': None,                               # хто справді відповів — група 3
+                'model': agent_models.answered(now.get('model') if now and now['state'] == 'working' else (row.get('last') or {}).get('model')),
                 **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
         if card['state'] == 'working':
             card['step'] = (now or {}).get('step')
@@ -2049,6 +2084,8 @@ class Hub:
     def shutdown(self):
         """Вимкнення: нові процеси не стартують (`_stop`), потоки запуску, що вже йдуть, дочекано, ПОТІМ закрито чати, і ще раз — усе, що встигло ожити."""
         self._stop.set()
+        if self.models:                        # жива проба переліку моделей гине разом із канвасом
+            self.models.close()
         end = time.monotonic() + STOP_JOIN_S
         with self._lock:
             starters = list(self._starters)

@@ -3,6 +3,9 @@
 Модуль нічого не знає про пачки, дозволи й чати Deai: він запускає процес, віддає розібрані рядки в `on_line(obj)` і один раз
 повідомляє про завершення в `on_exit(info)`. Лише задокументовані інтерфейси `claude`: прапори CLI, рядок `{"type":"user",…}` у stdin,
 SIGINT. Недокументовані керувальні повідомлення (`control_request` тощо) не надсилаються ніколи.
+
+Один виняток, і не тут: `agent_models` у своїй пробі (окремий процес, не хід і не чат) надсилає `control_request` / `initialize`, щоб спитати в
+`claude` перелік моделей. Цей запит задокументований лише через Agent SDK, а не як інтерфейс CLI. Інших керувальних повідомлень нема.
 """
 import json
 import os
@@ -64,7 +67,7 @@ def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks
     if resume is not None and not (isinstance(resume, str) and VALUE_RE.fullmatch(resume)):
         raise ValueError('bad-session')
     flags = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
-    if model:
+    if model and model != 'default':           # «default» у переліку моделей — вибір самого `claude`: прапора нема
         flags += ['--model', model]
     flags += ['--permission-mode', mode]
     if effort:

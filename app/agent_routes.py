@@ -205,10 +205,13 @@ def get(hub, runtime, space, task, path, fresh=False, chat='', rev='', card=''):
     """GET `/api/agent/<path>` (крім `events`) → `(status, dict)`. `runtime?fresh=1` — повторна перевірка без кешу."""
     try:
         if path == 'runtime':
-            return 200, runtime.snapshot(fresh=fresh)
+            state = runtime.snapshot(fresh=fresh)
+            if fresh and hub is not None:          # «перевірити ще раз» — і перелік моделей
+                hub.models_view(fresh=True)
+            return 200, state
         if path == 'chats':
             return 200, {'chats': hub.chats(space, task), 'current': hub.current_chat(space, task), 'way': hub.way(space), 'commands': agent_events.opening_commands(),
-                         'defaults': hub.new_chat_options(),
+                         'defaults': hub.new_chat_options(), 'models': hub.models_view(),
                          'ownCompactOff': hub.own_compaction_off(space)}   # B3a: меню «/» живе й до першого чату
         if path == 'batch':
             return 200, hub.batch_view(space, task)

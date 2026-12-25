@@ -62,6 +62,7 @@ import agent_state  # стан канваса для агента: три ряд
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
 import agent_journal  # журнали чатів: прибрати їх разом зі знищеною задачею
+import agent_models  # перелік моделей `claude` і модель, що відповіла
 import agent_hub  # режим агента: чати `claude`, пачки пінів, черга слотів (0.44)
 import agent_host  # міст канваса для вузла агента
 import own_agent  # упізнавання власного агента канваса за процесом клієнта запиту (A3a)
@@ -6778,8 +6779,18 @@ def _agent(port=None):
                                          guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl, stamps=_iteration_stamps,
                                          team=_agent_team)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
-                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
+                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port,
+                                   # Проба переліку моделей запускає `claude`: в ізольованому прогоні — лише фальшивий зі шва.
+                                   models_of=None if isolation.isolated() and not runtime.test_cmd() else agent_models.Models)
         return _AGENT
+
+
+def _holder(by):
+    """Тримач картки з запиту агента: хто він і, коли назвався, імʼя його клієнта."""
+    holder = {k: by[k] for k in ('who', 'pid', 'pstart')}
+    if isinstance(by.get('client'), str) and by['client']:
+        holder['client'] = agent_batch.one(by['client'], 60)
+    return holder
 
 
 def _heard_outside(step):
@@ -11299,7 +11310,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         pins = agent_counts.read_local(task)
         try:
-            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, {k: by[k] for k in ('who', 'pid', 'pstart')}, pins)
+            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, _holder(by), pins)
         except agent_cards.Unreadable:
             self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
             return
@@ -11340,9 +11351,7 @@ class Handler(SimpleHTTPRequestHandler):
                     _heard_outside(lambda index: index.gave_back(entry['id'], named, f'local:{release}'))
                 self._send_json({'ok': True, 'released': released})
                 return
-            holder = {k: by[k] for k in ('who', 'pid', 'pstart')}
-            if isinstance(by.get('client'), str) and by['client']:
-                holder['client'] = agent_batch.one(by['client'], 60)
+            holder = _holder(by)
             for task in covered.values():
                 agent_cards.LISTENERS.note(task['dir'], holder.get('client', ''))
             every = {k: v for k, v in tasks.items() if isinstance(v.get('dir'), str)} if ask else covered       # загублена могла бути з іншої задачі

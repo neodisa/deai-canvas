@@ -9,6 +9,7 @@ import os
 import re
 import time
 
+import agent_policy
 from atomic_io import atomic_write_json
 
 CARDS_FILE = '.dc-agent-cards.json'
@@ -118,6 +119,12 @@ def held(entry, pin):
 CUT_SHORT = ('stopped', 'failed', 'restart', 'limit', 'auth', 'billing')
 
 
+def holder_name(mark):
+    """Як тримач позначки назвав себе (клієнт MCP): очищено, до 60 знаків; не назвав — `None`. Старі позначки поля `client` не мають."""
+    name = mark['taken']['by'].get('client')
+    return ' '.join(agent_policy.clean_text(name, 60).split()) or None if isinstance(name, str) else None
+
+
 def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
     """Стан картки, ніде не записаний: виводиться щоразу. Перше, що підходить: живий хід (`live` — `{state: 'queued' | 'working', place, wait, ask}`);
     пін закрито; позначка віддачі зовнішньому агентові (`mark`, `gone` — тримача вже нема); агент відповів останнім; минулий хід скінчився без
@@ -137,14 +144,14 @@ def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
         if not mark.get('taken'):
             return {'state': 'handed', 'since': mark['at']}
         if held(mark, pin):
-            return {'state': 'working', 'by': 'outside', 'since': mark['taken']['at'], **({'gone': True} if gone else {})}
+            return {'state': 'working', 'by': 'outside', 'since': mark['taken']['at'], 'who': holder_name(mark), **({'gone': True} if gone else {})}
         if not asked:
             return {'state': 'handed', 'since': mark['at']}          # дизайнер відповів: агент візьме її знову
     noted = note and (not ended or note['at'] >= ended['at'])
     if not mark and not noted and ended and ended['result'] == 'back' and ended['reason'] in CUT_SHORT:
         return {'state': 'returned', 'reason': ended['reason']}       # хід урвано: репліка про хід роботи — не питання
-    if asked:
-        return {'state': 'waiting', 'on': 'reply'}
+    if asked:                                       # взята картка лишається за тим, хто питає
+        return {'state': 'waiting', 'on': 'reply', **({'who': holder_name(mark)} if mark else {})}
     if noted:
         return {'state': 'open', 'reason': note['reason'], **({'resetsAt': note['resetsAt']} if note['resetsAt'] is not None else {})}
     if ended and ended['result'] == 'back':
