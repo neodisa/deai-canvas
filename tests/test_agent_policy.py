@@ -658,7 +658,7 @@ class Always(unittest.TestCase):
     def test_what_is_shared_among_cards(self):
         for entry in ('Write', 'Edit', 'Read', 'Grep', 'mcp__deai__flow_edit', 'cmd:' + 'a' * 64):
             self.assertTrue(ap.shared_always(entry), entry)
-        for entry in ('WebFetch', 'WebSearch', 'mcp__mail__send', 'Task', 'Bash', 'ExitPlanMode', 'cmd:short', 5, None):
+        for entry in ('mcp__deai__publish', 'WebFetch', 'WebSearch', 'mcp__mail__send', 'Task', 'Bash', 'ExitPlanMode', 'cmd:short', 5, None):
             self.assertFalse(ap.shared_always(entry), entry)
 
     def test_every_tool_that_is_not_known_is_allowed_by_its_exact_input(self):

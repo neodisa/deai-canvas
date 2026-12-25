@@ -66,9 +66,9 @@ def always_key(req):
 
 def shared_always(entry):
     """Чи діє запис «Завжди» в інших картках задачі: правки й читання (межу теки задачі тримає `decide`), інструменти `deai`, та сама
-    команда. Веб і чужі сервери лишаються в розмові, де їх дозволили."""
+    команда. Веб, чужі сервери й `publish` (виходить назовні) лишаються в розмові, де їх дозволили."""
     return isinstance(entry, str) and (COMMAND_KEY_RE.fullmatch(entry) is not None or entry in EDIT_TOOLS | READ_TOOLS
-                                       or tool_parts(entry)[0] == AUTO_SERVER)
+                                       or tool_parts(entry)[0] == AUTO_SERVER and tool_parts(entry)[1] != 'publish')
 
 
 def always_summary(entries):
