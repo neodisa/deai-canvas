@@ -135,6 +135,43 @@ class Accepted(Base):
         self.done(second)
         self.assertEqual(self.modes(), ['plan'], 'the same process still plans')
 
+    def test_another_allowed_tool_leaves_the_plan_mode(self):
+        hub, cid, turn = self.planning(plan(scenarios.write_tool(tid='toolu_w'), TEXT))
+        self.answer(cid)
+        self.done(turn)
+        self.assertEqual(self.row(cid)['mode'], 'plan')
+
+    def test_an_exit_from_a_plan_in_a_chat_that_was_not_planning_changes_no_mode(self):
+        """`claude`, запущений не в режимі плану: піднімати права чату нема за чим."""
+        ask = dict(exit_plan(), only_mode=None)
+        hub = self.make(plan(ask, TEXT), log=True)
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'mode', 'manual')
+        turn = hub.send('s', 't', 'go')
+        self.answer(cid)
+        self.done(turn)
+        self.assertEqual(self.row(cid)['mode'], 'manual')
+
+    def test_a_choice_made_while_the_answer_is_being_written_wins(self):
+        hub, cid, turn = self.planning(plan(exit_plan(), {'op': 'hold'}))
+        chat = self.chat_of('s', 't', cid)
+        inside, real = threading.Event(), chat.answer_permission
+
+        def slow(request, kind):
+            mode = real(request, kind)
+            inside.set()
+            time.sleep(0.3)                              # режим ще не записано в індекс
+            return mode
+        chat.answer_permission = slow
+        answer = threading.Thread(target=self.answer, args=(cid,), daemon=True)
+        answer.start()
+        self.assertTrue(inside.wait(10))
+        hub.config('s', 't', cid, 'mode', 'manual')
+        answer.join(10)
+        self.assertEqual(self.row(cid)['mode'], 'manual')
+        open(self.log + '.release', 'w').close()
+        self.done(turn)
+
     def test_refused_then_allowed_in_one_turn(self):
         hub, cid, turn = self.planning(plan(exit_plan('toolu_1'), exit_plan('toolu_2'), TEXT))
         self.answer(cid, 'reject_once')
@@ -294,18 +331,17 @@ class Locks(unittest.TestCase):
 
 class Race(unittest.TestCase):
     def test_a_turn_that_starts_the_moment_the_chat_is_free_gets_the_new_mode(self):
-        h = tr.Harness(self, plan(), spec=None)
+        h = tr.Harness(self, plan())
         h.chat.set_config('mode', 'plan')
         h.open()
         h.go('one')
         card = tr.card(h)
-        sink = h.chat.sink
+        real = h.chat._apply_held
 
-        def slow(kind, payload):
-            sink(kind, payload)
-            if kind == 'state' and payload.get('state') == 'idle':
-                time.sleep(0.5)                          # «вільний» уже видно, а решту кроків кінця ходу ще не зроблено
-        h.chat.sink = slow
+        def late():
+            time.sleep(0.8)                              # «вільний» уже видно, а відкладене ще не застосоване
+            real()
+        h.chat._apply_held = late
         h.chat.answer_permission(card['request'], 'allow_once')
         self.assertTrue(tr.wait_for(lambda: h.chat.state == 'idle'))
         h.chat.run_turn('two')

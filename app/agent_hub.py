@@ -172,10 +172,9 @@ class Hub:
         return self.models.view(fresh) if self.models else {'state': 'unavailable', 'list': []}
 
     def _model_ok(self, value, stored):
-        """Чи годиться новий вибір моделі з вікна. Відмовляємо лише з готовим переліком; те, що там уже записано, лишається. Форму значення
-        перевіряє той, хто його бере."""
+        """Чи годиться новий вибір моделі з вікна. Відмовляємо лише з готовим переліком; те, що там уже записано, лишається."""
         view = self.models_view()
-        if view['state'] != 'ready' or not isinstance(value, str):
+        if view['state'] != 'ready':
             return True
         return value in agent_models.ALIASES or value == stored or any(value in (m['value'], m['id']) for m in view['list'])
 

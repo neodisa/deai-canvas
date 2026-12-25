@@ -290,7 +290,7 @@ class Flags(unittest.TestCase):
         return h
 
     def test_default_is_no_model_flag_and_is_remembered(self):
-        h = self.run_with('default')
+        h = self.run_with('default', init={'model': 'claude-opus-5-6'})     # `claude` називає справжню модель, не «default»
         self.assertIsNone(h.flag('--model'))
         self.assertEqual(h.spec.model, 'default')
 
