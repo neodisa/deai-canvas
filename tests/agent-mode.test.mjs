@@ -1763,6 +1763,7 @@ test("«↑» поля картки — `cards/send` із `note`; поки ка�
     view.cards = [{ card: "local:p1", state }]; view.rev = state;
     await c.act("card-close"); await c.act("card-open", { key: "local:p1" });
     c.setText("почекай");
+    assert.equal(c.canSendNow(), false, state);
     await c.act("send");
     assert.equal(posts(f, "cards/send").length, 1, state);
     assert.equal(c.state.text, "почекай", state);
