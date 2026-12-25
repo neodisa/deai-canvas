@@ -1167,6 +1167,7 @@ class Hub:
         sent = [pins[i] for i in turn['pins'] if i in pins]
         if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
             e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
+        e.gone_ticks = 0                   # промах минулого ходу в цьому не рахується
         if turn.get('card'):
             e.chat.lend(self._task_always(e.space, e.task, list(pins.values())))
         if turn.get('card') and sent:

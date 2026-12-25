@@ -1923,6 +1923,24 @@ class GonePins(Base):
         self.assertEqual((host.pins_there('s', 't'), host.pins_there('s', 'ghost')), (True, False))
 
 
+class TicksOfOneTurn(Base):
+    def test_a_miss_of_the_last_turn_does_not_count_in_the_next(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        first = self.host.pins.pop(0)
+        hub.tick()
+        self.host.pins.insert(0, first)
+        hub.cancel_card('s', 't')
+        self.assertTrue(self.all_over())
+        self.working(A)
+        self.host.pins.pop(0)
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            hub.tick()
+            self.assertEqual(cancel.call_count, 0)
+        self.host.pins.insert(0, first)
+        hub.cancel_card('s', 't')
+
+
 class Recap(Base):
     def send(self, **kw):
         self.hub.send_cards('s', 't', [A], **kw)
