@@ -212,6 +212,12 @@ body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist):not(.home-open) .
 [data-agm="tabs"]>.ds-seg__item{flex:1 1 0}
 /* Дві дії картки стовпчиком («↑» і × у картки, чий тримач зник): рядок росте під обидві. */
 .ag-body .ag-it:has(.ag-go__b+.ag-go__b){box-sizing:border-box;min-height:calc(var(--ds-h-2) * 2 + var(--ds-g-3) * 2 + var(--ds-g-1))}
+/* Перелік карток: група із заголовком і списком, заголовок картки — кнопка (вигляд той самий). */
+h3.ag-sec,.ag-foldh{margin:0;font-weight:inherit}
+.ag-foldh{display:flex;flex-direction:column;font-size:inherit}
+.ag-list>.ag-it:first-child{border-top-color:transparent}
+button.ag-t{width:100%;padding:0;border:0;background:none;font-family:inherit;font-weight:inherit;text-align:left;cursor:pointer}
+button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .ag-askrow{display:flex;margin-top:var(--ds-g-3)}
 .ag-all{flex:none;display:flex;padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4);border-top:1px solid var(--ds-line-1)}
 .ag-all__b{flex:1;justify-content:center}

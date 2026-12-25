@@ -26,10 +26,9 @@ test.after(async () => { await browser.close(); });
 
 const rows = (page) => page.evaluate(() => {
   const out = {};
-  let group = "?";
-  for (const n of document.querySelector("#agent-panel .ag-body").children) {
-    if (n.classList.contains("ag-sec")) group = n.dataset.key.slice(4);
-    else if (n.dataset.key?.startsWith("pin:")) (out[group] ||= []).push(n.querySelector(".ag-t").textContent);
+  for (const n of document.querySelectorAll('#agent-panel .ag-body .ag-it[data-key^="pin:"]')) {
+    const group = n.closest(".ag-grp")?.querySelector(":scope > .ag-sec")?.dataset.key.slice(4) ?? "?";
+    (out[group] ||= []).push(n.querySelector(".ag-t").textContent);
   }
   return out;
 });

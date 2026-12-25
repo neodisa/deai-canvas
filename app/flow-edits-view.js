@@ -325,7 +325,9 @@ function cardHTML(it, t, ui, r = null) {
   }
   const where = [it.where, rowWord(r, t)].filter((x) => x !== "").join(" · ");
   const go = goHTML(it, r, t);
-  return `<div class="${cls}${go ? " ag-has-go" : ""}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""} tabindex="0">${icon}<div class="ag-m"><div class="ag-hd"><div class="ag-t">${esc(it.title)}</div>`
+  /* У переліку карток (`r`) картка — пункт списку, а заголовок — кнопка (дизайн §7): фокус і клавіатура живуть на ній. */
+  const title = r ? `<button type="button" class="ag-t" data-fk="title:${esc(it.key)}">${esc(it.title)}</button>` : `<div class="ag-t">${esc(it.title)}</div>`;
+  return `<div class="${cls}${go ? " ag-has-go" : ""}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""}${r ? ' role="listitem"' : ' tabindex="0"'}>${icon}<div class="ag-m"><div class="ag-hd">${title}`
     + `<div class="ag-w">${esc(where)}</div></div>${say}${diff}${tun}${note}${thread}${ask}${field}</div>${go}<div class="ag-act">${acts}</div></div>`;
 }
 
@@ -334,8 +336,9 @@ const GROUP_LABEL = { waiting: "agkWaiting", work: "agkWork", open: "agkOpen", f
 function cardsBodyHTML(model, t, ui) {
   const c = ui.cards, parts = [];
   if (!c.groups.length && !c.done.length) parts.push(`<div class="ag-empty" data-key="empty">${agentMarkSlot("idle", 26, "agent-empty")}<span>${esc(t(model.empty === "clean" ? "agEmpty" : "agNone"))}</span></div>`);
+  const list = (id, rows) => `<div class="ag-list" role="list" data-key="list:${id}">${rows.map((r) => cardHTML(r.item, t, ui, r)).join("")}</div>`;
   for (const g of c.groups) {
-    parts.push(`<div class="ag-sec" data-key="sec:${g.id}" role="heading" aria-level="3">${esc(t(GROUP_LABEL[g.id]))}</div>`, ...g.rows.map((r) => cardHTML(r.item, t, ui, r)));
+    parts.push(`<section class="ag-grp" data-key="grp:${g.id}" aria-labelledby="ag-g-${g.id}"><h3 class="ag-sec" data-key="sec:${g.id}" id="ag-g-${g.id}">${esc(t(GROUP_LABEL[g.id]))}</h3>${list(g.id, g.rows)}</section>`);
   }
   const s = model.sections;
   if (s.checks.length) {
@@ -345,8 +348,8 @@ function cardsBodyHTML(model, t, ui) {
   if (s.orphans > 0) parts.push(`<div class="ag-orph" data-key="orphans"><span>${esc(t("agOrphans", s.orphans))}</span><button class="ag-lnk" type="button" data-ag="orphans-clear">${esc(t("agOrphansClear"))}</button></div>`);
   if (c.done.length) {
     const open = ui.doneOpen || model.forceDone;
-    parts.push(foldHTML("fold-done", t("agkDone"), c.done.length, open));
-    parts.push(...c.done.filter((r) => open || r.recent || str(ui.drafts[r.item.key]) !== "").map((r) => cardHTML(r.item, t, ui, r)));
+    const fold = foldHTML("fold-done", t("agkDone"), c.done.length, open).replace('data-ag="fold-done"', 'data-ag="fold-done" data-fk="fold-done"');
+    parts.push(`<section class="ag-grp" data-key="grp:done"><h3 class="ag-foldh" data-key="foldh">${fold}</h3>${list("done", c.done.filter((r) => open || r.recent || str(ui.drafts[r.item.key]) !== ""))}</section>`);
   }
   return parts.join("");
 }
@@ -428,61 +431,88 @@ function morph(old, fresh) {
   for (const o of [...rest.values()].flat()) if (!(o.contains(active) && active.matches("textarea,input"))) o.remove();
 }
 /** Перелік карток латається за ключем: незмінний рядок лишається тим самим вузлом (сто карток без змін — жодного дотику), рядок із фокусом стоїть на місці. */
+/** Вузли, в які латка заходить усередину, а не замінює: група й її список. */
+const isBox = (n) => n.classList.contains("ag-grp") || n.classList.contains("ag-list");
+/** Запамʼятати розмітку вузла (і вмісту груп): наступна латка порівнює з нею, а не з тим, що домалювали марки. */
+function stamp(live, fresh) {
+  live.agSrc = fresh.outerHTML;
+  if (isBox(fresh)) [...fresh.children].forEach((c, i) => stamp(live.children[i], c));
+}
+/** Атрибути `fresh` — на `old`. */
+function syncAttrs(old, fresh) {
+  for (const a of [...old.attributes]) if (!fresh.hasAttribute(a.name)) old.removeAttribute(a.name);
+  for (const a of [...fresh.attributes]) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+}
+/** Діти `parent` — за ключами: незмінні не чіпаються; дитина з карткою `pinned` (вона сама чи її група) не переноситься — решта стає довкола. */
+function patchKids(parent, fresh, pinned) {
+  const have = new Map([...parent.children].map((n) => [keyOf(n), n]));
+  const want = fresh.map((n) => {
+    const src = n.outerHTML, o = have.get(keyOf(n));
+    have.delete(keyOf(n));
+    if (!o) { stamp(n, n); return n; }
+    if (isBox(n)) {
+      if (o.agSrc !== src) { syncAttrs(o, n); patchKids(o, [...n.children], pinned); o.agSrc = src; }
+      return o;
+    }
+    if (o === pinned) {
+      if (o.agSrc !== src) {
+        morph(o, n);
+        const at = o.ownerDocument.activeElement;
+        if (!o.contains(at) || at.disabled) (o.querySelector("button.ag-t") ?? o).focus({ preventScroll: true });   // дію з фокусом прибрали чи вимкнули: фокус — на картку, не на сусідню дію
+      }
+      o.agSrc = src;
+      return o;
+    }
+    const node = o.agSrc === src ? o : n;
+    node.agSrc = src;
+    return node;
+  });
+  for (const n of [...parent.children]) if (!want.includes(n)) n.remove();   // спершу прибираємо замінені й зниклі: інакше вставки зсували б і чіпали всі наступні
+  const anchor = pinned ? [...parent.children].find((n) => n.contains(pinned)) : null;
+  if (!anchor) { want.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] ?? null); }); return; }
+  let prev = anchor.previousElementSibling;
+  while (prev && !want.includes(prev)) prev = prev.previousElementSibling;
+  const others = want.filter((n) => n !== anchor);
+  const cut = prev ? others.indexOf(prev) + 1 : 0;
+  for (const n of others.slice(0, cut)) parent.insertBefore(n, anchor);
+  let tail = anchor;
+  for (const n of others.slice(cut)) { if (tail.nextElementSibling !== n) tail.after(n); tail = n; }
+}
+/** Картка з фокусом переходить в іншу групу — поки фокус на ній, у новій розмітці вона лишається там, де стоїть (разом із заголовком своєї групи). */
+function holdPlace(body, root, pinned) {
+  const oldList = pinned.parentElement, row = [...root.querySelectorAll(".ag-it")].find((n) => n.dataset.key === pinned.dataset.key);
+  if (!row || !oldList.classList.contains("ag-list") || row.parentElement.dataset.key === oldList.dataset.key) return;
+  let list = [...root.querySelectorAll(".ag-list")].find((n) => n.dataset.key === oldList.dataset.key);
+  if (!list) {
+    const group = oldList.parentElement.cloneNode(true);
+    list = group.querySelector(".ag-list");
+    list.replaceChildren();
+    root.insertBefore(group, root.children[[...body.children].indexOf(oldList.parentElement)] ?? null);
+  }
+  const from = row.parentElement, before = pinned.previousElementSibling?.dataset.key;
+  const prev = [...list.children].find((n) => n.dataset.key === before);
+  if (prev) prev.after(row); else list.prepend(row);
+  if (!from.children.length && from.dataset.key !== "list:done") from.parentElement.remove();
+}
 export function patchList(body, html) {
   body.agHtml = html;
   const tpl = body.ownerDocument.createElement("template");
   tpl.innerHTML = html;
-  const have = new Map([...body.children].map((n) => [keyOf(n), n]));
-  const want = [];
-  let pinned = null;
-  for (const n of [...tpl.content.children]) {
-    const src = n.outerHTML, o = have.get(keyOf(n));
-    let node = n;
-    if (o) {
-      have.delete(keyOf(n));
-      if (holdsFocus(o)) {
-        pinned = o; node = o;
-        if (o.agSrc !== src) {
-          morph(o, n);
-          const at = body.ownerDocument.activeElement;
-          if (!o.contains(at) || at.disabled) o.focus({ preventScroll: true });   // дію з фокусом прибрали чи вимкнули: фокус — на рядок, не на сусідню дію
-        }
-      } else if (o.agSrc === src) node = o;
-    }
-    node.agSrc = src;
-    want.push(node);
-  }
-  /* Заголовок групи над рядком із фокусом лишається разом з ним, доки той не переїде: інакше рядок стояв би під чужою групою чи без жодної. */
-  let head = pinned?.previousElementSibling;
-  while (head && !head.classList.contains("ag-sec")) head = head.previousElementSibling;
-  if (want.includes(head)) head = null;
-  for (const n of [...body.children]) if (!want.includes(n) && n !== head) n.remove();   // спершу прибираємо замінені й зниклі: інакше вставки зсували б і чіпали всі наступні рядки
-  if (!pinned) {
-    want.forEach((n, i) => { if (body.children[i] !== n) body.insertBefore(n, body.children[i] ?? null); });
-    return;
-  }
-  /* Фокус пішов із переліку — рядок переїжджає на своє місце (опит без змін нічого не малює, тож чекати його не можна). Фокус на іншу кнопку переліку
+  const pinned = [...body.querySelectorAll(".ag-it")].find(holdsFocus) ?? null;
+  if (pinned) holdPlace(body, tpl.content, pinned);
+  patchKids(body, [...tpl.content.children], pinned);
+  if (!pinned || !body.contains(pinned) || pinned.agLeave) return;
+  /* Фокус пішов із переліку — картка переїжджає на своє місце (опит без змін нічого не малює, тож чекати його не можна). Фокус на іншу кнопку переліку
      нічого не зсуває: інакше рядки втікали б з-під курсора; туди вони переїдуть наступною латкою. Відкладено на такт: вузол не рухаємо посеред події фокуса. */
-  if (!pinned.agLeave) {
-    const row = pinned;
-    row.agLeave = (e) => {
-      if (body.contains(e.relatedTarget)) return;
-      row.removeEventListener("focusout", row.agLeave);
-      row.agLeave = null;
-      setTimeout(() => { if (body.isConnected) patchList(body, body.agHtml); }, 0);
-    };
-    row.addEventListener("focusout", row.agLeave);
-  }
-  /* Рядок із фокусом не рухаємо: перед ним стають ті, хто йшов перед його колишнім сусідом, решта — після. */
-  let prev = pinned.previousElementSibling;
-  while (prev && !want.includes(prev)) prev = prev.previousElementSibling;
-  const others = want.filter((n) => n !== pinned);
-  const cut = prev ? others.indexOf(prev) + 1 : 0;
-  for (const n of others.slice(0, cut)) body.insertBefore(n, head ?? pinned);
-  let tail = pinned;
-  for (const n of others.slice(cut)) { if (tail.nextElementSibling !== n) tail.after(n); tail = n; }
+  pinned.agLeave = (e) => {
+    if (body.contains(e.relatedTarget)) return;
+    pinned.removeEventListener("focusout", pinned.agLeave);
+    pinned.agLeave = null;
+    setTimeout(() => { if (body.isConnected) patchList(body, body.agHtml); }, 0);
+  };
+  pinned.addEventListener("focusout", pinned.agLeave);
 }
-/** Латає панель, що вже стоїть: шапка й решта міняються лише коли їхня розмітка інша, перелік — `patchList`. `false` — латати нема чого. */
+
 function patchPanel(el, html) {
   const body = el.querySelector(":scope > .ag-body");
   if (!body) return false;
@@ -512,7 +542,7 @@ export function renderAgentPanel(el, model, t, ui) {
   const keep = act ? {
     q: act.classList.contains("ag-q"), off: act.matches('[data-ag="search-off"]'), find: act.matches('[data-ag="search"]'), rep: act.matches(".ds-reply__ta") ? act.closest(".ag-it")?.dataset.key : null,
     edit: act.matches(".ag-edit") ? act.closest(".ag-it")?.dataset.key : null,
-    card: act.matches(".ag-it") ? (act.dataset.key ?? act.dataset.ck) : null, start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
+    card: act.matches(".ag-it") ? (act.dataset.key ?? act.dataset.ck) : act.matches("button.ag-t") ? act.closest(".ag-it")?.dataset.key : null, start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
   } : null;
   const scroll = el.querySelector(".ag-body")?.scrollTop ?? 0;
   ui.rendering = true;
@@ -521,7 +551,7 @@ export function renderAgentPanel(el, model, t, ui) {
     if (!(ui.cards && patchPanel(el, html))) {
       el.innerHTML = html;
       /* Перші вузли теж запамʼятовують свою розмітку: наступна латка порівнює з нею, а не з тим, що домалювали марки. */
-      if (ui.cards) { const tpl = el.ownerDocument.createElement("template"); tpl.innerHTML = html; [...tpl.content.children].forEach((n, i) => { el.children[i].agSrc = n.outerHTML; }); const list = tpl.content.querySelector(".ag-body"), live = el.querySelector(":scope > .ag-body"); [...(list?.children ?? [])].forEach((n, i) => { live.children[i].agSrc = n.outerHTML; }); }
+      if (ui.cards) { const tpl = el.ownerDocument.createElement("template"); tpl.innerHTML = html; [...tpl.content.children].forEach((n, i) => { el.children[i].agSrc = n.outerHTML; }); const list = tpl.content.querySelector(".ag-body"), live = el.querySelector(":scope > .ag-body"); [...(list?.children ?? [])].forEach((n, i) => stamp(live.children[i], n)); }
     }
     mountMarks(el);
     const body = el.querySelector(".ag-body");
@@ -537,7 +567,10 @@ export function renderAgentPanel(el, model, t, ui) {
     else if (want === "off" || want === "search") target = el.querySelector(`[data-ag="${want === "off" ? "search-off" : "search"}"]`);
     else if (want?.startsWith("rep:")) target = [...el.querySelectorAll(".ag-it")].find((c) => c.dataset.key === want.slice(4))?.querySelector(".ds-reply__ta") ?? null;
     else if (want?.startsWith("edit:")) target = el.querySelector(".ag-edit");
-    else if (want?.startsWith("card:")) target = [...el.querySelectorAll(".ag-it")].find((c) => (c.dataset.key ?? c.dataset.ck) === want.slice(5)) ?? null;
+    else if (want?.startsWith("card:")) {
+      const row = [...el.querySelectorAll(".ag-it")].find((c) => (c.dataset.key ?? c.dataset.ck) === want.slice(5));
+      target = row?.querySelector("button.ag-t") ?? row ?? null;
+    }
     if (target) {
       target.focus({ preventScroll: true });
       if (keep && typeof target.setSelectionRange === "function" && keep.start !== null && (target.matches(".ds-reply__ta") || target.matches(".ag-q") || (keep.edit && target.matches(".ag-edit")))) {
@@ -685,18 +718,19 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     }
     if (tg.matches?.(".ds-reply__ta")) { e.stopPropagation(); return; }   // набір у полі не доходить до гарячих клавіш оболонки; Enter і Esc — поле
     if (tg.matches?.('.ag-q,[data-ag="search-off"]')) { if (e.key === "Escape") { e.stopPropagation(); closeSearch(true); } return; }
-    if (!tg.matches?.(".ag-it[data-key]")) { if (tg.closest?.(".ag-go,.ag-all,.ag-askrow")) e.stopPropagation(); return; }
+    const row = tg.matches?.(".ag-it[data-key]") ? tg : tg.matches?.("button.ag-t") ? tg.closest(".ag-it[data-key]") : null;
+    if (!row) { if (tg.closest?.(".ag-go,.ag-all,.ag-askrow")) e.stopPropagation(); return; }
     if (e.key === "F2") {
-      const item = find(tg.dataset.key);
+      const item = find(row.dataset.key);
       if (item?.canEdit) { e.preventDefault(); e.stopPropagation(); startEdit(item.key); }
       return;
     }
     if (e.key === "Enter") {
-      const item = find(tg.dataset.key);
+      const item = find(row.dataset.key);
       if (item) { e.preventDefault(); ui.open = item.key; rerender(); emit({ type: "fe-show", id: item.id, key: item.key, item }); }
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const cards = [...el.querySelectorAll(".ag-it[data-key]")], i = cards.indexOf(tg), j = Math.max(0, Math.min(cards.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      const cards = [...el.querySelectorAll(".ag-it[data-key]")], i = cards.indexOf(row), j = Math.max(0, Math.min(cards.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
       ui.open = cards[j].dataset.key;
       ui.wantFocus = "card:" + ui.open;
       rerender();
