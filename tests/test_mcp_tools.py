@@ -925,6 +925,15 @@ class Live(base.Fixture):
         threading.Timer(0.2, ctx.cancelled.set).start()
         self.assertIsNone(self.wait(tools, ctx)['card'])
 
+    def test_a_take_by_hand_carries_the_name_of_the_client_too(self):
+        """`comment_take` — не лише чекання: імʼя клієнта (`Tools.client`, його ставить протокол) лягає в позначку; не назвався — поля нема."""
+        self.pins(self.pin('cccccccc-1'), self.pin('dddddddd-2'))
+        self.ok('comment_take', ids=['dddddddd-2'])
+        self.assertNotIn('client', agent_cards.handed(self.x_dir)['local:dddddddd-2']['taken']['by'])
+        self.tools.client = 'claude\ncode'
+        self.ok('comment_take', ids=['cccccccc-1'])
+        self.assertEqual(agent_cards.handed(self.x_dir)['local:cccccccc-1']['taken']['by']['client'], 'claude code')
+
     def test_the_name_of_the_client_reaches_the_mark_and_the_listeners(self):
         agent_cards.LISTENERS = agent_cards.Listeners()
         self.pins(self.pin('aaaaaaaa-1'))

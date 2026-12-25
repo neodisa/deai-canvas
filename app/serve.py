@@ -6764,6 +6764,14 @@ def _agent(port=None):
         return _AGENT
 
 
+def _holder(by):
+    """Тримач картки з запиту агента: хто він і, коли назвався, імʼя його клієнта."""
+    holder = {k: by[k] for k in ('who', 'pid', 'pstart')}
+    if isinstance(by.get('client'), str) and by['client']:
+        holder['client'] = agent_batch.one(by['client'], 60)
+    return holder
+
+
 def _heard_outside(step):
     """Позначки «прочитано» в розмовах карток (`chats.json` домі Deai): зовнішній агент узяв картку чи не дістав її. Збій запису не валить видачу картки."""
     try:
@@ -11281,7 +11289,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         pins = agent_counts.read_local(task)
         try:
-            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, {k: by[k] for k in ('who', 'pid', 'pstart')}, pins)
+            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, _holder(by), pins)
         except agent_cards.Unreadable:
             self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
             return
@@ -11322,9 +11330,7 @@ class Handler(SimpleHTTPRequestHandler):
                     _heard_outside(lambda index: index.gave_back(entry['id'], named, f'local:{release}'))
                 self._send_json({'ok': True, 'released': released})
                 return
-            holder = {k: by[k] for k in ('who', 'pid', 'pstart')}
-            if isinstance(by.get('client'), str) and by['client']:
-                holder['client'] = agent_batch.one(by['client'], 60)
+            holder = _holder(by)
             for task in covered.values():
                 agent_cards.LISTENERS.note(task['dir'], holder.get('client', ''))
             every = {k: v for k, v in tasks.items() if isinstance(v.get('dir'), str)} if ask else covered       # загублена могла бути з іншої задачі

@@ -176,6 +176,9 @@ class Server:
         name, args = params.get('name'), params.get('arguments', {})
         if not isinstance(name, str) or not isinstance(args, dict):
             return _error(mid, INVALID_PARAMS, 'tools/call needs "name" and an object "arguments"')
+        who = self.client_of(params)
+        if who and hasattr(self.tools, 'client'):          # хто бере картку без чекання (`comment_take`); чекання бере імʼя з `Waiting`
+            self.tools.client = who[:60]
         try:
             out, is_error = self.tools.call(name, args) if waiting is None else self.tools.call(name, args, waiting)
         except KeyError:
