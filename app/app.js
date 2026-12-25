@@ -3564,9 +3564,10 @@ function flowEditWhy(state, parsed) {
   return '';
 }
 
-/** Назви для моделі панелі: з розібраного `flow.json` останнього `buildFlow`; чого нема — сам id (картка не лишається порожньою). */
+/** Назви для моделі панелі: з розібраного `flow.json` останнього `buildFlow`, а доки «Флоу» не відкривали — із сирого файла (панель та сама в усіх видах);
+ *  чого нема — сам id (картка не лишається порожньою). */
 const agentLookup = {
-  flowTitle: (id) => (typeof id === 'string' ? (flowParsedNow?.flows.find((f) => f.id === id)?.title ?? id) : ''),
+  flowTitle: (id) => (typeof id === 'string' ? ((flowParsedNow?.flows.find((f) => f.id === id) ?? (Array.isArray(flowRaw?.flows) ? flowRaw.flows.find((f) => f?.id === id) : null))?.title || id) : ''),
   nodeLabel: (fid, nid) => {
     const n = flowParsedNow?.flows.find((f) => f.id === fid)?.nodes.find((x) => x.id === nid);
     return n?.label || (typeof nid === 'string' ? nid : '');

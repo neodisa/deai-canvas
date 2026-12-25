@@ -88,3 +88,12 @@ test("вибір елемента пропонується лише в «Мак�
   assert.match(SRC, /pick: mode3\(\) === 'layout' \? \{ on: !!composerPick\?\.active, can: !composerPickBlocked\(\) \} : null \};/);
   assert.match(SRC, /if \(!opts\.pick\) composerPick\?\.cancel\(\);/);
 });
+
+test("назва флоу в картці — з файла й тоді, коли «Флоу» ще не відкривали", () => {
+  const line = /\n  flowTitle: (\(id\) => [^\n]*),\n/.exec(SRC)[1];
+  const title = (flowParsedNow, flowRaw) => run({ flowParsedNow, flowRaw }, `return (${line})("a");`);
+  assert.equal(title(null, { flows: [{ id: "a", title: "Вхід" }] }), "Вхід");
+  assert.equal(title({ flows: [{ id: "a", title: "Новий" }] }, { flows: [{ id: "a", title: "Вхід" }] }), "Новий");
+  assert.equal(title(null, { flows: "зламано" }), "a");
+  assert.equal(title(null, null), "a");
+});
