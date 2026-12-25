@@ -54,7 +54,8 @@ function claude(name, space = "studio") {
   return { log, env: { DEAI_AGENT_CLAUDE_CMD: cmd } };
 }
 const logRows = (log) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const logOf = (log, kind) => logRows(log).filter((r) => r.kind === kind).map((r) => r.msg);
+/** Рядки журналу підробного `claude`; старт проби переліку моделей (`--no-session-persistence`) — не розмова. */
+const logOf = (log, kind) => logRows(log).filter((r) => r.kind === kind).map((r) => r.msg).filter((m) => kind !== "argv" || !m.includes("--no-session-persistence"));
 /** Тексти блоків `n`-го рядка користувача, який дістав `claude` (`null`, коли такого рядка ще нема). */
 const turnBlocks = (log, n = 0) => { const m = logOf(log, "user")[n]; return m ? JSON.parse(m).message.content.filter((x) => x.type === "text").map((x) => x.text) : null; };
 const flagOf = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : null);

@@ -3825,7 +3825,7 @@ function agmAnnounce() {
 function agmHead(model) {
   const inside = !!agm && agm.way() === 'inside';
   agentUi.cards = agmCardList(model);
-  agentUi.askHTML = agm ? (ask) => agm.askCardFor(ask) : null;
+  agentUi.askHTML = agm && agm.tab() !== 'chat' ? (ask) => agm.askCardFor(ask) : null;   // на «Чаті» перелік схований: другої копії тієї самої картки запиту в сторінці нема
   agentUi.stepHTML = (step) => workingHTML(step).replace(' role="status"', '');   // рядків у переліку кілька: кожен не озвучується, стани читає `agAnnounce`
   agentUi.notesHTML = (r) => cardNotesHTML(r, { drop: `data-card-drop="${esc(r.key)}"` });
   agentUi.alwaysHTML = agm && agm.way() === 'inside' ? alwaysHTML(alwaysCount(agm.cards()?.always), 'data-ag="forget-always"') : '';
