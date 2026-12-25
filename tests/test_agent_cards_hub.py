@@ -686,5 +686,60 @@ class ModeAndModel(Base):
         self.assertEqual(self.flag(self.argvs()[-1], '--permission-mode'), 'plan')
 
 
+
+class Answers(Base):
+    def prompts(self):
+        return [json.dumps(m['msg'], ensure_ascii=False) for m in self.log_lines() if m['kind'] == 'user']
+
+    def say(self, text, agent=False):
+        self.host.pins[0]['replies'].append({'text': text, 'agent': agent})
+
+    def send(self):
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        return self.prompts()[-1]
+
+    def test_the_first_turn_says_to_read_again_and_carries_what_was_written(self):
+        self.hub_with_pins(log=True)
+        self.say('left side @secret')
+        got = self.send()
+        self.assertIn(agent_batch.CARD_NOTE, got)
+        self.assertIn('u0040secret', got)
+        self.assertNotIn('@secret', got)
+        self.assertNotIn('since your last turn', got)
+
+    def test_the_next_turn_carries_only_the_new_answers_of_the_designer(self):
+        self.hub_with_pins(log=True)
+        self.say('first words')
+        self.send()
+        self.say('which side?', agent=True)
+        self.say('the right one')
+        got = self.send()
+        self.assertIn('since your last turn', got)
+        self.assertIn('the right one', got)
+        self.assertNotIn('first words', got)
+        self.assertNotIn('which side?', got)
+        self.assertNotIn('wrote in the thread', self.send(), 'нового нема')
+
+    def test_words_of_a_failed_turn_are_sent_again(self):
+        self.hub_with_pins('odd_error', log=True)
+        self.say('please')
+        self.send()
+        self.assertEqual(self.turns()[-1]['state'], 'failed')
+        self.assertIn('please', self.send())
+
+    def test_a_chat_turn_with_the_pin_carries_no_card_note(self):
+        hub = self.hub_with_pins(log=True)
+        self.store().add(['c-1'])
+        t = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t['id']))
+        self.assertNotIn(agent_batch.CARD_NOTE, self.prompts()[-1])
+
+    def test_only_the_freshest_answers_go(self):
+        pin_ = {'replies': [{'text': f'r{i:02}', 'agent': False} for i in range(14)] + [None, 'x']}
+        got = agent_batch.card_note(pin_, 0)['text']
+        self.assertEqual(('r03' in got, 'r04' in got, 'r13' in got), (False, True, True))
+
+
 if __name__ == '__main__':
     unittest.main()

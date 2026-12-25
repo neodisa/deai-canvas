@@ -57,6 +57,7 @@ class Entry:
         self.asks = {}
         self.turn_id = None
         self.cancel_flag = False
+        self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
         self.last_event = time.monotonic()
         self.silent_told = False
         self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
@@ -798,7 +799,7 @@ class Hub:
         """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
         if e.chat is not None:
             e.chat.spec.session_id = None
-        e.row['sessionId'] = None
+        e.row['sessionId'], e.row['seen'] = None, 0
         self.index.update(e.id, sessionId=None, seen=0)
 
     def _same_way(self, space, stored):
@@ -1000,6 +1001,7 @@ class Hub:
             return
         e.turn_id = item['turn']
         e.last_error = None
+        e.heard = None
         try:
             self._follow_task(e)               # задачу могли перейменувати чи перенести: тека, сховище пачки й cwd процесу — нові
             store = self.store(e.task_dir)
@@ -1080,8 +1082,12 @@ class Hub:
             skills = self.host.skills_line(e.space) or ''
         except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде
             skills = ''
-        return agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
-                                        shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots, context=turn.get('context') or ())
+        blocks = agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
+                                          shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots, context=turn.get('context') or ())
+        if turn.get('card') and sent:
+            blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
+            e.heard = len(agent_batch.designer_replies(sent[0]))       # запамʼятається, коли хід не збійний
+        return blocks
 
     def _settle(self, e, chat):
         """`turn_end` чату йде РАНІШЕ за його перехід у `idle` (інакше `running` нового ходу обігнав би кінець старого): хід того самого чату, що
@@ -1111,6 +1117,9 @@ class Hub:
         turn = store.finish(payload.get('id') or e.turn_id, pins, outcome) or {}
         if payload.get('error') == 'gone' and e.row.get('card'):
             self._forget_session(e)
+        elif e.row.get('card') and e.heard is not None and outcome != 'failed':
+            e.row['seen'] = e.heard                  # збійний хід не рахується: ті самі слова піде ще раз
+            self.index.update(e.id, seen=e.heard)
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e))

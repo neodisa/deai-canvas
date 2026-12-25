@@ -775,6 +775,28 @@ PICTURE_LIMITS = ('The pictures of the pins are renderings of the page: video, W
                   'gradient text, CSS filters, background images behind an element and the faded opacity of its parents may be missing or wrong in them.')
 
 
+CARD_NOTE = ('This conversation is about one card only. Other cards may have changed the files since you last read them: '
+             'read them again before you edit.')
+REPLIES_SENT = 10               # відповідей дизайнера в один хід картки, найсвіжіші
+
+
+def designer_replies(pin):
+    """Тексти відповідей у треді піна, які написав не агент, за порядком."""
+    rs = pin.get('replies') if isinstance(pin, dict) else None
+    return [str(r.get('text') or '') for r in rs if isinstance(r, dict) and r.get('agent') is not True] if isinstance(rs, list) else []
+
+
+def card_note(pin, seen=0):
+    """Блок ходу картки: перечитати файли, а також те, що дизайнер написав у треді після минулого ходу цієї розмови (`seen` — скільки її
+    відповідей розмова вже чула)."""
+    text, new = CARD_NOTE, designer_replies(pin)[seen:]
+    if new:
+        said = [agent_policy.clean_text(t, PIN_TEXT_MAX) for t in new[-REPLIES_SENT:]]
+        text += ('\nThe designer wrote in the thread of this pin' + (' since your last turn' if seen else '') + '; answer to that:\n'
+                 + json.dumps(said, ensure_ascii=False))
+    return _foreign(text)
+
+
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
     """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
     ходу (`host.skills_line`: рядок навичок простору, вибраних у «Скілах»; порожній, коли нічого не вибрано), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,
