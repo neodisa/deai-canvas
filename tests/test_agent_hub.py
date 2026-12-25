@@ -71,6 +71,7 @@ class Host:
         self.lock = threading.Lock()
         self.ways = {}
         self.external = False
+        self.nofile = False                             # файла пінів задачі нема (git перемкнув гілку)
         self.renames = {}                               # задача → нова назва теки (імітація перейменування)
         self.gone = set()                               # задачі, теки яких уже нема
 
@@ -87,6 +88,9 @@ class Host:
 
     def read_pins_checked(self, space, task):
         return None if getattr(self, 'unreadable', False) else self.read_pins(space, task)
+
+    def pins_there(self, space, task):
+        return not self.nofile
 
     def mcp_servers(self, space):
         return []

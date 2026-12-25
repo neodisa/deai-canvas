@@ -1,6 +1,8 @@
 """Картки у вузлі (`app/agent_hub.py`): віддача по одній, по ходу на картку, скасування за карткою, нічого зайвого в чаті."""
 import json
 import os
+import shutil
+import tempfile
 import sys
 import threading
 import time
@@ -13,6 +15,8 @@ import test_agent_hub as th  # noqa: E402
 from test_agent_hub import pin, wait_for  # noqa: E402
 import agent_batch  # noqa: E402
 import agent_cards  # noqa: E402
+import agent_host  # noqa: E402
+import agent_counts  # noqa: E402
 import agent_hub  # noqa: E402
 import agent_policy  # noqa: E402
 import agent_runner  # noqa: E402
@@ -1871,31 +1875,52 @@ class GonePins(Base):
         self.assertEqual(self.states(), [(A, 'running')])
         hub.cancel_card('s', 't')
 
-    def test_the_conversation_goes_after_seven_days_without_its_pin(self):
+    def look(self, day):
+        with mock.patch('time.time', return_value=86400.0 * (1000 + day) + 5):
+            self.view()
+
+    def test_the_conversation_goes_on_the_seventh_day_that_found_no_pin(self):
         hub = self.hub_with_pins()
         cid = self.run_one()
         del self.host.pins[0]
-        with mock.patch('time.time', return_value=1000000.0):
-            self.view()
-        self.assertEqual(self.rows()[A]['missing'], 1000000)
-        with mock.patch('time.time', return_value=1000000.0 + agent_hub.GONE_S - 1):
-            self.view()
-        self.assertIn(A, self.rows())
-        with mock.patch('time.time', return_value=1000000.0 + agent_hub.GONE_S):
-            self.view()
+        for day in (0, 0, 1, 2, 3, 4, 5, 5):
+            self.look(day)
+        self.assertEqual(self.rows()[A]['missing'], 6, 'той самий день двічі не рахується')
+        self.look(30)
         self.assertNotIn(A, self.rows())
         self.assertEqual(hub.journal.replay(cid), [])
 
-    def test_a_returned_pin_forgets_the_count(self):
+    def test_two_looks_a_week_apart_are_two_days_and_a_returned_pin_starts_over(self):
         self.hub_with_pins()
         self.run_one()
         first = self.host.pins.pop(0)
-        self.view()
+        self.look(0)                                     # файл на мить без піна
+        self.look(8)                                     # і знову на мить, через вісім днів
+        self.assertEqual(self.rows()[A]['missing'], 2)
         self.host.pins.insert(0, first)
-        self.view()
+        self.look(8)
+        self.assertEqual((self.rows()[A].get('missing'), self.rows()[A].get('missingDay')), (None, None))
+
+    def test_an_absent_file_counts_nothing_and_an_empty_list_counts(self):
+        self.hub_with_pins()
+        self.run_one()
+        self.host.pins = []
+        self.host.nofile = True
+        self.look(0)
         self.assertNotIn('missing', self.rows()[A])
+        self.host.nofile = False
+        self.look(0)
+        self.assertEqual(self.rows()[A]['missing'], 1)
 
-
+    def test_the_canvas_host_tells_an_absent_file_from_an_empty_one(self):
+        d = tempfile.mkdtemp(prefix='nofile-')
+        self.addCleanup(shutil.rmtree, d, True)
+        host = agent_host.CanvasHost.__new__(agent_host.CanvasHost)
+        host.task = lambda space, task: {'dir': d} if task == 't' else None
+        self.assertFalse(host.pins_there('s', 't'))
+        with open(os.path.join(d, agent_counts.LOCAL_FILE), 'w') as fh:
+            fh.write('[]')
+        self.assertEqual((host.pins_there('s', 't'), host.pins_there('s', 'ghost')), (True, False))
 
 
 class Recap(Base):

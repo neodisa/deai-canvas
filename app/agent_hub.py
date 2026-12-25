@@ -53,7 +53,7 @@ UNSENT_MAX = 280
 
 
 #: Стільки піна має не бути, щоб розмову його картки прибрати: файл пінів на хвилину може зникнути й сам (git у теці задачі).
-GONE_S = 7 * 86400
+GONE_DAYS = 7
 
 
 class Entry:
@@ -1915,16 +1915,23 @@ class Hub:
             pass
 
     def _forget_missing(self, space, task, pins, rows):
-        """Розмови карток, чиїх пінів нема вже `GONE_S`: позначка «нема відтоді» в рядку, повернення піна її знімає. `pins` — лише прочитані."""
+        """Розмови карток, чиї піни не знайшлись `GONE_DAYS` різних днів: у рядку — скільки таких днів і останній із них; погляд, що знайшов пін,
+        стирає обидва. Дні, а не час: між поглядами файла не бачить ніхто, і годинник може стрибнути. Нема самого файла — не свідчить ні про що.
+        `pins` — лише прочитані."""
+        if not self.host.pins_there(space, task):
+            return
         here = {p.get('id') for p in pins if isinstance(p, dict)}
-        now = int(time.time())
+        day = int(time.time() // 86400)
         for key, row in rows.items():
             if agent_cards.pin_of(key) in here:
                 if row.get('missing') is not None:
-                    self.index.update(row['id'], missing=None)
-            elif row.get('missing') is None:
-                self.index.update(row['id'], missing=now)
-            elif now - row['missing'] >= GONE_S:
+                    self.index.update(row['id'], missing=None, missingDay=None)
+                continue
+            seen = row.get('missing') or 0
+            if row.get('missingDay') != day:
+                seen += 1
+                self.index.update(row['id'], missing=seen, missingDay=day)
+            if seen >= GONE_DAYS:
                 try:
                     self.delete_chat(space, task, row['id'], card_too=True)
                 except (HubError, OSError):
