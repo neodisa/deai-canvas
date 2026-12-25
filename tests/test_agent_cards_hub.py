@@ -324,6 +324,22 @@ class Outside(Base):
     def cards_file(self):
         return os.path.join(self.host.task_dir('s', 't'), '.dc-agent-cards.json')
 
+    def test_a_hand_over_that_happened_is_reported_though_the_rows_were_not_written(self):
+        """Позначки вже лягли: збій `chats.json` після них — не відмова (на обох шляхах), а рядки — як вийде."""
+        hub = self.outside()
+        hub.index.card_row('s', 't', A, 'claude', mode='acceptEdits')
+        for name in ('handed_cards', 'clear_notes'):
+            with self.subTest(name=name):
+                with mock.patch.object(hub.index, name, side_effect=OSError('disk full')):
+                    out = hub.send_cards('s', 't', [A])
+                self.assertEqual(out['handed'], [A] if name == 'handed_cards' else [])
+                self.assertEqual([h['card'] for h in self.store().handed()], [A])
+        hub.set_way('s', 'inside')
+        with mock.patch.object(hub.index, 'clear_notes', side_effect=OSError('disk full')):
+            out = hub.send_cards('s', 't', [B])
+        self.assertEqual([t['card'] for t in out['turns']], [B])
+        self.assertTrue(self.all_over(), self.states())
+
     def test_the_card_names_its_holder_and_the_name_enters_rev(self):
         hub = self.outside()
         hub.send_cards('s', 't', [A])

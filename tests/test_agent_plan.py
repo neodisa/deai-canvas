@@ -250,7 +250,51 @@ class Accepted(Base):
         self.done(second)
 
 
+class AfterACrash(Base):
+    """Процес упав до кінця ходу: відкладений режим прийнятого плану ще лежить. Пізніший вибір дизайнера все одно перемагає."""
+
+    def crashed(self):
+        hub, cid, turn = self.planning(plan(exit_plan(), {'op': 'crash'}))
+        self.answer(cid)
+        self.assertTrue(self.finished('s', 't', turn['id']))
+        chat = self.chat_of('s', 't', cid)
+        self.assertEqual((chat.state, chat.held), ('error', {'mode': 'acceptEdits'}))
+        self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
+        return hub, cid
+
+    def test_a_mode_chosen_after_the_crash_wins(self):
+        for mode in ('manual', 'plan'):
+            with self.subTest(mode=mode):
+                hub, cid = self.crashed()
+                hub.config('s', 't', cid, 'mode', mode)
+                self.done(hub.send('s', 't', 'go on', chat_id=cid))
+                self.assertEqual((self.modes()[-1], self.row(cid)['mode']), (mode, mode))
+                self.assertNotIn('acceptEdits', self.modes())
+                os.remove(self.log)
+
+    def test_the_other_settings_too(self):
+        """Один рядок на всі ключі: відкладене значення того самого ключа пізніший вибір прибирає."""
+        h = tr.Harness(self, plan(TEXT))
+        for key, old, new in (('model', 'opus', 'sonnet'), ('effort', 'high', 'low'), ('autoCompact', 'off', 'on'), ('mode', 'acceptEdits', 'manual')):
+            with self.subTest(key=key):
+                h.chat.held = {key: old, 'other': 'kept'}
+                h.chat.set_config(key, new)
+                self.assertEqual(h.chat.held, {'other': 'kept'})
+                self.assertEqual(h.chat._flags_for()[key], new)
+
+
 class Card(Base):
+    def test_a_hand_over_that_names_a_mode_wins_after_a_crash(self):
+        hub = self.hub_with_pins(plan(exit_plan(), {'op': 'crash'}), log=True)
+        cid = hub.send_cards('s', 't', [A], mode='plan')['turns'][0]['chat']
+        self.answer(cid)
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.chat_of('s', 't', cid).held, {'mode': 'acceptEdits'})
+        self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
+        hub.send_cards('s', 't', [A], mode='manual')
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.modes(), self.rows()[A]['mode']), (['plan', 'manual'], 'manual'))
+
     def test_the_conversation_of_a_card_does_the_same_and_a_named_mode_still_wins(self):
         hub = self.hub_with_pins(plan(), log=True)
         before = hub.defaults.get()

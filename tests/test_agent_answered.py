@@ -101,6 +101,35 @@ class Answered(Base):
         self.assertEqual((self.card(A)['state'], self.card(A)['model']), ('queued', WHO))
         self.hub.cancel_card('s', 't')
 
+    def test_the_model_is_of_the_turn_the_card_shows(self):
+        """Картка показує хід чату чи зовнішнього агента — модель минулого ходу картки до нього не стосується."""
+        hub = self.hub_with_pins({'turns': [[answer(OPUS)]]}, log=True)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.card()['via'], self.card()['model']), ('card', WHO))
+        self.runtime.sc = scenarios.write_scenario(self.home, {'turns': [[answer(SONNET)]]})
+        cid = hub.new_chat('s', 't')['id']
+        self.store().add(['c-1'])
+        self.say('change it', cid)
+        self.assertEqual((self.card()['via'], self.card()['model']), ('chat', {'id': SONNET, 'name': 'Sonnet 5.5'}))
+        self.runtime.sc = scenarios.write_scenario(self.home, {'turns': [[]]})
+        cid = hub.new_chat('s', 't')['id']
+        self.store().add(['c-1'])
+        self.say('once more', cid)                             # хід чату, в якому ніхто не відповів
+        self.assertEqual((self.card()['via'], self.card()['model']), ('chat', None))
+
+    def test_a_card_handed_or_taken_outside_names_no_model(self):
+        hub = self.hub_with_pins({'turns': [[answer(OPUS)]]}, log=True)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.host.ways['s'] = 'outside'
+        hub.send_cards('s', 't', [A])
+        self.assertEqual((self.card()['state'], self.card()['model']), ('handed', None))
+        self.store().take(['c-1'], tc.holder('one'), self.host.pins)
+        self.assertEqual((self.card()['state'], self.card()['model']), ('working', None))
+        self.host.pins[0]['replies'] = [{'text': 'q?', 'agent': True}]
+        self.assertEqual((self.card()['state'], self.card()['model']), ('waiting', None))
+
     def test_the_index_keeps_only_a_sound_name(self):
         self.make({'turns': [[answer(OPUS)]]})
         self.say()
@@ -166,6 +195,7 @@ class Routes(Listed):
     def test_the_list_enters_rev_and_a_probe_alone_does_not(self):
         self.listed()
         ready = self.rev()
+        self.assertTrue(self.hub.models.wait(30))                # читання запустило перевірку: прохання «ще раз» посеред неї чекало б наступного читання
         self.use(probe='silent')
         self.hub.models_view(fresh=True)                         # проба йде й мовчить
         self.assertTrue(th.wait_for(lambda: self.probes() == 2))

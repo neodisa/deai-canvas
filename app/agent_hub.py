@@ -1021,7 +1021,8 @@ class Hub:
             self._same_way(space, stored)
             handed, skipped = self._cards_step(lambda: looked.hand(cards, pins))
             rows = self.index.cards(space, task)
-            self.index.handed_cards({rows[k]['id']: (None, None) for k in handed if k in rows})
+            with contextlib.suppress(OSError):     # позначки вже лягли: віддача відбулась, а рядок розмови — як вийде
+                self.index.handed_cards({rows[k]['id']: (None, None) for k in handed if k in rows})
         self._clear_notes(noted, handed)
         return {'turns': [], 'handed': handed, 'skipped': skipped}
 
@@ -1826,7 +1827,7 @@ class Hub:
             for pid in t['pins']:
                 if t['state'] not in agent_batch.LIVE:
                     ended[pid] = {'result': t['results'].get(pid), 'at': t.get('ended') or t['at'], 'ended': t.get('ended'), 'via': 'card' if t.get('card') else 'chat',
-                                  'reason': t.get('reason') or {'failed': 'failed', 'cancelled': 'stopped'}.get(t['state']) or 'no-answer'}
+                                  'model': t.get('model'), 'reason': t.get('reason') or {'failed': 'failed', 'cancelled': 'stopped'}.get(t['state']) or 'no-answer'}
                     continue
                 if pid in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
                     continue
@@ -1862,7 +1863,7 @@ class Hub:
         card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
                 'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
-                'model': agent_models.answered(now.get('model') if now and now['state'] == 'working' else (row.get('last') or {}).get('model')),
+                'model': agent_models.answered(self._card_model(row, mark, now, before)),
                 **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
         if card['state'] == 'working':
             card['step'] = (now or {}).get('step')
@@ -1874,6 +1875,17 @@ class Hub:
         if words:
             card['words'] = words
         return card
+
+    @staticmethod
+    def _card_model(row, mark, now, before):
+        """id моделі того ходу, який картка показує: того, що йде (доки ніхто не відповів — `None`); у черзі — останньої відповіді картки; у
+        зовнішнього агента — нічия; хід чату — його, коли пачка його ще памʼятає; інакше останній хід самої картки."""
+        last = (row.get('last') or {}).get('model')
+        if now:
+            return now.get('model') if now['state'] == 'working' else last
+        if mark:
+            return None
+        return before.get('model') if before and before['via'] == 'chat' else last
 
     def batch_view(self, space, task):
         """Пачка задачі для UI: `pending`, живі ходи (`turns`, з `reason` черги: `slot` чи `task`), останній завершений (`last`), `edited` (піни,
