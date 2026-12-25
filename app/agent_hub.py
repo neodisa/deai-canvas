@@ -66,7 +66,7 @@ class Entry:
         self.turn_id = None
         self.cancel_flag = False
         self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
-        self.said_before = 0                          # хід картки: скільки відповідей агента було в треді на старті
+        self.said_before = None                       # хід картки: скільки відповідей агента було в треді на старті; `None` — хід до нього не дійшов
         self.typed = None                             # набране на картці, що пішло з цим ходом
         self.choosing = threading.Lock()              # режим і модель картки: вибір при віддачі й `config` не перетинаються
         self.started = 0                              # номер старту ходу (`Hub._order`)
@@ -1066,7 +1066,8 @@ class Hub:
             return
         e.turn_id = item['turn']
         e.last_error = None
-        e.heard = e.typed = None
+        e.heard = e.typed = e.said_before = None
+        e.last_text, e.last_mid = '', None             # рядок картки — лише з цього ходу, навіть коли він не стартує
         e.step = e.step_shown = None
         e.started = next(self._order)
         try:
@@ -1230,7 +1231,7 @@ class Hub:
         if pin is not None:
             if result == 'done':
                 said = str(pin.get('resolveReason') or '')
-            if not said.strip():
+            if not said.strip() and e.said_before is not None:
                 rs = pin.get('replies') if isinstance(pin.get('replies'), list) else []
                 said = ' '.join(str(r.get('text') or '') for r in [r for r in rs if isinstance(r, dict) and r.get('agent') is True][e.said_before:])
         return agent_batch.one(said if said.strip() else e.last_text, agent_store.WORDS_MAX)

@@ -1366,5 +1366,22 @@ class Unsent(Base):
         hub.cancel_card('s', 't')
 
 
+class FailedStart(Base):
+    def test_a_turn_that_never_started_has_no_line_of_the_one_before(self):
+        hub = self.hub_with_pins()
+        self.host.pins[0]['replies'] = [{'text': 'Done it', 'agent': True}, {'text': 'again'}]
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertTrue(self.rows()[A]['last']['words'])
+        hub.close_all()
+        hub._stop.clear()
+        e = hub._entries[self.rows()[A]['id']]
+        e.chat = None
+        with mock.patch.object(hub, '_open', side_effect=agent_hub.HubError('process')):
+            hub.send_cards('s', 't', [A])
+            self.assertTrue(self.all_over())
+        self.assertEqual((self.rows()[A]['turns'], self.rows()[A]['last']['words']), (2, ''))
+
+
 if __name__ == '__main__':
     unittest.main()
