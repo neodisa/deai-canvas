@@ -18,7 +18,7 @@ export const INIT_TRIES = 3;                                      // перше 
 export const INIT_RETRY_MS = 2000;
 const SEAM_WARNED = new Set();                                    // шов `DEAI_AGENT_CLAUDE_CMD` попереджає один раз на завантаження сторінки (спільна множина модуля; тести дають свою)
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const POLL_MIN_MS = 4000;                                // `poll()` ходить на сервер не частіше: його кличе таймер острівця
+export const POLL_MIN_MS = 1000;                                // `poll()` ходить на сервер не частіше, хто б його не кликав (ритм задає `agent-poll.js`)
 const HIST_ACTS = new Set(["history", "history-back", "chat-new", "chat-open", "hist-del", "hist-del-no", "hist-del-yes", "hist-more"]);
 const RELOAD_BATCH = new Set(["turn", "reset", "history"]);      // після них пачка на сервері могла змінитись (хід закінчився, повернулись піни)
 const TABS = new Set(["chat", "cards"]);                 // стара вкладка («open», «work», «done») читається як «Картки»
@@ -470,13 +470,14 @@ export function createAgentMode({
 
     /** Опит «чужий агент у вікні дизайнера й пачка з іншого вікна»: перечитує пачку, перемальовує лише коли щось змінилось. */
     async poll() {
-      if (disposed || dead || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return;
+      if (disposed || dead || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return true;
       st.polledAt = now();
       if (st.history) await refreshHistory();
       const before = sigOf(st.batch), ext = st.batch.external;
-      try { await loadBatch(); } catch (e) { swallow(e); return; }
+      try { await loadBatch(); } catch (e) { swallow(e); return false; }
       if (sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
       else if (st.batch.external !== ext) changed(["head", "composer"]);   // чужий агент з'явився чи зник: підказка торця капсули (рядок голови) і композера міняються разом
+      return true;
     },
     /**
      * Комментар, видалений, поки його картка чекала чи була в роботі: хід знімаємо самі (сервер ще не знає, що піна нема). Віримо знімкові лише з другого
@@ -528,7 +529,7 @@ export function createAgentMode({
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
       if (dead) { if (name === "way") changed(["head"]); return; }
       if (HIST_ACTS.has(name)) { await historyAct(name, data); return; }    // інші дії лишаються без зайвого очікування: охоронці подвійного кліку синхронні
-      if (name === "card-send") { await sendCards(data.keys, data.again === true); return; }
+      if (name === "card-send") { await sendCards(data.keys); return; }
       if (name === "card-cancel") { await cancelCard(data.key); return; }
       if (name === "card-chat") { closeHistory(false); st.tab = "chat"; changed(); if (data.chat && data.chat !== st.chatId) await controller.act("chat-open", { chat: data.chat }); else reopenIfClosed(); return; }
       const scoped = CHAT_ACTIONS.has(name);
@@ -599,30 +600,27 @@ export function createAgentMode({
     },
   };
 
-  /** «↑» картки й «Віддати всі»: по ходу на картку («Тут») чи позначка для агента у вікні дизайнера («Зовні»). Повторний натиск, поки запит іде, нічого не шле;
-   *  пачку перечитуємо до й після — застаріле вікно не віддає вдруге те, що вже віддало інше (а решту пропускає сервер). */
-  async function sendCards(keys, again = false) {
-    const wanted = arr(keys).filter((k) => typeof k === "string" && !st.cardsBusy.has(k));
-    if (dead || disposed || !wanted.length || st.waying) return;
-    for (const k of wanted) st.cardsBusy.add(k);
+  /** «↑» картки й «Віддати всі»: по ходу на картку («Тут») чи позначка для агента у вікні дизайнера («Зовні»). Що перелік показує з «↑», те й іде: другого
+   *  відбору тут нема (вже віддане чи в черзі сервер пропускає сам). Повторний натиск, поки запит іде, нічого не шле; натиск, що нічого не відправив з іншої
+   *  причини, каже чому. */
+  async function sendCards(keys) {
+    const cards = arr(keys).filter((k) => typeof k === "string" && !st.cardsBusy.has(k));
+    if (disposed || !cards.length) return;
+    const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* сповіщення не валить контролер */ } };
+    if (dead || st.waying) { refused(dead ? "ui-token" : "way-changed"); changed(); return; }
+    for (const k of cards) st.cardsBusy.add(k);
     st.sendError = null;
     try {
-      await loadBatch().catch(swallow);
-      const taken = new Set([...st.batch.turns.map((t) => t.card), ...st.batch.handed.filter((h) => !h.gone && !again).map((h) => h.card)]);   // відповідь на картці (`again`): сервер віддає її тому самому агентові знову
-      const cards = wanted.filter((k) => !taken.has(k));
-      if (cards.length) {
-        const config = st.chat.config || configOf(rowOf()) || EMPTY_CONFIG;
-        const opts = st.way === "inside" ? Object.fromEntries(["mode", "model", "effort"].map((k) => [k, config.held?.[k] ?? config[k]]).filter(([, v]) => typeof v === "string" && v)) : {};
-        await client.taskPost(task, "cards/send", { cards, ...opts });
-      }
+      const config = st.chat.config || configOf(rowOf()) || EMPTY_CONFIG;
+      const opts = st.way === "inside" ? Object.fromEntries(["mode", "model", "effort"].map((k) => [k, config.held?.[k] ?? config[k]]).filter(([, v]) => typeof v === "string" && v)) : {};
+      await client.taskPost(task, "cards/send", { cards, ...opts });
     } catch (e) {
       const code = e?.code || "error";
       if (code === "ui-token") { swallow(e); return; }
       if (disposed) return;                                        // відмова для задачі, якої вже нема на екрані: тост у новій був би чужим
-      st.sendError = code;
-      try { onSendError(code); } catch { /* сповіщення не валить контролер */ }
+      refused(code);
       if (code === "way-changed") await reloadChats().then(() => { st.way = st.wayNow || st.way; }, swallow);
-    } finally { for (const k of wanted) st.cardsBusy.delete(k); }
+    } finally { for (const k of cards) st.cardsBusy.delete(k); }
     await loadBatch().catch(swallow);
     if (st.way === "inside") { if (!st.chatId) await reloadChats().then(() => { st.chatId = st.current || st.chatId; }, swallow); ensureStream(); }
     changed();

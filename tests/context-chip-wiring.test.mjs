@@ -30,7 +30,7 @@ test("app.js: вигляд чипа зібраний з живих джерел 
 
 test("app.js: читання чипа — з перемальовкою, тіком і відкриттям панелі", () => {
   assert.match(SRC, /agmPress\.settle\(\);[^\n]*\n {2}ctxView\.sync\(\);/);
-  assert.match(SRC, /agm\.poll\(\);\n[^\n]*\n  if \(agentOpen\) ctxView\.sync\(\);/);
+  assert.match(SRC, /if \(agm && agentOpen\) ctxView\.sync\(\);/);
   const open = SRC.slice(SRC.indexOf("function openAgent("), SRC.indexOf("function closeAgentRivals("));
   assert.ok(open.indexOf("ctxView.sync();") > open.indexOf("agentOpen = true;"));
 });

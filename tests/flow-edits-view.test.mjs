@@ -720,7 +720,7 @@ test("panelHTML: ✎ рівно на картках «так» — нотатк�
   for (const k of no) { assert.ok(cardOf(html, k) !== "", "картка є: " + k); assert.ok(!hasPen(html, k), k); }
   assert.equal((html.match(/data-edit="/g) ?? []).length, yes.length);
   const pen = ico("pencil", 14), label = t("cmtEdit");
-  assert.ok(cardOf(html, "pin:p1").includes(`<button class="ag-ib" type="button" data-edit="pin:p1" title="${label}" aria-label="${label}">${pen}</button>`));
+  assert.ok(cardOf(html, "pin:p1").includes(`<button class="ag-ib" type="button" data-fk="data-edit:pin:p1" data-edit="pin:p1" title="${label}" aria-label="${label}">${pen}</button>`));
 });
 
 test("panelHTML: порядок кнопок — на піні ✎ після ✓; на нотатці ✎ перед ↶", () => {

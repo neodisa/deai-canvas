@@ -101,7 +101,7 @@ test("2: «Підключити» — «Підключено» і фраза; «
   await page.locator(`${CARD_TOP} [data-th="ag"][data-v="agent"][data-agent="claude"]`).click();
   await page.waitForSelector(`${CARD_TOP}[data-own="connected"]`, { timeout: 15000 });
   assert.match(await page.locator(`${CARD_TOP} .agc-own__status`).innerText(), /Claude Code/);
-  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.");
+  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми віддані коментарі з Deai Canvas, відпрацюй їх і далі стеж за новими.");
   await page.locator(`${CARD_TOP} [data-prompt-copy]`).click();
   await page.waitForFunction(() => /Скопійовано/.test(document.querySelector(".agc-own [data-prompt-copy]")?.textContent || ""), null, { timeout: 5000 })
     .catch(async () => assert.ok(await page.evaluate(() => String(getSelection()).length > 0), "буфера нема: текст виділено, без діалогів"));
@@ -119,7 +119,7 @@ test("2а: «Підключити» Codex — картка стає «Підкл
   await page.locator(`${CARD_TOP} [data-th="ag"][data-v="agent"][data-agent="codex"]`).click();
   await page.waitForSelector(`${CARD_TOP}[data-own="connected"]`, { timeout: 15000 });
   assert.match(await page.locator(`${CARD_TOP} .agc-own__status`).innerText(), /Підключено · Codex/);
-  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.");
+  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми віддані коментарі з Deai Canvas, відпрацюй їх і далі стеж за новими.");
   assert.equal(await page.locator(`${CARD_TOP} [data-th="ag"]`).count(), 0, "підключено — рядків нема");
   await page.waitForFunction(() => document.activeElement?.matches?.(".agc-own [data-prompt-copy]"), null, { timeout: 5000 });
 });

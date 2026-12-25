@@ -54,6 +54,12 @@ export function cardsModel({ sections, batch = {}, asking = null, recent = null 
   return { groups, done, sendKeys: groups.flatMap((g) => g.rows).filter((r) => r.send).map((r) => r.key), count: rows.length - done.length };
 }
 
+/** Число на пілюлі: картки, що чекають на дизайнера, і чати з відкритим запитом; запит, який уже видно на картці, вдруге не лічиться. */
+export function waitingCount(model, asking) {
+  const waiting = model.groups.find((g) => g.id === "waiting")?.rows ?? [];
+  return waiting.length + [...asking].filter((c) => !waiting.some((r) => r.askChat === c)).length;
+}
+
 const SAY = Object.freeze({ ask: "agkSayWaiting", waiting: "agkSayWaiting", done: "agkSayDone", queued: "agkQueued", working: "agkWorking" });
 /**
  * Зміни стану карток словами для читача екрана. `before` — `Map` ключ → стан з минулого разу (`null` — перший показ: нічого не кажемо).

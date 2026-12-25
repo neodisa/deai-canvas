@@ -40,7 +40,8 @@ import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.j
 import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
 import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
-import { cardsModel, cardChanges } from './agent-cards.js';
+import { cardsModel, cardChanges, waitingCount } from './agent-cards.js';
+import { createPoller } from './agent-poll.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
@@ -231,6 +232,9 @@ const agentUi = newUiState();
 /* Панель «Агент» — колонка з двох ПОСТІЙНИХ дітей (створені в `index.html`, їх ніхто не перебудовує): `.ag-cards` — єдина ціль `renderAgentPanel`,
    `bindAgentPanel` і `disposeAgentPanel` (вони переписують `innerHTML`); `.agc-host` — чат і композер режиму «Тут». */
 const agentCards = agentEl.querySelector('.ag-cards');
+/* Область оголошень стоїть від початку: створену разом із першим словом читач екрана це слово губить. */
+const agLive = document.createElement('div');
+agLive.className = 'ag-live'; agLive.setAttribute('aria-live', 'polite'); agentEl.append(agLive);
 const agentHost = agentEl.querySelector('.agc-host');
 /** ОДИН вузол композера на весь час життя сторінки (B2a): стоїть у панелі під чатом або в секції над острівцем і переїжджає між ними (`moveInto`), а не копіюється —
  *  чернетка, виділення, IME, відкриті меню й фокус живуть у ньому самому. Усередині — те, що малює `agm.composerHTML()`. */
@@ -1738,8 +1742,7 @@ function paintIslandAgent() {
   const cap = capOf(agmCapModel(islCards));
   const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
   if (islCards) {
-    const waiting = islCards.groups.find((g) => g.id === 'waiting')?.rows ?? [];
-    out.count = agentOpen || islandCmpOpen ? 0 : waiting.length + [...agm.askingChats()].filter((c) => !waiting.some((r) => r.askChat === c)).length;
+    out.count = agentOpen || islandCmpOpen ? 0 : waitingCount(islCards, agm.askingChats());
     out.key = 'islCountWaiting';
   }
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agentPlaceNow(),
@@ -3767,12 +3770,12 @@ function agmSchedule(parts) {
     agmSyncCap();
   });
 }
-/** Хід почався чи закінчився — агент міг закрити пін чи відповісти в нитці: коментатор перечитує локальні піни зараз, а не коли вікно знову візьме фокус. */
+/** Хід почався чи закінчився, віддану картку взяли чи зняли — агент міг закрити пін чи відповісти в нитці: коментатор перечитує локальні піни зараз, а не коли вікно знову візьме фокус. */
 let agmTurnSig = '';
 function agmSyncPins() {
   const b = agm?.batch();
   if (!b) return;
-  const sig = JSON.stringify([b.turns.map((x) => x.id), b.last?.id ?? null, b.last?.state ?? null]);
+  const sig = JSON.stringify([b.turns.map((x) => x.id), b.last?.id ?? null, b.last?.state ?? null, b.handed.map((h) => [h.card, !!h.taken])]);
   if (sig === agmTurnSig) return;
   agmTurnSig = sig;
   cmtRefreshLocal();
@@ -3809,9 +3812,7 @@ function agmAnnounce() {
   const { states, lines } = cardChanges(agmSaid, agentUi.cards, t);
   agmSaid = states;
   if (!lines.length) return;
-  let box = agentEl.querySelector(':scope > .ag-live');
-  if (!box) { box = document.createElement('div'); box.className = 'ag-live'; box.setAttribute('aria-live', 'polite'); agentEl.append(box); }
-  box.textContent = lines.join('. ');
+  agLive.textContent = lines.join('. ');
 }
 /** Шапка: вкладки способу — у шапку панелі (`ui.lead`), смуга статусів — під нею (`ui.statusHTML`), вкладка фільтрує картки (`ui.tab`). */
 function agmHead(model) {
@@ -4039,15 +4040,20 @@ function agmReconcile() {
   paintIslandAgent();   // номер на торці — з цього знімка
   if (agm.way() === 'inside') agmSchedule(['composer']);   // номер і текст чипа — з цього знімка; після перезавантаження він приходить пізніше за пачку, і чип лишався б «…»
 }
-/** Чужий агент (вікно дизайнера) працює в цій задачі — композер попереджає: прапорець дає сервер (`external` у пачці), опит іде на тому ж таймері, що й острівець. */
+/** Чип контексту читає сам: смуга статусу Claude мінялась — панель могла постаріти. Пачку читає `agmPoller`. */
 function agmExternalSync() {
-  if (!agm) return;
-  /* «Зовні» потоку подій нема: взяття, репліку й стан слухача приносить лише опит — поки агента видно чи поки є віддані картки (номер на торці й пігулка). */
-  const handed = outWay() ? agm.batch().handed : [];
-  if (agentOpen || (islandCmpOpen && outWay()) || handed.length) agm.poll();
-  if (handed.some((h) => h.taken)) cmtRefreshLocal();   // репліка зовнішнього агента лежить у файлі пінів
-  if (agentOpen) ctxView.sync();
+  if (agm && agentOpen) ctxView.sync();
 }
+/** Пачка задачі за таймером (§1 дизайну карток): події є не для всього («Зовні», чужий агент, друге вікно), тому перелік читається й із закритою панеллю. */
+const agmPoller = createPoller({
+  active: () => document.visibilityState === 'visible' && !!agm && !homeOpen,
+  run: async () => {
+    const own = agm, ok = await own.poll();
+    if (own === agm && outWay() && own.batch().handed.some((h) => h.taken)) cmtRefreshLocal();   // репліка зовнішнього агента лежить у файлі пінів
+    return ok;
+  },
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') agmPoller.kick(); });
 window.__dcAgm = () => (agm ? { key: agm.key, task: currentTaskId, way: agm.way() } : null);   // живі тести: контролер якої задачі тримає панель
 window.__dcAgmPaint = () => paintAgent();
 window.__dcAgmChat = () => agmPaintChat();   // живі тести: перемальовка чату без події (недообрана відповідь мусить пережити її)
@@ -4457,7 +4463,7 @@ async function onAgentEvent(ev) {
   /* Відповідь на картці, де агент чекає, — це й віддача: спершу репліка в нитку, потім картка йде агенту. Репліка не лягла — нічого не віддаємо. */
   const answers = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && (r.state === 'waiting' || r.state === 'gone')) : null;
   const res = await routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
-  if (answers && res && res.ok !== false) await agm?.act('card-send', { keys: [answers.key], again: true });
+  if (answers && res && res.ok !== false) await agm?.act('card-send', { keys: [answers.key] });
   return res;
 }
 /** Кнопки карток: «↑», × чи «зупинити», «Відкрити чат», «Додати в чат», «Віддати всі». */
@@ -10687,6 +10693,7 @@ setInterval(pollAgentAsks, CLAUDE_EVERY_MS);
    прийшов), — інакше перший опит з «нічого» дорівнював би початковому `null`, і
    застарілий бейдж висів би, поки статус не зміниться. Потім — перший опит одразу. */
 paintClaude(true);
+agmPoller.kick();
 pollClaude();
 pollClaudeAll();
 pollAgentAsks();

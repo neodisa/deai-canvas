@@ -1572,16 +1572,15 @@ test("«↑»: cards/send з ключами, режимом, моделлю й �
   assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], mode: "plan", model: "opus", effort: "high" }]);
 });
 
-test("«Віддати всі» у застарілому вікні: перечитує пачку й не шле те, що вже віддано чи в черзі", async () => {
+test("«Віддати всі» шле те, що перелік показує з «↑»: другого відбору в клієнті нема (вже віддане пропускає сервер), а після відповіді пачка перечитується", async () => {
   const f = fake({ batch: cardBatch() });
   const c = mk(f);
   await c.init();
   f.batch.turns = [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }];
-  f.batch.handed = [{ card: "local:p2", taken: null }];
-  await c.act("card-send", { keys: ["local:p1", "local:p2", "local:p3"] });
-  assert.deepEqual(posts(f, "cards/send").map((b) => b.cards), [["local:p3"]]);
-  await c.act("card-send", { keys: ["local:p1"] });
-  assert.equal(posts(f, "cards/send").length, 1, "віддавати нічого — запиту нема");
+  const gets = f.count("get", "batch");
+  await c.act("card-send", { keys: ["local:p1", "local:p3"] });
+  assert.deepEqual(posts(f, "cards/send").map((b) => b.cards), [["local:p1", "local:p3"]]);
+  assert.ok(f.count("get", "batch") > gets);
 });
 
 test("«Зовні»: cards/send без режиму й моделі", async () => {
@@ -1644,4 +1643,24 @@ test("новий пін сам у поле чату не лягає; видал�
   ids = null; await c.reconcile();
   ids = ["p3"]; await c.reconcile();
   assert.deepEqual(posts(f, "cards/cancel"), [{ card: "local:p1" }]);
+});
+
+test("«↑» на картці, в нитці якої зовнішній агент уже відповів: позначка ще у `handed`, але віддати можна — запит іде", async () => {
+  const f = fake({ way: "outside", batch: cardBatch({ handed: [{ card: "local:p1", taken: { by: { who: "a" }, at: 1, replies: 0 }, gone: false }] }) });
+  const c = mk(f);
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"] }]);
+});
+
+test("натиск «↑», поки міняється спосіб, не мовчить: сказано, чому нічого не пішло", async () => {
+  const said = [];
+  const f = fake({ batch: cardBatch() });
+  const c = mk(f, { onSendError: (code) => said.push(code) });
+  await c.init();
+  const switching = c.act("way", { value: "outside" });
+  await c.act("card-send", { keys: ["local:p1"] });
+  await switching;
+  assert.deepEqual(said, ["way-changed"]);
+  assert.deepEqual(posts(f, "cards/send"), []);
 });

@@ -291,19 +291,20 @@ function cardHTML(it, t, ui, r = null) {
     : it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
     : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
   const other = isOther(it.source);
-  const ib = (attr, tip, inner) => `<button class="ag-ib" type="button" ${attr}="${esc(it.id)}" title="${esc(t(tip))}" aria-label="${esc(t(tip))}">${inner}</button>`;
-  const pen = it.canEdit ? `<button class="ag-ib" type="button" data-edit="${esc(it.key)}" title="${esc(t("cmtEdit"))}" aria-label="${esc(t("cmtEdit"))}">${ico("pencil", 14)}</button>` : "";
+  const fk = (act) => `data-fk="${act}:${esc(it.key)}"`;   // кнопка кожної дії має свій ключ: латка не перетворює одну на іншу
+  const ib = (attr, tip, inner) => `<button class="ag-ib" type="button" ${fk(attr)} ${attr}="${esc(it.id)}" title="${esc(t(tip))}" aria-label="${esc(t(tip))}">${inner}</button>`;
+  const pen = it.canEdit ? `<button class="ag-ib" type="button" ${fk("data-edit")} data-edit="${esc(it.key)}" title="${esc(t("cmtEdit"))}" aria-label="${esc(t("cmtEdit"))}">${ico("pencil", 14)}</button>` : "";
   const acts = [
     other && it.canClose ? ib("data-close", "cmtResolve", ico("check", 14)) : "",
     other ? pen : "",                                            // на піні — після ✓
     other && it.canTakeBack ? ib("data-takeback", "agxTakeBack", agentMarkSlot("idle", 16, "tb:" + it.key)) : "",
     other && it.canReopen ? ib("data-reopen", "agxReopen", ico("refresh", 14)) : "",
     r && r.key && r.state !== "done" && ui.cardsWay === "inside"
-      ? `<button class="ag-ib" type="button" data-card-tochat="${esc(it.id)}"${r.inChat ? " disabled" : ""} title="${esc(t(r.inChat ? "agkInChat" : "agkToChat"))}" aria-label="${esc(t(r.inChat ? "agkInChat" : "agkToChat"))}">${ico("comment", 14)}</button>` : "",
+      ? `<button class="ag-ib" type="button" ${fk("data-card-tochat")} data-card-tochat="${esc(it.id)}"${r.inChat ? " disabled" : ""} title="${esc(t(r.inChat ? "agkInChat" : "agkToChat"))}" aria-label="${esc(t(r.inChat ? "agkInChat" : "agkToChat"))}">${ico("comment", 14)}</button>` : "",
     other && it.canReset ? ib("data-treset", "agxTunerReset", ico("x", 14)) : "",
     other ? "" : pen,                                            // на нотатці — перед ↶
-    it.canUndo ? `<button class="ag-ib" type="button" data-undo="${esc(it.id)}" title="${esc(keyHint(t("agUndo"), ui.mac))}" aria-label="${esc(keyHint(t("agUndo"), ui.mac))}">${ico("undo", 14)}</button>` : "",
-    it.canHistory ? `<button class="ag-ib" type="button" data-hist="${esc(it.id)}" title="${esc(t("agHistory"))}" aria-label="${esc(t("agHistory"))}">${ico("clock", 14)}</button>` : "",
+    it.canUndo ? `<button class="ag-ib" type="button" ${fk("data-undo")} data-undo="${esc(it.id)}" title="${esc(keyHint(t("agUndo"), ui.mac))}" aria-label="${esc(keyHint(t("agUndo"), ui.mac))}">${ico("undo", 14)}</button>` : "",
+    it.canHistory ? `<button class="ag-ib" type="button" ${fk("data-hist")} data-hist="${esc(it.id)}" title="${esc(t("agHistory"))}" aria-label="${esc(t("agHistory"))}">${ico("clock", 14)}</button>` : "",
   ].join("");
   const diff = open && it.diff ? `<div class="ag-diff"><div class="was"><i>${esc(t("agWas"))}</i><span class="ag-was">${esc(it.diff.was)}</span></div><div class="now"><i>${esc(t("agNow"))}</i><span class="ag-now">${esc(it.diff.now)}</span></div></div>` : "";
   const thread = open && it.thread.length ? `<div class="ag-thr">${it.thread.map((m) => `<div class="ag-r"><b>${esc(m.name)}</b>${esc(m.text)}</div>`).join("")}</div>` : "";
@@ -414,15 +415,17 @@ function morph(old, fresh) {
   if (!old.contains(active)) { old.innerHTML = fresh.innerHTML; return; }
   if (old === active && !fresh.firstElementChild) { old.innerHTML = fresh.innerHTML; return; }
   const id = (n) => n.getAttribute("data-fk") || `${n.tagName}.${n.classList[0] ?? ""}`;
-  const rest = new Map([...old.children].map((n) => [id(n), n]));
+  const rest = new Map();                                     // однакові ключі (репліки нитки) — чергою, по порядку
+  for (const n of old.children) rest.set(id(n), [...(rest.get(id(n)) ?? []), n]);
   let prev = null;
   for (const n of [...fresh.children]) {
-    const o = rest.get(id(n));
-    if (o) { rest.delete(id(n)); morph(o, n); prev = o; continue; }
+    const o = rest.get(id(n))?.shift();
+    if (o) { morph(o, n); prev = o; continue; }
     if (prev) prev.after(n); else old.prepend(n);
     prev = n;
   }
-  for (const o of rest.values()) if (!o.contains(active)) o.remove();
+  /* Без пари — геть, і кнопка з фокусом теж (`patchList` поверне фокус на рядок): лишається лише поле, в якому набирають. */
+  for (const o of [...rest.values()].flat()) if (!(o.contains(active) && active.matches("textarea,input"))) o.remove();
 }
 /** Перелік карток латається за ключем: незмінний рядок лишається тим самим вузлом (сто карток без змін — жодного дотику), рядок із фокусом стоїть на місці. */
 export function patchList(body, html) {
@@ -437,7 +440,14 @@ export function patchList(body, html) {
     let node = n;
     if (o) {
       have.delete(keyOf(n));
-      if (holdsFocus(o)) { pinned = o; if (o.agSrc !== src) morph(o, n); node = o; } else if (o.agSrc === src) node = o;
+      if (holdsFocus(o)) {
+        pinned = o; node = o;
+        if (o.agSrc !== src) {
+          morph(o, n);
+          const at = body.ownerDocument.activeElement;
+          if (!o.contains(at) || at.disabled) o.focus({ preventScroll: true });   // дію з фокусом прибрали чи вимкнули: фокус — на рядок, не на сусідню дію
+        }
+      } else if (o.agSrc === src) node = o;
     }
     node.agSrc = src;
     want.push(node);
@@ -598,6 +608,9 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   const onClick = (e) => {
     const tg = e.target;
     if (!tg?.closest) return;
+    /* Другий клік подвійного влучає в те, що під курсор переїхало (забрав би картку, зупинив хід, відкрив чужий коментар): у переліку карток його нема. Виняток —
+       два кліки по заголовку тієї самої картки (правка тексту). */
+    if (ui.cards && e.detail > 1 && !tg.closest("input,textarea,.ds-reply") && tg.closest(".ag-it") && !(tg.closest(".ag-t") && tg.closest(".ag-it").dataset.key === lastTitleClick.key)) return;
     const ag = tg.closest("[data-ag]");
     if (ag && el.contains(ag)) {
       switch (ag.dataset.ag) {
