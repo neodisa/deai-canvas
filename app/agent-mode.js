@@ -13,7 +13,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -48,7 +48,7 @@ export function createAgentMode({
   tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
-    runtime: null, way: "outside", cards: null, rev: "", card: null, chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
+    runtime: null, way: "outside", cards: null, rev: "", card: null, answering: new Set(), chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
     tab, counts: {}, cardsBusy: new Set(), asks: [], wanted: null, ownOff: false, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, polledAt: -Infinity,
   };
   let disposed = false;
@@ -308,6 +308,40 @@ export function createAgentMode({
       if (st.card === card && !st.chatId) await guard(async () => { await readCardRow(card); await showCardChat(); });
       changed();
     }
+  }
+  /* ---------- запит агента в картці переліку ---------- */
+  const reqKey = (q) => `${q.chat}|${q.request}`;
+  /** Рядок запиту картки — тим самим, яким його малює чат (`seedPending`); відповідь у дорозі кнопок не має. `null` — не картка дозволу чи питання. */
+  function askRowOf(ask) {
+    const row = ask && typeof ask === "object" ? seedPending(newChat(), [ask]).rows[0] : null;
+    if (row && st.answering.has(reqKey(ask))) row.answered = "pending";
+    return row || null;
+  }
+  /** Відповідь із картки переліку: запит мусить стояти в переліку карток, і відповідають саме його розмові. */
+  async function answerCard({ act, request, conversation, option, answers }) {
+    const ask = arr(st.cards?.cards).map((c) => c?.request).find((q) => q && q.request === request && q.chat === conversation);
+    const row = askRowOf(ask);
+    if (disposed || dead || !row || row.answered !== null || !Object.hasOwn(CARD_ACTS, act)) return;
+    if (act === "ask-accept" && !answersComplete(row.questions, answers)) { try { onSendError("answer-incomplete"); } catch { /* не валить */ } return; }
+    st.answering.add(reqKey(ask));
+    changed(["head"]);
+    const at = { chat: conversation, request };
+    try {
+      if (act === "perm") await client.taskPost(task, "permission", { ...at, option });
+      else await client.taskPost(task, "answer", { ...at, ...(act === "ask-accept" ? { action: "accept", answers: answers || {} } : { action: "decline" }) });
+    } catch (e) {
+      if (e?.code !== "not-found") {                        // `not-found` — запит уже закритий (друге вікно): перелік скаже сам
+        st.answering.delete(reqKey(ask));
+        if (e?.code === "ui-token") swallow(e); else { try { onSendError(e?.code || "error"); } catch { /* не валить */ } }
+        changed(["head"]);
+        return;
+      }
+    }
+    answered.add(askKey(at));
+    st.asks = st.asks.filter((a) => askKey(a) !== askKey(at));
+    try { onAnswered(); } catch { /* не валить */ }
+    await loadBatch().catch(swallow);
+    changed();
   }
   /** Чат зник (`no-chat`, `not-found` на маршруті чату): панель не лишається з мертвим `chatId` і відкритим потоком. */
   async function lostChat() {
@@ -590,6 +624,12 @@ export function createAgentMode({
       const pin = pinInfo([st.card.key.slice("local:".length)])[0] || {};
       return cardHeadHTML({ n: pin.n, text: pin.text });
     },
+    /** Картка запиту для рядка переліку (`ask` — `request` картки з `GET cards`): коротке «Завжди», свої імена радіо. */
+    askCardFor(ask) {
+      const row = askRowOf(ask);
+      if (!row) return "";
+      return row.kind === "permission" ? permissionCardHTML(row, ask.chat, { short: true }) : askCardHTML(row, ask.chat, { group: "list-" });
+    },
     /** Ключ відкритої картки чи `null`. */
     openedCard: () => st.card?.key ?? null,
     /** Кнопка історії в шапці панелі (між пошуком і «Закрити»): лише «Тут» з готовим середовищем. */
@@ -622,6 +662,7 @@ export function createAgentMode({
     },
     /** Сама дія. Кличе її лише `act`. */
     async perform(name, data) {
+      if (name === "card-answer") { await answerCard(data); return; }
       if (name === "card-open") { await openCard(data.key); return; }
       if (name === "card-close") { const k = st.card?.key; if (leaveCard()) changed(); return k; }
       if (st.card && (name === "tab" || name === "way" || name === "card-chat" || HIST_ACTS.has(name))) leaveCard(name === "tab" ? "cards" : st.tab);

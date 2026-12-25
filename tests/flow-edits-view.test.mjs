@@ -947,14 +947,14 @@ test("картки: групи з заголовками, «↑» лише у в
   assert.doesNotMatch(cardsOf([pinItem("w", "awaiting")]), /data-card-all/, "віддавати нічого");
 });
 
-test("картки: хід картки — × і «зупинити», чатовий — без кнопки; запит — кнопка в чат; «Додати в чат» лише в «Тут»", () => {
+test("картки: хід картки — × і «зупинити», чатовий — без кнопки; запит — у самій картці; «Додати в чат» лише в «Тут»", () => {
   const card = (id, state, extra = {}) => ({ card: `local:${id}`, state, ...extra });
-  const h = cardsOf([pinItem("q"), pinItem("r"), pinItem("c"), pinItem("k")], { cards: [card("q", "queued"), card("r", "working"), card("c", "working", { via: "chat" }), card("k", "waiting", { on: "permission", request: { request: "r1", type: "permission", chat: "c7" } })] });
+  const h = cardsOf([pinItem("q"), pinItem("r"), pinItem("c"), pinItem("k")], { cards: [card("q", "queued"), card("r", "working"), card("c", "working", { via: "chat" }), card("k", "waiting", { on: "permission", request: { request: "r1", type: "permission", chat: "c7" } })] }, { askHTML: (q) => `<i data-asked="${q.chat}"></i>` });
   assert.match(rowOfHtml(h, "q"), /data-card-cancel="local:q"[^>]*aria-label="Прибрати з черги: коментар 3"/);
   assert.match(rowOfHtml(h, "q"), /#3 · у черзі/);
   assert.match(rowOfHtml(h, "r"), /aria-label="Зупинити: коментар 3"/);
   assert.doesNotMatch(rowOfHtml(h, "c"), /data-card-cancel|data-card-send/);
-  assert.match(rowOfHtml(h, "k"), /data-card-chat="c7"/);
+  assert.match(rowOfHtml(h, "k"), /<i data-asked="c7">/);
   assert.match(cardsOf([pinItem("a")]), /data-card-tochat="a"(?![^>]*disabled)/);
   assert.match(cardsOf([pinItem("a")], { pending: ["a"] }), /data-card-tochat="a" disabled title="Уже в чаті"/);
   assert.doesNotMatch(cardsOf([pinItem("a")], {}, { cardsWay: "outside" }), /data-card-tochat/);

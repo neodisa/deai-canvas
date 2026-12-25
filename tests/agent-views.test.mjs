@@ -260,9 +260,10 @@ test("картка дозволу: лише запропоновані кноп�
   const all = permissionCardHTML(PERM);
   clean(all);
   for (const k of ["allow_once", "allow_always", "reject_once"]) assert.match(all, new RegExp(`data-option="${k}"`));
-  for (const w of [">Allow<", ">Always for this<", ">Reject<"]) assert.ok(all.includes(w), w);
+  for (const w of [">Allow<", ">Always this exact command<", ">Reject<"]) assert.ok(all.includes(w), w);
+  assert.match(permissionCardHTML({ ...PERM, what: "edit" }), />Always for this</);
   assert.doesNotMatch(all, /tool_x/);
-  assert.doesNotMatch(all, /agc-card__hint|folder|path/i, "«Завжди» — кожен виклик цього інструмента, без обіцянки про шлях і без підпису");
+  assert.doesNotMatch(all, /agc-card__hint|folder|path/i, "«Завжди» не обіцяє шляху чи теки й підпису не має");
   const some = permissionCardHTML({ ...PERM, options: ["allow_once", "bypass"] });
   assert.match(some, /allow_once/); assert.doesNotMatch(some, /allow_always|reject_once|bypass/);
   assert.match(permissionCardHTML({ ...PERM, answered: "reject_once" }), /Rejected/);

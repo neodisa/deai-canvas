@@ -3659,7 +3659,10 @@ function paintAgent(force = false) {
   agmHeadSig = sig;
   const fk = agmFocusKey();
   agmDestroySegs();
+  const picked = snapshotAsks(agentCards.querySelector('.ag-body'));   // недообрана відповідь картки запиту переживає перемальовку переліку
   renderAgentPanel(agentCards, model, t, agentUi);
+  restoreAsks(agentCards.querySelector('.ag-body'), picked);
+  agmStampList(Date.now());
   agmAttachHead();
   agmAnnounce();
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }
@@ -3808,7 +3811,7 @@ function agmCardList(model) {
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
   return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
 }
-const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.words, r.ask?.request])]), agentUi.cards.done.map((r) => [r.item.key, r.recent])]) : '');
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.words, r.ask?.request, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent])]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
 let agmSaid = null;
 function agmAnnounce() {
@@ -3822,6 +3825,7 @@ function agmAnnounce() {
 function agmHead(model) {
   const inside = !!agm && agm.way() === 'inside';
   agentUi.cards = agmCardList(model);
+  agentUi.askHTML = agm ? (ask) => agm.askCardFor(ask) : null;
   agentUi.cardsWay = agm ? agm.way() : undefined;
   if (agm) agm.setCounts({ count: agentUi.cards?.count ?? 0 });
   agentUi.lead = agm ? agm.leadHTML() : '';
@@ -4531,6 +4535,22 @@ const agmOnClick = (host) => (e) => {
 agentHost.addEventListener('click', agmOnClick(agentHost));
 /* Кнопка історії живе в шапці панелі (`ui.tail`), поза хостом чату. Escape з переліку вертає в чат, з питання про видалення — лише знімає питання. */
 agentCards.addEventListener('click', (e) => { if (agm && e.target.closest?.('[data-agm-act="history"]')) agm.act('history'); });
+/* Запит агента в картці переліку. Картки переїжджають самі (стан, нова картка), тож другий клік подвійного чи клік у щойно підставлену картку запиту не відповідає:
+   кожна зміна порядку карток чи набору запитів і кожна відповідь тримають усі запити переліку `GUARD_MS`. */
+let agmListAsks = { sig: '', until: 0 };
+function agmStampList(at) {
+  const sig = [...agentCards.querySelectorAll('.ag-it')].map((n) => `${n.dataset.key}:${n.querySelector('.agc-card')?.dataset.request ?? ''}`).join('|');
+  if (sig !== agmListAsks.sig) agmListAsks = { sig, until: at + GUARD_MS };
+}
+agentCards.addEventListener('click', (e) => {
+  const el = e.target.closest?.('.ag-it .agc-card [data-agm-act]');
+  if (!el || !agm || el.disabled || !CARD_ACTS.has(el.dataset.agmAct)) return;
+  const at = Date.now();
+  if (e.detail > 1 || at < agmListAsks.until) return;
+  agmListAsks.until = at + GUARD_MS;
+  const { agmAct: act, request, conversation, option } = el.dataset;
+  agm.act('card-answer', { act, request, conversation, option, ...(act === 'ask-accept' ? { answers: readAnswers(el.closest('.agc-card')) } : {}) });
+});
 /* «Назад» з відкритої картки: фокус вертається на її заголовок у переліку. */
 function agmCloseCard() {
   const k = agm?.openedCard();

@@ -324,17 +324,24 @@ export function elsewhereHTML(other) {
 const ofConversation = (id) => (id ? ` data-conversation="${esc(id)}"` : "");
 
 /** Картка дозволу: що саме агент хоче зробити, поза межами задачі — застереження; кнопки лише з видів, які запит запропонував. */
-export function permissionCardHTML(row, conversation = null) {
+export function permissionCardHTML(row, conversation = null, { short = false } = {}) {
   const long = row.truncated === true && typeof row.full === "string";          // ціль обрізано в рядку картки: людина бачить усе під розгортанням
   /* «Завжди для цього» — кожен виклик цього інструмента. Його нема для виходу з плану (A1 `NEVER_ALWAYS`) і коли людина не бачить виклику цілком (обрізано чи довше за ліміт). `options` — рядки видів (A1 `describe`). */
   const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;
   const kinds = arr(row.options).map((o) => (o && typeof o === "object" ? o.kind : o)).filter((k) => typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(noAlways && k === "allow_always"));
+  /* Вікно розрізняє, що запамʼятає «Завжди» (`agent_policy.keyed_by_name`): правки, читання, відкриття й інструменти MCP — за назвою; усе інше — лише точно цей самий виклик. */
+  const exact = row.what === "run" || (row.what === "other" && !row.server);
+  const always = exact ? "agmAllowSame" : "agmAllowAlways";
   const what = own({ edit: "agmWhatEdit", run: "agmWhatRun", open: "agmWhatOpen", read: "agmWhatRead", search: "agmWhatSearch" }, row.what, "agmWhatOther");
   /* Відповідь вже в дорозі (`pending`): кнопок нема, підсумок покаже подія `.done`; другий клік не шле другий запит. */
   const buttons = row.answered === "pending" ? ""
     : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "reject_once" || row.answered === "cancelled" ? "agmDenied" : "agmAllowed"))}</span>`
-    : kinds.map((k) => buttonHTML({ label: tr(BUTTON_KINDS[k]), kind: k === "allow_once" ? "primary" : k === "reject_once" ? "line" : "ghost", size: "sm",
-      attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"${ofConversation(conversation)}` })).join("");
+    : kinds.map((k) => {
+      const full = tr(k === "allow_always" ? always : BUTTON_KINDS[k]);
+      const cut = short && k === "allow_always";          // у картці переліку три кнопки в ряд: коротке слово, повне — у підказці й для читача екрана
+      return buttonHTML({ label: cut ? tr("agmAlwaysShort") : full, kind: k === "allow_once" ? "primary" : k === "reject_once" ? "line" : "ghost", size: "sm",
+        attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"${ofConversation(conversation)}${cut ? ` data-tip="${esc(full)}" aria-label="${esc(full)}"` : ""}` });
+    }).join("");
   return `<div class="agc-card agc-card--perm" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr(what))}</div>`
     + `<code class="agc-card__target">${esc(row.target || "")}</code>`
     + (long ? `<details class="agc-card__full"><summary>${esc(tr(row.what === "other" ? "agmShowAll" : "agmShowFull"))}</summary><code class="agc-card__target">${esc(row.full)}</code></details>` : "")
@@ -343,11 +350,11 @@ export function permissionCardHTML(row, conversation = null) {
 }
 
 /** Картка питання (`elicitation`, форма): варіанти як є, власна відповідь окремим полем, «Відповісти»/«Пропустити». */
-export function askCardHTML(row, conversation = null) {
+export function askCardHTML(row, conversation = null, { group = "" } = {}) {
   const qs = arr(row.questions).map((q, i) => {
     const type = q.multi ? "checkbox" : "radio";
     /* Ім'я групи радіо несе id запиту: відповіджена картка лишається в чаті, і спільне імʼя з'єднало б радіо двох карток в одну групу (вибір в одній скидав би іншу). */
-    const opts = arr(q.options).map((o) => `<label class="agc-opt"><input type="${type}" name="agc-q-${esc(row.request)}-${i}" value="${esc(o.value)}"><span>${esc(o.label)}</span></label>`).join("");
+    const opts = arr(q.options).map((o) => `<label class="agc-opt"><input type="${type}" name="agc-q-${esc(group)}${esc(row.request)}-${i}" value="${esc(o.value)}"><span>${esc(o.label)}</span></label>`).join("");
     const custom = q.custom ? `<input class="agc-custom" type="text" maxlength="500" placeholder="${esc(tr("agmAskCustom"))}" aria-label="${esc(tr("agmAskCustom"))}">` : "";
     return `<fieldset class="agc-q" data-key="${esc(q.key)}" data-multi="${q.multi ? "1" : "0"}"><legend>${esc(q.label)}</legend>${opts}${custom}</fieldset>`;
   }).join("");

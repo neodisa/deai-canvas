@@ -312,7 +312,7 @@ function cardHTML(it, t, ui, r = null) {
     ? `<div class="ag-tun">${it.details.map((d) => `<div class="ag-tr"><span>${esc(d.el)}</span><code>${esc(`${d.prop} ${d.from} → ${d.to}`)}</code></div>`).join("")}</div>` : "";
   const note = open && it.note ? `<div class="ag-note">${esc(it.note)}</div>` : "";
   const say = !open && it.last !== "" ? `<div class="ag-say">${esc(it.last)}</div>` : "";
-  const ask = r && r.state === "ask" && r.askChat ? `<div class="ag-askrow"><button type="button" class="ds-btn ds-btn--line ds-btn--sm" data-fk="ask:${esc(it.key)}" data-card-chat="${esc(r.askChat)}"><span class="ds-btn__label">${esc(t("agkOpenChat"))}</span></button></div>` : "";
+  const ask = r && r.state === "ask" && r.ask && ui.askHTML ? ui.askHTML(r.ask) : "";   // запит агента відповідається прямо в картці
   /* Набрана відповідь не ховається, хоч би куди перейшла картка (агент міг закрити коментар, поки дизайнер писав). */
   const field = (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "")
     ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
@@ -682,6 +682,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       if (b && el.contains(b)) { emit({ type: "fe-card", act, value: b.getAttribute(`data-${attr}`) }); return; }
     }
     if (tg.closest("[data-card-all]")) { emit({ type: "fe-card", act: "all", value: "" }); return; }
+    if (tg.closest(".agc-card")) return;   // картка запиту: її кнопки й варіанти веде оболонка; рядок не відкривається
     if (tg.closest(".ds-reply")) return;   // поле й його кнопки — своя проводка; рядок не згортається
     const ck = tg.closest(".ag-ck");
     if (ck) { const row = ui.model?.sections.checks.find((r) => r.key === ck.dataset.ck); if (row) emit({ type: "fe-show", id: row.key, key: row.key, item: row }); return; }
@@ -733,7 +734,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (tg.matches?.(".ds-reply__ta")) { e.stopPropagation(); return; }   // набір у полі не доходить до гарячих клавіш оболонки; Enter і Esc — поле
     if (tg.matches?.('.ag-q,[data-ag="search-off"]')) { if (e.key === "Escape") { e.stopPropagation(); closeSearch(true); } return; }
     const row = tg.matches?.(".ag-it[data-key]") ? tg : tg.matches?.("button.ag-t") ? tg.closest(".ag-it[data-key]") : null;
-    if (!row) { if (tg.closest?.(".ag-go,.ag-all,.ag-askrow")) e.stopPropagation(); return; }
+    if (!row) { if (tg.closest?.(".ag-go,.ag-all,.agc-card")) e.stopPropagation(); return; }
     if (e.key === "F2") {
       const item = find(row.dataset.key);
       if (item?.canEdit) { e.preventDefault(); e.stopPropagation(); startEdit(item.key); }

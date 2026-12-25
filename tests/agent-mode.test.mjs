@@ -1785,3 +1785,37 @@ test("зі схованою панеллю, іншою вкладкою чи т�
     c.dispose();
   }
 });
+
+test("запит агента в картці переліку: відповідь іде його розмові, повторна — ні; невдала повертає кнопки; «Завжди» за командою названо як є", async () => {
+  const perm = { type: "permission", request: "r1", chat: "cc", tool: "Bash", what: "run", target: "ls", options: ["allow_once", "allow_always", "reject_once"] };
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "waiting", on: "permission", request: perm }] });
+  const c = mk(f);
+  await c.init();
+  const html = c.askCardFor(perm);
+  assert.match(html, /data-option="allow_always" data-conversation="cc" data-tip="Always this exact command" aria-label="Always this exact command"[^]*>Always</);
+  assert.match(c.askCardFor({ ...perm, tool: "Edit", what: "edit" }), /data-tip="Always for this"/);
+  assert.match(c.askCardFor({ ...perm, tool: "mcp__a__b", what: "other", server: "a" }), /data-tip="Always for this"/);
+  assert.match(c.askCardFor({ ...perm, tool: "Task", what: "other" }), /data-tip="Always this exact command"/);
+  await c.act("card-answer", { act: "perm", request: "r1", conversation: "інша", option: "allow_once" });
+  assert.deepEqual(posts(f, "permission"), []);
+  const first = c.act("card-answer", { act: "perm", request: "r1", conversation: "cc", option: "allow_once" });
+  assert.doesNotMatch(c.askCardFor(perm), /data-agm-act/, "відповідь у дорозі — кнопок нема");
+  await c.act("card-answer", { act: "perm", request: "r1", conversation: "cc", option: "reject_once" });
+  await first;
+  assert.deepEqual(posts(f, "permission"), [{ chat: "cc", request: "r1", option: "allow_once" }]);
+  c.dispose();
+});
+
+test("питання з картки переліку без вибору не йде; з вибором — `answer`", async () => {
+  const ask = { type: "ask", request: "r2", chat: "cc", questions: [{ key: "q", label: "Q", options: [{ value: "a", label: "A" }], multi: false }] };
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "waiting", on: "question", request: ask }] });
+  const said = [];
+  const c = mk(f, { onSendError: (code) => said.push(code) });
+  await c.init();
+  assert.match(c.askCardFor(ask), /name="agc-q-list-r2-0"/);
+  await c.act("card-answer", { act: "ask-accept", request: "r2", conversation: "cc", answers: {} });
+  assert.deepEqual([posts(f, "answer"), said], [[], ["answer-incomplete"]]);
+  await c.act("card-answer", { act: "ask-accept", request: "r2", conversation: "cc", answers: { q: "a" } });
+  assert.deepEqual(posts(f, "answer"), [{ chat: "cc", request: "r2", action: "accept", answers: { q: "a" } }]);
+  c.dispose();
+});
