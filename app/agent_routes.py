@@ -84,6 +84,8 @@ def _post(hub, runtime, space, task, path, b):
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **({'context': b['context']} if b.get('context') is not None else {}))}
     if path == 'cards/send':
         return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1))   # довше за межу вузол відхиляє, а не ріже
+    if path == 'cards/drop-note':
+        return hub.drop_note(space, task, _s(b, 'card', 64))
     if path == 'cards/cancel':
         card = b.get('card')
         if (card is None) == (b.get('all') is not True):               # рівно одне: `card` або `all: true`

@@ -24,6 +24,7 @@ import agent_team  # noqa: E402
 import agent_journal  # noqa: E402
 import agent_pictures  # noqa: E402
 import agent_policy  # noqa: E402
+import agent_routes  # noqa: E402
 import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
 
@@ -324,6 +325,22 @@ class Outside(Base):
 
     def cards_file(self):
         return os.path.join(self.host.task_dir('s', 't'), '.dc-agent-cards.json')
+
+    def test_a_hand_over_that_happened_is_reported_though_the_rows_were_not_written(self):
+        """Позначки вже лягли: збій `chats.json` після них — не відмова (на обох шляхах), а рядки — як вийде."""
+        hub = self.outside()
+        hub.index.card_row('s', 't', A, 'claude', mode='acceptEdits')
+        for name in ('handed_cards', 'clear_notes'):
+            with self.subTest(name=name):
+                with mock.patch.object(hub.index, name, side_effect=OSError('disk full')):
+                    out = hub.send_cards('s', 't', [A])
+                self.assertEqual(out['handed'], [A] if name == 'handed_cards' else [])
+                self.assertEqual([h['card'] for h in self.store().handed()], [A])
+        hub.set_way('s', 'inside')
+        with mock.patch.object(hub.index, 'clear_notes', side_effect=OSError('disk full')):
+            out = hub.send_cards('s', 't', [B])
+        self.assertEqual([t['card'] for t in out['turns']], [B])
+        self.assertTrue(self.all_over(), self.states())
 
     def test_the_card_names_its_holder_and_the_name_enters_rev(self):
         hub = self.outside()
@@ -2854,6 +2871,677 @@ class TeamBorrowsNothing(Base):
             chat.lend = lambda names, k=key: lent.__setitem__(k, set(names))
         hub._relend('s', 't')
         self.assertEqual(lent, {A: {'mcp__deai__state'}})
+
+
+class KeptWords(Base):
+    """Слова картці, чий пін уже в черзі чи в роботі, не губляться: ідуть із тим ходом, із наступним або чекають «↑»."""
+
+    def held(self, *cards):
+        """Картки віддано, перша тримається в роботі до `release()`."""
+        out = self.hub.send_cards('s', 't', list(cards or [A]))
+        first = out['turns'][0]
+        self.assertTrue(wait_for(lambda: any(m['kind'] == 'user' for m in self.log_lines())))
+        return first
+
+    def release(self):
+        with open(self.log + '.release', 'w', encoding='utf-8'):
+            pass
+
+    def note(self, words, card=A, **kw):
+        return self.hub.send_cards('s', 't', [card], note=words, **kw)
+
+    def card(self, key=A):
+        return next(c for c in self.hub.cards_view('s', 't')['cards'] if c['card'] == key)
+
+    def words(self, key=A):
+        card = self.card(key)
+        return card.get('next'), card.get('unsent')
+
+    def prompts(self):
+        return [m['msg'] for m in self.log_lines() if m['kind'] == 'user']
+
+    def typed(self, key=A):
+        return self.rows()[key].get('typed') or []
+
+    def over(self, turns):
+        self.assertTrue(wait_for(lambda: len(self.turns()) >= turns and self.all_over() and not self.hub._wishes))
+        time.sleep(0.05)
+        self.assertEqual(len(self.turns()), turns, 'зайвого ходу нема')
+
+    def test_the_turn_still_queued_takes_the_words_and_the_named_options(self):
+        self.hub_with_pins('hold_release', log=True)
+        self.held(A, B)
+        got = self.note('alpha', B, mode='plan')
+        self.assertEqual((got['turns'], got['skipped'], got['kept']), ([], {}, {B: 'joined'}))
+        self.assertEqual(self.words(B), ('alpha', None))
+        self.assertEqual(self.rows()[B]['mode'], 'acceptEdits', 'вибір чекає разом із ходом: розмову він міняє на старті')
+        self.release()
+        self.over(2)
+        self.assertEqual(sum('alpha' in p for p in self.prompts()), 1)
+        self.assertEqual((self.typed(B), self.rows()[B]['mode']), ([], 'plan'))
+
+    def modes(self):
+        return [self.flag(m['msg'], '--permission-mode') for m in self.log_lines() if m['kind'] == 'argv']
+
+    @staticmethod
+    def flag(argv, name):
+        return argv[argv.index(name) + 1]
+
+    def gate_prompt(self, nth=1):
+        """`_prompt` n-го ходу й далі чекає: хід уже поза чергою, а рядка `claude` ще нема."""
+        gate, entered, calls = threading.Event(), threading.Event(), []
+
+        def skills(space):
+            calls.append(1)
+            if len(calls) >= nth:
+                entered.set()
+                gate.wait(8)
+            return ''
+
+        self.host.skills_line = skills
+        return gate, entered
+
+    def test_a_turn_that_left_the_queue_takes_no_more_words_and_the_named_mode_holds(self):
+        self.hub_with_pins(log=True)
+        gate, entered = self.gate_prompt()
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(entered.wait(8))
+        self.assertEqual(self.note('alpha', mode='plan')['kept'], {A: 'next'})
+        self.assertEqual(self.words(), ('alpha', None))
+        gate.set()
+        self.over(2)
+        self.assertEqual(['alpha' in p for p in self.prompts()], [False, True])
+        self.assertEqual((set(self.modes()), self.rows()[A]['mode']), ({'plan'}, 'plan'))
+
+    def test_a_mode_chosen_after_the_words_wins(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        self.note('alpha', mode='acceptEdits')
+        hub.config('s', 't', first['chat'], 'mode', 'plan')
+        self.release()
+        self.over(2)
+        self.assertEqual((self.modes()[-1], self.rows()[A]['mode']), ('plan', 'plan'))
+
+    def test_a_config_after_the_words_of_a_waiting_turn_wins(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held(A, B)
+        self.note('alpha', B, mode='acceptEdits')
+        hub.config('s', 't', self.rows()[B]['id'], 'mode', 'plan')
+        self.release()
+        self.over(2)
+        self.assertEqual((self.modes()[-1], self.rows()[B]['mode']), ('plan', 'plan'))
+
+    def test_words_for_a_running_card_go_by_themselves_once_with_the_last_options(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        rev = hub.cards_view('s', 't')['rev']
+        got = self.note('alpha', mode='plan')
+        self.assertEqual((got['skipped'], got['kept']), ({}, {A: 'next'}))
+        self.assertEqual(self.words(), ('alpha', None))
+        self.assertNotEqual(hub.cards_view('s', 't')['rev'], rev)
+        self.assertEqual(self.note('beta', effort='high')['kept'], {A: 'next'})
+        self.assertEqual(self.words(), ('alpha\nbeta', None))
+        self.release()
+        self.over(2)
+        second = self.prompts()[1]
+        self.assertTrue('alpha' in second and 'beta' in second)
+        self.assertNotIn('alpha', self.prompts()[0])
+        self.assertEqual((self.typed(), [self.rows()[A][k] for k in ('mode', 'effort')]), ([], ['plan', 'high']))
+        self.assertEqual(self.modes()[-1], 'plan')
+        self.assertEqual(self.words(), (None, None))
+
+    def test_a_stopped_card_keeps_the_words_for_the_next_send(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        hub.cancel_card('s', 't', A)
+        self.assertEqual(self.words(), (None, 'alpha'))
+        self.over(1)
+        self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_stop_of_the_chat_drops_the_wish_even_when_the_turn_ends_done(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        self.note('alpha')
+        with mock.patch.object(hub._entries[first['chat']].chat, 'cancel', lambda: True):    # `claude` кінчив раніше, ніж дістав «Стоп»
+            self.assertTrue(hub.cancel('s', 't'))
+        self.release()
+        self.over(1)
+        self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_a_failed_turn_starts_nothing(self):
+        self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        self.note('alpha')
+        os.kill(self.chat_of('s', 't', first['chat']).pid(), 9)        # наш власний підставний `claude`
+        self.over(1)
+        self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_a_limit_that_came_meanwhile_starts_nothing(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        hub._limit, hub._limit_after = {'reason': 'limit', 'resetsAt': None, 'at': 0}, 10 ** 9
+        self.release()
+        self.over(1)
+        self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_a_halted_turn_drops_every_wish(self):
+        hub = self.hub_with_pins('limit_error')
+        hub._wishes[('s', 'x', B)] = {'turn': 't-other', 'done': False}
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(hub._wishes, {})
+
+    def test_an_update_starts_nothing(self):
+        for name, begin in (('now', lambda hub: hub.begin_update()), ('when idle', lambda hub: hub.update_when_idle(lambda: None)),
+                            ('words that raced its start', lambda hub: setattr(hub, '_updating', True))):
+            with self.subTest(name):
+                hub = self.hub_with_pins('hold_release', log=True)
+                self.held()
+                self.note('alpha')
+                begin(hub)
+                self.release()
+                self.over(1)
+                self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_the_way_outside_starts_nothing(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        hub.set_way('s', 'outside')
+        self.assertEqual(self.words(), (None, 'alpha'))
+        self.release()
+        self.over(1)
+
+    def test_a_way_changed_in_the_settings_file_starts_nothing(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        hub.host.get_way = lambda space: 'outside'
+        self.release()
+        self.over(1)
+        self.assertEqual((self.words(), self.store().handed()), ((None, 'alpha'), []))
+
+    def test_a_pin_of_a_running_chat_turn_takes_the_card_after_it(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: self.prompts()))
+        self.assertEqual(self.note('alpha')['kept'], {A: 'next'})
+        self.assertEqual(self.words(), ('alpha', None))
+        self.release()
+        self.over(2)
+        self.assertEqual((self.turns()[1]['card'], 'alpha' in self.prompts()[1], self.typed()), (A, True, []))
+
+    def test_a_chat_turn_taken_off_the_queue_starts_nothing(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held(B)
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go')
+        self.assertEqual(self.note('alpha')['kept'], {A: 'next'})
+        hub.cancel_queue('s', 't')
+        self.assertEqual(self.words(), (None, 'alpha'))
+        self.release()
+        self.assertTrue(self.all_over())
+        self.assertEqual((len(self.turns()), self.words()), (1, (None, 'alpha')), 'кінець чужого ходу наміру не оживляє')
+        self.assertEqual(hub._wishes, {})
+
+    def test_a_pin_closed_or_deleted_by_the_turn_is_not_written_and_the_words_wait(self):
+        for name in ('closed', 'deleted'):
+            with self.subTest(name):
+                hub = self.hub_with_pins('hold_release', log=True)
+                self.held()
+                self.note('alpha')
+                if name == 'closed':
+                    self.host.pins[0]['status'] = 'resolved'
+                else:
+                    del self.host.pins[0]
+                self.release()
+                self.over(1)
+                self.assertEqual((self.typed(), self.rows()[A].get('note'), hub._wishes), (['alpha'], None, {}))
+                if name == 'closed':
+                    self.assertEqual((self.card()['state'], self.words()), ('done', (None, 'alpha')))
+
+    def test_a_pin_held_outside_keeps_nothing(self):
+        hub = self.hub_with_pins()
+        self.store().looked().hand([A], self.host.pins)
+        self.store().take(['c-1'], holder('x'), self.host.pins)
+        got = self.note('alpha')
+        self.assertEqual((got['skipped'], got['kept'], self.typed()), ({A: 'taken'}, {}, []))
+
+    def test_taking_the_words_back(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held(A, B)
+        self.assertEqual(hub.drop_note('s', 't', C), {'dropped': False})
+        self.note('alpha')
+        self.note('beta', B)
+        self.assertEqual(hub.drop_note('s', 't', A), {'dropped': True})
+        self.assertEqual(agent_routes.post(hub, hub.runtime, 's', 't', 'cards/drop-note', {'card': B}), (200, {'dropped': True}))
+        self.assertEqual(hub.drop_note('s', 't', B), {'dropped': False})
+        self.assertEqual((self.words(), self.words(B)), ((None, None), (None, None)))
+        self.release()
+        self.over(2)
+        self.assertFalse([p for p in self.prompts() if 'alpha' in p or 'beta' in p])
+        self.refused(lambda: hub.drop_note('s', 't', 'nope'), 'bad-card')
+
+    def test_words_that_a_running_turn_carries_are_not_taken_back(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        hub.send_cards('s', 't', [A], note='alpha')
+        self.assertTrue(wait_for(lambda: self.prompts()))
+        self.assertEqual((self.words(), hub.drop_note('s', 't', A)), ((None, None), {'dropped': False}))
+        self.note('beta')
+        self.assertEqual(self.words(), ('beta', None))
+        self.assertEqual((hub.drop_note('s', 't', A), self.typed()), ({'dropped': True}, ['alpha']))
+        hub.cancel_card('s', 't', A)
+        self.over(1)
+        self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_between_the_end_of_the_turn_and_the_next_start(self):
+        for name in ('another window sends', 'and its turn is over too', 'the words are taken back', 'the card is cancelled'):
+            with self.subTest(name):
+                hub = self.hub_with_pins('hold_release', log=True)
+                self.held()
+                self.note('alpha')
+                real, gate, entered = hub._go_on, threading.Event(), threading.Event()
+
+                def late(key):
+                    entered.set()
+                    gate.wait(8)
+                    real(key)
+
+                hub._go_on = late
+                self.release()
+                self.assertTrue(entered.wait(8) and self.all_over())
+                self.assertEqual(self.words(), ('alpha', None))
+                if name in ('another window sends', 'and its turn is over too'):
+                    self.assertEqual(len(self.note('beta')['turns']), 1)
+                    if name == 'and its turn is over too':
+                        self.assertTrue(self.all_over())
+                    gate.set()
+                    self.over(2)
+                    self.assertTrue('alpha' in self.prompts()[-1] and 'beta' in self.prompts()[-1])
+                elif name == 'the card is cancelled':
+                    hub.cancel_card('s', 't', A)
+                    gate.set()
+                    self.over(1)
+                    self.assertEqual(self.words(), (None, 'alpha'))
+                else:
+                    hub.drop_note('s', 't', A)
+                    gate.set()
+                    self.over(1)
+
+    def test_a_turn_that_ends_in_the_same_moment_still_takes_the_card_after_it(self):
+        """Потік кінця ходу вже має сховище й пише `done` між «пін зайнятий» і записом наміру: намір привʼязується до того самого ходу."""
+        self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        real, snapshot, ended = agent_batch.BatchStore.queue_cards, agent_batch.BatchStore.snapshot, []
+
+        def queue_then_end(store, *args, **kw):
+            got = real(store, *args, **kw)
+            ended.append(True)
+            return got
+
+        def seen(store):
+            d = snapshot(store)
+            if ended:
+                for t in d['turns']:
+                    t['state'] = 'done'
+            return d
+
+        with mock.patch.object(agent_batch.BatchStore, 'queue_cards', queue_then_end), mock.patch.object(agent_batch.BatchStore, 'snapshot', seen):
+            self.assertEqual(self.note('alpha')['kept'], {A: 'next'})
+        self.assertEqual(self.hub._wishes[('s', 't', A)]['turn'], first['id'])
+        self.release()
+        self.over(2)
+
+    def test_a_card_cancelled_while_it_is_being_queued_is_not_queued(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        real = hub._pins_of
+
+        def pins(*args):                        # «Стоп» картки, коли `_go_on` уже взяв намір
+            hub.cancel_card('s', 't', A)
+            return real(*args)
+
+        hub._pins_of = pins
+        self.release()
+        self.over(1)
+        self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_words_written_after_the_carried_ones_were_dropped_are_not_taken_for_them(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        hub.send_cards('s', 't', [A], note='alpha')
+        self.assertTrue(wait_for(lambda: self.prompts()))
+        real, gate, entered = hub._beat, threading.Event(), threading.Event()
+
+        def late(e, status):                     # хід уже дописано, слот ще не звільнено
+            if status == 'done':
+                entered.set()
+                gate.wait(8)
+            real(e, status)
+
+        hub._beat = late
+        self.release()
+        self.assertTrue(entered.wait(8))
+        hub.index.add_typed(self.rows()[A]['id'], 'beta')        # друге вікно
+        got = (self.typed(), hub.drop_note('s', 't', A))
+        gate.set()
+        self.assertEqual(got, (['beta'], {'dropped': True}))
+        self.assertTrue(self.all_over())
+
+    def test_a_turn_whose_end_could_not_be_written_starts_nothing(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        with mock.patch.object(hub, '_card_result', side_effect=OSError('disk')):
+            self.release()
+            self.assertTrue(self.all_over())
+        time.sleep(0.2)
+        self.assertEqual((len(self.turns()), self.typed()), (1, ['alpha']))
+
+    def test_stop_task_while_the_card_is_being_queued_leaves_nothing_behind(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        inside, go = threading.Event(), threading.Event()
+        real = hub._pins_of
+
+        def slow(*args):
+            inside.set()
+            go.wait(8)
+            return real(*args)
+
+        hub._pins_of = slow
+        self.release()
+        self.assertTrue(inside.wait(8))
+        hub.stop_task('s', 't')
+        go.set()
+        self.over(1)
+
+    def waiting_by_itself(self):
+        """Картка сама стала в чергу й чекає: її розмова «закривається», тож `_pump` хода не бере."""
+        hub = self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        self.note('alpha')
+        entry = hub._entries[first['chat']]
+        entry.leaving = True
+        self.release()
+        self.assertTrue(wait_for(lambda: len(self.turns()) == 2 and not hub._wishes))
+        self.assertEqual(self.words(), ('alpha', None))
+        return hub, entry
+
+    def test_the_words_taken_back_take_the_turn_the_card_made_for_them(self):
+        hub, entry = self.waiting_by_itself()
+        self.assertEqual(hub.drop_note('s', 't', A), {'dropped': True})
+        entry.leaving = False
+        self.assertEqual(self.states(), [(A, 'partial')], 'другий хід знято з черги')
+        self.assertEqual(self.words(), (None, None))
+
+    def test_the_designers_own_send_keeps_the_turn(self):
+        hub, entry = self.waiting_by_itself()
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], {A: 'busy'})
+        self.assertEqual(hub.drop_note('s', 't', A), {'dropped': True})
+        entry.leaving = False
+        hub._pump()
+        self.over(2)
+        self.assertNotIn('alpha', self.prompts()[-1])
+
+    def test_a_turn_the_designer_made_stays_when_the_words_are_taken_back(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held(A, B)
+        self.note('beta', B)
+        hub.drop_note('s', 't', B)
+        self.assertEqual(self.states()[1], (B, 'queued'))
+        self.release()
+        self.over(2)
+
+    def test_whatever_empties_or_stops_the_queue_forgets_the_wishes(self):
+        for name, stop in (('drain', lambda hub: hub._drain('s', 't')), ('cards off the queue', lambda hub: hub.cancel_card_queue('s', 't')),
+                           ('a task whose folder is gone', lambda hub: mock.patch.object(hub, '_task_dir', side_effect=agent_hub.HubError('not-found')).start() and hub._drain('s', 't')),
+                           ('update', lambda hub: hub.begin_update()),
+                           ('shutdown', lambda hub: hub.shutdown()), ('a turn gone without an end', lambda hub: hub._release('s', 't', None, 't-x'))):
+            with self.subTest(name):
+                hub = self.hub_with_pins()
+                hub._wishes[('s', 't', A)] = {'turn': 't-x', 'done': False}
+                hub._wishes[('s', 'other', A)] = {'turn': 't-y', 'done': False}
+                stop(hub)
+                self.assertNotIn(('s', 't', A), hub._wishes)
+
+    def test_the_card_chat_says_the_words_as_the_list_does(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        hub.send_cards('s', 't', [A], note='alpha')
+        self.assertTrue(wait_for(lambda: self.prompts()))
+        chat = lambda: {k: v for k, v in hub.card_chat('s', 't', A).items() if k in ('typed', 'next', 'unsent')}
+        self.assertEqual(chat(), {})
+        self.note('beta')
+        self.assertEqual(chat(), {'next': 'beta'})
+        hub.cancel_card('s', 't', A)
+        self.assertTrue(self.all_over())
+        self.assertEqual(chat(), {'unsent': 'alpha\nbeta'})
+
+    def test_the_turn_the_card_makes_for_the_words_waits_for_the_choice_named_with_them(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        real, seen = hub._choose, []
+
+        def late(*args, **kw):                  # хід скінчився й наступний уже поза чергою, а вибір ще не застосований
+            if not seen:
+                self.release()
+                self.assertTrue(wait_for(lambda: len(self.turns()) == 2 and not hub._queue))
+                time.sleep(0.3)
+                seen.append(len(self.prompts()))
+            return real(*args, **kw)
+
+        hub._choose = late
+        self.assertEqual(self.note('alpha', mode='plan')['kept'], {A: 'next'})
+        self.over(2)
+        self.assertEqual(seen, [1], 'до вибору другий хід нічого не послав')
+        self.assertEqual((self.modes()[-1], len(self.modes())), ('plan', 2))
+
+    def test_a_slow_stop_of_the_card_process_does_not_hold_the_hub(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.release()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        chat = self.chat_of('s', 't', self.rows()[A]['id'])
+        os.remove(self.log + '.release')
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: len(self.prompts()) == 2))
+        entered, gate, answered = threading.Event(), threading.Event(), threading.Event()
+        real = chat._stop_process
+
+        def slow(*args, **kw):
+            entered.set()
+            gate.wait(8)
+            return real(*args, **kw)
+
+        chat._stop_process = slow
+        sender = threading.Thread(target=self.note, args=('alpha',), kwargs={'mode': 'plan'})
+        sender.start()
+        self.assertTrue(entered.wait(8))
+        threading.Thread(target=lambda: (hub.cards_view('s', 't'), answered.set())).start()
+        free = answered.wait(3)
+        gate.set()
+        sender.join(8)
+        self.assertTrue(free, 'інший запит чекав на зупинку процесу')
+        self.release()
+        self.over(3)
+
+    def test_a_choice_that_cannot_be_written_leaves_the_words_kept(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        real = hub.index.update
+
+        def full(chat_id, **fields):
+            if 'mode' in fields or 'effort' in fields:
+                raise OSError('disk')
+            return real(chat_id, **fields)
+
+        hub.index.update = full
+        self.assertEqual(self.note('alpha', mode='plan', effort='high')['kept'], {A: 'next'})
+        self.assertEqual(self.typed(), ['alpha'])
+        held = self.chat_of('s', 't', first['chat']).held
+        self.assertEqual((held.get('mode'), held.get('effort')), ('plan', 'high'), 'чат дістав обидва')
+        hub.index.update = real
+        self.release()
+        self.over(2)
+
+    def test_a_message_of_the_chat_taken_off_the_queue_leaves_the_wish_of_an_unrelated_card(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        self.assertIsNone(hub.cancel_queue('s', 't'), 'у черзі нічого')
+        self.assertEqual(self.words(), ('alpha', None))
+        hub.send('s', 't', 'go', chat_id=hub.new_chat('s', 't')['id'])
+        self.assertIsNotNone(hub.cancel_queue('s', 't'))
+        self.assertEqual(self.words(), ('alpha', None))
+        self.release()
+        self.over(2)
+
+    def test_an_older_choice_does_not_overwrite_the_one_of_a_later_send(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        real, done = hub._choose, []
+
+        def late(*args, **kw):                  # між словами й вибором дизайнер спинив картку й віддав наново з іншим режимом
+            if not done:
+                done.append(True)
+                hub.cancel_card('s', 't', A)
+                self.release()
+                self.assertTrue(self.all_over())
+                hub.send_cards('s', 't', [A], mode='acceptEdits')
+                self.assertTrue(wait_for(lambda: not hub._queue))
+            return real(*args, **kw)
+
+        hub._choose = late
+        self.note('alpha', mode='plan')
+        self.over(2)
+        self.assertEqual((self.modes()[-1], self.rows()[A]['mode']), ('acceptEdits', 'acceptEdits'))
+
+    def test_a_turn_that_has_not_applied_its_own_choice_yet_does_not_bring_it_back(self):
+        hub = self.hub_with_pins(log=True)
+        real, gate, entered = hub._apply_options, threading.Event(), threading.Event()
+
+        def late(*args):
+            entered.set()
+            gate.wait(8)
+            return real(*args)
+
+        hub._apply_options = late
+        hub.send_cards('s', 't', [A], mode='acceptEdits')
+        self.assertTrue(entered.wait(8))
+        self.assertEqual(self.note('alpha', mode='plan')['kept'], {A: 'next'})
+        gate.set()
+        self.over(2)
+        self.assertEqual((set(self.modes()), self.rows()[A]['mode']), ({'plan'}, 'plan'))
+
+    def test_words_on_the_turn_the_card_made_leave_it_a_turn_for_words(self):
+        hub, entry = self.waiting_by_itself()
+        self.assertEqual(self.note('beta')['kept'], {A: 'joined'})
+        self.assertEqual(hub.drop_note('s', 't', A), {'dropped': True})
+        entry.leaving = False
+        self.assertEqual(len(self.turns()), 1, 'усі слова забрано — ходу заради них нема')
+
+    def test_the_words_of_a_waiting_turn_that_never_ran_are_shown_again(self):
+        self.hub_with_pins('hold_release', log=True)
+        self.held(A, B)
+        self.note('alpha', B)
+        self.host.pins[1]['status'] = 'resolved'
+        self.release()
+        self.over(2)
+        self.assertEqual(self.words(B), (None, 'alpha'))
+
+    def test_the_end_of_a_turn_marks_only_its_own_wish(self):
+        hub = self.hub_with_pins()
+        hub._wishes[('s', 'other', A)] = {'turn': 't-y', 'done': False}
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(hub._wishes[('s', 'other', A)]['done'], False)
+
+    def test_words_over_the_limit_are_refused_before_anything_is_written(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('a' * (agent_store.TYPED_MAX - 2))
+        self.refused(lambda: self.note('bbbb'), 'note-too-long')
+        self.assertEqual(len(self.typed()), 1)
+        hub.drop_note('s', 't', A)
+        self.release()
+
+
+class TeamKeptWords(Base):
+    """Дописане на командній картці — за тими самими правилами, що й на локальній; піни самі читаються з мережі, не під замком хаба."""
+
+    team_hub = TeamTurns.team_hub
+    card = TeamTurns.card
+    prompts = TeamTurns.prompts
+    held = KeptWords.held
+    release = KeptWords.release
+    typed = KeptWords.typed
+
+    def note(self, words, card=T1, **kw):
+        return self.hub.send_cards('s', 't', [card], note=words, **kw)
+
+    def words(self):
+        card = self.card()
+        return card.get('next'), card.get('unsent')
+
+    def team(self):
+        return [t for t in self.turns() if t['card'].startswith('team:')]
+
+    def test_words_on_a_running_team_card_go_by_themselves_after_the_turn(self):
+        self.team_hub(scenario='hold_release')
+        self.held(T1)
+        self.assertEqual(self.note('more please')['kept'], {T1: 'next'})
+        self.assertEqual(self.words(), ('more please', None))
+        self.release()
+        self.assertTrue(wait_for(lambda: len(self.team()) == 2))
+        self.assertTrue(self.all_over())
+        self.assertIn('more please', self.prompts()[-1])
+        self.assertEqual((self.typed(T1), self.words(), self.card()['state']), ([], (None, None), 'made'))
+
+    def test_words_on_a_queued_team_card_join_its_own_turn_not_the_turn_of_a_local_pin_with_the_same_id(self):
+        same = 'team:c-1'
+        hub = self.team_hub(team_pin('c-1'), scenario='hold_release')
+        self.held(A)
+        hub.send_cards('s', 't', [same])
+        self.assertEqual(self.note('more', same)['kept'], {same: 'joined'})
+        self.release()
+        self.assertTrue(self.all_over())
+        self.assertEqual(len(self.turns()), 2)
+        self.assertIn('more', self.prompts()[-1])
+
+    def test_words_on_a_queued_local_card_join_its_own_turn_not_the_turn_of_a_team_comment_with_the_same_id(self):
+        hub = self.team_hub(team_pin('c-1'), scenario='hold_release')
+        self.held('team:c-1')
+        hub.send_cards('s', 't', [A])
+        self.assertEqual(self.note('more', A)['kept'], {A: 'joined'})
+        self.release()
+        self.assertTrue(self.all_over())
+        self.assertEqual(len(self.turns()), 2)
+
+    def test_the_comment_is_read_again_outside_the_hub_lock_and_an_unread_one_keeps_the_words_for_the_designer(self):
+        hub = self.team_hub(scenario='hold_release')
+        self.held(T1)
+        self.note('more')
+        read, locked = self.host.read_team, []
+
+        def lost(space, task):
+            locked.append(hub._lock._is_owned())
+            read(space, task)
+            return None
+        self.host.read_team = lost
+        self.release()
+        self.assertTrue(wait_for(lambda: not hub._wishes))
+        self.assertTrue(self.all_over())
+        self.assertEqual((len(self.team()), self.typed(T1)), (1, ['more']))
+        self.assertTrue(locked)
+        self.assertNotIn(True, locked)
+        self.host.read_team = read
+        self.now += 60.0
+        self.assertEqual((self.words(), self.card()['state']), ((None, 'more'), 'made'))
 
 
 if __name__ == '__main__':

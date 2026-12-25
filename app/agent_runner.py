@@ -455,6 +455,7 @@ class Chat:
             else:
                 held = False
                 self._want[config_id] = value
+                self.held.pop(config_id, None)    # пізніший вибір завжди перемагає: відкладене (напр. з процесу, що впав) його не перепише
         self._emit('config', self._config_payload())
         if not held:
             self._restart_if_changed()
