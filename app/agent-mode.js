@@ -13,7 +13,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML, cardNotesHTML, cardQueuedHTML, alwaysHTML, alwaysCount } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -66,9 +66,11 @@ export function createAgentMode({
   const usable = () => ready() && st.loaded;
   /* Рядок черги й торець капсули — про хід розмови на екрані; ходи інших розмов лише лічаться. */
   const ofScreen = (t) => !t.chat || t.chat === st.chatId;
-  const queued = () => st.batch.turns.findLast((t) => t.state === "queued" && ofScreen(t)) || null;
+  /* «Чат» показує лише ходи самих розмов: черга карток — на їхніх картках. */
+  const chatTurns = () => st.batch.turns.filter((t) => t.state === "queued" && !t.card);
+  const queued = () => chatTurns().findLast(ofScreen) || null;
   /** Решта черги ЦІЄЇ розмови, крім показаного ходу: перші слова кожного — щоб повідомлення, за яким стала команда, не виглядало загубленим. */
-  const waiting = (shown) => st.batch.turns.filter((t) => t.state === "queued" && ofScreen(t) && t !== shown).map((t) => t.text || pinInfo(t.pins || [])[0]?.text || t.context?.[0]?.label || "");
+  const waiting = (shown) => chatTurns().filter((t) => ofScreen(t) && t !== shown).map((t) => t.text || pinInfo(t.pins || [])[0]?.text || t.context?.[0]?.label || "");
   /** Поле — команда (`/назва …` з переліку сервера): вона піде сама, пачка лишиться. */
   const commandNow = () => isCommandText(st.text, st.openCmds);
   /** Вибрані на макеті елементи цієї задачі (B3b). */
@@ -93,12 +95,12 @@ export function createAgentMode({
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
     if (st.card) {
-      const config = { ...(st.chat.config || configOf(rowOf()) || EMPTY_CONFIG), ...(st.chatId ? {} : st.card.choice) };
+      const config = { ...(st.chat.config || configOf(rowOf()) || noChat()), ...(st.chatId ? {} : st.card.choice) };
       return { usage: st.chat.usage, ownOff: st.ownOff, config, pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
         context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: pinInfo([st.card.key.slice("local:".length)])[0]?.n ?? "", blocked: cardBlocked() } };
     }
-    const queuedElsewhere = st.batch.turns.filter((t) => t.state === "queued" && !ofScreen(t)).length;
-    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || EMPTY_CONFIG, pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
+    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q),
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
@@ -130,6 +132,8 @@ export function createAgentMode({
     seedPending(st.chat, r.pending);
   };
   const EMPTY_CONFIG = Object.freeze({ sessionId: null, model: null, mode: null, effort: null, held: {}, pending: {} });   // чату ще нема: меню видно, значень нема
+  /** Значення композера, коли чату нема: типові з переліку карток (з ними сервер і почне хід). */
+  const noChat = () => ({ ...EMPTY_CONFIG, ...st.cards?.defaults });
   let creating = null;
   /** Чат задачі створюється, коли дизайнер уперше відкриває меню налаштувань чи відправляє: `chat {action:'new'}` лише пише рядок із типовими значеннями хаба (процес не стартує). */
   /* → id розмови, для якої діяти, чи `null`: поки нова створювалась, на екрані відкрили іншу. Тоді порожню нову не показуємо й не лишаємо в переліку. */
@@ -309,6 +313,17 @@ export function createAgentMode({
       changed();
     }
   }
+  /* ---------- забрати назад: недонесені слова, дозволи «Завжди» ---------- */
+  /** Перечитати те, де лежать дозволи розмови (`always`): переліку чатів і відкритої картки. */
+  async function readAlways() {
+    await Promise.all([reloadChats(), st.card ? readCardRow(st.card) : null].map((p) => Promise.resolve(p).catch(swallow)));
+  }
+  async function takeBack(request) {
+    if (disposed || dead) return;
+    try { await request(); } catch (e) { if (e?.code === "ui-token") swallow(e); else { try { onSendError(e?.code || "error"); } catch { /* не валить */ } } }
+    await Promise.all([loadBatch().catch(swallow), readAlways()]);
+    changed();
+  }
   /* ---------- запит агента в картці переліку ---------- */
   const reqKey = (q) => `${q.chat}|${q.request}`;
   /** Рядок запиту картки — тим самим, яким його малює чат (`seedPending`); відповідь у дорозі кнопок не має. `null` — не картка дозволу чи питання. */
@@ -341,6 +356,7 @@ export function createAgentMode({
     st.asks = st.asks.filter((a) => askKey(a) !== askKey(at));
     try { onAnswered(); } catch { /* не валить */ }
     await loadBatch().catch(swallow);
+    if (option === "allow_always") await readAlways();
     changed();
   }
   /** Чат зник (`no-chat`, `not-found` на маршруті чату): панель не лишається з мертвим `chatId` і відкритим потоком. */
@@ -645,9 +661,12 @@ export function createAgentMode({
       if (st.history) return historyHTML({ rows: st.chats, current: st.chatId, confirm: st.histConfirm, shown: st.histShown, now: now() }) + line;
       if (st.card) {
         const id = st.card.key.slice("local:".length);
-        return threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId }) : cardEmptyHTML(st.chatId ? "" : pinInfo([id])[0]?.text)) + line;
+        const c = cardOf(st.card.key) || {};
+        return threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId }) : cardEmptyHTML(st.chatId ? "" : pinInfo([id])[0]?.text)) + line
+          + (c.state === "queued" ? cardQueuedHTML(c.wait) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
+          + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }
-      return chatHTML(st.chat, { edited: st.batch.edited, conversation: st.chatId }) + line;
+      return chatHTML(st.chat, { edited: st.batch.edited, conversation: st.chatId }) + line + alwaysHTML(alwaysCount(rowOf()?.always), 'data-agm-act="forget-chat"');
     },
     /** `place` — де композер зараз (`island`|`panel`), `canIsland` — чи є куди з панелі піти (кнопки місця в шапці). Перша побудова; далі — `composerParts`. */
     composerHTML(o) { const x = composerOptsOf(o); return x ? composerHTML(x) : ""; },
@@ -663,6 +682,9 @@ export function createAgentMode({
     /** Сама дія. Кличе її лише `act`. */
     async perform(name, data) {
       if (name === "card-answer") { await answerCard(data); return; }
+      if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
+      if (name === "forget-always") { await takeBack(() => client.taskPost(task, "cards/forget-always", {})); return; }
+      if (name === "forget-chat") { const chat = st.chatId; if (chat) await takeBack(() => client.taskPost(task, "config", { chat, configId: "always", value: [] })); return; }
       if (name === "card-open") { await openCard(data.key); return; }
       if (name === "card-close") { const k = st.card?.key; if (leaveCard()) changed(); return k; }
       if (st.card && (name === "tab" || name === "way" || name === "card-chat" || HIST_ACTS.has(name))) leaveCard(name === "tab" ? "cards" : st.tab);
@@ -756,6 +778,8 @@ export function createAgentMode({
     try {
       const config = st.chat.config || configOf(rowOf()) || EMPTY_CONFIG;
       const opts = st.way === "inside" ? Object.fromEntries(["mode", "model", "effort"].map((k) => [k, config.held?.[k] ?? config[k]]).filter(([, v]) => typeof v === "string" && v)) : {};
+      /* Закрита картка з недонесеними словами: спершу пін відкривається знову, тим самим шляхом, що й кнопка «Відкрити знову». */
+      for (const k of cards) if (cardOf(k)?.state === "done" && !await onReopen(k.slice("local:".length))) throw Object.assign(new Error("no-card"), { code: "no-card" });
       await client.taskPost(task, "cards/send", { cards, ...opts });
     } catch (e) {
       const code = e?.code || "error";
@@ -833,7 +857,6 @@ export function createAgentMode({
       case "queue-cancel": {
         const mine = queued();
         if (!mine) { await loadBatch().catch(swallow); break; }      // свого ходу в черзі вже нема: чужий × не знімає
-        if (mine.card) { await client.taskPost(task, "cards/cancel", { card: mine.card }); turnShot?.cancelled(mine.id); await loadBatch().catch(swallow); break; }   // черга карток знімається лише за карткою
         const r = await client.taskPost(task, "queue", { cancel: true, ...(mine && mine.chat ? { chat: mine.chat } : {}) });
         turnShot?.cancelled(mine.id);                        // знятий хід картки не матиме: пара зі знімком сховищ не чекає
         const back = r && r.back;                            // текст зі знятого ходу вертається в поле, піни — в пачку (їх повертає сервер)
@@ -843,7 +866,10 @@ export function createAgentMode({
         await loadBatch().catch(swallow);
         break;
       }
-      case "perm": await client.taskPost(task, "permission", { chat: at.chat, request: data.request, option: data.option }); break;
+      case "perm":
+        await client.taskPost(task, "permission", { chat: at.chat, request: data.request, option: data.option });
+        if (data.option === "allow_always") await readAlways();
+        break;
       case "ask-accept": await client.taskPost(task, "answer", { chat: at.chat, request: data.request, action: "accept", answers: data.answers || {} }); break;
       case "ask-decline": await client.taskPost(task, "answer", { chat: at.chat, request: data.request, action: "decline" }); break;
       case "config": {

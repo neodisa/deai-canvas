@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { setLang } from "../app/i18n.js";
 import { errorLineHTML } from "../app/agent-views.js";
 import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
+import { cardNotesHTML } from "../app/agent-views.js";
 import { createAgentMode, isStale, BATCH_EVERY, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
 
 setLang("en");
@@ -1616,13 +1617,13 @@ test("відмова віддачі названа (примітка й спов
   assert.deepEqual(late, [], "відмова для знятої задачі не кличе тост у новій");
 });
 
-test("×: cards/cancel за карткою; черга з ходом картки знімається тим самим, а не `queue`", async () => {
+test("×: cards/cancel за карткою; хід картки з черги чату не знімається: його × — на картці", async () => {
   const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }] }) });
   const c = mk(f);
   await c.init();
   await c.act("card-cancel", { key: "local:p1" });
   await c.act("queue-cancel");
-  assert.deepEqual(posts(f, "cards/cancel"), [{ card: "local:p1" }, { card: "local:p1" }]);
+  assert.deepEqual(posts(f, "cards/cancel"), [{ card: "local:p1" }]);
   assert.equal(posts(f, "queue").length, 0);
 });
 
@@ -1818,4 +1819,38 @@ test("питання з картки переліку без вибору не �
   await c.act("card-answer", { act: "ask-accept", request: "r2", conversation: "cc", answers: { q: "a" } });
   assert.deepEqual(posts(f, "answer"), [{ chat: "cc", request: "r2", action: "accept", answers: { q: "a" } }]);
   c.dispose();
+});
+
+test("«↑» закритої картки спершу відкриває пін; × на словах і «Забрати» ідуть своїми маршрутами", async () => {
+  const view = { cards: [{ card: "local:p1", state: "done", unsent: "ще", chat: "cc" }] };
+  const f = withCards(fake(), view, { id: "cc", card: "local:p1", sessionId: "s", live: "closed", pending: [], always: { tools: ["Edit"], commands: 2 } });
+  const order = [];
+  const c = mk(f, { onReopen: async (id) => { order.push([id, posts(f, "cards/send").length]); return true; } });
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual([order, posts(f, "cards/send").length], [[["p1", 0]], 1]);
+  await c.act("drop-note", { key: "local:p1" });
+  await c.act("forget-always");
+  await c.act("card-open", { key: "local:p1" });
+  assert.match(c.bodyHTML(), /agc-kept[^]*ще[^]*data-agm-act="drop-note"[^]*“Always” permissions: 3[^]*data-agm-act="forget-chat"/);
+  await c.act("forget-chat");
+  assert.deepEqual([posts(f, "cards/drop-note"), posts(f, "cards/forget-always"), posts(f, "config")], [[{ card: "local:p1" }], [{}], [{ chat: "cc", configId: "always", value: [] }]]);
+  c.dispose();
+});
+
+test("«Чат» показує чергу лише своїх ходів: черга карток туди не потрапляє; без чату меню бере типові", async () => {
+  const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1", reason: "task" }, { id: "t2", state: "queued", card: "local:p2", pins: ["p2"], chat: "c9", reason: "slot" }] }) });
+  const c = mk(f);
+  await c.init();
+  const parts = c.composerParts({});
+  assert.doesNotMatch(parts.queue, /agc-queue/);
+  c.dispose();
+});
+
+test("рядки під карткою: причина з часом, слова наступним ходом і недонесені з ×, непрочитана відповідь", () => {
+  const h = cardNotesHTML({ reason: "limit", resetsAt: 1766660400, next: "<далі>", unread: true }, { drop: "data-x" });
+  assert.match(h, /Limit reached · resets at \d\d:\d\d[^]*Goes next:<\/b> &lt;далі&gt;[^]*data-x/);
+  assert.doesNotMatch(h, /has not read/);
+  assert.match(cardNotesHTML({ unread: true }), /has not read/);
+  assert.equal(cardNotesHTML({ reason: "constructor" }), "");
 });

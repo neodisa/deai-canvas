@@ -280,6 +280,23 @@ export const composerLabels = () => ({ label: tr("agmComposerLabel"), fieldLabel
 export function cardHeadHTML({ n, text = "" } = {}) {
   return `<div class="agc-cardhead">${buttonHTML({ label: tr("agkBack"), icon: "chevleft", iconOnly: true, kind: "ghost", size: "sm", attrs: 'data-agm-act="card-close"' })}${bubble(n)}<span class="agc-cardhead__t" data-tip="${esc(short(text, 200))}">${esc(text)}</span></div>`;
 }
+const WHY_KEYS = Object.freeze({ stopped: "agkWhyStopped", failed: "agkWhyFailed", restart: "agkWhyRestart", limit: "agkWhyLimit", auth: "agkWhyAuth", billing: "agkWhyBilling", "no-answer": "agkWhyNoAnswer" });
+const pad2 = (n) => String(n).padStart(2, "0");
+/** Рядки під карткою: чому повернулась, які слова ще не дійшли (піде само чи чекає «↑», з ×) і чи прочитав агент відповідь. `drop` — атрибути кнопки ×. */
+export function cardNotesHTML({ reason = "", resetsAt = null, next = "", unsent = "", unread = false } = {}, { drop = "" } = {}) {
+  const why = own(WHY_KEYS, reason, null);
+  const at = why && Number.isFinite(resetsAt) && resetsAt > 0 ? new Date(resetsAt * 1000) : null;
+  const kept = [["agkNext", next], ["agkUnsent", unsent]].filter(([, v]) => typeof v === "string" && v !== "").map(([k, v]) => `<div class="agc-kept"><span class="agc-kept__t" data-tip="${esc(short(v, 280))}"><b>${esc(tr(k))}</b> ${esc(v)}</span>`
+    + buttonHTML({ label: tr("agkDrop"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: drop }) + `</div>`).join("");
+  return (why ? `<div class="agc-why">${esc(tr(why))}${at ? ` · ${esc(tr("agkResets", `${pad2(at.getHours())}:${pad2(at.getMinutes())}`))}` : ""}</div>` : "") + kept
+    + (unread && !kept ? `<div class="agc-why">${esc(tr("agkUnread"))}</div>` : "");
+}
+/** Чим зайнята черга картки. */
+export const cardQueuedHTML = (wait = "") => `<div class="agc-wait">${ico("clock", 14)}<span>${esc(tr(wait === "slot" ? "agkQueuedSlot" : wait === "task" ? "agkQueuedTask" : "agkQueuedLine"))}</span></div>`;
+/** Дозволи «Завжди», які памʼятає сервер: скільки їх і кнопка «Забрати». */
+export const alwaysHTML = (n, attrs) => (n > 0 ? `<div class="agc-always"><span>${esc(tr("agkAlways", n))}</span><button class="ag-lnk" type="button" ${attrs}>${esc(tr("agkForget"))}</button></div>` : "");
+/** Скільки дозволів у зведенні сервера `{tools, commands}`. */
+export const alwaysCount = (a) => arr(a?.tools).length + (Number(a?.commands) || 0);
 /** Нитка піна над розмовою картки: репліки, які лежать у самому коментарі. */
 export const threadHTML = (thread) => (arr(thread).length ? `<div class="agc-thread">${arr(thread).map((m) => `<div class="ag-r"><b>${esc(m.name)}</b>${esc(m.text)}</div>`).join("")}</div>` : "");
 /** Картка, в розмові якої ще нічого нема. */

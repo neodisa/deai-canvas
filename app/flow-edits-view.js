@@ -311,7 +311,11 @@ function cardHTML(it, t, ui, r = null) {
   const tun = open && Array.isArray(it.details) && it.details.length
     ? `<div class="ag-tun">${it.details.map((d) => `<div class="ag-tr"><span>${esc(d.el)}</span><code>${esc(`${d.prop} ${d.from} → ${d.to}`)}</code></div>`).join("")}</div>` : "";
   const note = open && it.note ? `<div class="ag-note">${esc(it.note)}</div>` : "";
-  const say = !open && it.last !== "" ? `<div class="ag-say">${esc(it.last)}</div>` : "";
+  /* Слова агента з останнього ходу — там, де в нитці піна їх нема. */
+  const said = !open && it.last !== "" ? it.last : r && r.words && !it.thread.length && r.state !== "working" && r.state !== "queued" ? r.words : "";
+  const say = said ? `<div class="ag-say">${esc(said)}</div>` : "";
+  const step = r && r.state === "working" && r.step && ui.stepHTML ? ui.stepHTML(r.step) : "";
+  const notes = r && r.key && ui.notesHTML ? ui.notesHTML(r) : "";
   const ask = r && r.state === "ask" && r.ask && ui.askHTML ? ui.askHTML(r.ask) : "";   // запит агента відповідається прямо в картці
   /* Набрана відповідь не ховається, хоч би куди перейшла картка (агент міг закрити коментар, поки дизайнер писав). */
   const field = (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "")
@@ -328,7 +332,7 @@ function cardHTML(it, t, ui, r = null) {
   /* У переліку карток (`r`) картка — пункт списку, а заголовок — кнопка (дизайн §7): фокус і клавіатура живуть на ній. */
   const title = r ? `<button type="button" class="ag-t" data-fk="title:${esc(it.key)}">${esc(it.title)}</button>` : `<div class="ag-t">${esc(it.title)}</div>`;
   return `<div class="${cls}${go ? " ag-has-go" : ""}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""}${r ? ' role="listitem"' : ' tabindex="0"'}>${icon}<div class="ag-m"><div class="ag-hd">${title}`
-    + `<div class="ag-w">${esc(where)}</div></div>${say}${diff}${tun}${note}${thread}${ask}${field}</div>${go}<div class="ag-act">${acts}</div></div>`;
+    + `<div class="ag-w">${esc(where)}</div></div>${say}${step}${diff}${tun}${note}${thread}${ask}${notes}${field}</div>${go}<div class="ag-act">${acts}</div></div>`;
 }
 
 const GROUP_LABEL = { waiting: "agkWaiting", work: "agkWork", open: "agkOpen", flow: "agkFlow", team: "agkTeam" };
@@ -346,6 +350,7 @@ function cardsBodyHTML(model, t, ui) {
     if (ui.checksOpen) parts.push(...s.checks.map((r) => checkRowHTML(r, t)));
   }
   if (s.orphans > 0) parts.push(`<div class="ag-orph" data-key="orphans"><span>${esc(t("agOrphans", s.orphans))}</span><button class="ag-lnk" type="button" data-ag="orphans-clear">${esc(t("agOrphansClear"))}</button></div>`);
+  if (ui.alwaysHTML) parts.push(`<div data-key="always">${ui.alwaysHTML}</div>`);
   if (c.done.length) {
     const open = ui.doneOpen || model.forceDone;
     const fold = foldHTML("fold-done", t("agkDone"), c.done.length, open).replace('data-ag="fold-done"', 'data-ag="fold-done" data-fk="fold-done"');
@@ -657,6 +662,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
         case "orphans-clear": emit({ type: "fe-orphans-clear" }); break;
         case "fold-checks": ui.checksOpen = !ui.checksOpen; rerender(); break;
         case "fold-done": ui.doneOpen = !ui.doneOpen; rerender(); break;
+        case "forget-always": emit({ type: "fe-card", act: "forget", value: "" }); break;
         default: break;
       }
       return;
@@ -677,7 +683,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (undo) { emit({ type: "fe-undo", id: undo.dataset.undo }); return; }
     if (hist) { emit({ type: "fe-history", id: hist.dataset.hist }); return; }
     if (del) { const row = ui.model?.sections.checks.find((r) => r.key === del.dataset.delegate); if (row) emit({ type: "fe-delegate", check: row.check }); return; }
-    for (const [attr, act] of [["card-send", "send"], ["card-cancel", "cancel"], ["card-chat", "chat"], ["card-tochat", "tochat"]]) {
+    for (const [attr, act] of [["card-send", "send"], ["card-cancel", "cancel"], ["card-chat", "chat"], ["card-tochat", "tochat"], ["card-drop", "drop"]]) {
       const b = tg.closest(`[data-${attr}]`);
       if (b && el.contains(b)) { emit({ type: "fe-card", act, value: b.getAttribute(`data-${attr}`) }); return; }
     }

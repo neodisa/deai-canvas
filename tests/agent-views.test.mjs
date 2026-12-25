@@ -244,11 +244,11 @@ test("рядок черги за задачею називає чат, чий х
   assert.doesNotMatch(queueRowHTML({ state: "queued", reason: "slot", pins: [], waitingFor: { chat: "a-1", title: "X" } }), /“X”/);
 });
 
-test("рядок черги: «Наступна пачка · N», причина, зняття; не в черзі — порожньо", () => {
+test("рядок черги: «У черзі · N», причина, зняття; не в черзі — порожньо", () => {
   const q = queueRowHTML({ state: "queued", reason: "task", pins: ["a", "b"] });
-  assert.match(q, /Next batch · 2/); assert.match(q, /still working/); assert.match(q, /queue-cancel/);
+  assert.match(q, /Queued · 2/); assert.match(q, /still working/); assert.match(q, /queue-cancel/);
   assert.match(queueRowHTML({ state: "queued", reason: "slot", pins: [] }), /free slot/);
-  assert.doesNotMatch(queueRowHTML({ state: "queued", reason: "slot", pins: [] }), /Next batch/);
+  assert.doesNotMatch(queueRowHTML({ state: "queued", reason: "slot", pins: [] }), /Queued ·/);
   assert.equal(queueRowHTML({ state: "running" }), "");
   assert.equal(queueRowHTML(null), "");
 });
@@ -534,12 +534,12 @@ test("«↑» композера — кругла без числа: піни, �
   assert.match(none, /ds-btn--icon[^>]*aria-label="Send"/);
 });
 
-test("блок черги над композером: заголовок «Наступна пачка · N» з ×, рядки пінів (номер і текст), причина без пінів", () => {
+test("блок черги над композером: заголовок «У черзі · N» з ×, рядки пінів (номер і текст), причина без пінів", () => {
   const q = { state: "queued", reason: "task", pins: ["a", "b"] };
   const h = composerHTML({ ready: true, queued: q, queuedPins: [{ id: "a", n: 1, text: "One " + EVIL }, { id: "b", n: 2, text: "Two" }] });
   clean(h);
   assert.ok(h.indexOf("agc-queue") < h.indexOf('data-agm="composer"'), "блок черги стоїть над полем");
-  assert.match(h, /<span class="agc-queue__n">Next batch · 2<\/span>/); assert.match(h, /data-agm-act="queue-cancel"/);
+  assert.match(h, /<span class="agc-queue__n">Queued · 2<\/span>/); assert.match(h, /data-agm-act="queue-cancel"/);
   assert.equal((h.match(/class="agc-q-row"/g) || []).length, 2); assert.match(h, /agc-q-row__t">One &lt;img/);
   assert.doesNotMatch(composerHTML({ ready: true, queued: null }), /agc-queue"/, "слот черги порожній, самого блоку нема");
   assert.doesNotMatch(composerHTML({ ready: true, queued: { state: "running" } }), /agc-queue"/);

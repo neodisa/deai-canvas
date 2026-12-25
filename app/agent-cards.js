@@ -13,17 +13,18 @@ export const listenerOf = (x) => ({ state: typeof x === "string" ? x : typeof x?
 
 /** Групи переліку в порядку показу. */
 export const GROUPS = Object.freeze(["waiting", "work", "open", "flow", "team"]);
-const OF_STATE = Object.freeze({ ask: "waiting", waiting: "waiting", working: "work", queued: "work", taken: "work", open: "open", returned: "open", unheard: "open", gone: "open" });
+const OF_STATE = Object.freeze({ missed: "waiting", ask: "waiting", waiting: "waiting", working: "work", queued: "work", taken: "work", open: "open", returned: "open", unheard: "open", gone: "open" });
 
 /** Стан рядка піна з картки сервера `c` (`agent_cards.state_of`); картки ще нема у відповіді — пін відкритий. */
 function pinRow(item, { cards, pending, listener }) {
   const key = cardKey(item.id), c = cards.get(key) || null;
   const base = { key, send: false, cancel: false, askChat: null, ask: null, who: "", since: 0, inChat: pending.includes(item.id), chat: c?.chat || null,
-    reason: "", resetsAt: null, wait: "", step: null, unread: c?.unheard === true, unsent: typeof c?.unsent === "string" ? c.unsent : "", words: typeof c?.words === "string" ? c.words : "" };
+    reason: "", resetsAt: null, wait: "", step: null, unread: c?.unheard === true, unsent: typeof c?.unsent === "string" ? c.unsent : "", next: typeof c?.next === "string" ? c.next : "", words: typeof c?.words === "string" ? c.words : "" };
   const mine = c?.via !== "chat";                                  // хід чату з цим піном картка не знімає
   if (c?.state === "queued") return { ...base, state: "queued", cancel: mine, wait: c.wait || "" };
   if (c?.state === "working" && c.by !== "outside") return { ...base, state: "working", cancel: mine, step: c.step || null };
   if (c?.state === "waiting" && c.on !== "reply") return { ...base, state: "ask", cancel: mine, ask: c.request || null, askChat: c.request?.chat || null, who: holderName(c.who) };
+  if (c?.state === "done" && base.unsent) return { ...base, state: "missed", send: true };   // агент закрив пін, не почувши останніх слів: чекає на дизайнера
   if (item.state === "done" || item.state === "withdrawn") return { ...base, state: "done" };
   if (c?.state === "handed") return { ...base, state: listener === "nobody" ? "unheard" : "queued", cancel: true };
   if (c?.state === "working") {

@@ -83,3 +83,9 @@ test("піни в групі стоять за номером — і в тако
   const m = run([pin("b", "new", { n: 2 }), pin("a", "new", { n: 1 })]);
   assert.deepEqual([group(m, "open"), m.sendKeys], [["a", "b"], ["local:a", "local:b"]]);
 });
+
+test("закрита картка з недонесеними словами — «Чекають на вас» із «↑», а не «Готові»; `next` і `unsent` їдуть у рядок", () => {
+  const m = run([pin("a", "done"), pin("b", "new", { n: 2 })], { cards: [card("a", "done", { unsent: "ще слово" }), card("b", "queued", { next: "і ще" })] });
+  assert.deepEqual([group(m, "waiting"), row(m, "a").state, row(m, "a").send, m.sendKeys, m.done.length], [["a"], "missed", true, ["local:a"], 0]);
+  assert.equal(row(m, "b").next, "і ще");
+});
