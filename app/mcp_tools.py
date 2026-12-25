@@ -581,8 +581,8 @@ class Tools:
         return dict(res, pins=refs)
 
     def _by(self):
-        """Хто бере картки: цей сервер і, коли клієнт назвався, його імʼя."""
-        return dict(self.who, client=self.client) if self.client else self.who
+        """Хто бере картки: цей сервер і імʼя його клієнта (порожнє канвас не записує)."""
+        return dict(self.who, client=self.client)
 
     def _wait_ask(self, sid, tid, **extra):
         """Один запит «що далі» до канваса (`/api/agent-wait`)."""

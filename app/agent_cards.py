@@ -141,7 +141,7 @@ def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
     if not mark and not noted and ended and ended['result'] == 'back' and ended['reason'] in CUT_SHORT:
         return {'state': 'returned', 'reason': ended['reason']}       # хід урвано: репліка про хід роботи — не питання
     if asked:                                       # взята картка лишається за тим, хто питає
-        return {'state': 'waiting', 'on': 'reply', **({'who': holder_name(mark)} if mark and mark['taken'] else {})}
+        return {'state': 'waiting', 'on': 'reply', **({'who': holder_name(mark)} if mark else {})}
     if noted:
         return {'state': 'open', 'reason': note['reason'], **({'resetsAt': note['resetsAt']} if note['resetsAt'] is not None else {})}
     if ended and ended['result'] == 'back':

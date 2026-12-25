@@ -99,8 +99,8 @@ class ClientName(unittest.TestCase):
         self.assertEqual(tools.client, 'old-era')
         self.run_call(tools, init={'clientInfo': {'name': 'old'}}, meta=dict(CAPS, **{mp.META_CLIENT: {'name': 'n' * 90}}))
         self.assertEqual(tools.client, 'n' * 60)
-        self.run_call(tools)                                 # не назвався: попереднє імʼя не переписується порожнім
-        self.assertEqual(tools.client, 'n' * 60)
+        self.run_call(tools)                                 # не назвався: попереднє імʼя не переписується порожнім, виклик іде
+        self.assertEqual((tools.client, len(tools.calls)), ('n' * 60, 3))
 
     def test_tools_that_keep_no_name_get_none(self):
         tools = FakeTools()
