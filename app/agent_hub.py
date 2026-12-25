@@ -858,7 +858,7 @@ class Hub:
         на кожну; «Зовні» — ходів нема, картки позначені відданими й чекають, доки їх візьме агент дизайнера. Картка, що вже чекає чи в роботі,
         пропускається. `note` — слова, набрані на картці (рівно одна картка, «Тут»): лишаються в її розмові, у тред не пишуться.
         → `{'turns', 'handed', 'skipped': {ключ: причина}}`. `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`,
-        `no-chat`, `pins-unreadable`, `cards-unreadable`, `cards-unwritable`, `way-changed`."""
+        `no-chat`, `pins-unreadable`, `cards-unreadable`, `cards-unwritable`, `way-changed`, `note-too-long`."""
         if self._updating:
             raise HubError('updating')
         task_dir = self._task_dir(space, task)
@@ -893,6 +893,10 @@ class Hub:
             return {'turns': [], 'handed': handed, 'skipped': skipped}
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
+        if note:                            # набране не ріжеться ніколи: не вміщується разом із тим, що ще чекає, — відмова, доки нічого не записано
+            kept = (self.index.cards(space, task).get(cards[0]) or {}).get('typed')
+            if len(kept + '\n' + note if kept else note) > agent_store.TYPED_MAX:
+                raise HubError('note-too-long')
         store = self.store(task_dir)
         entries = self._card_entries(space, task, cards)
         looked = store.looked()
@@ -906,7 +910,7 @@ class Hub:
             if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
                 for t in turns:
                     had = (self.index.get(t['chat']) or {}).get('typed')
-                    self.index.update(t['chat'], typed=((had + '\n' + note) if had else note)[-agent_store.TYPED_MAX:])
+                    self.index.update(t['chat'], typed=(had + '\n' + note) if had else note)
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
         self._pump()
         return {'turns': turns, 'handed': [], 'skipped': skipped}
@@ -1090,7 +1094,8 @@ class Hub:
             if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
                 new = agent_batch.designer_replies(sent[0])[e.row.get('seen') or 0:][-agent_batch.REPLIES_SENT:]
                 said['card'] = turn['card']
-                said['text'] = '\n'.join(agent_policy.clean_text(t, agent_batch.PIN_TEXT_MAX) for t in new + [e.typed or ''] if t)
+                lines = [agent_policy.clean_text(t, agent_batch.PIN_TEXT_MAX) for t in new] + [agent_policy.clean_text(e.typed or '', agent_batch.USER_TEXT_MAX)]
+                said['text'] = '\n'.join(t for t in lines if t)
             if turn.get('context'):
                 said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
             if turn.get('command'):

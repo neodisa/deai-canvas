@@ -95,5 +95,18 @@ class CardRoutes(hh.Http):
             self.assertEqual(self.call('POST', f'/t/a/api/agent/{path}', {}, h), (403, {'ok': False, 'error': 'ui-token'}), path)
 
 
+class LongNote(hh.Http):
+    def setUp(self):
+        super().setUp()
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump([{'id': 'c-1', 'text': 'fix', 'status': 'open', 'replies': [], 'meta': {'seq': 1}}], f)
+        self.addCleanup(os.remove, path)
+
+    def test_a_note_over_the_limit_is_refused_and_not_cut(self):
+        st, d = self.call('POST', '/t/a/api/agent/cards/send', {'cards': ['local:c-1'], 'note': 'n' * (agent_batch.USER_TEXT_MAX + 1)})
+        self.assertEqual((st, d['error']), (400, 'note-too-long'))
+
+
 if __name__ == '__main__':
     unittest.main()

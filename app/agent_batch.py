@@ -825,7 +825,7 @@ CARD_SAID = 'The designer wrote to you on this card; answer to that:\n'
 
 def designer_note(note):
     """Блок зі словами, які дизайнер набрав на картці (не в треді піна)."""
-    return _foreign(CARD_SAID + json.dumps([agent_policy.clean_text(note, PIN_TEXT_MAX)], ensure_ascii=False))
+    return _foreign(CARD_SAID + json.dumps([agent_policy.clean_text(note, USER_TEXT_MAX)], ensure_ascii=False))
 
 
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):

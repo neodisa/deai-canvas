@@ -26,7 +26,7 @@ SSE_PING_S = 15.0
 SSE_WAIT_S = 1.0
 CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 400, 'bad-config': 400, 'bad-option': 400, 'bad-answer': 400,
          'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-context': 400, 'context-count': 400, 'context-element': 400, 'context-total': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401,
-         'stale': 409, 'too-large': 413, 'card-chat': 409, 'pins-unreadable': 503, 'bad-card': 400, 'no-card': 404, 'cards-unreadable': 503, 'cards-unwritable': 503, 'pins-unreadable': 503, 'way-changed': 409}
+         'stale': 409, 'too-large': 413, 'card-chat': 409, 'pins-unreadable': 503, 'bad-card': 400, 'no-card': 404, 'cards-unreadable': 503, 'cards-unwritable': 503, 'pins-unreadable': 503, 'way-changed': 409, 'note-too-long': 400}
 
 
 def new_token():
@@ -82,7 +82,7 @@ def _post(hub, runtime, space, task, path, b):
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **({'context': b['context']} if b.get('context') is not None else {}))}
     if path == 'cards/send':
-        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX))
+        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1))   # довше за межу вузол відхиляє, а не ріже
     if path == 'cards/cancel':
         card = b.get('card')
         if (card is None) == (b.get('all') is not True):               # рівно одне: `card` або `all: true`

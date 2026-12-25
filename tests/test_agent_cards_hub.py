@@ -1249,5 +1249,30 @@ class Unheard(Base):
 
 
 
+class LongNotes(Base):
+    def test_a_long_note_goes_whole(self):
+        hub = self.hub_with_pins(log=True)
+        hub.send_cards('s', 't', [A], note='x' * 19000 + ' TAILWORD')
+        self.assertTrue(self.all_over())
+        self.assertIn('TAILWORD', json.dumps(self.log_lines()))
+        self.assertIn('TAILWORD', [e for e in hub.journal.replay(self.rows()[A]['id']) if e['type'] == 'user'][0]['text'])
+
+    def test_words_that_do_not_fit_with_the_kept_ones_are_refused_before_anything(self):
+        hub = self.hub_with_pins('limit_error')
+        hub.send_cards('s', 't', [A], note='k' * 12000)
+        self.assertTrue(self.all_over())
+        before = (self.turns(), self.rows()[A])
+        self.refused(lambda: hub.send_cards('s', 't', [A], note='n' * 8000), 'note-too-long')
+        self.assertEqual((self.turns(), self.rows()[A]), before)
+        hub.send_cards('s', 't', [A], note='n' * 7999)
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.rows()[A]['typed'], 'k' * 12000 + '\n' + 'n' * 7999)
+
+    def test_one_note_over_the_limit_is_refused(self):
+        hub = self.hub_with_pins()
+        self.refused(lambda: hub.send_cards('s', 't', [A], note='n' * 20001), 'note-too-long')
+        self.assertEqual(self.rows(), {})
+
+
 if __name__ == '__main__':
     unittest.main()
