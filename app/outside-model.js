@@ -8,6 +8,7 @@
  * Інакше: число — коментарі агента, що ЧЕКАЮТЬ (`fresh`: відкриті, нікому не віддані); ті, що в роботі, ті, на які агент відповів, і ті, що в пачці, не лічаться;
  * у «Зовні» на сторінці задачі пакет тюнера не лічиться й на картку не йде (агенту у вікні його не віддає жоден інструмент), а «Флоу», «Огляд» і «Дім» лічать усі рядки панелі; «коментарів» у назві — лише коли всі пораховані є коментарями; нуль — торця нема; поки картка «агент у вашому вікні» чи панель відкриті (`open`) — торця теж нема: число видно в чипах картки чи в рядках панелі.
  */
+import { listenerOf } from "./agent-cards.js";
 import { agentRows } from "./setup-model.js";
 
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0; };   // ціле ≥ 0; ∞, NaN, сміття — 0
@@ -46,7 +47,8 @@ function connectedNames(hook, agents) {
  */
 export function ownCardModel({ hook = null, agents = null, queue = [], cards = null, listener = "nobody", place = "island", canIsland = false, busy = false } = {}) {
   const names = connectedNames(hook, agents);
-  const listens = listener === "listening" || listener === "busy" ? listener : "nobody";   // агент, що чекає чи спитає знову, — підключений, хоч би що казали конфіги
+  const heard = listenerOf(listener);
+  const listens = heard.state === "listening" || heard.state === "busy" ? heard.state : "nobody";   // агент, що чекає чи спитає знову, — підключений, хоч би що казали конфіги
   const connected = names.length > 0 || listens !== "nobody";
   /* Є картки: піни — лише віддані агентові (решта чекає «↑» у переліку), а в панелі картка переліку не повторює зовсім. */
   const handed = new Map((cards ? cards.groups.flatMap((g) => g.rows) : []).filter((r) => HANDED.has(r.state)).map((r) => [r.item.key, r.state]));
@@ -56,6 +58,6 @@ export function ownCardModel({ hook = null, agents = null, queue = [], cards = n
     const n = it.source === "pin" && Number.isInteger(it.n) && it.n >= 1 ? it.n : null;
     return { key: oneLine(it.key) || `item-${i}`, label: oneLine(it.title) || (n ? `#${n}` : oneLine(it.where)) || "—", n, source: String(it.source ?? ""), working: it.state === "working" || handed.get(it.key) === "taken" };
   });
-  return { state: connected ? "connected" : "missing", listener: listens, name: names.join(", "), rows: connected ? [] : agentRows(agents), items,
+  return { state: connected ? "connected" : "missing", listener: listens, name: listens === "nobody" ? names.join(", ") : heard.who, rows: connected ? [] : agentRows(agents), items,
     place: place === "panel" ? "panel" : "island", canIsland: canIsland === true, busy: busy === true };
 }

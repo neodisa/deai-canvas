@@ -29,6 +29,10 @@ test("піни перечитуються на початку й кінці хо
   batch = { ...batch, handed: [{ card: "local:a", taken: {} }] }; sync();
   batch = { ...batch, handed: [] }; sync();   // зовнішній агент закрив пін: позначка зникла
   assert.equal(reads, first + 4);
+  assert.match(cut("function agmPaintParts("), /^function agmPaintParts\(\w+\) \{\n  agmSyncPins\(\);/);
+  batch = { ...batch, handed: [{ card: "local:a", taken: {}, gone: false }] }; sync();
+  batch = { ...batch, handed: [{ card: "local:a", taken: {}, gone: true }] }; sync();   // тримач зник: читаємо востаннє, що він устиг написати
+  assert.equal(reads, first + 6);
 });
 
 test("«У панель» з композера відкриває вкладку «Чат»: поле живе там", () => {
@@ -71,4 +75,16 @@ test("пачку читає таймер: поки вікно видно, зад
   assert.match(SRC, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'visible'\) agmPoller\.kick\(\); \}\);/);
   assert.match(SRC, /\nagmPoller\.kick\(\);/);
   assert.doesNotMatch(cut("function agmExternalSync() {"), /poll/);
+});
+
+test("таймер перечитує піни за позначкою «взято», а не за способом; зниклий тримач не рахується; пілюля так само", async () => {
+  const src = SRC.slice(SRC.indexOf("const agmPoller = createPoller("), SRC.indexOf("\n});\n", SRC.indexOf("const agmPoller = createPoller(")) + 5);
+  let reads = 0, handed = [];
+  const agm = { poll: async () => true, batch: () => ({ handed }) };
+  const cfg = run({ createPoller: (o) => o, agm, document: {}, homeOpen: false, cmtRefreshLocal: () => { reads += 1; }, outWay: () => false }, `${src}return agmPoller;`);
+  for (const h of [[], [{ taken: null }], [{ taken: {}, gone: true }]]) { handed = h; assert.equal(await cfg.run(), true); }
+  assert.equal(reads, 0);
+  handed = [{ taken: {}, gone: false }]; await cfg.run();
+  assert.equal(reads, 1);
+  assert.doesNotMatch(cut("function paintIslandAgent() {").match(/const atWork = [^\n]*/)[0], /outWay/);
 });

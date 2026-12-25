@@ -546,3 +546,16 @@ test("uploadShot: збій мережі, ok:false, відповідь без url
     assert.equal(await s.uploadShot("p1", "data:image/jpeg;base64,AA=="), null);
   }
 });
+
+test("refresh без змін у файлі нікого не сповіщає (шар не перемальовується); зміна чи прибрана відповідь — сповіщає раз", async () => {
+  const server = fakeServer([pin("a"), pin("b")]);
+  const s = await store(server);
+  let told = 0;
+  s.subscribe(() => { told += 1; });
+  await s.refresh(); await s.refresh(); await s.refresh();
+  assert.equal(told, 0);
+  server.rows = [pin("a", { replies: [{ id: "r1", author: "agent", text: "?", ts: "08.09.2026 10:01", agent: true }] }), pin("b")];
+  await s.refresh(); await s.refresh();
+  assert.equal(told, 1);
+  assert.equal(s.load()[0].replies.length, 1);
+});

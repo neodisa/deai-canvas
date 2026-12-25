@@ -388,12 +388,15 @@ test("«Зовні» з картками: острівець називає ли
   assert.deepEqual(ownCardModel({ queue, cards, place: "panel" }).items, []);
 });
 
-test("слухач: чекає — «Стежить за канвасом · хто», зайнятий — «Підключено», обидва без фрази й рядків; ніхто — як було", () => {
+test("слухач: чекає — «Стежить за канвасом», зайнятий — «Підключено»; імʼя лише з відповіді сервера, ніколи з налаштованих клієнтів; обидва без фрази й рядків", () => {
   const html = (o) => ownCardHTML(ownCardModel(o));
   const off = [{ id: "codex", name: "Codex", state: "off" }];
   setLang("uk");
   const listening = html({ listener: "listening", hook: "ok" });
-  assert.match(listening, /Стежить за канвасом · Claude Code/);
+  assert.match(listening, />Стежить за канвасом</);
+  assert.match(html({ listener: { state: "listening", who: "Codex" }, hook: "ok" }), />Стежить за канвасом · Codex</);
+  assert.match(html({ listener: { state: "busy", who: null }, hook: "ok" }), />Підключено</);
+  assert.match(html({ listener: { state: "nobody", who: null }, hook: "ok" }), />Підключено · Claude Code</);   // ніхто не слухає: це про налаштування, а не про слухача
   assert.doesNotMatch(listening, /data-own="prompt"|agc-own__line/);
   const busy = html({ listener: "busy", agents: off });
   assert.match(busy, />Підключено</);

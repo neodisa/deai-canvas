@@ -229,7 +229,12 @@
       /* Перечитати файл зараз. Цей адаптер не опитує сервер сам, тож без цього
          вкладка «Огляду» не бачила пінів, лишених у живому виді (ревʼю T-45, D2). */
       refresh: function () {
-        return fetchServer().then(function (rows) { base = snap(rows); cache = rows; notify(); });
+        return fetchServer().then(function (rows) {
+          /* Нічого не змінилось — нікого не будимо: шар перемальовував би піни й панель щоразу, а дизайнер губив би виділення й фокус. */
+          var fresh = snap(rows);
+          if (same(fresh, base) && same(snap(cache), base)) return;
+          base = fresh; cache = rows; notify();
+        });
       },
       /* Повний знімок локального піна → `POST <shotsEndpoint>` `{id, dataUrl}` → сервер кладе файл поруч із задачею й дає `url`.
          Повертає АБСОЛЮТНУ адресу (оболонка приймає лише data:image чи http(s)). Не кидає: будь-яка невдача — `null`. */

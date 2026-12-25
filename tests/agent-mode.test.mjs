@@ -1664,3 +1664,26 @@ test("натиск «↑», поки міняється спосіб, не мо�
   assert.deepEqual(said, ["way-changed"]);
   assert.deepEqual(posts(f, "cards/send"), []);
 });
+
+test("poll(): збій читання пачки — `false` (єдиний знак для рідшого ритму), вдале читання й пропуск — `true`", async () => {
+  const f = fake();
+  let clock = 0, broken = false;
+  const get = f.client.taskGet.bind(f.client);
+  f.client.taskGet = async (task, route, ...rest) => { if (broken && route === "batch") throw Object.assign(new Error("net"), { code: "error" }); return get(task, route, ...rest); };
+  const c = mk(f, { now: () => clock });
+  await c.init();
+  clock += POLL_MIN_MS; assert.equal(await c.poll(), true);
+  assert.equal(await c.poll(), true);
+  broken = true; clock += POLL_MIN_MS; assert.equal(await c.poll(), false);
+  broken = false; clock += POLL_MIN_MS; assert.equal(await c.poll(), true);
+  c.dispose();
+});
+
+test("`listener` приймається рядком і `{state, who}`: у пачці лишаються стан і імʼя (невідоме — порожнє)", async () => {
+  for (const [sent, want] of [["busy", ["busy", ""]], [{ state: "listening", who: "Codex" }, ["listening", "Codex"]], [{ state: "busy", who: null }, ["busy", ""]], [undefined, ["nobody", ""]]]) {
+    const c = mk(fake({ batch: { pending: [], turns: [], listener: sent } }));
+    await c.init();
+    assert.deepEqual([c.batch().listener, c.batch().listenerWho], want);
+    c.dispose();
+  }
+});

@@ -74,3 +74,19 @@ test("піни в групі стоять за номером — і в тако
   const m = run([pin("b", "new", { n: 2 }), pin("a", "new", { n: 1 })]);
   assert.deepEqual([group(m, "open"), m.sendKeys], [["a", "b"], ["local:a", "local:b"]]);
 });
+
+test("поки картку хтось тримає, її можна забрати — і коли агент уже відповів на ній; імʼя тримача з `who` картки, номер MCP не показуємо", () => {
+  const h = (o = {}) => ({ card: "local:a", n: 1, at: 1, taken: { by: { who: "mcp-0a1b" }, at: 5, replies: 0 }, gone: false, ...o });
+  const item = { key: "pin:a", source: "pin", type: "pin", id: "a", n: 1, state: "awaiting", thread: [{ who: "agent" }], title: "a" };
+  const first = (handed) => cardsModel({ sections: { awaiting: [item], queue: [], done: [] }, batch: { handed, listener: "nobody" } }).groups[0];
+  for (const gone of [false, true]) {
+    const g = first([h({ gone })]);
+    assert.deepEqual([g.id, g.rows[0].state, g.rows[0].cancel, g.rows[0].send], ["waiting", "waiting", true, false]);
+  }
+  assert.equal(first([]).rows[0].cancel, false);
+  const open = { ...item, state: "new", thread: [] };
+  const taken = (handed) => cardsModel({ sections: { awaiting: [], queue: [open], done: [] }, batch: { handed } }).groups[0].rows[0].who;
+  assert.equal(taken([h()]), "");
+  assert.equal(taken([h({ who: "Codex" })]), "Codex");
+  assert.equal(taken([h({ who: null })]), "");
+});

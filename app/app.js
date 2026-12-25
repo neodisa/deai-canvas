@@ -1725,7 +1725,7 @@ function paintIslandAgent() {
   const islCards = agmIslandCards();
   /* Хід картки іншої ітерації не видно в переліку, але агент усе одно працює. */
   const asked = new Set((islCards?.groups.find((g) => g.id === 'waiting')?.rows ?? []).map((r) => r.key));
-  const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || (outWay() && agm.batch().handed.some((h) => h.taken && !h.gone && !asked.has(h.card))));
+  const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || agm.batch().handed.some((h) => h.taken && !h.gone && !asked.has(h.card)));
   const busy = atWork && (state0 === 'idle' || state0 === 'done');
   const state = waits && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
@@ -3775,7 +3775,7 @@ let agmTurnSig = '';
 function agmSyncPins() {
   const b = agm?.batch();
   if (!b) return;
-  const sig = JSON.stringify([b.turns.map((x) => x.id), b.last?.id ?? null, b.last?.state ?? null, b.handed.map((h) => [h.card, !!h.taken])]);
+  const sig = JSON.stringify([b.turns.map((x) => x.id), b.last?.id ?? null, b.last?.state ?? null, b.handed.map((h) => [h.card, !!h.taken, !!h.gone])]);
   if (sig === agmTurnSig) return;
   agmTurnSig = sig;
   cmtRefreshLocal();
@@ -4049,7 +4049,7 @@ const agmPoller = createPoller({
   active: () => document.visibilityState === 'visible' && !!agm && !homeOpen,
   run: async () => {
     const own = agm, ok = await own.poll();
-    if (own === agm && outWay() && own.batch().handed.some((h) => h.taken)) cmtRefreshLocal();   // репліка зовнішнього агента лежить у файлі пінів
+    if (own === agm && own.batch().handed.some((h) => h.taken && !h.gone)) cmtRefreshLocal();   // репліка зовнішнього агента лежить у файлі пінів
     return ok;
   },
 });
@@ -4224,7 +4224,7 @@ function paintOutCard() {
   const at = agentAt();
   if (!at) { outShown = false; outFocusDrop(); return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
   if (!outShown) { outShown = true; refreshHookState(); }      // відкрито: хук перечитати. Фокус тут НЕ беремо: його просить лише той, хто відкрив картку (`openIslandComposer`, `openAgent`)
-  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, cards: agmIslandCards(), listener: agm.batch().listener, place: at, canIsland: true, busy: outBusy }));
+  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, cards: agmIslandCards(), listener: { state: agm.batch().listener, who: agm.batch().listenerWho }, place: at, canIsland: true, busy: outBusy }));
   if (html !== outHtml) {
     outHtml = html;
     outPrompt?.destroy(); outPrompt = null;

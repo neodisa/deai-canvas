@@ -8,6 +8,9 @@ export const cardKey = (pinId) => `local:${pinId}`;
 /** Імʼя тримача для людини; внутрішній номер MCP-сервера (`mcp-…`) дизайнерові нічого не каже. */
 const holderName = (who) => (/^mcp-[0-9a-f]+$/.test(String(who || "")) ? "" : String(who || ""));
 
+/** Хто слухає: сервер шле рядок стану або `{state, who}`; імʼя — лише те, що прийшло (`""` — невідоме, не вгадуємо). */
+export const listenerOf = (x) => ({ state: typeof x === "string" ? x : typeof x?.state === "string" ? x.state : "nobody", who: holderName(x?.who) });
+
 const agentReplies = (item) => arr(item.thread).filter((m) => m && m.who === "agent").length;
 
 /** Групи переліку в порядку показу. */
@@ -27,10 +30,12 @@ function pinRow(item, { turns, pending, handed, listener, asking }) {
   const mark = handed.find((h) => h && h.card === base.key);
   if (mark && !mark.taken) return { ...base, state: listener === "nobody" ? "unheard" : "queued", cancel: true };
   if (mark && !(agentReplies(item) > (mark.taken.replies | 0))) {
-    return mark.gone ? { ...base, state: "gone", send: true, cancel: true } : { ...base, state: "taken", cancel: true, who: holderName(mark.taken.by?.who), since: Number(mark.taken.at) || 0 };
+    return mark.gone ? { ...base, state: "gone", send: true, cancel: true } : { ...base, state: "taken", cancel: true, who: holderName(mark.who === undefined ? mark.taken.by?.who : mark.who), since: Number(mark.taken.at) || 0 };
   }
-  if (item.state === "awaiting") return { ...base, state: "waiting" };
-  return { ...base, state: "open", send: true };
+  /* Агент відповів на віддану картку: поки позначка є, картку хтось тримає — і її можна забрати. */
+  const cancel = !!mark;
+  if (item.state === "awaiting") return { ...base, state: "waiting", cancel };
+  return { ...base, state: "open", send: true, cancel };
 }
 
 /** Рядок без ключа картки (правка флоу, тюнер, командний коментар): стан — з самого елемента, «↑» нема. */
@@ -44,7 +49,7 @@ const plainRow = (item) => ({ send: false, cancel: false, askChat: null, who: ""
  */
 export function cardsModel({ sections, batch = {}, asking = null, recent = null }) {
   const ctx = { turns: arr(batch.turns).filter((t) => t && typeof t === "object"), pending: arr(batch.pending), handed: arr(batch.handed).filter((h) => h && typeof h === "object"),
-    listener: typeof batch.listener === "string" ? batch.listener : "nobody", asking };
+    listener: listenerOf(batch.listener).state, asking };
   const rows = [...arr(sections.awaiting), ...arr(sections.queue), ...arr(sections.done)].map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : plainRow(item)) }));
   /* Піни в групі — за номером: у цьому порядку їх і віддає «Віддати всі». */
   rows.sort((a, b) => (a.item.source === "pin" && b.item.source === "pin" ? (a.item.n ?? 0) - (b.item.n ?? 0) : 0));

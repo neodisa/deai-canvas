@@ -3,6 +3,7 @@
 // Чистий: ні DOM, ні `window`; клієнт, планувальник опитування й довідники пінів приходять ззовні, тому весь потік перевіряється у node.
 // `app.js` лише вставляє частини в панель, передає кліки (`act`) і не лізе в стан. Вихід агента — ненадійний текст: екранує розмітка.
 // Синк після ходу (AI-коміт, GitLab, дашборд) робить СЕРВЕР для задачі ходу: тут його не викликаємо, інакше він пройшов би двічі.
+import { listenerOf } from "./agent-cards.js";
 import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
 import { answersComplete } from "./agent-answers.js";
 import { createDrafts, withoutSent } from "./agent-drafts.js";
@@ -28,11 +29,11 @@ const CHAT_ACTS = new Set(["send", "config", "restart", "chat-delete"]);   // д
 export const CHAT_ACTIONS = new Set(["send", "retry", "cancel", "queue-cancel", "config", "perm", "ask-accept", "ask-decline", "shrink", "restart", "chat-delete", "menu-open"]);
 const CARD_ACTS = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
 const RELOAD_CHATS = (ev) => ev.type === "reset" || (ev.type === "history" && ev.phase === "reload");   // ринг перечитано: відкриті картки беремо з рядка чату наново
-const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null, x.card || null]), h: b.handed, n: b.listener, l: b.last ? [b.last.id, b.last.state, b.last.results ?? null, b.last.pins ?? null] : null, e: b.edited });
+const sigOf = (b) => JSON.stringify({ p: b.pending, t: b.turns.map((x) => [x.id, x.state, x.pins, x.reason, x.waitingFor || null, x.card || null]), h: b.handed, n: [b.listener, b.listenerWho], l: b.last ? [b.last.id, b.last.state, b.last.results ?? null, b.last.pins ?? null] : null, e: b.edited });
 const arr = (x) => (Array.isArray(x) ? x : []);
 /** Останній завершений хід з відповіді сервера (B2b): `turns` у ній — лише ЖИВІ ходи, а завершений лежить у `last`; його результати дають галочки на пінах, без нього «зроблено» ніколи б не зʼявилось. */
 const lastOf = (b) => (b.last && typeof b.last === "object" && !Array.isArray(b.last) ? b.last : null);
-const batchFrom = (b) => ({ pending: arr(b.pending), turns: arr(b.turns), handed: arr(b.handed), listener: typeof b.listener === "string" ? b.listener : "nobody",
+const batchFrom = (b) => ({ pending: arr(b.pending), turns: arr(b.turns), handed: arr(b.handed), listener: listenerOf(b.listener).state, listenerWho: listenerOf(b.listener).who,
   external: b.external === true, edited: arr(b.edited), last: lastOf(b) });
 
 /** Контролер, створений для іншої задачі чи простору, не годиться: ключ `простір|задача` не збігається (`resetPerTaskState` мовчить про `currentTaskId` до кінця читань). */

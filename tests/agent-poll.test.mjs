@@ -50,3 +50,19 @@ test("збої розріджують опит удвічі до стелі; п�
   assert.deepEqual(e.st.waits.slice(0, 7), [4000, 8000, 16000, POLL_MAX_MS, POLL_MAX_MS, POLL_MAX_MS, POLL_EVERY_MS]);
   assert.equal(POLL_MAX_MS, 30000);
 });
+
+test("запит, який не відповідає, не спиняє опит: через 10 с це збій, далі йде наступний; пізня відповідь нічого не ламає", async () => {
+  const gives = [];
+  const st = { runs: 0, waits: [], due: null, late: null };
+  const poller = createPoller({ active: () => true, run: () => { st.runs += 1; return new Promise((done) => { st.late ??= done; }); },
+    later: (fn, ms) => { st.waits.push(ms); st.due = fn; return st.waits.length; }, clear: () => {},
+    arm: (fn, ms) => { gives.push([fn, ms]); return gives.length; }, disarm: () => {} });
+  poller.kick();
+  assert.equal(gives[0][1], 10000);
+  assert.equal(st.waits.length, 0);
+  gives[0][0](); await tick();
+  assert.deepEqual(st.waits, [4000]);
+  st.due(); assert.equal(st.runs, 2);
+  st.late(true); await tick();
+  assert.equal(st.waits.length, 1, "пізня відповідь першого запиту другого таймера не ставить");
+});
