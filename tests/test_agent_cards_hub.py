@@ -638,5 +638,53 @@ class Conversations(Base):
         self.assertEqual(hub.asks()[0]['card'], A)
 
 
+
+class ModeAndModel(Base):
+    def argvs(self):
+        return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+
+    @staticmethod
+    def flag(argv, name):
+        return argv[argv.index(name) + 1] if name in argv else None
+
+    def send(self, *cards, **kw):
+        self.hub.send_cards('s', 't', list(cards), **kw)
+        self.assertTrue(self.all_over())
+
+    def test_the_card_runs_with_what_it_was_handed_over_with(self):
+        hub = self.hub_with_pins(log=True)
+        before = hub.defaults.get()
+        self.send(A, mode='plan', model='opus', effort='high')
+        a = self.argvs()[-1]
+        self.assertEqual([self.flag(a, f) for f in ('--permission-mode', '--model', '--effort')], ['plan', 'opus', 'high'])
+        self.assertEqual([self.rows()[A][k] for k in ('mode', 'model', 'effort')], ['plan', 'opus', 'high'])
+        self.assertEqual(hub.defaults.get(), before, 'умовчання нових чатів картка не чіпає')
+
+    def test_another_choice_restarts_the_idle_process_of_the_card(self):
+        self.hub_with_pins(log=True)
+        self.send(A, mode='plan')
+        self.send(A, mode='acceptEdits')
+        a = self.argvs()[-1]
+        self.assertEqual((self.flag(a, '--permission-mode'), '--resume' in a), ('acceptEdits', True))
+        n = len(self.argvs())
+        self.send(A)
+        self.assertEqual(len(self.argvs()), n, 'без нового вибору процес той самий')
+
+    def test_a_setting_changed_in_a_card_conversation_is_not_the_default(self):
+        hub = self.hub_with_pins()
+        self.send(A)
+        before = hub.defaults.get()
+        cid = self.rows()[A]['id']
+        hub.config('s', 't', cid, 'mode', 'plan')
+        self.assertEqual((self.rows()[A]['mode'], hub.defaults.get()), ('plan', before))
+
+    def test_the_choice_outlives_a_closed_process(self):
+        hub = self.hub_with_pins(log=True)
+        self.send(A, mode='plan')
+        hub.close_all()
+        self.send(A)
+        self.assertEqual(self.flag(self.argvs()[-1], '--permission-mode'), 'plan')
+
+
 if __name__ == '__main__':
     unittest.main()

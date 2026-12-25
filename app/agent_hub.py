@@ -782,6 +782,18 @@ class Hub:
         have = self.index.cards(space, task)
         return {k: self._entry(space, task, (have.get(k) or self._new_row(space, task, card=k))['id']) for k in dict.fromkeys(keys)}
 
+    def _apply_options(self, e, chat, turn_id):
+        """Режим і модель, з якими віддано картку, — її розмові, ДО запуску процесу; живий простий процес з іншими перезапускається з `--resume`.
+        Не задане лишається, як було в розмові. Умовчання нових чатів вибір картки не міняє."""
+        options = self.options_of(turn_id)
+        if not options:
+            return
+        self._replay(e)                  # спершу історія з журналу, як у `config`
+        self._settle(e, chat)
+        for key, value in options.items():
+            chat.set_config(key, value)
+        self.index.update(e.id, **options)
+
     def _forget_session(self, e):
         """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
         if e.chat is not None:
@@ -994,6 +1006,7 @@ class Hub:
             chat = self._chat_of(e)
             if e.cancel_flag:
                 raise HubError('cancelled')
+            self._apply_options(e, chat, item['turn'])
             self._open(e)
             self._settle(e, chat)
             if e.cancel_flag:
@@ -1245,6 +1258,8 @@ class Hub:
         except ValueError:
             raise HubError('bad-config')
         self.index.update(chat_id, **{config_id: value})
+        if e.row.get('card'):                 # вибір у розмові картки — лише про неї
+            return held
         try:
             if config_id == 'mode':
                 self.defaults.set_mode(value)
