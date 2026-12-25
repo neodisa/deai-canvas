@@ -19,7 +19,7 @@ async function boot({ rows = [row("c1"), row("c2")], current = "c1", stream = ()
     taskPost: async (t, p, b) => { posts.push([p, b]); if (holds[p]) await holds[p].p; return p === "chat" && b.action === "new" ? { chat: { id: "c9" } } : {}; },
     stream,
   };
-  const ctl = createAgentMode({ client, task: "a", space: "S", key: "S|a", sleep: async () => {}, onSendError: (code) => told.push(code) });
+  const ctl = createAgentMode({ client, task: "a", space: "S", key: "S|a", tab: "chat", sleep: async () => {}, onSendError: (code) => told.push(code) });
   await ctl.init();
   await tick();
   return { ctl, posts, holds, told, drop: (id) => { list = list.filter((r) => r.id !== id); } };

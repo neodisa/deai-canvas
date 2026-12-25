@@ -18,7 +18,7 @@ test("кнопка режиму агента стоїть у шапці між �
 
 test("оболонка: шапка бере кнопку в контролера, кнопка й Escape ведуть у нього", () => {
   assert.match(src, /agentUi\.tail = agm \? agm\.headHTML\(\) : '';/);
-  assert.match(src, /const sig = `\$\{agentUi\.lead\}\|\$\{agentUi\.statusHTML\}\|\$\{agentUi\.tab\}\|\$\{agentUi\.tail\}\|\$\{agentUi\.ctxHTML\}`;/);
+  assert.match(src, /const sig = `\$\{agentUi\.lead\}\|\$\{agentUi\.statusHTML\}\|\$\{agentUi\.tab\}\|\$\{agentUi\.tail\}\|\$\{agentUi\.ctxHTML\}\|\$\{agmCardSig\(\)\}`;/);
   assert.match(src, /agentCards\.addEventListener\('click', \(e\) => \{ if \(agm && e\.target\.closest\?\.\('\[data-agm-act="history"\]'\)\) agm\.act\('history'\); \}\);/);
   assert.match(src, /if \(e\.key !== 'Escape' \|\| !agm\?\.historyOpen\(\) \|\| composerEl\.contains\(e\.target\)\) return;/);
 });

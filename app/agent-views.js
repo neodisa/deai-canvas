@@ -50,6 +50,7 @@ const ROUTE_ERRORS = Object.freeze({
   process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
   "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
   "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
+  "no-card": "agkErrNoCard", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
   "pick-count": "agmErrContextCount", "pick-total": "agmErrContextBig", "message-too-large": "agmErrTooLarge",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });
@@ -112,15 +113,13 @@ export function waysHTML({ way = "outside" } = {}) {
   });
 }
 
-/** Смуга статусів «Чат · Відкриті · В роботі · Готові»; біля розділу — бейдж ДС із числом, коли воно не нуль. */
-export function statusHTML({ tab = "chat", counts = {} } = {}) {
+/** Дві вкладки режиму «Тут»: «Картки · N» і «Чат»; N — рядки поза «Готові» (нуль не показується). */
+export function statusHTML({ tab = "cards", counts = {} } = {}) {
   return segmentHTML({
     label: tr("agmTabsLabel"), size: "sm", value: tab,
     items: [
+      { value: "cards", label: tr("agmTabCards"), badge: counts.count | 0 },
       { value: "chat", label: tr("agmTabChat") },
-      { value: "open", label: tr("agmTabOpen"), badge: counts.open | 0 },
-      { value: "work", label: tr("agmTabWork"), badge: counts.work | 0 },
-      { value: "done", label: tr("agmTabDone"), badge: counts.done | 0 },
     ],
     full: true,
     attrs: 'data-agm="tabs"',

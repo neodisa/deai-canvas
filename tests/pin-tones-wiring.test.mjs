@@ -97,9 +97,9 @@ test("оболонка: тони «Тут» ідуть у `setPinState` разо
 
 test("пачка в контролері агента тримає `last`: сервер віддає в `turns` лише живі ходи, завершений — окремо; без нього «зроблено» не зʼявилось би ніколи", () => {
   assert.match(AGM, /const lastOf = \(b\) => \(b\.last && typeof b\.last === "object" && !Array\.isArray\(b\.last\) \? b\.last : null\);/);
-  assert.match(AGM, /const batchFrom = \(b\) => \(\{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\), last: lastOf\(b\) \}\);/);
+  assert.match(AGM, /const batchFrom = \(b\) => \(\{[^\n]*\n[^\n]*last: lastOf\(b\) \}\);/);
   assert.match(AGM, /if \(!disposed && my === batchSeq\) st\.batch = batchFrom\(b\);/, "опит пачки бере `last`");
-  assert.match(AGM, /st\.chats = arr\(c\.chats\);\n    st\.batch = \{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\) \};\n    st\.batch\.last = lastOf\(b\);/, "перше завантаження теж бере `last`");
+  assert.match(AGM, /st\.chats = arr\(c\.chats\);\n    st\.batch = batchFrom\(b\);/, "перше завантаження теж бере `last`");
   assert.match(AGM, /l: b\.last \? \[b\.last\.id, b\.last\.state, b\.last\.results \?\? null, b\.last\.pins \?\? null\] : null/, "підпис пачки бачить завершення ходу, його результати й піни (F-9)");
 });
 

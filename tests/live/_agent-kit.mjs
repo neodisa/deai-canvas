@@ -57,8 +57,13 @@ export async function openInsideRaw(page) {
   await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
   await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).click();
 }
+/** Вкладка «Чат»: типова тепер «Картки», а поле й розмова — тут. */
+export async function toChat(page) {
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+}
 export async function openInside(page) {
   await openInsideRaw(page);
+  await toChat(page);
   await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
 }
 export const field = (page) => page.locator(`${P} [data-agm="composer"] .ds-reply__ta`);
@@ -71,6 +76,7 @@ export async function goTask(page, id) {
   await page.waitForFunction((v) => document.querySelector(`#tabs [data-act='tab'][data-val='${v}'][aria-selected='true'], #tabs [data-act='tab'][data-val='${v}'].on, #tabs [data-act='tab'][data-val='${v}'][aria-current]`) !== null, id, { timeout: 15000 }).catch(() => {});
   await page.waitForSelector(COUNTER, { timeout: 15000 });
   if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await toChat(page);
   await page.waitForSelector(`${P}:not([hidden]) [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
 }
 

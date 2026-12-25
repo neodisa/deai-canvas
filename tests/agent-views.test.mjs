@@ -105,14 +105,13 @@ test("вкладки способу: «Тут» обирається завжд�
   assert.match(waysHTML({ way: "inside" }), /aria-checked="true"[^>]*data-value="inside"/);
 });
 
-test("смуга статусів: Чат · Відкриті · В роботі · Готові; число — бейджем ДС, лише коли не нуль", () => {
-  const h = statusHTML({ tab: "open", counts: { open: 3, work: 0, done: 12 } });
-  for (const w of ["Chat", "<span>Open</span>", "<span>In progress</span>", "<span>Done</span>"]) assert.ok(h.includes(w), w);
-  assert.match(h, /<span>Open<\/span><span class="ds-badge ds-badge--sm">3<\/span>/);
-  assert.match(h, /<span>Done<\/span><span class="ds-badge ds-badge--sm">12<\/span>/);
-  assert.equal((h.match(/class="ds-badge /g) || []).length, 2, "лише два бейджі: «В роботі» й «Чат» нуля не малюють");
-  assert.doesNotMatch(h, /In progress<\/span><span class="ds-badge/);
-  assert.match(h, /aria-checked="true"[^>]*data-value="open"/);
+test("дві вкладки: «Картки · N» і «Чат»; число — бейджем ДС, лише коли не нуль", () => {
+  const h = statusHTML({ tab: "cards", counts: { count: 3 } });
+  assert.match(h, /<span>Cards<\/span><span class="ds-badge ds-badge--sm">3<\/span>/);
+  assert.match(h, /<span>Chat<\/span>/);
+  assert.equal((h.match(/role="radio"/g) || []).length, 2);
+  assert.match(h, /aria-checked="true"[^>]*data-value="cards"/);
+  assert.doesNotMatch(statusHTML({ tab: "chat" }), /ds-badge/);
 });
 
 test("таблиця моделей лежить у Deai (не береться з потоку): імена зі спеки, значення — псевдоніми `--model`; зусилля — значення `--effort` без «default», якого маршрут не прийме", () => {

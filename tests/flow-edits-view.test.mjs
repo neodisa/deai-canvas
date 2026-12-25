@@ -1,5 +1,6 @@
 // Т-Б15: панель «Агент» — чиста модель, розмітка рядком і маршрутизація подій (без DOM; живий рендер — tests/live/flow-edits-view.test.mjs).
 import assert from "node:assert/strict";
+import { cardsModel } from "../app/agent-cards.js";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,7 @@ import { t, DICT, setLang } from "../app/i18n.js";
 import { ICONS, ico } from "../app/icons.js";
 import {
   panelModel, summaryOf, summaryOfSources, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
-  routePanelEvent, toastKeyFor, tabCounts, tabOfKey, tabForSearch, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
+  routePanelEvent, toastKeyFor, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
 } from "../app/flow-edits-view.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -922,33 +923,53 @@ test("слоти «Тут»: lead стоїть у шапці перед пошу
   assert.doesNotMatch(HT(ALL(), Object.assign(newUiState(), { lead: 5, statusHTML: null })), /LEAD|agc-statusbar/, "не рядок — слот ігнорується");
 });
 
-test("вкладки: відкриті — нові й ті, що чекають; в роботі — лише працює; готові — лише готові (розгорнуті); порожня — «нічого»", () => {
-  const m = ALL();
-  const open = HT(m, Object.assign(newUiState(), { tab: "open" }));
-  assert.match(open, /data-it="e1"/); assert.match(open, /data-it="e4"/); assert.doesNotMatch(open, /data-it="e2"/); assert.doesNotMatch(open, /data-it="e5"/, "працює — не «відкрита»");
-  const done = HT(m, Object.assign(newUiState(), { tab: "done" }));
-  assert.match(done, /data-it="e2"/); assert.match(done, /data-it="e3"/); assert.doesNotMatch(done, /data-it="e1"/);
-  const work = HT(m, Object.assign(newUiState(), { tab: "work" }));
-  assert.match(work, /data-it="e5"/); assert.doesNotMatch(work, /data-it="e1"|data-it="e4"|data-it="e2"/);
-  const none = HT(M([E("e1", { status: "new" })]), Object.assign(newUiState(), { tab: "work" }));
-  assert.doesNotMatch(none, /data-it=/);
-  assert.match(none, new RegExp(t("agNone")));
+/* ── Режим агента: перелік карток (`ui.cards`) ── */
+const pinItem = (id, state = "new", extra = {}) => ({ key: "pin:" + id, source: "pin", id, n: 3, at: 1, type: "pin", state, title: id, where: "#3", flow: "", nodes: [], edge: null, diff: null,
+  thread: [], last: "", askFirst: false, canUndo: false, canHistory: false, canEdit: state !== "done", canClose: state !== "done", canReopen: state === "done", canTakeBack: false, canReset: false,
+  overridden: false, edit: null, page: "", haystack: id, ...extra });
+const cardsOf = (items, { batch = {}, asking = null, recent = null } = {}, ui = {}) => {
+  const model = panelModel({ sources: [{ source: "pin", items }], checks: [], lookup: L, me: "Я" });
+  const state = Object.assign(newUiState(), { cardsWay: "inside", tab: "cards" }, ui);
+  state.cards = cardsModel({ sections: model.sections, batch, asking, recent });
+  return HT(model, state);
+};
+const rowOfHtml = (html, id) => html.slice(html.indexOf(`data-it="${id}"`)).split(/<div class="(?:ag-it|ag-sec|ag-all)|<button class="ag-fold/)[0];
+
+test("картки: групи з заголовками, «↑» лише у відкритих, «Віддати всі · N» — рівно вони", () => {
+  const h = cardsOf([pinItem("a"), pinItem("b"), pinItem("w", "awaiting"), pinItem("d", "done")]);
+  const at = (x) => h.indexOf(x);
+  assert.ok(at('data-key="sec:waiting"') < at('data-it="w"') && at('data-it="w"') < at('data-key="sec:open"') && at('data-key="sec:open"') < at('data-it="a"'));
+  assert.match(rowOfHtml(h, "a"), /data-card-send="local:a"[^>]*aria-label="Віддати агенту: коментар 3"/);
+  assert.doesNotMatch(rowOfHtml(h, "w"), /data-card-send/);
+  assert.match(h, /data-card-all>[\s\S]*Віддати всі · 2</);
+  assert.doesNotMatch(h, /data-it="d"/, "«Готові» згорнуті");
+  assert.doesNotMatch(cardsOf([pinItem("a")], {}, { tab: "chat" }), /data-card-all/);
+  assert.doesNotMatch(cardsOf([pinItem("w", "awaiting")]), /data-card-all/, "віддавати нічого");
 });
 
-test("лічильники смуги: відкриті, в роботі, готові", () => {
-  assert.deepEqual(tabCounts(ALL()), { open: 2, work: 1, done: 2 });
+test("картки: хід картки — × і «зупинити», чатовий — без кнопки; запит — кнопка в чат; «Додати в чат» лише в «Тут»", () => {
+  const turn = (id, state, extra = {}) => ({ id: "t" + id, pins: [id], state, chat: "c1", ...extra });
+  const h = cardsOf([pinItem("q"), pinItem("r"), pinItem("c"), pinItem("k")], { batch: { turns: [turn("q", "queued", { card: "local:q" }), turn("r", "running", { card: "local:r" }), turn("c", "running"), turn("k", "running", { card: "local:k", chat: "c7" })] }, asking: new Set(["c7"]) });
+  assert.match(rowOfHtml(h, "q"), /data-card-cancel="local:q"[^>]*aria-label="Прибрати з черги: коментар 3"/);
+  assert.match(rowOfHtml(h, "q"), /#3 · у черзі/);
+  assert.match(rowOfHtml(h, "r"), /aria-label="Зупинити: коментар 3"/);
+  assert.doesNotMatch(rowOfHtml(h, "c"), /data-card-cancel|data-card-send/);
+  assert.match(rowOfHtml(h, "k"), /data-card-chat="c7"/);
+  assert.match(cardsOf([pinItem("a")]), /data-card-tochat="a"(?![^>]*disabled)/);
+  assert.match(cardsOf([pinItem("a")], { batch: { pending: ["a"] } }), /data-card-tochat="a" disabled title="Уже в чаті"/);
+  assert.doesNotMatch(cardsOf([pinItem("a")], {}, { cardsWay: "outside" }), /data-card-tochat/);
 });
 
-test("вкладка картки: нові й ті, що чекають, — «відкриті»; працює — «в роботі»; закриті — «готові»; чужий ключ — null", () => {
-  const m = ALL();
-  assert.deepEqual(["flow:e1", "flow:e4", "flow:e5", "flow:e2", "flow:e3", "flow:nope", "nope"].map((k) => tabOfKey(m, k)), ["open", "open", "work", "done", "done", null, null]);
+test("картки: щойно закрита видна при згорнутій складці; набрана відповідь не зникає разом із карткою", () => {
+  assert.match(cardsOf([pinItem("d", "done")], { recent: new Set(["pin:d"]) }), /data-it="d"/);
+  const typed = cardsOf([pinItem("d", "done")], {}, { drafts: { "pin:d": "ще ось це" } });
+  assert.match(rowOfHtml(typed, "d"), /ds-reply__ta[^>]*>ще ось це</);
+  assert.doesNotMatch(cardsOf([pinItem("e", "done")]), /data-it="e"/);
 });
 
-test("вкладка для пошуку з «Чату»: перша зі збігами — відкриті, в роботі, готові; збігів нема — відкриті", () => {
-  assert.equal(tabForSearch(ALL()), "open");
-  assert.equal(tabForSearch(M([E("e5", { status: "working" }), E("e2", { status: "done" })])), "work", "відкритих нема: в роботі раніше за готові");
-  assert.equal(tabForSearch(M([E("e2", { status: "done" })])), "done");
-  assert.equal(tabForSearch(M([])), "open", "збігів нема ніде: відкриті");
+test("картки: назви з диска екрануються в рядку, ключах і підписах", () => {
+  const h = cardsOf([pinItem('x"><img>', "new", { title: "<b>t</b>", where: "<i>w</i>", n: 3 })]);
+  assert.doesNotMatch(h, /<img>|<b>t<\/b>|<i>w<\/i>/);
 });
 
 test("пін у пачці «Тут» не рахується «очікує агента» (острівець), але лишається в списку й не дає «чисто»", () => {

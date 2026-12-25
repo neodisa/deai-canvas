@@ -240,7 +240,7 @@ async function watched({ failSend = null, create = createAgentMode } = {}) {
   };
   const seen = {};
   const state = () => JSON.stringify([c.tab(), c.historyOpen(), c.state.chatId]);
-  c = create({ client, task: "a", space: "S", sleep: async () => {}, onChange: (parts) => { if (c) for (const p of parts) seen[p] = state(); } });
+  c = create({ tab: "chat", client, task: "a", space: "S", sleep: async () => {}, onChange: (parts) => { if (c) for (const p of parts) seen[p] = state(); } });
   await c.init(); c.setShown(true); await tick();
   const painted = async (name, fn) => {
     const before = state();
@@ -260,12 +260,12 @@ test("кожна дія, що міняє вкладку, перелік чи р�
   const { c, painted } = w;
   const act = (name, data) => painted(`${name} ${JSON.stringify(data || {})}`, () => c.act(name, data));
   const toast = (id, why) => painted(`openChat ${why}`, () => c.openChat(id));
-  await act("tab", { value: "open" });
-  await toast("c1", "та сама розмова з вкладки «Відкриті»");
+  await act("tab", { value: "cards" });
+  await toast("c1", "та сама розмова з вкладки «Картки»");
   await act("history");
   await toast("c1", "та сама розмова з відкритого переліку");
   await act("history");
-  await act("tab", { value: "open" });
+  await act("tab", { value: "cards" });
   await act("tab", { value: "chat" });
   await act("history");
   await act("history");
@@ -273,15 +273,15 @@ test("кожна дія, що міняє вкладку, перелік чи р�
   await act("history-back");
   await act("history");
   await act("chat-open", { chat: "c2" });
-  await act("tab", { value: "open" });
-  await toast("c1", "інша розмова з вкладки «Відкриті»");
+  await act("tab", { value: "cards" });
+  await toast("c1", "інша розмова з вкладки «Картки»");
   await act("history");
   await act("chat-new");
   await act("history");
   await act("send", { noText: true });
   await act("history");
   await act("way", { value: "outside" });
-  await act("tab", { value: "open" });
+  await c.act("tab", { value: "chat" });
   await act("way", { value: "inside" });
   await act("history");
   await act("chat-open", { chat: "c3" });
@@ -297,7 +297,7 @@ test("кожна дія, що міняє вкладку, перелік чи р�
   c.setText("go");
   const sending = c.act("send");
   await tick();                                                   // відправка з порожньої панелі спершу заводить розмову (вона порожня, малювати в ній нема чого)
-  await act("tab", { value: "open" });
+  await act("tab", { value: "cards" });
   await toast("c3", "відправка в дорозі: розмову не міняють, вкладка стає «Чат»");
   w.release(); await sending;
 });
@@ -310,7 +310,7 @@ test("нова дія, що міняє вкладку й сама нічого �
   writeFileSync(join(dir, "package.json"), '{"type":"module"}');
   const file = join(dir, "agent-mode.js"), at = '      if (name === "tab") {', parts = readFileSync(file, "utf8").split(at);
   assert.equal(parts.length, 2, "куди додати дію-пробу");
-  writeFileSync(file, parts.join(`      if (name === "probe") { st.tab = "open"; return; }\n${at}`));
+  writeFileSync(file, parts.join(`      if (name === "probe") { st.tab = "cards"; return; }\n${at}`));
   const copy = await import(pathToFileURL(file).href);
   const w = await watched({ create: copy.createAgentMode });
   await w.painted("probe", () => w.c.act("probe"));

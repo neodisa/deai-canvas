@@ -32,7 +32,8 @@ function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", cur
   return { client, calls, batch, replies, emit: (ev) => streamCb(ev), stopped: () => stopped, body: (route) => (calls.find((x) => x[0] === "post" && x[1] === route) || [])[2], count: (kind, route) => calls.filter((x) => x[0] === kind && x[1] === route).length };
 }
 const tick = () => new Promise((r) => setImmediate(r));
-const mk = (f, extra = {}) => createAgentMode({ client: f.client, task: "a", space: "S", sleep: async () => {}, ...extra });
+/* Більшість випадків — про чат: контролер тесту стартує з його вкладки (типова — «Картки», її перевіряють окремі випадки). */
+const mk = (f, extra = {}) => createAgentMode({ client: f.client, task: "a", space: "S", tab: "chat", sleep: async () => {}, ...extra });
 
 test("init: читає середовище, спосіб, чат і пачку; потік відкриває лише коли «Тут» і середовище готове", async () => {
   const f = fake();
@@ -238,13 +239,13 @@ test("спосіб: машинний маршрут із простором; «�
   assert.deepEqual(f.calls.find((x) => x[0] === "mpost" && x[1] === "way")[2], { space: "S", way: "outside" });
   assert.equal(f.stopped(), 1);
   const before = f.calls.length;
-  await c.act("tab", { value: "open" });
-  assert.equal(c.tab(), "open"); assert.equal(f.calls.length, before);
+  await c.act("tab", { value: "cards" });
+  assert.equal(c.tab(), "cards"); assert.equal(f.calls.length, before);
   await c.act("tab", { value: "__proto__" });
-  assert.equal(c.tab(), "chat", "невідома вкладка не стає станом");
-  await c.act("tab", { value: "open" });
+  assert.equal(c.tab(), "cards", "невідома вкладка (і стара «open») читається як «Картки»");
+  await c.act("tab", { value: "chat" });
   await c.act("way", { value: "inside" });
-  assert.equal(c.tab(), "chat");
+  assert.equal(c.tab(), "cards", "перемикання на «Тут» показує картки");
   assert.equal(f.calls.filter((x) => x[0] === "stream").length, 2);
 });
 
@@ -491,42 +492,6 @@ test("чужий агент у вікні дизайнера: прапорець
   assert.equal(f.calls.length, n, "після dispose опиту нема");
 });
 
-test("нові піни після перемикання на «Тут» лягають у пачку один раз; × пін не повертає; «Зовні» і неготовий контролер нічого не додають", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let open = ["p1", "p2"];
-  const c = mk(f, { openPins: () => open });
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "контролер ще не завантажено");
-  await c.init();
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "що було відкритим на старті, пачка взяла сама");
-  open = ["p1", "p2", "p3"];
-  await c.reconcile();
-  assert.deepEqual(f.body("batch"), { add: ["p3"] });
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 1, "той самий набір вдруге не додається");
-  await c.act("batch-remove", { pin: "p1" });                     // × на чипі: пін лишається відкритим коментарем
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 2, "лише remove, повторного add нема");
-  open = ["p2", "p3"]; await c.reconcile();                       // p1 закрито
-  open = ["p1", "p2", "p3"]; await c.reconcile();                 // і відкрито знову: це новий пін для пачки
-  assert.deepEqual(f.calls.filter((x) => x[0] === "post" && x[1] === "batch").at(-1)[2], { add: ["p1"] });
-  await c.act("way", { value: "outside" });
-  open = [...open, "p8"]; await c.reconcile();
-  assert.ok(!f.calls.some((x) => x[0] === "post" && x[1] === "batch" && x[2].add && x[2].add.includes("p8")), "у «Зовні» піни в пачку не йдуть");
-});
-
-test("повернення в «Тут»: перелік відкритих пінів береться наново, без доливання того, що сервер уже взяв", async () => {
-  const f = fake({ way: "outside", batch: { pending: [], turns: [] } });
-  let open = ["p1"];
-  const c = mk(f, { openPins: () => open });
-  await c.init();
-  open = ["p1", "p2"];
-  await c.act("way", { value: "inside" });
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "p1 і p2 сервер додав сам при перемиканні");
-});
-
 test("history reload і reset перечитують пачку й перемальовують усі частини; історія чату скидається", async () => {
   const f = fake();
   const parts = [];
@@ -566,48 +531,13 @@ test("запис про чат на помилці process: рядок «аге�
   assert.equal((h.match(/data-agm-act="restart"/g) || []).length, 1);
 });
 
-test("знімок коментарів не живий (openPins дає null): ні додавання, ні базового переліку; перелік береться з першого живого знімка", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let open = null;
-  const c = mk(f, { openPins: () => open });
-  await c.init();
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0);
-  open = ["p1", "p2"];
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "перший живий знімок — це база, а не «нові піни»");
-  open = null; await c.reconcile();
-  open = ["p1", "p2"]; await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "знімок моргнув (null) і повернувся тим самим — пінів у пачку не доливаємо");
-  open = ["p1", "p2", "p3"]; await c.reconcile();
-  assert.deepEqual(f.body("batch"), { add: ["p3"] });
-});
-
-test("у «Зовні» нові піни не йдуть у пачку навіть після другого виклику; піни, що зʼявились між перемиканням на «Тут» і першим знімком, лягають у пачку", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let open = ["p1"];
-  const c = mk(f, { openPins: () => open });
-  await c.init();
-  await c.act("way", { value: "outside" });
-  await c.reconcile();
-  open = ["p1", "p2"]; await c.reconcile();
-  open = ["p1", "p2", "p3"]; await c.reconcile();
-  assert.equal(f.calls.filter((x) => x[0] === "post" && x[1] === "batch" && x[2].add).length, 0, "«Зовні»: жодного add");
-  open = ["p1"];
-  await c.act("way", { value: "inside" });
-  open = ["p1", "p9"];
-  await c.reconcile();
-  assert.deepEqual(f.calls.filter((x) => x[0] === "post" && x[1] === "batch" && x[2].add).at(-1)[2], { add: ["p9"] }, "базова лінія знята при перемиканні: пін після неї новий");
-});
-
-// ── читання на старті: паралельне, зі збоєм середовища окремо від чатів; повтор і «Перевірити знову» ──
 test("перше читання: середовище, чати й пачка йдуть паралельно; збій середовища не блокує чати й пачку (`loaded` — від них)", async () => {
   const order = [];
   const f = fake({ runtimeFails: true });
   const base = f.client;
   const slow = { ...base, machineGet: async (p) => { order.push("rt-start"); await new Promise((r) => setTimeout(r, 15)); order.push("rt-end"); return base.machineGet(p); },
     taskGet: async (t, p) => { order.push(p + "-start"); await new Promise((r) => setTimeout(r, 5)); order.push(p + "-end"); return base.taskGet(t, p); } };
-  const c = createAgentMode({ client: slow, task: "a", space: "S", sleep: async () => {} });
+  const c = createAgentMode({ client: slow, task: "a", space: "S", tab: "chat", sleep: async () => {} });
   await c.init();
   assert.equal(c.loaded(), true, "`loaded` не чекає проби середовища (A-I3)");
   await new Promise((r) => setTimeout(r, 40));                  // проба закінчується вже ПІСЛЯ init
@@ -960,22 +890,6 @@ test("контролер має ключ простір|задача; `isStale` 
   const c = mk(f, { key: "S|a" });
   assert.equal(c.key, "S|a");
   assert.equal(isStale(c, "S|a"), false); assert.equal(isStale(c, "S|b"), true); assert.equal(isStale(c, "T|a"), true); assert.equal(isStale(null, "S|a"), false);
-});
-
-test("перелік відкритих пінів — зі знімка, який змінився після створення контролера: знімок попередньої задачі не стає базою (інакше всі піни нової задачі «свіжі»)", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let mark = { snap: "old-task" };
-  let open = ["x1", "x2"];                                          // піни ПОПЕРЕДНЬОЇ задачі: знімок ще не оновився
-  const c = mk(f, { openPins: () => open, snapMark: () => mark });
-  await c.init();
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0);
-  mark = { snap: "new-task" }; open = ["p1", "p2"];               // рамка перезавантажилась: прийшов знімок нової задачі
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "перший свіжий знімок — база, а не 2 «нові» піни");
-  open = ["p1", "p2", "p3"];
-  await c.reconcile();
-  assert.deepEqual(f.body("batch"), { add: ["p3"] });
 });
 
 test("застарілий токен: подія `stale` — рядок «оновіть сторінку», потік закрито, картки збою нема; відправка відкриє потік наново", async () => {
@@ -1653,4 +1567,103 @@ test("B3a: розмову видалено — перелік меню «/» з�
   await c.init();
   await c.act("chat-delete");
   assert.deepEqual(c.state.chat.commands.map((x) => x.name), ["compact", "context"]);
+});
+
+/* ── картки (крок 1) ── */
+const cardBatch = (o = {}) => ({ pending: [], turns: [], handed: [], listener: "nobody", ...o });
+const posts = (f, route) => f.calls.filter((x) => x[0] === "post" && x[1] === route).map((x) => x[2]);
+
+test("типова вкладка — «Картки»; набране в полі чату її не ховає; повернутий текст теж веде в «Чат»", async () => {
+  const f = fake({ batch: cardBatch({ pending: ["p1"] }) });
+  const c = createAgentMode({ client: f.client, task: "a", space: "S", sleep: async () => {} });
+  await c.init();
+  assert.equal(c.tab(), "cards");
+  c.prefill("повернулось");
+  assert.equal(c.tab(), "chat");
+  const drafts = createDrafts();
+  drafts.set("S|a", "недописане");
+  const d = createAgentMode({ client: fake({ batch: cardBatch({ pending: ["p1"] }) }).client, task: "a", space: "S", key: "S|a", drafts, sleep: async () => {} });
+  assert.equal(d.tab(), "chat"); assert.equal(d.state.text, "недописане");
+});
+
+test("«↑»: cards/send з ключами, режимом, моделлю й зусиллям; подвійний натиск — один запит", async () => {
+  const f = fake({ chats: [{ id: "c1", mode: "plan", model: "opus", effort: "high", live: "idle" }], batch: cardBatch() });
+  const c = mk(f);
+  await c.init();
+  await Promise.all([c.act("card-send", { keys: ["local:p1"] }), c.act("card-send", { keys: ["local:p1"] })]);
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], mode: "plan", model: "opus", effort: "high" }]);
+});
+
+test("«Віддати всі» у застарілому вікні: перечитує пачку й не шле те, що вже віддано чи в черзі", async () => {
+  const f = fake({ batch: cardBatch() });
+  const c = mk(f);
+  await c.init();
+  f.batch.turns = [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }];
+  f.batch.handed = [{ card: "local:p2", taken: null }];
+  await c.act("card-send", { keys: ["local:p1", "local:p2", "local:p3"] });
+  assert.deepEqual(posts(f, "cards/send").map((b) => b.cards), [["local:p3"]]);
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.equal(posts(f, "cards/send").length, 1, "віддавати нічого — запиту нема");
+});
+
+test("«Зовні»: cards/send без режиму й моделі", async () => {
+  const f = fake({ way: "outside", batch: cardBatch() });
+  const c = mk(f);
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"] }]);
+});
+
+test("відмова віддачі названа (примітка й сповіщення), рядок лишається відкритим; відповідь після зняття контролера нічого не малює", async () => {
+  const said = [];
+  const f = fake({ batch: cardBatch(), failOn: "cards/send", failCode: "no-card" });
+  const c = mk(f, { onSendError: (code) => said.push(code) });
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual(said, ["no-card"]);
+  assert.match(c.composerParts().note, /role="alert"/);
+  let drawn = 0;
+  const g = fake({ batch: cardBatch() });
+  const d = mk(g, { onChange: () => { drawn += 1; } });
+  await d.init();
+  const sending = d.act("card-send", { keys: ["local:p1"] });
+  d.dispose();
+  const at = drawn;
+  await sending;
+  assert.equal(drawn, at);
+  const late = [];
+  const h = fake({ batch: cardBatch(), failOn: "cards/send", failCode: "no-card" });
+  const e = mk(h, { onSendError: (code) => late.push(code) });
+  await e.init();
+  const failing = e.act("card-send", { keys: ["local:p1"] });
+  e.dispose();
+  await failing;
+  assert.deepEqual(late, [], "відмова для знятої задачі не кличе тост у новій");
+});
+
+test("×: cards/cancel за карткою; черга з ходом картки знімається тим самим, а не `queue`", async () => {
+  const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }] }) });
+  const c = mk(f);
+  await c.init();
+  await c.act("card-cancel", { key: "local:p1" });
+  await c.act("queue-cancel");
+  assert.deepEqual(posts(f, "cards/cancel"), [{ card: "local:p1" }, { card: "local:p1" }]);
+  assert.equal(posts(f, "queue").length, 0);
+});
+
+test("новий пін сам у поле чату не лягає; видалений, чия картка чекає чи в роботі, знімається — з другого знімка без нього", async () => {
+  const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }] }) });
+  let ids = ["p1", "p2"];
+  const c = mk(f, { pinIds: () => ids });
+  await c.init();
+  await c.reconcile();
+  ids = ["p1", "p2", "p3"];
+  await c.reconcile();
+  assert.equal(posts(f, "batch").length, 0);
+  ids = ["p3"];                                                    // p1 (у черзі) і p2 (без картки) зникли
+  await c.reconcile();
+  assert.equal(posts(f, "cards/cancel").length, 0, "один знімок без піна ще не видалення");
+  ids = null; await c.reconcile();
+  ids = ["p3"]; await c.reconcile();
+  assert.deepEqual(posts(f, "cards/cancel"), [{ card: "local:p1" }]);
 });

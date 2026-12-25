@@ -2,7 +2,10 @@
    Панель `#agent-panel` — колонка: `.ag-cards` (шапка, смуга статусів, картки правок) і `.agc-host` (середовище, чат, черга, композер). */
 .ag-cards{display:flex;flex-direction:column;flex:1;min-height:0}
 .agc-host{flex:none;min-height:0;display:flex;flex-direction:column}
-.insp.ag:not([data-agc-tab="chat"]):not([data-agc-fail]) .agc-host{display:none}
+.insp.ag:not([data-agc-tab]):not([data-agc-fail]) .agc-host{display:none}
+/* «Картки»: внизу лише смуга режиму й моделі — ні чату, ні поля. Середовище не готове — його картка видна й тут. */
+.insp.ag[data-agc-tab="cards"]:not([data-agc-rt]) .agc-chat{display:none}
+.insp.ag[data-agc-tab="cards"] :is(.agc-queue-slot,.ds-composer__chips,.ds-composer__field,.agc-ring,[data-agm-act="pick"],[data-agm-act="send"]){display:none}
 .insp.ag[data-agc-tab="chat"] .ag-cards{flex:none}
 .insp.ag[data-agc-tab="chat"] .ag-cards .ag-body{display:none}
 .insp.ag[data-agc-tab="chat"] .agc-host{flex:1}
@@ -202,3 +205,11 @@ body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist):not(.home-open) .
 .agc-slash__n{flex:none;font-family:var(--ds-mono)}
 .agc-slash__d{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-fg-3)}
 
+
+/* Картки режиму агента: «↑» і × видно завжди, решта дій — за наведенням ліворуч від них; «Віддати всі» — під переліком. */
+.ag-go{position:absolute;right:var(--ds-g-4);top:var(--ds-g-3);display:flex;flex-direction:column;gap:var(--ds-g-1)}
+.ag-body .ag-it.ag-has-go .ag-act{right:var(--ds-h-3);padding-right:var(--ds-g-2)}
+.ag-askrow{display:flex;margin-top:var(--ds-g-3)}
+.ag-all{flex:none;display:flex;padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4);border-top:1px solid var(--ds-line-1)}
+.ag-all__b{flex:1;justify-content:center}
+.ag-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
