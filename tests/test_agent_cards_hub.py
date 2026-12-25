@@ -1552,5 +1552,28 @@ class NoteAsTheTurnEnds(Base):
         threads[0].join(5)
 
 
+class ChoiceAfterTheTaskMoved(Base):
+    def test_a_choice_reaches_the_queued_turn_of_a_renamed_task(self):
+        hub = self.hub_with_pins(log=True)
+        hub.send_cards('s', 't', [A], mode='plan')
+        self.assertTrue(self.all_over())
+        cid = self.rows()[A]['id']
+        import scenarios
+        quick, hub.runtime.sc = hub.runtime.sc, scenarios.write_scenario(hub.runtime.home, 'long_perm')
+        hub.max_live = 1
+        hub.send_cards('s', 'u', [B])                          # єдиний слот зайнятий іншою задачею
+        self.assertTrue(wait_for(lambda: hub.asks()))
+        turn = hub.send_cards('s', 't', [A], mode='acceptEdits')['turns'][0]
+        hub.runtime.sc = quick
+        old = self.host.task_dir('s', 't')
+        self.host.renames['t'] = 'moved'
+        os.rename(old, os.path.join(os.path.dirname(old), 'moved'))
+        hub.config('s', 't', cid, 'mode', 'plan')
+        self.assertEqual(hub.options_of(turn['id']), {'mode': 'plan'})
+        hub.cancel_card('s', 'u')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.rows()[A]['mode'], 'plan')
+
+
 if __name__ == '__main__':
     unittest.main()

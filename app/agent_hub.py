@@ -123,7 +123,7 @@ class Hub:
         self._order = itertools.count(1)        # порядок стартів ходів і збоїв ліміту
         self._limit_after = 0
         self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що стартував після нього й вдався, його знімає
-        self._options = {}              # хід картки → `{mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
+        self._options = {}              # хід картки → `{chat, mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
         self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
@@ -931,7 +931,7 @@ class Hub:
                 raise HubError('no-chat')
             self._same_way(space, stored)
             turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
-            self._options.update({t['id']: options for t in turns})
+            self._options.update({t['id']: dict(options, chat=t['chat']) for t in turns})
             if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
                 for t in turns:
                     self.index.add_typed(t['chat'], note)
@@ -952,7 +952,7 @@ class Hub:
     def options_of(self, turn_id):
         """`{mode, model, effort}`, з якими віддано картку; не задано — `{}`."""
         with self._lock:
-            return dict(self._options.get(turn_id) or {})
+            return {k: v for k, v in (self._options.get(turn_id) or {}).items() if k != 'chat'}
 
     def cancel_card(self, space, task, card=None):
         """Зняти картку `card` (`None` — усі картки задачі): хід із черги прибрати; хід, що йде, — скасувати, і лише коли він цієї картки.
@@ -1478,11 +1478,10 @@ class Hub:
         """Останній вибір перемагає: ходи цієї картки, що ще не стартували, підуть уже з ним, а не з тим, що був при віддачі."""
         if key not in ('mode', 'model', 'effort'):
             return
-        store = self.store(e.task_dir)
-        with self._lock:
-            for t in store.snapshot()['turns']:
-                if t.get('chat') == e.id and t['state'] in agent_batch.LIVE:
-                    self._options[t['id']] = {**self._options.get(t['id'], {}), key: value}
+        with self._lock:                      # за розмовою, а не за текою задачі: задачу могли перейменувати, поки хід чекав
+            for tid, options in list(self._options.items()):
+                if options['chat'] == e.id:
+                    self._options[tid] = {**options, key: value}
 
     def own_compaction_off(self, space):
         """Чи власні налаштування дизайнера вже вимикають автостиснення (тоді прапорець Deai нічого не ввімкне, і інтерфейс це каже). Лише читання;
