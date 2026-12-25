@@ -1903,6 +1903,14 @@ class GonePins(Base):
         self.look(8)
         self.assertEqual((self.rows()[A].get('missing'), self.rows()[A].get('missingDay')), (None, None))
 
+    def test_a_clock_that_jumps_back_and_forth_does_not_count_again(self):
+        self.hub_with_pins()
+        self.run_one()
+        del self.host.pins[0]
+        for day in (5, 4, 5, 4, 5, 4, 5, 4):
+            self.look(day)
+        self.assertEqual((self.rows()[A]['missing'], self.rows()[A]['missingDay']), (1, 1005))
+
     def test_an_absent_file_counts_nothing_and_an_empty_list_counts(self):
         self.hub_with_pins()
         self.run_one()

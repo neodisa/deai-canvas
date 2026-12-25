@@ -1950,7 +1950,7 @@ class Hub:
                     self.index.update(row['id'], missing=None, missingDay=None)
                 continue
             seen = row.get('missing') or 0
-            if row.get('missingDay') != day:
+            if day > (row.get('missingDay') or 0):      # лише пізніший день: годинник, що скаче через північ, не рахує двічі
                 seen += 1
                 self.index.update(row['id'], missing=seen, missingDay=day)
             if seen >= GONE_DAYS:
