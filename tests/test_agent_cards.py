@@ -39,10 +39,15 @@ class Base(unittest.TestCase):
 
 
 class Key(Base):
-    def test_only_a_local_pin_key_is_a_card(self):
-        self.assertEqual(cards.pin_of(A), 'c-1')
-        for junk in ('c-1', 'team:c-1', 'local:', 'local:a b', 'local:../x', 'local:' + 'a' * 65, None, 5, [A]):
-            self.assertIsNone(cards.pin_of(junk), junk)
+    def test_a_key_is_a_local_or_a_team_pin(self):
+        self.assertEqual((cards.kind_of(A), cards.pin_of(A)), ('local', 'c-1'))
+        self.assertEqual((cards.kind_of('team:c-1'), cards.pin_of('team:c-1')), ('team', 'c-1'))
+        for junk in ('c-1', 'flow:c-1', 'local:', 'team:', 'local:a b', 'team:a:b', 'local:../x', 'local:' + 'a' * 65, None, 5, [A]):
+            self.assertEqual((cards.kind_of(junk), cards.pin_of(junk)), (None, None), junk)
+
+    def test_the_marks_of_the_outside_way_are_local_only(self):
+        self.put({'handed': {A: mark(1), 'team:c-1': mark(2)}, 'seq': 2})         # файл може дописати агент
+        self.assertEqual(cards.read(self.dir), {'handed': {A: mark(1)}, 'seq': 2})
 
 
 class Marks(Base):

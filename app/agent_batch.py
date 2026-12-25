@@ -327,7 +327,7 @@ class BatchStore:
             if turns:
                 if first:
                     first(turns)
-                gone = {p for t in turns for p in t['pins']}
+                gone = {p for t in turns if agent_cards.kind_of(t['card']) == 'local' for p in t['pins']}     # чіп чату — лише локальний пін
                 d['pending'] = [p for p in d['pending'] if p not in gone]
                 self._save(d)
                 self._unmark([t['card'] for t in turns])

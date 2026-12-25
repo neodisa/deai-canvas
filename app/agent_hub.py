@@ -953,7 +953,7 @@ class Hub:
         if self._updating:
             raise HubError('updating')
         task_dir = self._task_dir(space, task)
-        if not (isinstance(cards, list) and 0 < len(cards) <= CARDS_MAX and all(agent_cards.pin_of(k) for k in cards)):
+        if not (isinstance(cards, list) and 0 < len(cards) <= CARDS_MAX and all(agent_cards.kind_of(k) == 'local' for k in cards)):     # командну картку ще не віддати: спершу охорона
             raise HubError('bad-card')
         if note and len(cards) != 1:
             raise HubError('bad-request')
@@ -1786,18 +1786,19 @@ class Hub:
         return turns, queued, running, reasons, on_air
 
     def _by_pin(self, turns, queued, running, reasons, on_air):
-        """→ `(живий хід піна, чим скінчився минулий)`."""
+        """→ `(живий хід картки, чим скінчився минулий)`, за ключами: хід чату несе локальні піни, хід картки — свою."""
         live, ended = {}, {}
         for t in turns:
-            for pid in t['pins']:
+            for key in [t['card']] if t.get('card') else [f'local:{i}' for i in t['pins']]:
+                pid = agent_cards.pin_of(key)
                 if t['state'] not in agent_batch.LIVE:
-                    ended[pid] = {'result': t['results'].get(pid), 'at': t.get('ended') or t['at'], 'ended': t.get('ended'), 'via': 'card' if t.get('card') else 'chat',
+                    ended[key] = {'result': t['results'].get(pid), 'at': t.get('ended') or t['at'], 'ended': t.get('ended'), 'via': 'card' if t.get('card') else 'chat',
                                   'reason': t.get('reason') or {'failed': 'failed', 'cancelled': 'stopped'}.get(t['state']) or 'no-answer'}
                     continue
-                if pid in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
+                if key in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
                     continue
                 item = self._live_item(t, queued, running, reasons, on_air)
-                live[pid] = item
+                live[key] = item
         return live, ended
 
     def _live_item(self, t, queued, running, reasons, on_air):
@@ -1820,8 +1821,8 @@ class Hub:
         key = f'local:{p["id"]}'
         if not agent_cards.pin_of(key):
             return None
-        row, mark, now = rows.get(key) or {}, marks.get(key), live.get(p['id'])
-        before = ended.get(p['id'])
+        row, mark, now = rows.get(key) or {}, marks.get(key), live.get(key)
+        before = ended.get(key)
         if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
             before = dict(row['last'], ended=row['last']['at'], via='card')
         card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
@@ -2007,6 +2008,8 @@ class Hub:
         here = {p.get('id') for p in pins if isinstance(p, dict)}
         day = int(time.time() // 86400)
         for key, row in rows.items():
+            if agent_cards.kind_of(key) != 'local':
+                continue                        # про командний коментар файл задачі не каже нічого
             if agent_cards.pin_of(key) in here:
                 if row.get('missing') is not None:
                     self.index.update(row['id'], missing=None, missingDay=None)

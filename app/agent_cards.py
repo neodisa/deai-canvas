@@ -13,13 +13,23 @@ from atomic_io import atomic_write_json
 
 CARDS_FILE = '.dc-agent-cards.json'
 LISTEN_S = 6                            # запит не старший за це — хтось слухає (агент питає кожні 2 с)
-KEY_RE = re.compile(r'local:([\w.-]{1,64})')
+KEY_RE = re.compile(r'(local|team):([\w.-]{1,64})')
+
+
+def _key(key):
+    return KEY_RE.fullmatch(key) if isinstance(key, str) else None
+
+
+def kind_of(key):
+    """Чий пін названо ключем: `local` (файл задачі) чи `team` (командний коментар); не ключ — `None`."""
+    m = _key(key)
+    return m.group(1) if m else None
 
 
 def pin_of(key):
-    """Id піна з ключа `local:<id>`; не ключ — `None`."""
-    m = KEY_RE.fullmatch(key) if isinstance(key, str) else None
-    return m.group(1) if m else None
+    """Id піна з ключа `local:<id>` чи `team:<id>`; не ключ — `None`."""
+    m = _key(key)
+    return m.group(2) if m else None
 
 
 class Unreadable(OSError):
@@ -63,7 +73,7 @@ def read(task_dir):
         return None
     if not isinstance(d, dict) or not isinstance(d.get('handed'), dict):
         return None
-    handed = {k: _entry(v) for k, v in d['handed'].items() if pin_of(k)}
+    handed = {k: _entry(v) for k, v in d['handed'].items() if kind_of(k) == 'local'}       # «Зовні» — лише локальні
     handed = {k: v for k, v in handed.items() if v}
     seq = d['seq'] if _int(d.get('seq')) else 0
     return {'handed': handed, 'seq': max([seq] + [v['n'] for v in handed.values()])}

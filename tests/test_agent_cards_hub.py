@@ -2173,6 +2173,62 @@ class AlwaysDiesWithItsPins(Base):
 
 
 
+T = 'team:c-1'
+
+
+class TeamKeys(Base):
+    """Ключ `team:<id>` поруч із локальними: той самий id ще нічого не означає."""
+
+    def team_row(self, key=T, **fields):
+        row = self.hub.index.card_row('s', 't', key, 'claude', **self.hub.new_chat_options())
+        if fields:
+            self.hub.index.update(row['id'], **fields)
+        return row['id']
+
+    def test_the_local_file_says_nothing_about_a_team_conversation(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        cid = self.team_row()
+        self.host.pins = []
+        for day in range(10):
+            with mock.patch('time.time', return_value=86400.0 * (1000 + day) + 5):
+                hub.cards_view('s', 't')
+        self.assertNotIn(A, self.rows())
+        self.assertEqual((self.rows()[T]['id'], self.rows()[T].get('missing')), (cid, None))
+
+    def test_a_team_card_is_not_handed_over_yet(self):
+        hub = self.hub_with_pins()
+        for cards in ([T], [A, T]):
+            self.refused(lambda: hub.send_cards('s', 't', cards), 'bad-card')
+        hub.set_way('s', 'outside')
+        self.refused(lambda: hub.send_cards('s', 't', [T]), 'bad-card')
+        self.assertEqual((self.states(), self.rows()), ([], {}))
+
+    def test_the_routes_of_one_card_take_a_team_key(self):
+        hub = self.hub_with_pins()
+        self.assertIsNone(hub.card_chat('s', 't', T))
+        cid = self.team_row()
+        self.assertEqual(hub.card_chat('s', 't', T)['id'], cid)
+        self.assertEqual(hub.cancel_card('s', 't', T), [])
+
+    def test_a_team_turn_is_not_the_turn_of_the_local_pin_with_the_same_id(self):
+        hub = self.hub_with_pins()
+        self.store().add(['c-1'])
+        self.store().queue_cards(self.team_row(), [T])
+        self.assertEqual(self.store().snapshot()['pending'], ['c-1'])
+        self.assertEqual(next(c for c in hub.cards_view('s', 't')['cards'] if c['card'] == A)['state'], 'open')
+        self.store().cancel_card(T)
+        turn, = self.store().queue_cards(self.team_row(), [T])[0]
+        self.store().finish(turn['id'], None, 'failed')
+        self.assertEqual(next(c for c in hub.cards_view('s', 't')['cards'] if c['card'] == A)['state'], 'open')
+
+    def test_a_team_conversation_lends_nothing(self):
+        hub = self.hub_with_pins()
+        self.team_row(always=['Write'])
+        self.assertEqual(hub._task_always('s', 't'), set())
+
+
 class CardPictures(Base):
     META = {'it': 'v1', 'page': 'main', 'theme': '', 'width': 1280, 'before': 1.5, 'after': 2.5, 'pins': 1, 'box': {'x': 0, 'y': 10, 'w': 320, 'h': 200},
             'selector': 'main > a', 'state': 'step=2', 'hash': '#x'}
