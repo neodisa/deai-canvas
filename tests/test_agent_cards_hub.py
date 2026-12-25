@@ -2595,7 +2595,7 @@ class KeptWords(Base):
         self.assertEqual(self.words(), (None, 'alpha'))
         self.release()
         self.assertTrue(self.all_over())
-        self.assertEqual(len(self.turns()), 1)
+        self.assertEqual((len(self.turns()), self.words()), (1, (None, 'alpha')), 'кінець чужого ходу наміру не оживляє')
 
     def test_a_pin_closed_or_deleted_by_the_turn_is_not_written_and_the_words_wait(self):
         for name in ('closed', 'deleted'):
@@ -2648,7 +2648,7 @@ class KeptWords(Base):
         self.assertEqual(self.words(), (None, 'alpha'))
 
     def test_between_the_end_of_the_turn_and_the_next_start(self):
-        for name in ('another window sends', 'the words are taken back'):
+        for name in ('another window sends', 'and its turn is over too', 'the words are taken back', 'the card is cancelled'):
             with self.subTest(name):
                 hub = self.hub_with_pins('hold_release', log=True)
                 self.held()
@@ -2664,11 +2664,18 @@ class KeptWords(Base):
                 self.release()
                 self.assertTrue(entered.wait(8) and self.all_over())
                 self.assertEqual(self.words(), ('alpha', None))
-                if name == 'another window sends':
+                if name in ('another window sends', 'and its turn is over too'):
                     self.assertEqual(len(self.note('beta')['turns']), 1)
+                    if name == 'and its turn is over too':
+                        self.assertTrue(self.all_over())
                     gate.set()
                     self.over(2)
                     self.assertTrue('alpha' in self.prompts()[-1] and 'beta' in self.prompts()[-1])
+                elif name == 'the card is cancelled':
+                    hub.cancel_card('s', 't', A)
+                    gate.set()
+                    self.over(1)
+                    self.assertEqual(self.words(), (None, 'alpha'))
                 else:
                     hub.drop_note('s', 't', A)
                     gate.set()
@@ -2697,6 +2704,52 @@ class KeptWords(Base):
         self.assertEqual(self.hub._wishes[('s', 't', A)]['turn'], first['id'])
         self.release()
         self.over(2)
+
+    def test_a_card_cancelled_while_it_is_being_queued_is_not_queued(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        real = hub._pins_of
+
+        def pins(*args):                        # «Стоп» картки, коли `_go_on` уже взяв намір
+            hub.cancel_card('s', 't', A)
+            return real(*args)
+
+        hub._pins_of = pins
+        self.release()
+        self.over(1)
+        self.assertEqual(self.words(), (None, 'alpha'))
+
+    def test_words_written_after_the_carried_ones_were_dropped_are_not_taken_for_them(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        hub.send_cards('s', 't', [A], note='alpha')
+        self.assertTrue(wait_for(lambda: self.prompts()))
+        real, gate, entered = hub._beat, threading.Event(), threading.Event()
+
+        def late(e, status):                     # хід уже дописано, слот ще не звільнено
+            if status == 'done':
+                entered.set()
+                gate.wait(8)
+            real(e, status)
+
+        hub._beat = late
+        self.release()
+        self.assertTrue(entered.wait(8))
+        hub.index.add_typed(self.rows()[A]['id'], 'beta')        # друге вікно
+        got = (self.typed(), hub.drop_note('s', 't', A))
+        gate.set()
+        self.assertEqual(got, (['beta'], {'dropped': True}))
+        self.assertTrue(self.all_over())
+
+    def test_a_turn_whose_end_could_not_be_written_starts_nothing(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        self.note('alpha')
+        with mock.patch.object(hub, '_card_result', side_effect=OSError('disk')):
+            self.release()
+            self.assertTrue(self.all_over())
+        time.sleep(0.2)
+        self.assertEqual((len(self.turns()), self.typed()), (1, ['alpha']))
 
     def test_words_over_the_limit_are_refused_before_anything_is_written(self):
         hub = self.hub_with_pins('hold_release', log=True)

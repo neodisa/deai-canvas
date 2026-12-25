@@ -1110,12 +1110,11 @@ class Hub:
         return len(e.typed or ()) if e is not None and e.read is not None and e.read == e.turn_id else 0
 
     def drop_note(self, space, task, card):
-        """Забрати назад слова картки, яких не несе жоден хід, разом із наміром піти з ними. → `{'dropped': bool}`."""
+        """Забрати назад слова картки, яких не несе жоден хід; без слів намір піти з ними нічого не почне (`_go_on`). → `{'dropped': bool}`."""
         if not agent_cards.pin_of(card):
             raise HubError('bad-card')
         self._task_dir(space, task)
         with self._lock:
-            self._wishes.pop((space, task, card), None)
             row = self.index.cards(space, task).get(card) or {}
             kept = row.get('typed') or []
             n = self._carried(row['id']) if kept else 0
