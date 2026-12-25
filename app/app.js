@@ -3825,10 +3825,11 @@ function agmAnnounce() {
 function agmHead(model) {
   const inside = !!agm && agm.way() === 'inside';
   agentUi.cards = agmCardList(model);
-  agentUi.askHTML = agm && agm.tab() !== 'chat' ? (ask) => agm.askCardFor(ask) : null;   // на «Чаті» перелік схований: другої копії тієї самої картки запиту в сторінці нема
+  const listed = !!agm && agm.tab() !== 'chat';   // на «Чаті» й у відкритій картці перелік схований: другої копії тих самих кнопок у сторінці нема
+  agentUi.askHTML = listed ? (ask) => agm.askCardFor(ask) : null;
   agentUi.stepHTML = (step) => workingHTML(step).replace(' role="status"', '');   // рядків у переліку кілька: кожен не озвучується, стани читає `agAnnounce`
-  agentUi.notesHTML = (r) => cardNotesHTML(r, { drop: `data-card-drop="${esc(r.key)}"` });
-  agentUi.alwaysHTML = agm && agm.way() === 'inside' ? alwaysHTML(alwaysCount(agm.cards()?.always), 'data-ag="forget-always"') : '';
+  agentUi.notesHTML = !listed ? null : (r) => cardNotesHTML(r, { drop: `data-card-drop="${esc(r.key)}"` });
+  agentUi.alwaysHTML = listed && agm.way() === 'inside' ? alwaysHTML(alwaysCount(agm.cards()?.always), 'data-ag="forget-always"') : '';
   agentUi.cardsWay = agm ? agm.way() : undefined;
   if (agm) agm.setCounts({ count: agentUi.cards?.count ?? 0 });
   agentUi.lead = agm ? agm.leadHTML() : '';
