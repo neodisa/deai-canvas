@@ -72,9 +72,48 @@ def _asks_each_time(name):
     return not keyed_by_name(name) or tool_parts(name)[0] not in (None, AUTO_SERVER)
 
 
+#: Захищені шляхи Claude Code: https://code.claude.com/docs/en/permission-modes, розділ «Protected paths» (переліки взято звідти). Там `claude` сам
+#: питає перед кожним записом, хоч які правила дозволу; тут питає Deai, і «Завжди» на це не відповідає. Винятків сторінки (`.claude/worktrees`,
+#: памʼять) не беремо: зайве питання дешевше. `.git/config` самої задачі виконує команди під час `git add` самого канваса.
+PROTECTED_DIRS = ('.git', '.config/git', '.vscode', '.idea', '.husky', '.cargo', '.devcontainer', '.yarn', '.mvn', '.claude')
+PROTECTED_FILES = frozenset((
+    '.gitconfig', '.gitmodules', '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin',
+    '.zlogout', '.profile', '.envrc', '.npmrc', '.yarnrc', '.yarnrc.yml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', 'bunfig.toml', '.bunfig.toml',
+    '.bazelrc', '.bazelversion', '.bazeliskrc', '.pre-commit-config.yaml', 'lefthook.yml', 'lefthook.yaml', '.lefthook.yml', '.lefthook.yaml',
+    'gradle-wrapper.properties', 'maven-wrapper.properties', '.devcontainer.json', '.ripgreprc', 'pyrightconfig.json', '.mcp.json', '.claude.json',
+    'remote-settings.json'))
+
+
+def _protected_name(path, root):
+    """Чи є в шляху захищена тека чи файл. Частини над текою задачі не рахуються (вона сама може лежати, наприклад, під `.claude`); регістр
+    диск не розрізняє."""
+    if path == root or path.startswith(root + os.sep):
+        path = path[len(root):]
+    parts = [p.casefold() for p in path.split(os.sep) if p not in ('', '.')]
+    text = '/' + '/'.join(parts) + '/'
+    return any(f'/{d}/' in text for d in PROTECTED_DIRS) or bool(parts) and parts[-1] in PROTECTED_FILES
+
+
+def _protected_edit(req, task_dir):
+    """Правка захищеного шляху — як його названо і куди він веде насправді (посилання в `.git` теж рахується)."""
+    if req['tool_name'] not in EDIT_TOOLS:
+        return False
+    for p in _paths(req):
+        full = resolve_path(p, task_dir)
+        if _protected_name(full, task_dir.rstrip(os.sep)):
+            return True
+        real = _real_in_time(full)                   # диск мовчить — виклик і так «поза задачею», а це вже питання
+        if real and _protected_name(real, os.path.realpath(task_dir)):
+            return True
+    return False
+
+
 def _says_team(req):
-    """Виклик інструмента `deai`, що сам називає себе командним: `team` — будь-що, крім `false`."""
-    return tool_parts(req['tool_name'])[0] == AUTO_SERVER and req['input'].get('team', False) is not False
+    """Виклик, що сам називає себе командним (`team` — будь-що, крім `false`): будь-який інструмент `deai`, а відповідь і закриття — і під чужим
+    імʼям сервера (так наш міг назвати дизайнер)."""
+    server, tool = tool_parts(req['tool_name'])
+    ours = server == AUTO_SERVER or server is not None and f'mcp__{AUTO_SERVER}__{tool}' in TEAM_WORD_TOOLS
+    return ours and req['input'].get('team', False) is not False
 
 
 def _team_request(req):
@@ -429,7 +468,7 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None,
         team = _team_request(req)
         if team is None:
             return {'route': 'deny', 'message': TEAM_SHORTEN_MESSAGE}
-    once = says or team_card and _asks_each_time(name)
+    once = says or team_card and _asks_each_time(name) or _protected_edit(req, task_dir)
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS and not once:
         return {'route': 'auto', 'why': 'deai'}

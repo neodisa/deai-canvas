@@ -282,6 +282,34 @@ def calls_into_modules(source, name):
     return out
 
 
+def team_words(source, name):
+    """`{(файл, функція, кого кличуть)}` — кожне місце, що передає чи ставить слово `team` на шляху відповіді й закриття."""
+    out = set()
+
+    def walk(node, where):
+        for child in ast.iter_child_nodes(node):
+            inner = f'{where}.{child.name}'.lstrip('.') if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else where
+            if isinstance(child, ast.Call):
+                callee = getattr(child.func, 'attr', getattr(child.func, 'id', None))
+                splat = any(k.arg is None and any(isinstance(n, ast.Constant) and n.value == 'team' for n in ast.walk(k.value)) for k in child.keywords)
+                said = splat or any(k.arg == 'team' for k in child.keywords) or callee in ('main', '_main') and len(child.args) > 1 and name.endswith('inbox.py')
+                if callee in ('reply', 'resolve', '_module', 'main', '_main', '_inbox_run', 'team_door', 'cmd_reply', 'cmd_resolve') and said:
+                    out.add((name, where, callee))
+            if isinstance(child, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == 'team' and not (isinstance(t.value, ast.Name) and t.value.id == 'self')
+                                                     for t in child.targets):
+                out.add((name, where, '='))
+            walk(child, inner)
+    walk(ast.parse(source), '')
+    return out
+
+
+#: Єдиний шлях слова: інструмент `deai` → `inbox` → `ProjectComments` → двері.
+WORD_PATH = {('app/mcp_tools.py', 'Tools.t_comment_reply', '_inbox_run'), ('app/mcp_tools.py', 'Tools.t_comment_resolve', '_inbox_run'),
+             ('app/mcp_tools.py', 'Tools._inbox_run', 'main'), ('bin/inbox.py', 'main', '_main'), ('bin/inbox.py', '_main', '='),
+             ('bin/inbox.py', 'cmd_reply', 'reply'), ('bin/inbox.py', 'cmd_resolve', 'resolve'),
+             ('app/serve.py', 'ProjectComments.reply', '_module'), ('app/serve.py', 'ProjectComments.resolve', '_module')}
+
+
 class OneDoor(unittest.TestCase):
     """Нове місце, що пише в модуль коментарів, мусить бути помічене."""
 
@@ -298,6 +326,17 @@ class OneDoor(unittest.TestCase):
         for name, source in self.sources():
             found |= calls_into_modules(source, name)
         self.assertEqual(found, KNOWN)
+
+    def test_the_word_team_travels_one_way_only(self):
+        found = set()
+        for name, source in self.sources():
+            found |= team_words(source, name)
+        self.assertEqual(found, WORD_PATH)
+
+    def test_a_planted_caller_that_says_team_is_seen(self):
+        for planted in ("def f(pc, t):\n    pc.reply(t, 'x', 'i', 'w', team=True)\n", "def f(pc, a):\n    pc.resolve(*a, **{'team': True})\n",
+                        "import inbox\ninbox.main(['reply'], team=True)\n", "def f(a):\n    a.team = True\n"):
+            self.assertTrue(team_words(planted, 'app/x.py') - WORD_PATH, planted)
 
     def test_the_planted_writes_of_the_review_are_seen(self):
         for planted in ("def f(space):\n    prov, _ = comments_provider(space)\n    deai_modules.call(prov, 'reply', {}, 'c', 'i', 't')\n",

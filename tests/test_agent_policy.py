@@ -337,6 +337,61 @@ class TeamWord(Base):
         self.assertEqual(out, {'route': 'deny', 'message': ap.TEAM_CARD_MESSAGE})
 
 
+class Protected(Base):
+    """Захищені шляхи `claude`: «Завжди» за них не відповідає — ні своє, ні позичене — і не пропонується."""
+
+    def edit(self, path, always=('Edit', 'Write', 'MultiEdit', 'NotebookEdit'), tool='Edit', key='file_path'):
+        return ap.decide(req(tool, {key: path}), task_dir=self.task, always=always)
+
+    def asked(self, out, why):
+        self.assertEqual((out['route'], out.get('card', {}).get('options')), ('card', ['allow_once', 'reject_once']), why)
+
+    def test_a_line_in_the_git_config_is_asked_after_always_for_edit(self):
+        os.makedirs(os.path.join(self.task, '.git'))           # `core.fsmonitor` тут виконує будь-яку команду під час `git add` самого канваса
+        self.asked(self.edit(os.path.join(self.task, '.git', 'config')), 'fsmonitor')
+
+    def test_every_listed_directory_and_file_whatever_the_case_or_the_tool(self):
+        for d in ('.git', '.config/git', '.vscode', '.idea', '.husky', '.cargo', '.devcontainer', '.yarn', '.mvn', '.claude'):
+            for path in (f'{d}/x', f'sub/{d.upper()}/y', os.path.join(self.task, d, 'z'), f'{d}/../{d}/q'):
+                self.asked(self.edit(path), path)
+        for name in ('.git', '.gitconfig', '.gitmodules', '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv',
+                     '.zlogin', '.zlogout', '.profile', '.envrc', '.npmrc', '.yarnrc', '.yarnrc.yml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', 'bunfig.toml',
+                     '.bunfig.toml', '.bazelrc', '.bazelversion', '.bazeliskrc', '.pre-commit-config.yaml', 'lefthook.yml', 'lefthook.yaml', '.lefthook.yml',
+                     '.lefthook.yaml', 'gradle-wrapper.properties', 'maven-wrapper.properties', '.devcontainer.json', '.ripgreprc', 'pyrightconfig.json',
+                     '.mcp.json', '.claude.json', 'remote-settings.json'):
+            self.asked(self.edit(f'deep/{name.upper()}', tool='Write'), name)
+        self.asked(self.edit('.git/n.ipynb', tool='NotebookEdit', key='notebook_path'), 'notebook')
+
+    def test_a_link_into_a_protected_place_counts(self):
+        os.makedirs(os.path.join(self.task, '.git'))
+        os.symlink(os.path.join(self.task, '.git'), os.path.join(self.task, 'plain'))
+        self.asked(self.edit('plain/config'), 'посилання веде в `.git`')
+        os.makedirs(os.path.join(self.task, 'real'))
+        os.symlink(os.path.join(self.task, 'real'), os.path.join(self.task, '.vscode'))
+        self.asked(self.edit('.vscode/tasks.json'), 'названо захищеним, хоч веде деінде')
+
+    def test_ordinary_files_and_reading_are_not_concerned(self):
+        for path in ('a.css', 'gitconfig', '.gitignore', 'git/config', '.config/other', 'it1/.gitkeep', 'my.git/x'):
+            self.assertEqual(self.edit(path), {'route': 'auto', 'why': 'always'}, path)
+        self.assertEqual(ap.decide(req('Read', {'file_path': '.git/config'}), task_dir=self.task, always={'Read'}), {'route': 'auto', 'why': 'always'})
+
+    def test_a_task_that_itself_lies_under_such_a_name_still_edits_its_files(self):
+        task = os.path.join(self.task, '.claude', 'worktrees', 'w')
+        os.makedirs(task)
+        for path in ('a.css', os.path.join(task, 'a.css')):
+            self.assertEqual(ap.decide(req('Edit', {'file_path': path}), task_dir=task, always={'Edit'}), {'route': 'auto', 'why': 'always'}, path)
+
+
+class OtherServerName(Base):
+    """Наш сервер під чужим імʼям (так його міг назвати дизайнер у своїх налаштуваннях): слово `team` однаково веде до людини."""
+
+    def test_the_two_tools_of_any_server_ask_when_they_say_team(self):
+        for name in ('mcp__deai-canvas__comment_reply', 'mcp__x__comment_resolve'):
+            out = ap.decide(req(name, {'team': True, 'text': 'w' * 9000}), task_dir=self.task, always={name})
+            self.assertEqual((out['route'], out['card']['options'], 'team' in out['card']), ('card', ['allow_once', 'reject_once'], False), name)
+            self.assertEqual(ap.decide(req(name, {'team': False}), task_dir=self.task, always={name}), {'route': 'auto', 'why': 'always'}, name)
+
+
 class Routes(Base):
     def test_listed_deai_tools_are_allowed_without_a_card(self):
         for name in sorted(ap.AUTO_TOOLS):
