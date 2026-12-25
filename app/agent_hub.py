@@ -1392,7 +1392,7 @@ class Hub:
             skills = ''
         page_name = lambda it, page: self.host.page_name(e.space, e.task, it, page)  # noqa: E731
         team = agent_cards.kind_of(turn.get('card')) == 'team'
-        seen = e.row.get('seen') or 0          # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
+        seen = e.row.get('seen') or 0 if turn.get('card') else 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
         if team and sent:
             blocks = agent_batch.team_prompt(sent[0], seen, page_name=page_name, skills=skills)
         else:
