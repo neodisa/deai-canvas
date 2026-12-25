@@ -48,14 +48,19 @@ class PolicyError(ValueError):
     pass
 
 
+def keyed_by_name(name):
+    """Для цих інструментів «Завжди» — про інструмент: правки, читання, веб і MCP (що вони роблять, людина знає з назви; правкам і читанню
+    межу тримає `decide`)."""
+    return isinstance(name, str) and (name in EDIT_TOOLS | READ_TOOLS | OPEN_TOOLS or tool_parts(name)[0] is not None)
+
+
 def always_key(req):
-    """Що запамʼятовує «Завжди для цього»: для команди (`RUN_TOOLS`) — рівно ця команда, без розбору й префіксів; для решти — інструмент.
-    Прапорець «без пісочниці» входить у відбиток: та сама команда з ним — вже інша."""
-    name, inp = req['tool_name'], req['input']
-    if name not in RUN_TOOLS:
+    """Що запамʼятовує «Завжди для цього»: для відомого (`keyed_by_name`) — інструмент; для решти (`Bash`, `Monitor`, усе, що claude отримає
+    потім) — відбиток рівно цього входу, без розбору й префіксів. `description` не входить: це підпис, який claude пише щоразу наново."""
+    name = req['tool_name']
+    if keyed_by_name(name):
         return name
-    command = inp['command'] if isinstance(inp.get('command'), str) else inp
-    body = json.dumps([name, command, bool(inp.get('dangerouslyDisableSandbox'))], sort_keys=True)
+    body = json.dumps([name, {k: v for k, v in req['input'].items() if k != 'description'}], sort_keys=True)
     return 'cmd:' + hashlib.sha256(body.encode('ascii')).hexdigest()
 
 
@@ -70,7 +75,7 @@ def always_summary(entries):
     """`{tools: [імена], commands: скільки}` — для екрана: чи є що забирати. Самих команд тут нема й не може бути."""
     entries = set(entries or ())
     commands = {n for n in entries if COMMAND_KEY_RE.fullmatch(n)}
-    return {'tools': sorted(entries - commands - RUN_TOOLS), 'commands': len(commands)}
+    return {'tools': sorted(n for n in entries if keyed_by_name(n)), 'commands': len(commands)}
 
 
 def clean_text(s, cap=TEXT_MAX):

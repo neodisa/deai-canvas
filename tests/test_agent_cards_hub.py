@@ -1805,7 +1805,7 @@ class WhatPasses(Base):
         self.assertTrue(self.all_over())
         self.assertEqual(hub._entries[self.rows()[B]['id']].chat._lent, {self.KEY, 'Edit', 'mcp__deai__flow_edit'})
         self.assertEqual(hub.cards_view('s', 't')['always'],
-                         {'tools': ['Edit', 'Task', 'WebFetch', 'WebSearch', 'mcp__deai__flow_edit', 'mcp__mail__send'], 'commands': 1})
+                         {'tools': ['Edit', 'WebFetch', 'WebSearch', 'mcp__deai__flow_edit', 'mcp__mail__send'], 'commands': 1})
 
     def test_the_row_of_a_chat_tells_names_and_only_the_count_of_commands(self):
         hub = self.hub_with_pins()

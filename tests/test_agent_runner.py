@@ -2455,7 +2455,7 @@ class ReviewFixes(unittest.TestCase):
         h.chat._bridge.answer = real
         h.chat.answer_permission(key, 'allow_always')
         th.join(3)
-        self.assertEqual(h.chat.always(), ['Fancy_Tool-1'])
+        self.assertRegex(' '.join(h.chat.always()), '^cmd:[0-9a-f]{64}$')       # інструмент невідомий: дозвіл — на рівно цей вхід
 
     def test_always_on_a_command_holds_for_that_text_only_and_keeps_no_text(self):
         h = start_turn(self, 'long')

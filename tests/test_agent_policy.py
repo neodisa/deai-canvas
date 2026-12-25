@@ -652,6 +652,21 @@ class Always(unittest.TestCase):
         for entry in ('WebFetch', 'WebSearch', 'mcp__mail__send', 'Task', 'Bash', 'ExitPlanMode', 'cmd:short', 5, None):
             self.assertFalse(ap.shared_always(entry), entry)
 
+    def test_every_tool_that_is_not_known_is_allowed_by_its_exact_input(self):
+        ask = lambda name, **inp: {'tool_name': name, 'input': inp, 'tool_use_id': 't'}
+        first = ask('Monitor', command='ls', timeout_ms=10, description='one')
+        given = ap.always_key(first)
+        self.assertRegex(given, ap.COMMAND_KEY_RE)
+        self.assertEqual(ap.always_key(ask('Monitor', command='ls', timeout_ms=10, description='two')), given, 'підпис claude пише щоразу інший')
+        for other in (ask('Monitor', command='rm -r x', timeout_ms=10), ask('Monitor', command='ls', timeout_ms=10, persistent=True),
+                      ask('Bash', command='ls', timeout_ms=10)):
+            self.assertNotEqual(ap.always_key(other), given, other)
+        for name in ('Task', 'SomethingNew'):
+            self.assertRegex(ap.always_key(ask(name, a=1)), ap.COMMAND_KEY_RE)
+        for name in ('Write', 'Grep', 'WebSearch', 'mcp__mail__send'):
+            self.assertEqual(ap.always_key(ask(name, a=1)), name)
+        self.assertEqual(ap.always_summary(['Monitor', 'Bash', 'Task', given, 'Write']), {'tools': ['Write'], 'commands': 1})
+
     def test_the_summary_has_names_and_a_count(self):
         self.assertEqual(ap.always_summary(['Write', 'Bash', 'cmd:' + 'a' * 64, 'cmd:' + 'b' * 64, 'Edit', 'Write']),
                          {'tools': ['Edit', 'Write'], 'commands': 2})
