@@ -199,6 +199,7 @@ def resolve_path(path, task_dir):
 
 
 PATH_KEYS = ('file_path', 'notebook_path', 'path')
+BLANKS = ''.join(c for c in map(chr, range(0x3001)) if c.isspace()) + '\ufeff'      # `\ufeff` — пробіл для JavaScript, не для Python
 PATTERN_TOOLS = frozenset({'Glob'})      # у `Grep` `pattern` — регулярка по ВМІСТУ, а не місце: місце в `path`
 GLOB_KEYS = {'Glob': 'pattern', 'Grep': 'glob'}      # де в інструмента лежить glob
 BRACE_RE = re.compile(r'\{([^{}]*)\}')
@@ -208,9 +209,11 @@ BRIDGE = 'bridge'                       # чиї потоки читання д�
 
 
 def _paths(req):
+    """Шляхи виклику. Пробіли по краях інструмент може обрізати сам, тож такий шлях стоїть тут двічі: як записано і без них —
+    межі й заборони міряють обидва прочитання."""
     inp = req['input']
     out = [inp[k] for k in PATH_KEYS if isinstance(inp.get(k), str) and inp[k]]
-    return out
+    return list(dict.fromkeys(p for raw in out for p in (raw, raw.strip(BLANKS))))
 
 
 def _variants(glob):
@@ -236,8 +239,8 @@ def _leaves(glob):
 
 
 def _spellings(glob):
-    """Glob як записаний і без зворотних косих — так його прочитає той, хто знімає екранування."""
-    return dict.fromkeys((glob, glob.replace('\\', '')))
+    """Glob як записаний, без пробілів по краях і без зворотних косих — так його прочитає той, хто їх обрізає чи знімає екранування."""
+    return dict.fromkeys(s for g in (glob, glob.strip(BLANKS)) for s in (g, g.replace('\\', '')))
 
 
 def _climbs(glob):

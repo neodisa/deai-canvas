@@ -375,11 +375,63 @@ class Protected(Base):
             self.assertEqual(self.edit(path), {'route': 'auto', 'why': 'always'}, path)
         self.assertEqual(ap.decide(req('Read', {'file_path': '.git/config'}), task_dir=self.task, always={'Read'}), {'route': 'auto', 'why': 'always'})
 
+    def test_blanks_around_a_path_do_not_hide_a_protected_place(self):
+        for path in (' .git/config', '\n.git/config', '.bashrc ', os.path.join(self.task, '.bashrc') + '\n', ' .mcp.json\t', '\ufeff.git/config', '.bashrc\u00a0 \ufeff'):
+            self.asked(self.edit(path), repr(path))
+        self.assertEqual(self.edit(' a.css '), {'route': 'auto', 'why': 'always'})
+        self.assertEqual(self.edit('my file.css'), {'route': 'auto', 'why': 'always'})
+
     def test_a_task_that_itself_lies_under_such_a_name_still_edits_its_files(self):
         task = os.path.join(self.task, '.claude', 'worktrees', 'w')
         os.makedirs(task)
         for path in ('a.css', os.path.join(task, 'a.css')):
             self.assertEqual(ap.decide(req('Edit', {'file_path': path}), task_dir=task, always={'Edit'}), {'route': 'auto', 'why': 'always'}, path)
+
+
+class Blanks(Base):
+    """Шлях із пробілами по краях: інструмент може їх обрізати, тож міряємо обидва прочитання — і як записано, і без них."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+    def test_a_path_out_of_the_task_is_still_out_of_it(self):
+        out = os.path.join(self.home, 'notes.txt')
+        for tool, key in (('Edit', 'file_path'), ('NotebookEdit', 'notebook_path'), ('Read', 'file_path'), ('Grep', 'path')):
+            for path in (' ' + out, '\n' + out, '\ufeff' + out, ' ~/x', ' ../x'):
+                got = ap.decide(req(tool, {key: path, 'pattern': 'x'}), task_dir=self.task, always={tool})
+                self.assertEqual((got['route'], got.get('card', {}).get('outside')), ('card', True), (tool, path))
+        got = ap.decide(req('Edit', {'file_path': ' ' + out}), task_dir=self.task)
+        self.assertEqual(got['card']['target'], os.path.realpath(out), 'картка називає місце, куди це може вийти')
+
+    def test_the_path_as_written_counts_too(self):
+        os.symlink(self.home, os.path.join(self.task, ' link'))          # файл, чиє імʼя справді починається з пробілу, веде назовні
+        got = ap.decide(req('Edit', {'file_path': ' link/a.css'}), task_dir=self.task, always={'Edit'})
+        self.assertEqual((got['route'], got['card']['outside']), ('card', True))
+
+    def test_a_link_with_a_blank_in_its_name_inside_a_readable_folder(self):
+        folder = os.path.join(self.home, 'project')
+        os.makedirs(os.path.join(folder, 'src'))
+        os.symlink(self.task, os.path.join(folder, ' out'))              # з теки проєкту посилання веде геть із неї
+        look = lambda pattern: ap.decide(req('Glob', {'pattern': pattern, 'path': folder}), task_dir=self.task, readonly=[folder], readable=[folder])
+        self.assertEqual(look(' out/*')['route'], 'card')
+        self.assertEqual(look('src/*'), {'route': 'auto', 'why': 'context'})
+
+    def test_a_glob_with_blanks_around_it(self):
+        for pattern in (' /etc/*', '\n~/*', '\ufeff/etc/*', ' ../*'):
+            got = ap.decide(req('Glob', {'pattern': pattern}), task_dir=self.task, always={'Glob'})
+            self.assertEqual((got['route'], got.get('card', {}).get('outside')), ('card', True), repr(pattern))
+        self.assertEqual(ap.decide(req('Glob', {'pattern': ' *.css '}), task_dir=self.task, always={'Glob'}), {'route': 'auto', 'why': 'always'})
+
+    def test_a_folder_that_is_only_read_is_not_edited_that_way(self):
+        folder = os.path.join(self.home, 'project')
+        os.makedirs(folder)
+        inside = ' ' + os.path.join(folder, 'a.css')
+        edit = ap.decide(req('Edit', {'file_path': inside}), task_dir=self.task, readonly=[folder], readable=[folder])
+        self.assertEqual(edit, {'route': 'deny', 'message': ap.READONLY_MESSAGE})
+        read = ap.decide(req('Read', {'file_path': inside}), task_dir=self.task, readonly=[folder], readable=[folder])
+        self.assertEqual(read['route'], 'card', 'сумнівний запис шляху без питання не читаємо')
 
 
 class OtherServerName(Base):
