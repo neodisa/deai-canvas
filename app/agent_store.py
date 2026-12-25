@@ -20,7 +20,8 @@ OPTION_KEYS = ('model', 'effort', 'autoCompact')
 SWITCH = ('on', 'off')                  # «Стискати автоматично»
 PREVIEW_MAX = 480                      # із запасом: перелік показує один рядок, а знаки розмітки знімає інтерфейс (`plainText`) ПЕРЕД обрізанням
 CHAT_ID_RE = re.compile(r'a-[0-9a-f]{12}')       # рівно те, що робить `ChatIndex.create`
-ALWAYS_MAX = 50                       # правил «Завжди для цього» на чат
+ALWAYS_MAX = 50                       # правил «Завжди для цього» (інструменти) на чат
+COMMANDS_MAX = 200                    # і стільки ж окремо — дозволених команд
 TITLE_MAX = 80
 _LOCK = threading.RLock()              # один на всі екземпляри: хаб може створити їх кілька, а записи рідкісні
 
@@ -144,7 +145,8 @@ def clean_always(names):
     for n in names if isinstance(names, (list, tuple)) else ():
         if isinstance(n, str) and agent_policy.TOOL_NAME_RE.fullmatch(n) and n not in agent_policy.NEVER_ALWAYS and n not in out:
             out.append(n)
-    return out[:ALWAYS_MAX]
+    commands = [n for n in out if agent_policy.COMMAND_KEY_RE.fullmatch(n)]
+    return [n for n in out if n not in commands][:ALWAYS_MAX] + commands[:COMMANDS_MAX]
 
 
 class ChatIndex:

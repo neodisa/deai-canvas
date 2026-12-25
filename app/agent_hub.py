@@ -294,7 +294,7 @@ class Hub:
         # `busy`: історія розмов каже «Працює» й не дає видалити (та сама умова, за якою `delete_chat` відмовляє)
         busy = 'running' if e and (e.turn_id is not None or live in ('running', 'waiting')) else 'queued' if row['id'] in queued else None
         # `pending`: відкриті запити (ті самі картки, що йшли подіями): перезавантажена вкладка відновлює їх звідси
-        return dict(row, busy=busy, live=live, current=self._current.get((space, task)) == row['id'], pending=e.chat.pending() if e and e.chat else [])
+        return dict(row, busy=busy, live=live, current=self._current.get((space, task)) == row['id'], always=agent_policy.always_summary(row.get('always')), pending=e.chat.pending() if e and e.chat else [])
 
     def new_chat_options(self):
         """З чим піде нова розмова: `{mode, model, effort}`; `model` і `effort` — `None`, коли вирішує `claude`."""
@@ -826,6 +826,17 @@ class Hub:
         options = dict(self.new_chat_options(), auto_compact=auto)
         return {k: self._entry(space, task, self.index.card_row(space, task, k, 'claude', **options)['id']) for k in dict.fromkeys(keys)}
 
+    def _task_always(self, space, task):
+        """«Завжди для цього» задачі для розмов карток: те, що дано в будь-якій із них, зі своїх рядків індексу й живих чатів. Список — у домі Deai, не в
+        теці задачі (туди пише агент); у чат дизайнера й з нього не переходить."""
+        names = set()
+        for row in self.index.cards(space, task).values():
+            names.update(row.get('always') or ())
+            e = self._entries.get(row['id'])
+            if e is not None and e.chat is not None:
+                names.update(e.chat.always())
+        return names
+
     def _apply_options(self, e, chat, turn_id):
         """Режим і модель, з якими віддано картку, — її розмові, ДО запуску процесу; живий простий процес з іншими перезапускається з `--resume`.
         Не задане лишається, як було в розмові. Умовчання нових чатів вибір картки не міняє."""
@@ -1135,6 +1146,8 @@ class Hub:
         sent = [pins[i] for i in turn['pins'] if i in pins]
         if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
             e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
+        if turn.get('card'):
+            e.chat.lend(self._task_always(e.space, e.task))
         if turn.get('card') and sent:
             e.said_before = agent_cards.agent_replies(sent[0])
         return turn, sent
@@ -1454,6 +1467,12 @@ class Hub:
         """Налаштування чату: сам чат (`Chat.set_config`: під час ходу чекає його кінця, інакше застосується при наступному запуску процесу з
         `--resume`, і лише коли значення справді змінилось) + умовчання нових чатів. → `held`: `True`, коли значення чекає кінця ходу."""
         e = self._entry(space, task, chat_id)
+        if config_id == 'always':             # лише забрати: дозвіл дають тільки відповіддю на запит
+            if value != []:
+                raise HubError('bad-config')
+            self._drop_always(e.id)
+            self._relend(space, task)
+            return False
         chat = self._chat_of(e)
         self._replay(e)                  # спершу історія з журналу: подія `config` у порожньому кільці сховала б її назавжди
         with e.choosing:
@@ -1473,6 +1492,31 @@ class Hub:
         except ValueError:
             pass
         return held
+
+    def _drop_always(self, chat_id):
+        with self._lock:
+            e = self._entries.get(chat_id)
+        if e is not None:
+            e.row['always'] = []             # з нього збирається наступний `Chat`
+            if e.chat is not None:
+                e.chat.forget_always()
+        self.index.update(chat_id, always=[])
+
+    def _relend(self, space, task):
+        """Живі розмови карток задачі дістають позичене наново: забране в одній не лишається в інших."""
+        names = self._task_always(space, task)
+        for e in list(self._entries.values()):
+            if e.space == space and e.task == task and e.row.get('card') and e.chat is not None:
+                e.chat.lend(names)
+
+    def forget_card_always(self, space, task):
+        """Забрати «Завжди» в усіх карток задачі одним викликом. → які імена були."""
+        self._task_dir(space, task)
+        had = agent_policy.always_summary(self._task_always(space, task))
+        for row in self.index.cards(space, task).values():
+            self._drop_always(row['id'])
+        self._relend(space, task)
+        return had
 
     def _choose_for_waiting(self, e, key, value):
         """Останній вибір перемагає: ходи цієї картки, що ще не стартували, підуть уже з ним, а не з тим, що був при віддачі."""
@@ -1616,6 +1660,9 @@ class Hub:
         view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
                 'defaults': self.new_chat_options(),
                 'pins': hashlib.sha1(json.dumps(pins, sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
+        always = agent_policy.always_summary(self._task_always(space, task))
+        if always['tools'] or always['commands']:     # лише коли є що забрати
+            view['always'] = always
         now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
         return {'rev': now_rev, 'same': True} if rev == now_rev else dict(view, rev=now_rev)
 

@@ -5,6 +5,7 @@
 контексту; усе інше (і шляхи поза задачею з позначкою) доходить до людини.
 `AskUserQuestion` не йде крізь файлову політику: це картка питання.
 """
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,8 @@ EDIT_TOOLS = frozenset({'Write', 'Edit', 'MultiEdit', 'NotebookEdit'})
 READ_TOOLS = frozenset({'Read', 'Glob', 'Grep', 'LS', 'NotebookRead'})
 RUN_TOOLS = frozenset({'Bash', 'BashOutput', 'KillShell'})
 OPEN_TOOLS = frozenset({'WebFetch', 'WebSearch'})
+#: Запис «Завжди» для команди: відбиток, а не текст (у командах бувають секрети).
+COMMAND_KEY_RE = re.compile(r'cmd:[0-9a-f]{64}')
 QUESTION_TOOL = 'AskUserQuestion'
 TARGET_MAX = 200
 TEXT_MAX = 4000
@@ -43,6 +46,31 @@ UNREACHABLE_MESSAGE = 'Deai could not ask the designer'
 
 class PolicyError(ValueError):
     pass
+
+
+def always_key(req):
+    """Що запамʼятовує «Завжди для цього»: для команди (`RUN_TOOLS`) — рівно ця команда, без розбору й префіксів; для решти — інструмент.
+    Прапорець «без пісочниці» входить у відбиток: та сама команда з ним — вже інша."""
+    name, inp = req['tool_name'], req['input']
+    if name not in RUN_TOOLS:
+        return name
+    command = inp['command'] if isinstance(inp.get('command'), str) else inp
+    body = json.dumps([name, command, bool(inp.get('dangerouslyDisableSandbox'))], sort_keys=True)
+    return 'cmd:' + hashlib.sha256(body.encode('ascii')).hexdigest()
+
+
+def shared_always(entry):
+    """Чи діє запис «Завжди» в інших картках задачі: правки й читання (межу теки задачі тримає `decide`), інструменти `deai`, та сама
+    команда. Веб і чужі сервери лишаються в розмові, де їх дозволили."""
+    return isinstance(entry, str) and (COMMAND_KEY_RE.fullmatch(entry) is not None or entry in EDIT_TOOLS | READ_TOOLS
+                                       or tool_parts(entry)[0] == AUTO_SERVER)
+
+
+def always_summary(entries):
+    """`{tools: [імена], commands: скільки}` — для екрана: чи є що забирати. Самих команд тут нема й не може бути."""
+    entries = set(entries or ())
+    commands = {n for n in entries if COMMAND_KEY_RE.fullmatch(n)}
+    return {'tools': sorted(entries - commands - RUN_TOOLS), 'commands': len(commands)}
 
 
 def clean_text(s, cap=TEXT_MAX):
@@ -355,7 +383,7 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None)
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS:
         return {'route': 'auto', 'why': 'deai'}
-    if name in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
+    if always_key(req) in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
         return {'route': 'auto', 'why': 'always'}
     return {'route': 'card', 'card': describe(req, task_dir, silent)}
 
@@ -364,15 +392,6 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None)
 
 def allow(updated_input):
     return {'behavior': 'allow', 'updatedInput': updated_input}
-
-
-def allow_always(updated_input, tool_name):
-    """Дозволити й додати правило сесії для інструмента. Лише `destination: "session"`: інші місця пишуть у файли налаштувань дизайнера."""
-    if tool_name in NEVER_ALWAYS:
-        raise PolicyError('bad-request')
-    body = allow(updated_input)
-    body['updatedPermissions'] = [{'type': 'addRules', 'rules': [{'toolName': tool_name}], 'behavior': 'allow', 'destination': 'session'}]
-    return body
 
 
 def deny(message):

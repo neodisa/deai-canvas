@@ -124,7 +124,10 @@ def _post(hub, runtime, space, task, path, b):
             return {}
         raise agent_hub.HubError('not-found')
     if path == 'config':
-        return {'held': hub.config(space, task, chat, _s(b, 'configId', 32), _s(b, 'value', 64))}
+        key = _s(b, 'configId', 32)
+        return {'held': hub.config(space, task, chat, key, b.get('value') if key == 'always' else _s(b, 'value', 64))}
+    if path == 'cards/forget-always':
+        return {'cleared': hub.forget_card_always(space, task)}
     if path == 'permission':
         hub.answer_permission(space, task, chat, _s(b, 'request', 64), _s(b, 'option', 32))
         return {}

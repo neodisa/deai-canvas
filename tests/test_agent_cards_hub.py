@@ -14,6 +14,8 @@ from test_agent_hub import pin, wait_for  # noqa: E402
 import agent_batch  # noqa: E402
 import agent_cards  # noqa: E402
 import agent_hub  # noqa: E402
+import agent_policy  # noqa: E402
+import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
 
 A, B, C = 'local:c-1', 'local:c-2', 'local:c-3'
@@ -1617,6 +1619,183 @@ class AtTheVeryEnd(Base):
             self.assertTrue(wait_for(lambda: got and got[0] is not None))
         self.assertTrue(self.all_over())
         self.assertEqual(got, [[A]])
+
+
+
+class AlwaysOfTheTask(Base):
+    def asked(self):
+        self.assertTrue(wait_for(lambda: self.hub.asks()))
+        return self.hub.asks()[0]
+
+    def forget(self, *cards):
+        # як після рестарту: розмови (усі чи названих карток) зникають із памʼяті разом із процесами й потоками подій
+        ids = {self.rows()[c]['id'] for c in cards}
+        for e in [x for x in list(self.hub._entries.values()) if not cards or x.id in ids]:
+            if e.chat is not None:
+                self.hub._close(e.chat, 'test')
+            self.hub._stop_worker(e)
+            del self.hub._entries[e.id]
+
+    def allow(self, kind='allow_always'):
+        a = self.asked()
+        self.hub.answer_permission(a['space'], a['task'], a['chat'], a['request'], kind)
+        self.assertTrue(self.all_over())
+
+    def quiet(self, *cards):
+        self.hub.send_cards('s', 't', list(cards))
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.hub.asks(), [])
+
+    def test_always_given_on_one_card_holds_for_the_next_card_of_the_task(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.quiet(B)
+        self.assertEqual(self.rows()[A]['always'], ['Write'])
+        self.assertEqual(self.rows()[B]['always'], [], 'позичене не переписується в чужу картку')
+
+    def test_it_goes_with_the_conversation_it_was_given_in(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.quiet(B)
+        hub.delete_chat('s', 't', self.rows()[A]['id'], card_too=True)
+        hub.send_cards('s', 't', [B])                 # розмова B жива: позичене все одно забрано
+        self.allow('reject_once')
+
+    def test_it_holds_after_the_canvas_restarts(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.forget()
+        self.quiet(B)
+
+    def test_allow_once_stays_with_its_card(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow('allow_once')
+        hub.send_cards('s', 't', [B])
+        self.allow('reject_once')
+
+    def test_it_does_not_reach_the_chat_of_the_designer(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        hub.send('s', 't', 'go')
+        self.allow('reject_once')
+
+    def test_what_was_allowed_in_the_chat_does_not_reach_a_card(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        hub.send_cards('s', 't', [A])
+        self.allow('reject_once')
+
+    def test_another_task_asks_for_itself(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        hub.send_cards('s', 'u', [A])
+        self.assertEqual(self.asked()['task'], 'u')
+        a = self.asked()
+        hub.answer_permission('s', 'u', a['chat'], a['request'], 'reject_once')
+
+    def test_a_name_that_may_not_be_always_is_not_lent(self):
+        chat = agent_runner.Chat.__new__(agent_runner.Chat)
+        chat._lock = threading.Lock()
+        chat.lend(['ExitPlanMode', 'bad name', 5, 'Read'])
+        self.assertEqual(chat._lent, {'Read'})
+
+
+
+class TakingAlwaysBack(Base):
+    asked, allow, quiet, forget = AlwaysOfTheTask.asked, AlwaysOfTheTask.allow, AlwaysOfTheTask.quiet, AlwaysOfTheTask.forget
+
+    def names(self):
+        return self.hub.cards_view('s', 't').get('always')
+
+    def test_a_conversation_clears_its_own_and_the_cards_of_the_task_stop_using_it(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.assertEqual(self.names(), {'tools': ['Write'], 'commands': 0})
+        self.quiet(B)
+        cid = self.rows()[A]['id']
+        self.assertEqual(hub.card_chat('s', 't', A)['always'], {'tools': ['Write'], 'commands': 0})
+        hub.config('s', 't', cid, 'always', [])
+        self.assertEqual((self.rows()[A]['always'], self.names(), hub.card_chat('s', 't', A)['always']), ([], None, {'tools': [], 'commands': 0}))
+        hub.send_cards('s', 't', [B])                 # процес B живий
+        self.allow('reject_once')
+
+    def test_the_chat_clears_its_own_in_the_same_process(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        cid = hub.current_chat('s', 't')
+        hub.config('s', 't', cid, 'always', [])
+        hub.send('s', 't', 'again')
+        self.allow('reject_once')
+
+    def test_only_an_empty_list_is_taken(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        cid = hub.current_chat('s', 't')
+        for value in (['Bash'], '', None, ['Write']):
+            self.refused(lambda: hub.config('s', 't', cid, 'always', value), 'bad-config')
+        self.assertEqual(hub.index.get(cid)['always'], ['Write'])
+
+    def test_one_call_clears_every_card_and_leaves_the_chat(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        self.forget(A)                                    # одна розмова вже не в памʼяті
+        self.assertEqual(hub.forget_card_always('s', 't'), {'tools': ['Write'], 'commands': 0})
+        self.assertEqual((self.rows()[A]['always'], self.names()), ([], None))
+        self.assertEqual(hub.index.get(hub.current_chat('s', 't'))['always'], ['Write'])
+        self.assertEqual(hub.forget_card_always('s', 't'), {'tools': [], 'commands': 0})
+
+    def test_a_running_card_loses_what_it_borrowed(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.allow()
+        import scenarios
+        hub.runtime.sc = scenarios.write_scenario(hub.runtime.home, 'long_perm')
+        turn = hub.send_cards('s', 't', [B])['turns'][0]
+        self.assertTrue(wait_for(lambda: self.turn_state('s', 't', turn['id']) == 'running' and hub._entries[turn['chat']].chat.state == 'running'))
+        chat = hub._entries[turn['chat']].chat
+        self.assertEqual(chat._lent, {'Write'})
+        hub.config('s', 't', self.rows()[A]['id'], 'always', [])
+        self.assertEqual(chat._lent, frozenset())
+        hub.cancel_card('s', 't')
+
+
+class WhatPasses(Base):
+    KEY = agent_policy.always_key({'tool_name': 'Bash', 'input': {'command': 'ls'}})
+
+    def test_only_edits_reads_deai_and_the_same_command_pass_to_another_card(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        given = [self.KEY, 'Edit', 'mcp__deai__flow_edit', 'mcp__mail__send', 'WebFetch', 'WebSearch', 'Task', 'Bash']
+        hub.index.update(self.rows()[A]['id'], always=given)
+        AlwaysOfTheTask.forget(self)
+        hub.send_cards('s', 't', [B])
+        self.assertTrue(self.all_over())
+        self.assertEqual(hub._entries[self.rows()[B]['id']].chat._lent, {self.KEY, 'Edit', 'mcp__deai__flow_edit'})
+        self.assertEqual(hub.cards_view('s', 't')['always'],
+                         {'tools': ['Edit', 'Task', 'WebFetch', 'WebSearch', 'mcp__deai__flow_edit', 'mcp__mail__send'], 'commands': 1})
+
+    def test_the_row_of_a_chat_tells_names_and_only_the_count_of_commands(self):
+        hub = self.hub_with_pins()
+        hub.send('s', 't', 'go')
+        cid = hub.current_chat('s', 't')
+        hub.index.update(cid, always=[self.KEY, 'Write'])
+        hub._entries[cid].row['always'] = [self.KEY, 'Write']
+        got = hub.chats('s', 't')[0]['always']
+        self.assertEqual(got, {'tools': ['Write'], 'commands': 1})
 
 
 if __name__ == '__main__':

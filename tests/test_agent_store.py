@@ -399,5 +399,13 @@ class TypedWords(unittest.TestCase):
             index.drop_typed('nope', 1)
 
 
+class AlwaysKept(unittest.TestCase):
+    def test_tools_and_commands_have_their_own_room(self):
+        names = [f'T{i}' for i in range(60)]
+        commands = ['cmd:%064x' % i for i in range(210)]
+        got = st.clean_always(commands + names)
+        self.assertEqual((len([n for n in got if n.startswith('cmd:')]), len([n for n in got if n.startswith('T')])), (200, 50))
+
+
 if __name__ == '__main__':
     unittest.main()

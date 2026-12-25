@@ -108,5 +108,15 @@ class LongNote(hh.Http):
         self.assertEqual((st, d['error']), (400, 'note-too-long'))
 
 
+class AlwaysRoutes(hh.Http):
+    def test_the_routes_that_take_always_back(self):
+        st, d = self.call('POST', '/t/a/api/agent/cards/forget-always', {})
+        self.assertEqual((st, d['cleared']), (200, {'tools': [], 'commands': 0}))
+        with mock.patch.object(agent_hub.Hub, 'config', return_value=False) as config:
+            self.call('POST', '/t/a/api/agent/config', {'chat': 'a-1', 'configId': 'always', 'value': []})
+            self.call('POST', '/t/a/api/agent/config', {'chat': 'a-1', 'configId': 'mode', 'value': ['x']})
+        self.assertEqual([c.args[3:] for c in config.call_args_list], [('always', []), ('mode', '')])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -295,7 +295,9 @@ class Routes(Base):
         link = os.path.join(self.task, 'ln')
         os.symlink('/etc', link)
         self.assertEqual(self.d(req('Write', {'file_path': os.path.join(link, 'hosts')}), always={'Write'})['route'], 'card')
-        self.assertEqual(self.d(req('Bash', {'command': 'npm test'}), always={'Bash'})['route'], 'auto')
+        npm = req('Bash', {'command': 'npm test'})
+        self.assertEqual(self.d(npm, always={'Bash'})['route'], 'card', 'саме імʼя команди нічого не дозволяє')
+        self.assertEqual(self.d(npm, always={ap.always_key(npm)})['route'], 'auto')
 
     def test_the_question_tool_is_never_auto_and_never_a_file_card(self):
         q = {'questions': [{'question': 'Q?', 'options': [{'label': 'a'}]}]}
@@ -477,16 +479,12 @@ class ToolNames(unittest.TestCase):
 
 
 class Responses(unittest.TestCase):
-    def test_allow_deny_and_always_shapes(self):
+    def test_allow_and_deny_shapes(self):
         self.assertEqual(ap.allow({'a': 1}), {'behavior': 'allow', 'updatedInput': {'a': 1}})
         self.assertEqual(ap.deny('no'), {'behavior': 'deny', 'message': 'no'})
-        a = ap.allow_always({'a': 1}, 'Write')
-        self.assertEqual(a['updatedInput'], {'a': 1})
-        self.assertEqual(a['updatedPermissions'], [{'type': 'addRules', 'rules': [{'toolName': 'Write'}], 'behavior': 'allow', 'destination': 'session'}])
-        self.assertEqual({r['destination'] for r in a['updatedPermissions']}, {'session'})
 
     def test_the_mcp_result_is_one_text_block_without_structured_content(self):
-        for body in (ap.allow({'a': 1}), ap.deny('x'), ap.allow_always({}, 'Bash')):
+        for body in (ap.allow({'a': 1}), ap.deny('x'), ap.allow({})):
             r = ap.mcp_result(body)
             self.assertEqual(list(r), ['content'])
             self.assertEqual(len(r['content']), 1)
@@ -580,12 +578,6 @@ class PostGate(Base):
         self.assertEqual(d['route'], 'card')
         self.assertEqual(self.d(req('Write', {'file_path': os.path.join(self.task, 'a.css'), 'content': 'x'}), always=('ExitPlanMode', 'Write'))['route'], 'auto')
 
-    def test_allow_always_refuses_a_name_that_never_gets_a_rule(self):
-        with self.assertRaises(ValueError) as cm:
-            ap.allow_always({}, 'ExitPlanMode')
-        self.assertEqual(str(cm.exception), 'bad-request')
-        self.assertEqual(ap.allow_always({}, 'Write')['updatedPermissions'][0]['rules'], [{'toolName': 'Write'}])
-
     def test_the_ellipsis_marks_a_text_cut_before_filtering_even_when_it_then_fits(self):
         out = ap.clean_text('\x00' * 5000 + 'x' * 4000)
         self.assertEqual(out, 'x' * 3000 + '…')
@@ -619,6 +611,51 @@ class PlanReviewPins(unittest.TestCase):
         card = ap.describe(req('Bash', {'command': 'y' * 15_000_000}), '/tmp')
         self.assertEqual((card['overflow'], card['truncated'], len(card['full'])), (True, True, ap.TEXT_MAX))
         self.assertLess(time.monotonic() - t0, 0.2)
+
+
+class Always(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.task = d.name
+
+    def key(self, command, name='Bash', **more):
+        return ap.always_key({'tool_name': name, 'input': dict({'command': command}, **more)})
+
+    def route(self, command, always, name='Bash'):
+        req = {'tool_name': name, 'input': {'command': command}, 'tool_use_id': 't'}
+        return ap.decide(req, task_dir=self.task, always=always)['route']
+
+    def test_a_command_is_remembered_as_its_exact_text_and_never_as_the_text(self):
+        key = self.key('ls')
+        self.assertRegex(key, ap.COMMAND_KEY_RE)
+        self.assertEqual(self.key('ls', description='said otherwise'), key)
+        for other in (self.key('ls '), self.key('ls -a'), self.key('ls', name='KillShell'), self.key('ls', dangerouslyDisableSandbox=True)):
+            self.assertNotEqual(other, key)
+        self.assertNotIn('hunter2', self.key('curl -u a:hunter2 x'))
+        self.assertNotEqual(ap.always_key({'tool_name': 'BashOutput', 'input': {'bash_id': '1'}}), ap.always_key({'tool_name': 'BashOutput', 'input': {'bash_id': '2'}}))
+        self.assertEqual(ap.always_key({'tool_name': 'Write', 'input': {'file_path': 'a'}}), 'Write')
+
+    def test_what_is_not_the_same_command_asks(self):
+        given = [self.key('ls')]
+        self.assertEqual(self.route('ls', given), 'auto')
+        for command in ('cat /etc/hosts', 'cd .. && ls', 'echo x > ~/a.txt', 'ls -la', 'ls; rm a'):
+            self.assertEqual(self.route(command, given), 'card', command)
+
+    def test_the_plain_name_of_a_command_tool_counts_for_nothing(self):
+        for name in ('Bash', 'BashOutput', 'KillShell'):
+            self.assertEqual(self.route('ls', ['Bash', 'BashOutput', 'KillShell'], name), 'card')
+
+    def test_what_is_shared_among_cards(self):
+        for entry in ('Write', 'Edit', 'Read', 'Grep', 'mcp__deai__flow_edit', 'cmd:' + 'a' * 64):
+            self.assertTrue(ap.shared_always(entry), entry)
+        for entry in ('WebFetch', 'WebSearch', 'mcp__mail__send', 'Task', 'Bash', 'ExitPlanMode', 'cmd:short', 5, None):
+            self.assertFalse(ap.shared_always(entry), entry)
+
+    def test_the_summary_has_names_and_a_count(self):
+        self.assertEqual(ap.always_summary(['Write', 'Bash', 'cmd:' + 'a' * 64, 'cmd:' + 'b' * 64, 'Edit', 'Write']),
+                         {'tools': ['Edit', 'Write'], 'commands': 2})
+        self.assertEqual(ap.always_summary(None), {'tools': [], 'commands': 0})
 
 
 if __name__ == '__main__':
