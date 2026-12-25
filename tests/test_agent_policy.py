@@ -667,6 +667,8 @@ class Always(unittest.TestCase):
         given = ap.always_key(first)
         self.assertRegex(given, ap.COMMAND_KEY_RE)
         self.assertEqual(ap.always_key(ask('Monitor', command='ls', timeout_ms=10, description='two')), given, 'підпис claude пише щоразу інший')
+        self.assertEqual(ap.always_key(ask('Bash', command='ls', timeout=5000)), ap.always_key(ask('Bash', command='ls')), 'час claude бере щоразу наново')
+        self.assertNotEqual(ap.always_key(ask('Bash', command='ls', run_in_background=True)), ap.always_key(ask('Bash', command='ls')))
         for other in (ask('Monitor', command='rm -r x', timeout_ms=10), ask('Monitor', command='ls', timeout_ms=10, persistent=True),
                       ask('Bash', command='ls', timeout_ms=10)):
             self.assertNotEqual(ap.always_key(other), given, other)

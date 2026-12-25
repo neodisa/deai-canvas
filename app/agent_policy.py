@@ -56,11 +56,12 @@ def keyed_by_name(name):
 
 def always_key(req):
     """Що запамʼятовує «Завжди для цього»: для відомого (`keyed_by_name`) — інструмент; для решти (`Bash`, `Monitor`, усе, що claude отримає
-    потім) — відбиток рівно цього входу, без розбору й префіксів. `description` не входить: це підпис, який claude пише щоразу наново."""
+    потім) — відбиток рівно цього входу, без розбору й префіксів. Не входять `description` (підпис) і `timeout`: прав вони не міняють, а claude пише їх
+    щоразу наново."""
     name = req['tool_name']
     if keyed_by_name(name):
         return name
-    body = json.dumps([name, {k: v for k, v in req['input'].items() if k != 'description'}], sort_keys=True)
+    body = json.dumps([name, {k: v for k, v in req['input'].items() if k not in ('description', 'timeout')}], sort_keys=True)
     return 'cmd:' + hashlib.sha256(body.encode('ascii')).hexdigest()
 
 
