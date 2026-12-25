@@ -17,6 +17,7 @@ import threading
 MODERN = '2026-07-28'
 LEGACY = ('2025-11-25', '2025-06-18')
 META_VERSION = 'io.modelcontextprotocol/protocolVersion'
+META_CLIENT = 'io.modelcontextprotocol/clientInfo'
 META_CAPS = 'io.modelcontextprotocol/clientCapabilities'
 META_SERVER = 'io.modelcontextprotocol/serverInfo'
 PARSE_ERROR = -32700
@@ -50,11 +51,13 @@ JOIN_S = 10
 
 
 class Waiting:
-    """Один виклик інструмента, що чекає: `cancelled` — клієнт скасував чи пішов; `token` — `progressToken` клієнта (нема — повідомлень не шлемо)."""
+    """Один виклик інструмента, що чекає: `cancelled` — клієнт скасував чи пішов; `token` — `progressToken` клієнта (нема — повідомлень не шлемо);
+    `client` — `clientInfo.name`, яким клієнт назвався (чи `None`)."""
 
-    def __init__(self, token=None, send=None):
+    def __init__(self, token=None, send=None, client=None):
         self.cancelled = threading.Event()
         self.token = token
+        self.client = client
         self._send, self._undo, self._n = send, [], 0
 
     def progress(self, message):
@@ -76,6 +79,11 @@ class Waiting:
                 pass
 
 
+def _client_name(info):
+    name = info.get('name') if isinstance(info, dict) else None
+    return name if isinstance(name, str) else None
+
+
 def _key(mid):
     return type(mid).__name__, mid                      # `1` і `"1"` — різні запити
 
@@ -89,6 +97,7 @@ class Server:
         self.instructions = instructions
         self.tools = tools
         self.initialized = False
+        self.client = None
 
     def handle_line(self, line):
         """Рядок від клієнта → рядок відповіді або `None` (сповіщення, порожній рядок)."""
@@ -107,6 +116,11 @@ class Server:
             return False
         mid = msg.get('id')
         return isinstance(mid, (str, int)) and not isinstance(mid, bool) and msg['params'].get('name') in getattr(self.tools, 'waiting', ())
+
+    def client_of(self, params):
+        """Хто кличе: у новій ері клієнт називає себе в `_meta` кожного запиту, у старій — в `initialize`."""
+        meta = params.get('_meta')
+        return (_client_name(meta.get(META_CLIENT)) if isinstance(meta, dict) else None) or self.client
 
     def handle(self, msg, waiting=None):
         if not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0' or not isinstance(msg.get('method'), str):
@@ -132,6 +146,7 @@ class Server:
         if method == 'initialize':
             want = params.get('protocolVersion')
             self.initialized = True
+            self.client = _client_name(params.get('clientInfo'))
             return _result(mid, {'protocolVersion': want if want in LEGACY else LEGACY[0], 'capabilities': {'tools': {}},
                                  'serverInfo': dict(self.info), 'instructions': self.instructions})
         if method == 'ping':
@@ -207,10 +222,11 @@ def serve_stdio(server, rfile, wfile):
         try:
             reply = server.handle(msg, waiting)
             with lock:
-                if waiting.cancelled.is_set():               # скасоване не відповідаємо: клієнт цієї відповіді вже не чекає
-                    waiting.undelivered()
-                elif reply is not None:
+                lost = waiting.cancelled.is_set()            # скасоване не відповідаємо: клієнт цієї відповіді вже не чекає
+                if not lost and reply is not None:
                     write(dumps(reply))
+            if lost:
+                waiting.undelivered()                        # без замка: повернення — запит до канваса, а інші повідомлення не чекають
         except Exception:  # noqa: BLE001 — клієнт закрив вихід
             waiting.undelivered()
         finally:
@@ -233,7 +249,7 @@ def serve_stdio(server, rfile, wfile):
             if server.waits(msg):
                 meta = msg['params'].get('_meta')
                 token = meta.get('progressToken') if isinstance(meta, dict) else None
-                waiting = Waiting(token if isinstance(token, (str, int)) else None, send)
+                waiting = Waiting(token if isinstance(token, (str, int)) else None, send, server.client_of(msg['params']))
                 thread = threading.Thread(target=run, args=(msg, waiting), daemon=True)
                 live[_key(msg['id'])] = (waiting, thread)
                 thread.start()

@@ -187,11 +187,12 @@ class SlowTools(FakeTools):
         super().__init__()
         self.release, self.undone, self.started = threading.Event(), [], threading.Event()
         self.linger = 0
+        self.undo = lambda: None
 
     def call(self, name, args, waiting=None):
         if name != 'wait':
             return super().call(name, args)
-        waiting.on_undelivered(lambda: self.undone.append(args.get('n')))
+        waiting.on_undelivered(lambda: (self.undone.append(args.get('n')), self.undo()))
         self.started.set()
         waiting.progress('still here')
         while not (self.release.is_set() or waiting.cancelled.is_set()):
@@ -250,8 +251,8 @@ class Waits(unittest.TestCase):
         self.feed.put(msg)
         self.assertTrue(self.tools.started.wait(5))
 
-    def until(self, cond):
-        for _ in range(500):
+    def until(self, cond, ticks=500):
+        for _ in range(ticks):
             if cond():
                 return True
             threading.Event().wait(0.01)
@@ -268,6 +269,39 @@ class Waits(unittest.TestCase):
         self.tools.release.set()
         self.assertTrue(self.until(lambda: self.ids() == [1, 3, 4, 2]))
         self.assertEqual(self.tools.undone, [])
+
+    def test_the_call_learns_who_the_client_is(self):
+        seen = []
+        real = self.tools.call
+
+        def call(name, args, waiting=None):
+            if waiting is not None:
+                seen.append(waiting.client)
+                return {'text': 'ok', 'data': None}, False
+            return real(name, args)
+        self.tools.call = call
+        msg = req(2, 'tools/call', {'name': 'wait', 'arguments': {}})
+        self.feed.put(msg)
+        self.feed.put(req(3, 'initialize', {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'claude-code'}}))
+        self.feed.put(req(4, 'tools/call', {'name': 'wait', 'arguments': {}}))
+        modern = req(5, 'tools/call', {'name': 'wait', 'arguments': {}})
+        modern['params']['_meta'] = {mp.META_VERSION: mp.MODERN, mp.META_CAPS: {}, mp.META_CLIENT: {'name': 'codex'}}
+        self.assertTrue(self.until(lambda: len(seen) == 2), seen)
+        self.feed.put(modern)
+        self.assertTrue(self.until(lambda: len(seen) == 3), seen)
+        self.assertEqual(sorted(seen[:2], key=str), sorted([None, 'claude-code'], key=str))
+        self.assertEqual(seen[2], 'codex')
+
+    def test_giving_back_a_lost_answer_does_not_hold_the_other_messages(self):
+        slow, began = threading.Event(), threading.Event()
+        self.addCleanup(slow.set)
+        self.tools.undo = lambda: (began.set(), slow.wait(5))
+        self.wait_call(2)
+        self.feed.put({'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': {'requestId': 2}})
+        self.assertTrue(began.wait(5))
+        self.feed.put(req(3, 'ping'))
+        self.assertTrue(self.until(lambda: self.ids() == [1, 3], 100), self.ids())
+        slow.set()
 
     def test_progress_goes_only_with_a_token(self):
         self.wait_call(2)

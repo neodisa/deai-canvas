@@ -90,7 +90,7 @@
  {
   "name": "comment_take",
   "title": "Take comments",
-  "description": "Take comments before you work on them: handed ones, or open ones the designer asked for in this chat. The designer sees who works, and no other agent gets them. A team comment needs no take. Guide topic: comments.",
+  "description": "Take comments before you work on them: handed ones, or open ones the designer asked for in this chat. The designer sees who works, and no other agent gets them. A team comment needs no take. Guide topic: mcp.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -122,7 +122,7 @@
  {
   "name": "comment_wait",
   "title": "Wait for a comment",
-  "description": "Wait for the next comment the designer hands over, in any task; returns one, already yours, with its task, or nothing yet. After you finish it, call again. Guide topic: comments.",
+  "description": "Wait for the next comment the designer hands over, in any task; returns one, already yours, with its task, or nothing yet. After you finish it, call again. Guide topic: mcp.",
   "inputSchema": {
    "type": "object",
    "properties": {

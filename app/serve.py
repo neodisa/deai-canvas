@@ -9287,6 +9287,10 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if not self._take_task():
             return
+        # ці два маршрути віддають тексти пінів і беруть картку без жодного id, а кадр макета має локальний Origin. Наш сервер MCP — не браузер
+        if self.path in ('/api/agent-wait', '/api/agent-handed') and (self.headers.get('Origin') is not None or self.headers.get('Sec-Fetch-Site') is not None):
+            self._refuse_unread(403, 'no-browser', 'this route does not answer a browser page')
+            return
         try:
             if self.path in ('/api/module-tool', '/api/module-action', '/api/flow-save', '/api/flow-restore', '/api/flow-edits', '/api/flow-edit-reply',
                              '/api/view-state', '/api/agent-show', '/api/agent-handed', '/api/agent-wait', '/api/space-context', '/api/space-instructions') or self.path.startswith(('/api/agent-state/', '/api/agent/')):
