@@ -115,10 +115,10 @@ class FilesTest(unittest.TestCase):
             self.put(turn, 1000 + turn, size=100, side='a0')
         self.put(5, 1005, size=100)                                        # на картці, але пари ще нема: звичайні межі
         kept = {f't-{n:012x}' for n in (1, 2, 5)}
-        agent_pictures.prune(self.d, keep=1, cap=350, kept=kept, kept_cap=500)
-        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (1, 1, 2, 2, 4, 4, 5)])
+        agent_pictures.prune(self.d, keep=1, cap=250, kept=kept, kept_cap=500)
+        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (1, 1, 2, 2, 4, 4)])
         agent_pictures.prune(self.d, kept=kept, kept_cap=399)             # понад свою межу йде найстаріша пара карток
-        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (2, 2, 4, 4, 5)])
+        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (2, 2, 4, 4)])
 
 
 class HubTest(Base):
