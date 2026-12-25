@@ -360,5 +360,21 @@ class CardChats(Base):
         self.assertNotIn('seen', ix.get(chat['id']), 'чужий файл: без ключа картки її полів нема')
 
 
+class ClearNotes(unittest.TestCase):
+    def test_one_write_and_a_newer_note_stays(self):
+        with tempfile.TemporaryDirectory() as home:
+            index = st.ChatIndex(home)
+            ids = [index.create('s', 't', 'claude', mode='plan', card=f'local:c-{i}')['id'] for i in range(3)]
+            old, new = {'reason': 'limit', 'resetsAt': None, 'at': 1}, {'reason': 'auth', 'resetsAt': None, 'at': 2}
+            for i in ids:
+                index.update(i, note=old)
+            index.update(ids[2], note=new)
+            with mock.patch.object(index, '_save', wraps=index._save) as save:
+                index.clear_notes({ids[0]: old, ids[1]: old, ids[2]: old})
+                index.clear_notes({ids[0]: old})
+            self.assertEqual(save.call_count, 1)
+            self.assertEqual([index.get(i).get('note') for i in ids], [None, None, new])
+
+
 if __name__ == '__main__':
     unittest.main()

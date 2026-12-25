@@ -65,7 +65,7 @@ class Entry:
         self.asks = {}
         self.turn_id = None
         self.cancel_flag = False
-        self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
+        self.heard = None                             # хід картки: скільки відповідей дизайнера розмова почує, коли він буде вдалим
         self.said_before = None                       # хід картки: скільки відповідей агента було в треді на старті; `None` — хід до нього не дійшов
         self.typed = None                             # набране на картці, що пішло з цим ходом
         self.choosing = threading.Lock()              # режим і модель картки: вибір при віддачі й `config` не перетинаються
@@ -838,12 +838,13 @@ class Hub:
             if options:
                 self.index.update(e.id, **options)
 
-    def _clear_notes(self, space, task, keys):
+    def _noted(self, space, task):
+        """`{ключ: (id чату, позначка)}` карток, які колись прибрали з черги. Читається ДО віддачі: позначку, що зʼявиться після, вона не зітре."""
+        return {key: (row['id'], row['note']) for key, row in self.index.cards(space, task).items() if row.get('note')}
+
+    def _clear_notes(self, noted, keys):
         """Картки віддано наново: причина, з якою їх колись прибрали з черги, більше не про них."""
-        rows = self.index.cards(space, task)
-        for key in keys:
-            if rows.get(key, {}).get('note'):
-                self.index.update(rows[key]['id'], note=None)
+        self.index.clear_notes(dict(noted[k] for k in keys if k in noted))
 
     def _forget_session(self, e):
         """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
@@ -886,6 +887,7 @@ class Hub:
         if missing:
             raise HubError('no-card', missing[0])
         pins = list(found.values())
+        noted = self._noted(space, task)
         stored = self.host.get_way(space)
         if self._way_of(stored) == 'outside':
             if note:                                        # зовнішній агент читає тред піна, а не цей запит
@@ -894,7 +896,7 @@ class Hub:
             with self._lock:
                 self._same_way(space, stored)
                 handed, skipped = self._cards_step(lambda: looked.hand(cards, pins))
-                self._clear_notes(space, task, handed)
+            self._clear_notes(noted, handed)
             return {'turns': [], 'handed': handed, 'skipped': skipped}
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
@@ -910,13 +912,13 @@ class Hub:
                 raise HubError('no-chat')
             self._same_way(space, stored)
             turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
-            self._clear_notes(space, task, [t['card'] for t in turns])
             self._options.update({t['id']: options for t in turns})
             if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
                 for t in turns:
                     had = (self.index.get(t['chat']) or {}).get('typed')
                     self.index.update(t['chat'], typed=(had + '\n' + note) if had else note)
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
+        self._clear_notes(noted, [t['card'] for t in turns])
         self._pump()
         return {'turns': turns, 'handed': [], 'skipped': skipped}
 

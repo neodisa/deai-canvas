@@ -1464,5 +1464,36 @@ class HeardOutside(Base):
         self.assertTrue(self.card()['unheard'])
 
 
+class Notes(Base):
+    def noted(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A, B])
+        self.assertTrue(self.all_over())
+        note = {'reason': 'limit', 'resetsAt': None, 'at': 1}
+        for row in self.rows().values():
+            hub.index.update(row['id'], note=note)
+        return hub
+
+    def test_a_hand_over_clears_the_notes_in_one_write_outside_the_hub_lock(self):
+        for way in ('inside', 'outside'):
+            with self.subTest(way):
+                hub = self.hub if way == 'outside' else self.noted()
+                if way == 'outside':
+                    for row in self.rows().values():
+                        hub.index.update(row['id'], note={'reason': 'auth', 'resetsAt': None, 'at': 2})
+                    hub.set_way('s', 'outside')
+                real, seen = hub.index.clear_notes, []
+
+                def clear(notes):
+                    seen.append((hub._lock._is_owned(), len(notes)))
+                    real(notes)
+
+                with mock.patch.object(hub.index, 'clear_notes', clear):
+                    hub.send_cards('s', 't', [A, B])
+                    self.assertTrue(self.all_over())
+                self.assertEqual(seen, [(False, 2)])
+                self.assertEqual([r.get('note') for r in self.rows().values()], [None, None])
+
+
 if __name__ == '__main__':
     unittest.main()

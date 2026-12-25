@@ -210,6 +210,16 @@ class ChatIndex:
             if row and 'was' in row:
                 self.update(row['id'], seen=row['was'], was=None)
 
+    def clear_notes(self, notes):
+        """`{id чату: позначка}` — прибрати ці позначки одним записом; та, що відтоді змінилась, лишається."""
+        with self._lock:
+            rows = self._all()
+            gone = [r for r in rows if r.get('note') and r.get('note') == notes.get(r['id'])]
+            for r in gone:
+                del r['note']
+            if gone:
+                self._save(rows)
+
     def card_row(self, space, task, card, provider, **options):
         """Рядок розмови картки: наявний, а нема — новий. Під замком індексу: дві віддачі з двох вікон дістають одну розмову."""
         with self._lock:
