@@ -835,11 +835,8 @@ class Hub:
         """«Завжди для цього» задачі для розмов карток: те, що дано в будь-якій із них, зі своїх рядків індексу й живих чатів. Список — у домі Deai, не в
         теці задачі (туди пише агент); у чат дизайнера й з нього не переходить."""
         names = set()
-        for row in self.index.cards(space, task).values():
+        for row in self.index.cards(space, task).values():       # чат пише свій список у рядок з кожною подією: попередній хід задачі вже записав
             names.update(row.get('always') or ())
-            e = self._entries.get(row['id'])
-            if e is not None and e.chat is not None:
-                names.update(e.chat.always())
         return names
 
     def _apply_options(self, e, chat, turn_id):
@@ -1522,11 +1519,9 @@ class Hub:
     def _drop_always(self, chat_id):
         with self._lock:
             e = self._entries.get(chat_id)
-        if e is not None:
-            e.row['always'] = []             # з нього збирається наступний `Chat`
-            if e.chat is not None:
-                e.chat.forget_always()
-        self.index.update(chat_id, always=[])
+        if e is not None and e.chat is not None:
+            e.chat.forget_always()
+        self.index.update(chat_id, always=[])          # `_chat_of` читає звідси
 
     def _relend(self, space, task):
         """Живі розмови карток задачі дістають позичене наново: забране в одній не лишається в інших."""

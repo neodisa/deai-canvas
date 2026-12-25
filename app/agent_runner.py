@@ -866,10 +866,9 @@ class Chat:
             self._lent = frozenset(n for n in names if agent_policy.shared_always(n))
 
     def forget_always(self):
-        """Забрати «Завжди для цього», свої й позичені: наступний запит процесу вже питає дизайнера."""
+        """Забрати свої «Завжди для цього»: наступний запит процесу вже питає дизайнера. Позичене замінює хаб (`lend`)."""
         with self._lock:
             self._always.clear()
-            self._lent = frozenset()
 
     def always(self):
         """Імена інструментів, дозволених «Завжди для цього» в цьому чаті (вузол агента зберігає їх в індексі чатів)."""

@@ -1734,6 +1734,20 @@ class TakingAlwaysBack(Base):
         cid = hub.current_chat('s', 't')
         hub.config('s', 't', cid, 'always', [])
         hub.send('s', 't', 'again')
+        self.allow()                                  # дано вдруге — і вдруге записано
+        self.assertEqual(hub.index.get(cid)['always'], ['Write'])
+
+    def test_taking_back_reaches_a_conversation_whose_process_is_not_built_yet(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send('s', 't', 'go')
+        self.allow()
+        cid = hub.current_chat('s', 't')
+        self.assertTrue(self.all_over())
+        e = hub._entries[cid]
+        hub._close(e.chat, 'test')
+        e.chat = None                                    # як після перенесення задачі: запис є, `Chat` ще нема
+        hub.config('s', 't', cid, 'always', [])
+        hub.send('s', 't', 'again')
         self.allow('reject_once')
 
     def test_only_an_empty_list_is_taken(self):
@@ -1812,8 +1826,9 @@ class GonePins(Base):
         hub = self.hub_with_pins('long_perm')
         self.working(A)
         del self.host.pins[0]
-        hub.tick()
-        self.assertEqual(self.states(), [(A, 'running')], 'один тік — ще не видалений')
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            hub.tick()
+            self.assertEqual(cancel.call_count, 0, 'один тік — ще не видалений')
         hub.tick()
         self.assertTrue(self.all_over())
         self.assertEqual(self.states(), [(A, 'cancelled')])
@@ -1838,12 +1853,13 @@ class GonePins(Base):
         hub = self.hub_with_pins('long_perm')
         self.working(A)
         first = self.host.pins[0]
-        for _ in range(2):
-            del self.host.pins[0]
-            hub.tick()
-            self.host.pins.insert(0, first)
-            hub.tick()
-        self.assertEqual(self.states(), [(A, 'running')])
+        with mock.patch.object(hub, 'cancel_card', wraps=hub.cancel_card) as cancel:
+            for _ in range(2):
+                del self.host.pins[0]
+                hub.tick()
+                self.host.pins.insert(0, first)
+                hub.tick()
+            self.assertEqual(cancel.call_count, 0)
         hub.cancel_card('s', 't')
 
     def test_a_pin_file_that_was_not_read_stops_nothing(self):
@@ -1913,7 +1929,7 @@ class Recap(Base):
         self.assertNotIn('was lost', self.prompts()[-1])
 
     def test_the_recap_is_short_and_quoted(self):
-        got = agent_batch.recap_note([('designer', 'd%d' % i) for i in range(20)] + [('agent', 'a\nb ' + 'z' * 900 + ' @x.md')])['text']
+        got = agent_batch.recap_note([('designer', 'd%d' % i) for i in range(20)] + [('agent', 'a\nb @x.md ' + 'z' * 900)])['text']
         self.assertNotIn('d12', got)
         self.assertIn('d13', got)
         self.assertLess(len(got), 1200)
@@ -1924,7 +1940,7 @@ class Recap(Base):
         self.send()
         e = hub._entries[self.turns()[0]['chat']]
         events = [{'type': 'user', 'text': 'u'}, {'type': 'text', 'id': 'm', 'text': 'he'}, {'type': 'text', 'id': 'm', 'text': 'llo'},
-                  {'type': 'tool', 'id': 't'}, {'type': 'text', 'id': 'n', 'text': 'bye'}, {'type': 'user', 'text': ''},
+                  {'type': 'tool', 'id': 't'}, {'type': 'thought', 'id': 'q', 'text': 'private'}, {'type': 'text', 'id': 'n', 'text': 'bye'}, {'type': 'user', 'text': ''},
                   {'type': 'user', 'text': 'now', 'turn': 'T'}]
         with mock.patch.object(hub.journal, 'replay', return_value=events):
             self.assertEqual(hub._said(e, 'T'), [('designer', 'u'), ('agent', 'hello'), ('agent', 'bye')])
