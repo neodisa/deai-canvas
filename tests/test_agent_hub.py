@@ -1643,6 +1643,7 @@ class TaskMove(Base):
         hub = self.make('long')
         t1 = hub.send('s', 't', 'one')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
+        self.assertTrue(wait_for(self.argvs))                             # підробка пише свій argv сама: «Стоп» до того лишив би перелік порожнім
         d = self.host.task_dir('s', 't')
         t2 = hub.send('s', 't', 'two')                                   # чекає задачу
         self.host.gone.add('t')                                          # теку задачі прибрано, поки хід чекав
@@ -1652,7 +1653,6 @@ class TaskMove(Base):
         evs = hub.ring('s', 't', hub.current_chat('s', 't')).since(0)
         self.assertEqual([x['kind'] for x in evs if x['type'] == 'error'], ['task-missing'])
         self.assertEqual([x['error'] for x in evs if x['type'] == 'turn' and x.get('phase') == 'end'][-1], 'task-missing')
-        self.assertTrue(wait_for(self.argvs))                             # підробка пише свій argv уже зі свого процесу
         self.assertEqual(len(self.argvs()), 1, 'процес у теці, якої нема, не запускався')
 
 
