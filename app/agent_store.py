@@ -55,8 +55,8 @@ def _count(v):
 
 
 def _last_ok(v):
-    """Підсумок останнього ходу картки: `{turn, result, reason, words, at}`."""
-    return (isinstance(v, dict) and set(v) == {'turn', 'result', 'reason', 'words', 'at'} and isinstance(v['turn'], str) and len(v['turn']) <= 40
+    """Підсумок останнього ходу картки: `{turn, result, reason, words, at}` і, коли хтось відповів, `model`."""
+    return (isinstance(v, dict) and set(v) - {'model'} == {'turn', 'result', 'reason', 'words', 'at'} and ('model' not in v or _value_ok(v['model'])) and isinstance(v['turn'], str) and len(v['turn']) <= 40
             and v['result'] in CARD_RESULTS and (v['reason'] is None or v['reason'] in CARD_REASONS)
             and isinstance(v['words'], str) and len(v['words']) <= WORDS_MAX and _count(v['at']))
 
@@ -176,7 +176,7 @@ class ChatIndex:
                 'preview': agent_policy.clean_text(r['preview'], PREVIEW_MAX) if isinstance(r.get('preview'), str) else '',
                 'model': r['model'] if _value_ok(r.get('model')) else None, 'effort': r['effort'] if _value_ok(r.get('effort')) else None,
                 'mode': r['mode'] if _mode_ok(r.get('mode')) else agent_policy.DEFAULT_MODE, 'autoCompact': 'off' if r.get('autoCompact') == 'off' else 'on',
-                'always': clean_always(r.get('always')), **({'ctx': r['ctx']} if _ctx_ok(r.get('ctx')) else {}), **({'items': r['items']} if _items_ok(r.get('items')) else {}),
+                'always': clean_always(r.get('always')), **({'answered': r['answered']} if _value_ok(r.get('answered')) else {}), **({'ctx': r['ctx']} if _ctx_ok(r.get('ctx')) else {}), **({'items': r['items']} if _items_ok(r.get('items')) else {}),
                 **_card_fields(r)}
 
     def _save(self, rows):
@@ -301,7 +301,7 @@ class ChatIndex:
                 elif k == 'autoCompact':
                     if v not in SWITCH:
                         continue
-                elif k in ('sessionId', 'model', 'effort'):
+                elif k in ('sessionId', 'model', 'effort', 'answered'):
                     if v is not None and not (isinstance(v, str) and agent_stream.VALUE_RE.fullmatch(v)):
                         continue                  # значення, що стало б прапором (`--x`), не записуємо: кожен новий чат падав би в `build_flags`
                 else:

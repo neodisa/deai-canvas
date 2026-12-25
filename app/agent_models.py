@@ -36,6 +36,7 @@ CLOSE_WAIT_S = 3.0                    # скільки зупинка канва
 MAX_LINE = agent_stream.MAX_LINE
 FILE_MAX = 1 << 20
 ENTRIES_MAX, EFFORTS_MAX, NAME_MAX, ABOUT_MAX = 40, 10, 80, 200
+ALIASES = ('opus', 'fable', 'sonnet', 'haiku')   # чотири назви меню, коли переліку нема: приймаються й із ним
 FLAGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config',
          '--setting-sources', 'user', '--settings', agent_stream.HOOKS_OFF]
 ID_RE = re.compile(r'claude-([a-z]+)-([0-9]{1,2})(?:-([0-9]{1,2}))?(?:-[0-9]{8})?(\[1m\])?')
@@ -53,6 +54,11 @@ def model_name(mid, display=None):
 
 def _value(v):
     return isinstance(v, str) and agent_stream.VALUE_RE.fullmatch(v) is not None
+
+
+def answered(mid):
+    """Хто відповів — та сама форма скрізь (картка, рядок чату, кінець ходу): `{id, name}` чи `None`."""
+    return {'id': mid, 'name': model_name(mid)} if _value(mid) else None
 
 
 def _text(v, cap):

@@ -62,6 +62,7 @@ import agent_state  # стан канваса для агента: три ряд
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
 import agent_journal  # журнали чатів: прибрати їх разом зі знищеною задачею
+import agent_models  # перелік моделей `claude` і модель, що відповіла
 import agent_hub  # режим агента: чати `claude`, пачки пінів, черга слотів (0.44)
 import agent_host  # міст канваса для вузла агента
 import own_agent  # упізнавання власного агента канваса за процесом клієнта запиту (A3a)
@@ -6757,7 +6758,9 @@ def _agent(port=None):
             host = agent_host.CanvasHost(port=port, deai=ROOT, ignore=ensure_task_gitignore, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
                                          guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl, stamps=_iteration_stamps)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
-                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
+                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port,
+                                   # Проба переліку моделей запускає `claude`: в ізольованому прогоні — лише фальшивий зі шва.
+                                   models_of=None if isolation.isolated() and not runtime.test_cmd() else agent_models.Models)
         return _AGENT
 
 

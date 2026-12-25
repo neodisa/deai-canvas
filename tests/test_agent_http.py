@@ -1320,5 +1320,18 @@ time.sleep(20)
         self.assertEqual((r.returncode, r.stdout), (0, 'last line\n'), r.stderr[-400:])
 
 
+class ModelList(Http):
+    """Вузол канваса має перелік моделей; проба запускає `claude`, тож в ізольованому прогоні без шва її нема."""
+
+    def test_wired_with_the_seam_and_not_without_it(self):
+        hub = serve._agent(self.port)
+        self.assertIsNotNone(hub.models)
+        self._drop_hub()
+        os.environ.pop('DEAI_AGENT_CLAUDE_CMD')
+        hub = serve._agent(self.port)
+        self.assertIsNone(hub.models)
+        self.assertEqual(hub.models_view(fresh=True), {'state': 'unavailable', 'list': []})
+
+
 if __name__ == '__main__':
     unittest.main()

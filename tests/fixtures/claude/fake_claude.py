@@ -600,6 +600,10 @@ class Fake:
         self.emit({'type': 'assistant', 'message': {'model': model, 'id': 'msg_fake_side', 'type': 'message', 'role': 'assistant',
                                                     'content': [{'type': 'text', 'text': 'side'}]}, 'parent_tool_use_id': parent, 'session_id': self.sid})
 
+    def op_answer(self, op):
+        """Рядок `assistant` із названою моделлю (`parent` — рядок підагента)."""
+        self.side_row(op['model'], op.get('parent'))
+
     def run_turn_ops(self, ops):
         if self.sc.get('init_at', 'turn') == 'turn':
             self.init()

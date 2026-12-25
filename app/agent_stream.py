@@ -67,7 +67,7 @@ def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks
     if resume is not None and not (isinstance(resume, str) and VALUE_RE.fullmatch(resume)):
         raise ValueError('bad-session')
     flags = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
-    if model:
+    if model and model != 'default':           # «default» у переліку моделей — вибір самого `claude`: прапора нема
         flags += ['--model', model]
     flags += ['--permission-mode', mode]
     if effort:

@@ -527,7 +527,8 @@ class Chat:
             if isinstance(sid, str) and agent_stream.VALUE_RE.fullmatch(sid):        # id, що став би прапором чи пробілом, не замінює добрий
                 self.spec.session_id = sid
             self.spec.mode = used['mode']
-            if used.get('model') and isinstance(model, str) and used['model'] in model:      # записуємо лише підтверджене
+            asked = used.get('model')                   # `default` прапора не має; `opus[1m]` — це та сама родина з вікном
+            if asked and isinstance(model, str) and (asked == 'default' or asked.split('[')[0] in model):      # записуємо лише підтверджене
                 self.spec.model = used['model']
             if used.get('effort'):
                 self.spec.effort = used['effort']
