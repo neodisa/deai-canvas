@@ -2681,6 +2681,8 @@ class TeamTurns(Base):
         self.store().cancel_card(T1)
         os.remove(self.store().path)
         self.assertEqual(self.card()['state'], 'made')
+        self.answer = ([team_pin(text='other words')], True)          # без пачки відбиток тексту тримає рядок розмови
+        self.assertEqual(self.card()['state'], 'open')
 
     def test_made_ends_when_the_comment_changes_is_answered_or_closed(self):
         self.team_hub()
@@ -2692,13 +2694,19 @@ class TeamTurns(Base):
             self.assertEqual((card['state'], card.get('unheard')), (state, unheard), over)
 
     def test_the_next_turn_carries_only_the_new_lines_of_the_thread(self):
-        self.team_hub(team_pin(replies=[{'text': 'first word'}]))
+        old = [{'text': 'aside of the agent', 'agent': True}, {'text': 'first word'}]     # рядок агента у відлік почутого не входить
+        self.team_hub(team_pin(replies=old))
         self.send()
-        self.answer = ([team_pin(replies=[{'text': 'first word'}, {'text': 'second word'}])], True)
+        self.answer = ([team_pin(replies=old + [{'text': 'second word'}])], True)
         self.send()
         got = self.prompts()[-1]
         self.assertIn('second word', got)
         self.assertNotIn('first word', got)
+        self.assertNotIn('aside of the agent', got)
+
+    def test_a_team_card_is_never_waiting_for_a_reply(self):
+        self.team_hub(team_pin(replies=[{'text': 'q?', 'agent': True}]))
+        self.assertEqual(self.card()['state'], 'open')
 
     def test_an_unread_store_at_the_end_still_gives_made(self):
         hub = self.team_hub(scenario='perm_write')
@@ -2749,6 +2757,12 @@ class TeamTurns(Base):
             self.days()
             self.assertEqual((self.rows()[T1]['id'], self.rows()[T1].get('missing')), (cid, None), answer)
         self.answer = ([], True)
+        hub = self.hub
+        hub.team.read('s', 't')                                      # повне читання без коментаря, а далі сховище мовчить
+        self.answer = None
+        self.days()
+        self.assertIsNone(self.rows()[T1].get('missing'))
+        self.answer = ([], True)
         self.days(3)
         self.answer = ([team_pin()], True)
         self.days(1)
@@ -2777,16 +2791,21 @@ class TeamTurns(Base):
             hub.team.read('s', 't')
             for _ in range(ticks):
                 hub.tick()
+
+        def goes_on():
+            self.assertFalse(wait_for(lambda: self.turns()[0]['state'] != 'running', 0.4))
         reads = len(self.reads)
         for _ in range(3):
             hub.tick()
         self.assertEqual(len(self.reads), reads, 'тік сам мережу не чіпає')
+        goes_on()
         read(([], False), 2)
         read(None, 2)
         read(([], True), 2)                                        # перше повне без нього — ще не все, і двічі не рахується
+        goes_on()
         read(([team_pin()], True))                                 # знайшовся — лічба спочатку
         read(([], True), 2)
-        self.assertEqual(self.turns()[0]['state'], 'running')
+        goes_on()
         read(None)                                                 # сховище мовчить: не рахується й не стирає
         read(([], True))
         self.assertTrue(self.all_over())
@@ -2796,8 +2815,8 @@ class TeamTurns(Base):
         hub = self.team_hub(team_pin('c-1'))
         with mock.patch.object(hub, '_pump', lambda: None):
             hub.send_cards('s', 't', ['team:c-1'])
+            self.assertNotIn('c-1', agent_batch.claimed(self.host.task_dir('s', 't')), 'зовнішньому агентові локальний пін вільний')
             self.assertEqual(self.store().add(['c-1']), ['c-1'])
-            self.assertNotIn('c-1', agent_batch.claimed(self.host.task_dir('s', 't')) - set(self.store().snapshot()['pending']))
             self.assertEqual(hub.send_cards('s', 't', ['team:c-1'])['skipped'], {'team:c-1': 'busy'})
 
 
