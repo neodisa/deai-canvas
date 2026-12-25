@@ -1994,8 +1994,9 @@ class StreamJson(Base):
         row = hub.chats('s', 't')[0]
         self.assertEqual(row['live'], 'waiting')
         self.assertEqual([(p['type'], p['target'] if 'target' in p else None) for p in row['pending']][0][0], 'permission')
-        evs = [e for e in hub.ring('s', 't', row['id']).since(0) if e['type'] == 'permission']
-        self.assertEqual(row['pending'][0]['request'], evs[0]['request'], 'тіло картки те саме, що несла подія')
+        seen = lambda: [e for e in hub.ring('s', 't', row['id']).since(0) if e['type'] == 'permission']
+        self.assertTrue(wait_for(seen), 'картка чату видна раніше, ніж робочий потік поклав подію в кільце')
+        self.assertEqual(row['pending'][0]['request'], seen()[0]['request'], 'тіло картки те саме, що несла подія')
         hub.cancel('s', 't')
         self.assertTrue(wait_for(lambda: hub.busy() == 0))
         self.assertEqual(hub.chats('s', 't')[0]['pending'], [])
