@@ -260,7 +260,7 @@ class Normaliser:
         if not isinstance(res, (dict, list)):
             res = {}                                              # копію робить `_clean` нижче: джерело (стан пінів у хабі) потім міняється, а подія вже лежить у кільці
         ev = {'type': 'turn', 'phase': 'end', 'stopReason': p.get('stopReason'), 'error': p.get('error'), 'cancelled': bool(p.get('cancelled')),
-              'id': p.get('id'), 'state': p.get('state'), 'results': res}
+              'id': p.get('id'), 'state': p.get('state'), 'results': res, 'model': p.get('model')}
         for k in ('usage', 'cost', 'denials', 'contextWindow', 'stamps'):
             if k in p:
                 ev[k] = p[k]

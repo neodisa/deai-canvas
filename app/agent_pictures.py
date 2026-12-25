@@ -15,6 +15,7 @@ TURN_RE = re.compile(r't-[0-9a-f]{12}')
 NAME_RE = re.compile(r'chg-(t-[0-9a-f]{12})-(?:b|a[0-9])\.jpg')
 TURNS_KEPT = 20
 BYTES_KEPT = 50 * 1024 * 1024
+CARD_BYTES_KEPT = 200 * 1024 * 1024                # останні пари карток: поза двома межами вище, зі своєю
 FILE_MAX = 2 * 1024 * 1024
 HEAD = 'data:image/jpeg;base64,'
 STALE_TMP_S = 3600
@@ -116,9 +117,10 @@ def _sweep_tmp(task_dir):
                 pass
 
 
-def prune(task_dir, keep=TURNS_KEPT, cap=BYTES_KEPT, pending=()):
+def prune(task_dir, keep=TURNS_KEPT, cap=BYTES_KEPT, pending=(), kept=(), kept_cap=CARD_BYTES_KEPT):
     """Картки (ходи зі «стало») — не більше `keep` найновіших; усе разом — не більше `cap` байт, хід іде цілим. Під межею байт спершу
-    зберігаються ходи `pending` (їхнє «стало» попереду), далі картки, і останніми — закінчені ходи з самим «було»."""
+    зберігаються ходи `pending` (їхнє «стало» попереду), далі картки, і останніми — закінчені ходи з самим «було».
+    `kept` — ходи останніх пар карток: у тих двох межах їх не рахують, а понад `kept_cap` байт ідуть найстаріші з них."""
     _sweep_tmp(task_dir)
     turns = {}
     for name, turn, size, at in _ours(task_dir):
@@ -126,6 +128,12 @@ def prune(task_dir, keep=TURNS_KEPT, cap=BYTES_KEPT, pending=()):
         row['at'], row['size'] = max(row['at'], at), row['size'] + size
         row['names'].append(name)
         row['card'] = row['card'] or not name.endswith('-b.jpg')
+    held = sorted((turns.pop(t) for t in list(turns) if t in kept and turns[t]['card']), key=lambda row: -row['at'])
+    size = 0
+    for row in held:
+        size += row['size']
+        if size > kept_cap:
+            _remove(task_dir, row['names'])
     rank = lambda turn, row: 1 if row['card'] else 0 if turn in pending else 2
     total, cards, full = 0, 0, False
     for _turn, row in sorted(turns.items(), key=lambda it: (rank(*it), -it[1]['at'])):

@@ -9,6 +9,7 @@ import os
 import re
 import time
 
+import agent_policy
 from atomic_io import atomic_write_json
 
 CARDS_FILE = '.dc-agent-cards.json'
@@ -104,14 +105,63 @@ def held(entry, pin):
     return bool(entry.get('taken')) and not asked_since(entry, pin)
 
 
+#: Причини, з якими хід не дійшов кінця: те, що агент устиг написати в тред, не робить картку такою, що чекає відповіді.
+CUT_SHORT = ('stopped', 'failed', 'restart', 'limit', 'auth', 'billing')
+
+
+def holder_name(mark):
+    """Як тримач позначки назвав себе (клієнт MCP): очищено, до 60 знаків; не назвав — `None`. Старі позначки поля `client` не мають."""
+    name = mark['taken']['by'].get('client')
+    return ' '.join(agent_policy.clean_text(name, 60).split()) or None if isinstance(name, str) else None
+
+
+def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
+    """Стан картки, ніде не записаний: виводиться щоразу. Перше, що підходить: живий хід (`live` — `{state: 'queued' | 'working', place, wait, ask}`);
+    пін закрито; позначка віддачі зовнішньому агентові (`mark`, `gone` — тримача вже нема); агент відповів останнім; минулий хід скінчився без
+    результату (`ended` — `{result, reason, at}`); картку зняли з черги (`note` — `{reason, resetsAt, at}`); відкрита."""
+    if live:
+        if live.get('ask'):
+            return {'state': 'waiting', 'on': live['ask']['on'], 'request': live['ask']['request']}
+        if live['state'] == 'queued':
+            return {'state': 'queued', 'place': live['place'], **({'wait': live['wait']} if live.get('wait') else {})}
+        return {'state': 'working'}
+    if pin.get('status') == 'resolved':
+        return {'state': 'done'}
+    rs = pin.get('replies')
+    last = rs[-1] if isinstance(rs, list) and rs else None
+    asked = isinstance(last, dict) and last.get('agent') is True
+    if mark:
+        if not mark.get('taken'):
+            return {'state': 'handed', 'since': mark['at']}
+        if held(mark, pin):
+            return {'state': 'working', 'by': 'outside', 'since': mark['taken']['at'], 'who': holder_name(mark), **({'gone': True} if gone else {})}
+        if not asked:
+            return {'state': 'handed', 'since': mark['at']}          # дизайнер відповів: агент візьме її знову
+    noted = note and (not ended or note['at'] >= ended['at'])
+    if not mark and not noted and ended and ended['result'] == 'back' and ended['reason'] in CUT_SHORT:
+        return {'state': 'returned', 'reason': ended['reason']}       # хід урвано: репліка про хід роботи — не питання
+    if asked:                                       # взята картка лишається за тим, хто питає
+        return {'state': 'waiting', 'on': 'reply', **({'who': holder_name(mark)} if mark else {})}
+    if noted:
+        return {'state': 'open', 'reason': note['reason'], **({'resetsAt': note['resetsAt']} if note['resetsAt'] is not None else {})}
+    if ended and ended['result'] == 'back':
+        return {'state': 'returned', 'reason': ended['reason']}
+    return {'state': 'open'}
+
+
 class Listeners:
     """Коли агент, що чекає, востаннє питав про задачу. Лише памʼять канваса: після рестарту ніхто не слухає, доки не спитає."""
 
     def __init__(self, clock=time.monotonic):
-        self._clock, self._seen = clock, {}
+        self._clock, self._seen, self._who = clock, {}, {}
 
-    def note(self, task_dir):
+    def note(self, task_dir, who=''):
         self._seen[os.path.realpath(task_dir)] = self._clock()
+        self._who[os.path.realpath(task_dir)] = who
+
+    def who(self, task_dir):
+        """Як клієнт того, хто питав останнім, назвав себе; `''` — не назвав."""
+        return self._who.get(os.path.realpath(task_dir), '')
 
     def listening(self, task_dir):
         at = self._seen.get(os.path.realpath(task_dir))

@@ -5,6 +5,7 @@
 контексту; усе інше (і шляхи поза задачею з позначкою) доходить до людини.
 `AskUserQuestion` не йде крізь файлову політику: це картка питання.
 """
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,8 @@ EDIT_TOOLS = frozenset({'Write', 'Edit', 'MultiEdit', 'NotebookEdit'})
 READ_TOOLS = frozenset({'Read', 'Glob', 'Grep', 'LS', 'NotebookRead'})
 RUN_TOOLS = frozenset({'Bash', 'BashOutput', 'KillShell'})
 OPEN_TOOLS = frozenset({'WebFetch', 'WebSearch'})
+#: Запис «Завжди» для команди: відбиток, а не текст (у командах бувають секрети).
+COMMAND_KEY_RE = re.compile(r'cmd:[0-9a-f]{64}')
 QUESTION_TOOL = 'AskUserQuestion'
 TARGET_MAX = 200
 TEXT_MAX = 4000
@@ -43,6 +46,37 @@ UNREACHABLE_MESSAGE = 'Deai could not ask the designer'
 
 class PolicyError(ValueError):
     pass
+
+
+def keyed_by_name(name):
+    """Для цих інструментів «Завжди» — про інструмент: правки, читання, веб і MCP (що вони роблять, людина знає з назви; правкам і читанню
+    межу тримає `decide`)."""
+    return isinstance(name, str) and (name in EDIT_TOOLS | READ_TOOLS | OPEN_TOOLS or tool_parts(name)[0] is not None)
+
+
+def always_key(req):
+    """Що запамʼятовує «Завжди для цього»: для відомого (`keyed_by_name`) — інструмент; для решти (`Bash`, `Monitor`, усе, що claude отримає
+    потім) — відбиток рівно цього входу, без розбору й префіксів. Не входять `description` (підпис) і `timeout`: прав вони не міняють, а claude пише їх
+    щоразу наново."""
+    name = req['tool_name']
+    if keyed_by_name(name):
+        return name
+    body = json.dumps([name, {k: v for k, v in req['input'].items() if k not in ('description', 'timeout')}], sort_keys=True)
+    return 'cmd:' + hashlib.sha256(body.encode('ascii')).hexdigest()
+
+
+def shared_always(entry):
+    """Чи діє запис «Завжди» в інших картках задачі: правки й читання (межу теки задачі тримає `decide`), інструменти `deai`, та сама
+    команда. Веб, чужі сервери й `publish` (виходить назовні) лишаються в розмові, де їх дозволили."""
+    return isinstance(entry, str) and (COMMAND_KEY_RE.fullmatch(entry) is not None or entry in EDIT_TOOLS | READ_TOOLS
+                                       or tool_parts(entry)[0] == AUTO_SERVER and tool_parts(entry)[1] != 'publish')
+
+
+def always_summary(entries):
+    """`{tools: [імена], commands: скільки}` — для екрана: чи є що забирати. Самих команд тут нема й не може бути."""
+    entries = set(entries or ())
+    commands = {n for n in entries if COMMAND_KEY_RE.fullmatch(n)}
+    return {'tools': sorted(n for n in entries if keyed_by_name(n)), 'commands': len(commands)}
 
 
 def clean_text(s, cap=TEXT_MAX):
@@ -336,11 +370,11 @@ def _context_call(req, task_dir, readonly, readable, answered):
     return 'read' if all(project(t) for t in targets) else None
 
 
-def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None):
+def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None, plan=False):
     """`{'route': 'auto'|'question'|'card'|'deny', …}`. `readonly` — теки контексту, які не редагують: правка в них — `deny` (раніше за
     «Завжди»). `readable` — ті з них, які зараз можна читати без питань: читання лише з них — `auto`. `answered` — ті, чий диск
     відповів для цього запуску (типово всі `readable`): лише їх диск тут і питають. Решта: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
-    (лише для виклику в межах задачі); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
+    (лише для виклику в межах задачі; у режимі плану — не для правок і не для того, що дозволено за точним входом); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
     always = frozenset(always or ())          # рядок не має стати перевіркою підрядка
     answered = readable if answered is None else answered
     silent = tuple(d for d in (*readonly, *readable) if d not in answered)
@@ -355,7 +389,8 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None)
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS:
         return {'route': 'auto', 'why': 'deai'}
-    if name in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
+    held = plan and (name in EDIT_TOOLS or not keyed_by_name(name))
+    if not held and always_key(req) in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
         return {'route': 'auto', 'why': 'always'}
     return {'route': 'card', 'card': describe(req, task_dir, silent)}
 
@@ -364,15 +399,6 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None)
 
 def allow(updated_input):
     return {'behavior': 'allow', 'updatedInput': updated_input}
-
-
-def allow_always(updated_input, tool_name):
-    """Дозволити й додати правило сесії для інструмента. Лише `destination: "session"`: інші місця пишуть у файли налаштувань дизайнера."""
-    if tool_name in NEVER_ALWAYS:
-        raise PolicyError('bad-request')
-    body = allow(updated_input)
-    body['updatedPermissions'] = [{'type': 'addRules', 'rules': [{'toolName': tool_name}], 'behavior': 'allow', 'destination': 'session'}]
-    return body
 
 
 def deny(message):

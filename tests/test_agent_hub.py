@@ -71,6 +71,7 @@ class Host:
         self.lock = threading.Lock()
         self.ways = {}
         self.external = False
+        self.nofile = False                             # файла пінів задачі нема (git перемкнув гілку)
         self.renames = {}                               # задача → нова назва теки (імітація перейменування)
         self.gone = set()                               # задачі, теки яких уже нема
 
@@ -87,6 +88,9 @@ class Host:
 
     def read_pins_checked(self, space, task):
         return None if getattr(self, 'unreadable', False) else self.read_pins(space, task)
+
+    def pins_there(self, space, task):
+        return not self.nofile
 
     def mcp_servers(self, space):
         return []
@@ -163,6 +167,12 @@ class BridgeServer:
 
 
 class Base(unittest.TestCase):
+    def no_worker_left(self, before):
+        left = [t for t in threading.enumerate() if t not in before and t.name.startswith('agent-events-')]
+        for t in left:
+            t.join(2)
+        self.assertEqual([t.name for t in left if t.is_alive()], [], 'потік подій пережив свій хаб і завадить іншим тестам')
+
     def make(self, scenario='turn_text', log=False, **kw):
         home = tempfile.mkdtemp(prefix='hub-')
         self.addCleanup(shutil.rmtree, home, True)
@@ -174,6 +184,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.bridge.stop)
         self.hub = agent_hub.Hub(home=home, runtime=self.runtime, host=self.host, index=agent_store.ChatIndex(home),
                                  defaults=agent_store.Defaults(home), **dict({'tick_s': 3600, 'canvas_port': lambda: self.bridge.port}, **kw))
+        self.addCleanup(self.no_worker_left, set(threading.enumerate()))     # зареєстровано раніше — біжить після `shutdown`
         self.addCleanup(self.hub.shutdown)
         return self.hub
 
@@ -1335,6 +1346,28 @@ class Stops(Base):
         self.assertFalse(os.path.exists(path))
         self.assertEqual((e.dropped, self.events_threads()), (1, []))
 
+    def test_shutdown_between_adding_a_start_thread_and_starting_it(self):
+        hub = self.make('turn_text')
+        Real, errors, ran, closers = threading.Thread, [], [], []
+
+        def close():
+            try:
+                hub.shutdown()
+            except Exception as ex:  # noqa: BLE001
+                errors.append(ex)
+
+        class Slow(Real):
+            def start(self):
+                closers.append(Real(target=close))       # вимкнення приходить саме тут: потік ще не стартував
+                closers[0].start()
+                closers[0].join(0.3)
+                super().start()
+
+        with mock.patch.object(agent_hub.threading, 'Thread', lambda *a, **kw: Slow(*a, **kw) if kw.get('name') == 'probe' else Real(*a, **kw)):
+            hub._spawn(lambda: ran.append(1), (), 'probe')
+        closers[0].join(10)
+        self.assertEqual((errors, ran, closers[0].is_alive()), ([], [1], False))
+
     def test_shutdown_waits_for_every_events_worker_to_exit(self):
         hub = self.make()
         e = hub._entry('s', 't', hub.new_chat('s', 't')['id'])
@@ -1610,6 +1643,7 @@ class TaskMove(Base):
         hub = self.make('long')
         t1 = hub.send('s', 't', 'one')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
+        self.assertTrue(wait_for(self.argvs))                             # підробка пише свій argv сама: «Стоп» до того лишив би перелік порожнім
         d = self.host.task_dir('s', 't')
         t2 = hub.send('s', 't', 'two')                                   # чекає задачу
         self.host.gone.add('t')                                          # теку задачі прибрано, поки хід чекав
@@ -1994,8 +2028,9 @@ class StreamJson(Base):
         row = hub.chats('s', 't')[0]
         self.assertEqual(row['live'], 'waiting')
         self.assertEqual([(p['type'], p['target'] if 'target' in p else None) for p in row['pending']][0][0], 'permission')
-        evs = [e for e in hub.ring('s', 't', row['id']).since(0) if e['type'] == 'permission']
-        self.assertEqual(row['pending'][0]['request'], evs[0]['request'], 'тіло картки те саме, що несла подія')
+        seen = lambda: [e for e in hub.ring('s', 't', row['id']).since(0) if e['type'] == 'permission']
+        self.assertTrue(wait_for(seen), 'картка чату видна раніше, ніж робочий потік поклав подію в кільце')
+        self.assertEqual(row['pending'][0]['request'], seen()[0]['request'], 'тіло картки те саме, що несла подія')
         hub.cancel('s', 't')
         self.assertTrue(wait_for(lambda: hub.busy() == 0))
         self.assertEqual(hub.chats('s', 't')[0]['pending'], [])

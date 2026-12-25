@@ -110,6 +110,23 @@ def processes_alive(stamps):
     return {(p, s) for p, s in stamps if process_alive(p, s, lambda pid: now.get(pid, ''))}
 
 
+#: Стільки перелік карток вірить одній відповіді `ps`: він питається часто, а `ps` — майже вся ціна опиту. Взяття карток питає щоразу.
+POLL_ALIVE_S = 3.0
+_polled = {}                       # `frozenset(штампи)` → `(коли, живі)`
+
+
+def alive_polled(stamps, clock=time.monotonic):
+    key = frozenset(stamps)
+    got = _polled.get(key)
+    if got and clock() - got[0] < POLL_ALIVE_S:
+        return got[1]
+    live = processes_alive(key)
+    if len(_polled) > 64:
+        _polled.clear()
+    _polled[key] = (clock(), live)
+    return live
+
+
 def process_alive(pid, started, lstart=None):
     """Чи живий процес, що поставив штамп. Нема штампа (старий файл) — вважаємо живим, не вгадуємо; інакше pid мусить існувати з тим самим часом старту."""
     if isinstance(pid, bool) or not isinstance(pid, int):
@@ -193,12 +210,12 @@ class BatchStore:
         """Те саме сховище з уже перевіреними тримачами: для кроку під замком вузла, де `ps` запускати не можна."""
         return BatchStore(self.task_dir, self._clock, self._stamp, looked([self.task_dir], self._alive), self._ignore)
 
-    def _gone_keys(self, marks):
+    def _gone_keys(self, marks, ask=None):
         """Ключі взятих карток, чиїх тримачів-процесів уже нема (pid із часом старту): такі картки повернулись і самі нікому не переходять."""
         taken = {k: (v['taken']['by']['pid'], v['taken']['by']['pstart']) for k, v in marks.items() if v.get('taken')}
         if not taken:
             return set()
-        live = processes_alive(taken.values()) if self._alive is process_alive else {s for s in set(taken.values()) if self._alive(*s)}
+        live = (ask or processes_alive)(taken.values()) if self._alive is process_alive else {s for s in set(taken.values()) if self._alive(*s)}
         return {k for k, s in taken.items() if s not in live}
 
     def _held(self, pins):
@@ -285,28 +302,31 @@ class BatchStore:
             self._save(d)
             return dict(q)
 
-    def queue_cards(self, chat, keys, pins=None):
-        """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом. Хід картки несе рівно свій пін, без тексту, і ні з чим не
-        зливається. Пін, що вже в живому ході, пропускається; пін із чипа чату з чипа знімається. Режиму й моделі в ході нема: файл пачки доступний агентові.
-        → `(ходи, пропущені ключі)`."""
+    def queue_cards(self, chat, keys, pins=None, first=None):
+        """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом; `chat` — розмова всім чи `{ключ: розмова}`. Хід картки несе рівно свій пін, без тексту, і ні з чим не
+        зливається. Пін, що вже в живому ході (`busy`) чи в руках зовнішнього агента (`taken`), пропускається; пін із чипа чату з чипа знімається. Режиму й
+        моделі в ході нема: файл пачки доступний агентові. `first(ходи)` — те, що мусить лягти ДО запису черги: його збій лишає чергу нетронутою.
+        → `(ходи, {пропущений ключ: причина})`."""
         with self._lock:
             d = self._load()
-            taken = self._taken(d) | self._held(pins)
-            turns, skipped = [], []
+            live, held = self._taken(d), self._held(pins)
+            turns, skipped, seen = [], {}, set()
             pid, started = self._stamp()
             for key in keys:
                 pin = agent_cards.pin_of(key)
-                if pin is None:
+                if pin is None or pin in seen:
                     continue
-                if pin in taken:
-                    skipped.append(key)
+                seen.add(pin)
+                if pin in live or pin in held:
+                    skipped[key] = 'busy' if pin in live else 'taken'
                     continue
-                taken.add(pin)
-                q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat, 'card': key, 'pins': [pin], 'text': '', 'at': int(self._clock()),
+                q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat[key] if isinstance(chat, dict) else chat, 'card': key, 'pins': [pin], 'text': '', 'at': int(self._clock()),
                      'state': 'queued', 'results': {}, 'hashes': {}, 'pid': pid, 'pstart': started}
                 d['turns'].append(q)
                 turns.append(dict(q))
             if turns:
+                if first:
+                    first(turns)
                 gone = {p for t in turns for p in t['pins']}
                 d['pending'] = [p for p in d['pending'] if p not in gone]
                 self._save(d)
@@ -368,18 +388,18 @@ class BatchStore:
 
     def hand(self, keys, pins):
         """Віддати картки зовнішньому агентові, у порядку `keys`. Вже віддана (крім тієї, в чиєму треді агент відповів після взяття) чи з живим
-        ходом — пропускається. `pins` — піни задачі. → `(віддані, пропущені)`."""
+        ходом — пропускається. `pins` — піни задачі. → `(віддані, {пропущений ключ: 'busy' | 'taken' | 'handed'})`."""
         by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
 
         def change(doc, d):
-            live, out, skipped, gone = self._taken(d), [], [], self._gone_keys(doc['handed'])
+            live, out, skipped, gone = self._taken(d), [], {}, self._gone_keys(doc['handed'])
             for key in keys:
                 pin = agent_cards.pin_of(key)
-                if pin is None:
+                if pin is None or key in out or key in skipped:
                     continue
                 was = doc['handed'].get(key)
-                if pin in live or key in out or (was and key not in gone and not agent_cards.asked_since(was, by_id.get(pin))):
-                    skipped.append(key)
+                if pin in live or (was and key not in gone and not agent_cards.asked_since(was, by_id.get(pin))):
+                    skipped[key] = 'busy' if pin in live else 'taken' if was['taken'] else 'handed'
                     continue
                 doc['seq'] += 1
                 doc['handed'][key] = {'n': doc['seq'], 'at': int(self._clock()), 'taken': None}
@@ -435,12 +455,13 @@ class BatchStore:
             return gone, bool(gone), set()
         return self._edit_cards(change)
 
-    def handed(self):
-        """Віддані картки за порядком віддачі: `[{card, n, at, taken, gone}]`; `gone` — тримача вже нема."""
+    def handed(self, polled=False):
+        """Віддані картки за порядком віддачі: `[{card, n, at, taken, gone}]`; `gone` — тримача вже нема. `polled` — для опиту вікна: відповідь `ps`
+        до `POLL_ALIVE_S` давня годиться."""
         with self._lock:
             marks = agent_cards.handed(self.task_dir)
-            gone = self._gone_keys(marks)
-            return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
+        gone = self._gone_keys(marks, alive_polled if polled else None)    # `ps` (до 5 с) — поза замком: під ним чекав би й хаб
+        return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
 
     def _ready(self, doc, d, by, pins):
         """Що `by`, який чекає, міг би взяти зараз: віддане й не взяте; його власне, на яке дизайнер відповів; чуже з відповіддю дизайнера, коли
@@ -549,11 +570,12 @@ class BatchStore:
             t = self._turn(self._load(), tid)
             return dict(t) if t else None
 
-    def finish(self, tid, pins, outcome):
+    def finish(self, tid, pins, outcome, reason=None, model=None):
         """Кінець ходу. `pins` — поточні піни задачі (список обʼєктів); `outcome` — `done | cancelled | failed`. Результат на пін:
         закритий — `done`; останньою відповів агент — `question`; піна вже нема — `deleted`; інакше `back` (пін іде в пачку).
         Пін, текст якого змінили після відправки, — теж `back`. `pins` — `None`, коли файл пінів не прочитався (лише для ходу картки): нічого не
-        «видалено», картка повертається з причиною `unreadable`. → хід (копія) з `state` і `results`."""
+        «видалено», картка повертається з причиною `unreadable`. `reason` — чому збій, коли це ліміт, вхід чи оплата. `model` — id моделі, що
+        відповіла. → хід (копія) з `state` і `results`."""
         unread = pins is None
         by_id = {p.get('id'): p for p in pins or () if isinstance(p, dict)}
         with self._lock:
@@ -570,7 +592,7 @@ class BatchStore:
                     res[pid] = 'deleted'
                 elif is_resolved(pin):
                     res[pid] = 'done'
-                elif outcome == 'failed':
+                elif outcome == 'failed' or (outcome == 'cancelled' and t.get('card')):
                     res[pid] = 'back'
                 elif pid in t.get('hashes', {}) and t['hashes'][pid] != text_hash(pin.get('text')):
                     res[pid] = 'back'
@@ -578,10 +600,12 @@ class BatchStore:
                     res[pid] = 'question'
                 else:
                     res[pid] = 'back'
-            t['results'] = res
+            t['results'], t['ended'] = res, int(self._clock())
+            if model:
+                t['model'] = model
             if t.get('card') and 'back' in res.values():
                 edited = any(p in by_id and p in t.get('hashes', {}) and t['hashes'][p] != text_hash(by_id[p].get('text')) for p in t['pins'])
-                t['reason'] = {'failed': 'failed', 'cancelled': 'stopped'}.get(outcome) or ('unreadable' if unread else 'edited' if edited else 'no-answer')
+                t['reason'] = reason or {'failed': 'failed', 'cancelled': 'stopped'}.get(outcome) or ('unreadable' if unread else 'edited' if edited else 'no-answer')
             if 'context' in t:
                 t['context'] = agent_context.public(t['context'])     # закритий хід знімків не тримає
             if outcome == 'failed':
@@ -602,7 +626,7 @@ class BatchStore:
             back, changed = [], False
             for t in d['turns']:
                 if t['state'] in LIVE:
-                    t['state'], t['results'] = 'failed', {p: 'back' for p in t['pins']}
+                    t['state'], t['results'], t['ended'] = 'failed', {p: 'back' for p in t['pins']}, int(self._clock())
                     if 'context' in t:
                         t['context'] = agent_context.public(t['context'])
                     if t.get('card'):
@@ -627,18 +651,18 @@ class BatchStore:
 
 
 def returning(covered, alive=process_alive):
-    """Чи є серед задач (`{задача: (тека, піни)}`) відкрита картка, яку живий тримач узяв саме чеканням і досі тримає: такий спитає знову, коли доробить. Картка, про яку агент
+    """→ `by` тих тримачів (порожньо — нікого). Чи є серед задач (`{задача: (тека, піни)}`) відкрита картка, яку живий тримач узяв саме чеканням і досі тримає: такий спитає знову, коли доробить. Картка, про яку агент
     спитав, не рахується: вікно не повинно ховати фразу для копіювання."""
-    stamps = []
+    found = []
     for task_dir, pins in covered.values():
         opened = {p.get('id'): p for p in pins if isinstance(p, dict) and not is_resolved(p)}
-        stamps += [(v['taken']['by']['pid'], v['taken']['by']['pstart']) for k, v in agent_cards.handed(task_dir).items()
+        found += [v['taken']['by'] for k, v in agent_cards.handed(task_dir).items()
                    if v['taken'] and v['taken'].get('ask') and agent_cards.pin_of(k) in opened and agent_cards.held(v, opened[agent_cards.pin_of(k)])]
+    stamps = {(b['pid'], b['pstart']) for b in found}
     if not stamps:
-        return False
-    if alive is process_alive:
-        return bool(processes_alive(stamps))
-    return any(alive(*s) for s in stamps)
+        return []
+    live = alive_polled(stamps) if alive is process_alive else {s for s in stamps if alive(*s)}
+    return [b for b in found if (b['pid'], b['pstart']) in live]
 
 
 def next_card(covered, first, by, ignore=None, alive=process_alive, ask='', everywhere=None):
@@ -718,6 +742,11 @@ def _target(pin):
     return None, None
 
 
+def iteration_of(pin):
+    """Ітерація піна (`it3`) чи `None`."""
+    return _target(pin)[0]
+
+
 class _FirstTag(HTMLParser):
     """Лише ПЕРШИЙ відкривальний тег: решта outerHTML — нащадки, не корінь (дзеркало `_FirstTag` з `bin/inbox.py`)."""
 
@@ -773,6 +802,60 @@ def _foreign(s):
 #: Чого рендер сторінки не малює: агент не повинен читати порожнє місце на знімку як порожнє місце в макеті.
 PICTURE_LIMITS = ('The pictures of the pins are renderings of the page: video, WebGL, embedded frames, images from other sites, '
                   'gradient text, CSS filters, background images behind an element and the faded opacity of its parents may be missing or wrong in them.')
+
+
+CARD_NOTE = ('This conversation is about one card only. Other cards may have changed the files since you last read them: '
+             'read them again before you edit.')
+REPLIES_SIZE_MAX = USER_TEXT_MAX      # знаків відповідей дизайнера в один хід картки; решта піде з наступним
+
+
+def designer_replies(pin):
+    """Тексти відповідей у треді піна, які написав не агент, за порядком."""
+    rs = pin.get('replies') if isinstance(pin, dict) else None
+    return [str(r.get('text') or '') for r in rs if isinstance(r, dict) and r.get('agent') is not True] if isinstance(rs, list) else []
+
+
+def replies_to_send(pin, seen=0):
+    """Відповіді дизайнера, які понесе хід: від найдавнішої нечутої, поки вміщуються разом. Перша, довша за всю межу, іде обрізаною з «…»,
+    інакше вона не дійшла б ніколи."""
+    out, size = [], 0
+    for text in designer_replies(pin)[seen:]:
+        text = agent_policy.clean_text(text, REPLIES_SIZE_MAX)
+        if size + len(text) > REPLIES_SIZE_MAX:
+            break
+        out.append(text)
+        size += len(text)
+    return out
+
+
+def card_note(pin, seen=0):
+    """Блок ходу картки: перечитати файли, а також те, що дизайнер написав у треді після минулого ходу цієї розмови (`seen` — скільки її
+    відповідей розмова вже чула)."""
+    text, said = CARD_NOTE, replies_to_send(pin, seen)
+    if said:
+        text += ('\nThe designer wrote in the thread of this pin' + (' since your last turn' if seen else '') + '; answer to that:\n'
+                 + json.dumps(said, ensure_ascii=False))
+    return _foreign(text)
+
+
+CARD_SAID = 'The designer wrote to you on this card; answer to that:\n'
+
+
+def designer_note(note):
+    """Блок зі словами, які дизайнер набрав на картці (не в треді піна)."""
+    return _foreign(CARD_SAID + json.dumps([agent_policy.clean_text(note, USER_TEXT_MAX)], ensure_ascii=False))
+
+
+CARD_LOST = ('The earlier conversation about this card was lost, and this one starts anew. What was said in it, oldest first, in case it helps; '
+             'the files are the source of truth:')
+RECAP_ITEMS = 8                  # стільки останніх реплік вистачає, щоб не переробляти вже зроблене
+RECAP_TEXT_MAX = 300
+
+
+def recap_note(said):
+    """Блок короткого переказу: `said` — `[('designer' | 'agent', текст)]` з журналу розмови."""
+    rows = [{who: one(text, RECAP_TEXT_MAX)} for who, text in said[-RECAP_ITEMS:]]
+    return _foreign(CARD_LOST + '\n' + json.dumps(rows, ensure_ascii=False))
 
 
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):

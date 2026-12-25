@@ -61,6 +61,8 @@ import agent_clients  # «Підключити» агентів: пакет ху
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
 import view_state  # що відкрито у вкладках канваса (`POST /api/view-state`): лише памʼять процесу
+import agent_journal  # журнали чатів: прибрати їх разом зі знищеною задачею
+import agent_models  # перелік моделей `claude` і модель, що відповіла
 import agent_hub  # режим агента: чати `claude`, пачки пінів, черга слотів (0.44)
 import agent_host  # міст канваса для вузла агента
 import own_agent  # упізнавання власного агента канваса за процесом клієнта запиту (A3a)
@@ -6756,8 +6758,30 @@ def _agent(port=None):
             host = agent_host.CanvasHost(port=port, deai=ROOT, ignore=ensure_task_gitignore, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
                                          guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl, stamps=_iteration_stamps)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
-                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
+                                   version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port,
+                                   # Проба переліку моделей запускає `claude`: в ізольованому прогоні — лише фальшивий зі шва.
+                                   models_of=None if isolation.isolated() and not runtime.test_cmd() else agent_models.Models)
         return _AGENT
+
+
+def _holder(by):
+    """Тримач картки з запиту агента: хто він і, коли назвався, імʼя його клієнта."""
+    holder = {k: by[k] for k in ('who', 'pid', 'pstart')}
+    if isinstance(by.get('client'), str) and by['client']:
+        holder['client'] = agent_batch.one(by['client'], 60)
+    return holder
+
+
+def _heard_outside(step):
+    """Позначки «прочитано» в розмовах карток (`chats.json` домі Deai): зовнішній агент узяв картку чи не дістав її. Збій запису не валить видачу картки."""
+    try:
+        step(agent_store.ChatIndex(spaces.home()))
+    except OSError as e:
+        print('агент: лічильник відповідей не записано (%s)' % type(e).__name__, file=sys.stderr)
+
+
+def _thread_heard(pins, ids):
+    return {f'local:{p["id"]}': len(agent_batch.designer_replies(p)) for p in pins if isinstance(p, dict) and p.get('id') in ids}
 
 
 def _agent_call(fn, what):
@@ -6809,6 +6833,18 @@ def _agent_stop_task(tid):
         return
     if sp is not None:
         _agent_call(lambda a: a.stop_task(sp['id'], tid), 'зупинка задачі')
+
+
+def _agent_forget_task(space, task):
+    """Задачу знищено з кошика: її чати й журнали в домі Deai теж. Збій знищення задачі помилкою не робить."""
+    try:
+        if _AGENT is not None:
+            _AGENT.forget_task(space, task)
+        else:
+            home = spaces.home()
+            agent_hub.forget_task_files(home, agent_store.ChatIndex(home), agent_journal.Journal(home), space, task)
+    except Exception as e:  # noqa: BLE001
+        print('агент: розмови знищеної задачі не прибрано (%s)' % type(e).__name__, file=sys.stderr)
 
 
 def _leave_late():
@@ -7659,7 +7695,8 @@ class Handler(SimpleHTTPRequestHandler):
             st, d = agent_routes.get_turn(hub, spaces.request_space_id() or '', tid, (q.get('chat') or [''])[0], (q.get('turn') or [''])[0])
         else:
             tid, _task = self._current_task()
-            st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path, chat=(q.get('chat') or [''])[0])
+            st, d = agent_routes.get(hub, hub.runtime, spaces.request_space_id() or '', tid, path, chat=(q.get('chat') or [''])[0],
+                                     rev=(q.get('rev') or [''])[0], card=(q.get('card') or [''])[0])
         self._send_json(dict(d, ok=st == 200), status=st)
 
     def _agent_safe(self, run):
@@ -10481,7 +10518,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._space_error(404, 'not-in-trash', 'task is not in the trash')
             return
         with TASK_CRUD_LOCK:
-            if self._payload_space(payload) is None:
+            sp = self._payload_space(payload)
+            if sp is None:
                 return
             cfg = load_tasks()
             try:
@@ -10497,6 +10535,8 @@ class Handler(SimpleHTTPRequestHandler):
             except OSError as e:
                 self._space_error(500, 'task-purge-failed', str(e)[:300])
                 return
+            if tid not in (cfg.get('tasks') or {}):        # жива задача з тим самим іменем (приїхала синком) свого не втрачає
+                _agent_forget_task(sp['id'], tid)
         self._send_json({'ok': True, 'id': tid})
 
     def _adopt_source(self, sp, tid, src, payload, tdir):
@@ -11247,15 +11287,16 @@ class Handler(SimpleHTTPRequestHandler):
                 and agent_cards.holder_ok(by)):
             self._send_json({'ok': False, 'error': 'bad-request'}, status=400)
             return
+        pins = agent_counts.read_local(task)
         try:
-            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, {k: by[k] for k in ('who', 'pid', 'pstart')},
-                                                                                        agent_counts.read_local(task))
+            got = agent_batch.BatchStore(task['dir'], ignore=ensure_task_gitignore).take(ids, _holder(by), pins)
         except agent_cards.Unreadable:
             self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
             return
         except agent_cards.NotWritten:
             self._send_json({'ok': False, 'error': 'cards-unwritable'}, status=503)
             return
+        _heard_outside(lambda index: index.took(payload['space'], payload['task'], _thread_heard(pins, got['taken'])))
         self._send_json(dict(got, ok=True))
 
     def _agent_wait_post(self, payload):
@@ -11284,16 +11325,20 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if release is not None:
                 store = agent_batch.BatchStore(covered[named]['dir'], ignore=ensure_task_gitignore)
-                self._send_json({'ok': True, 'released': store.release(release, by['who'])})
+                released = store.release(release, by['who'])
+                if released:
+                    _heard_outside(lambda index: index.gave_back(entry['id'], named, f'local:{release}'))
+                self._send_json({'ok': True, 'released': released})
                 return
+            holder = _holder(by)
             for task in covered.values():
-                agent_cards.LISTENERS.note(task['dir'])
+                agent_cards.LISTENERS.note(task['dir'], holder.get('client', ''))
             every = {k: v for k, v in tasks.items() if isinstance(v.get('dir'), str)} if ask else covered       # загублена могла бути з іншої задачі
             found = {tid: (task['dir'], agent_counts.read_local(task)) for tid, task in every.items()
                      if agent_cards.handed(task['dir']) or tid == named}                                       # піни читаємо лише там, де щось віддано
             look = {tid: v for tid, v in found.items() if tid in covered}
             first = agent_state.pick_task(VIEWS.latest(), entry['id'], tasks, current)
-            tid, pid, order, remaining = agent_batch.next_card(look, first, {k: by[k] for k in ('who', 'pid', 'pstart')}, ignore=ensure_task_gitignore,
+            tid, pid, order, remaining = agent_batch.next_card(look, first, holder, ignore=ensure_task_gitignore,
                                                                         ask=ask, everywhere=found)
         except agent_cards.Unreadable:
             self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)
@@ -11302,6 +11347,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({'ok': False, 'error': 'cards-unwritable'}, status=503)
             return
         card = next((p for p in found[tid][1] if p.get('id') == pid), None) if pid else None
+        if card:
+            _heard_outside(lambda index: index.took(entry['id'], tid, _thread_heard([card], [pid])))
         self._send_json({'ok': True, 'task': tid, 'card': card, 'order': order, 'remaining': remaining})
 
     def _agent_show_get(self):

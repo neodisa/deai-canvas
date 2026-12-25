@@ -65,8 +65,9 @@ An open pin nobody handed over can be taken too. The answer is `{"taken": [ids],
 Like `agent-handed`, it refuses a request with `Origin` or `Sec-Fetch-Site` (403): it is not for a page. The canvas gives the next card of the space, already taken: `{"task": "<task-id>" | null, "card": <pin> | null, "order": n,
 "remaining": n}`. First the task open on the canvas, then the others by the time of the hand-over; `"task"` in the request keeps to
 one task. It is the next handed card nobody took, your own card the designer answered, or an answered card of an agent that is gone.
-A living agent keeps its card. Each ask marks every task it covers as listened to for 6 s; the batch answer says `listener`: `listening` (asked now), `busy` (a
-living holder that came through a wait will ask again) or `nobody`. `"ask": "<id>"` numbers the request; the asker keeps one number
+A living agent keeps its card. Each ask marks every task it covers as listened to for 6 s; the batch answer says `listener`: `{state, who}`, where `state` is
+`listening` (asked now), `busy` (a living holder that came through a wait will ask again) or `nobody`, and `who` is the client name
+(`by.client`, from `initialize`). `"ask": "<id>"` numbers the request; the asker keeps one number
 until a request is answered, and a card already taken under it is given again.
 `"task"` with `"release": "<pin id>"` gives back a card whose answer did not reach you. A card of an agent that is gone shows `gone` and waits for the designer.
 

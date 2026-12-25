@@ -74,6 +74,11 @@ class CanvasHost:
         t = self.task(space, task)
         return agent_counts.read_local_checked(t) if t else None
 
+    def pins_there(self, space, task):
+        """Чи є файл пінів задачі: перелік без піна й відсутній файл — різне (перший каже, що піна нема, другий — нічого)."""
+        t = self.task(space, task)
+        return bool(t) and os.path.isfile(os.path.join(t['dir'], agent_counts.LOCAL_FILE))
+
     def mcp_servers(self, space):
         """Той самий сервер MCP `deai`, що пише «Підключити» (`command` — `agent_clients.PYTHON`), плюс `DEAI_AGENT_RUNNER=1`: `heartbeat` у такому
         сервері — порожня дія («стан показує канвас»), інакше власний удар агента виглядав би як зовнішній агент у тій самій задачі."""

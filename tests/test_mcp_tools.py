@@ -646,6 +646,29 @@ class Live(base.Fixture):
         except urllib.error.HTTPError as e:
             return e.code, None
 
+    def test_taking_a_card_counts_the_replies_of_its_thread_as_heard(self):
+        import agent_store
+        index = agent_store.ChatIndex(serve.spaces.home())
+        index.create(self.p_id, 'x', 'claude', mode='plan', card='local:aaaaaaaa-1')
+        row = lambda: index.cards(self.p_id, 'x')['local:aaaaaaaa-1']
+        pin_ = self.pin('aaaaaaaa-1')
+        pin_['replies'] = [{'id': 'r-1', 'text': 'one'}, {'id': 'r-2', 'text': 'a', 'agent': True}, {'id': 'r-3', 'text': 'two'}]
+        self.pins(pin_)
+        self.hand('aaaaaaaa-1')
+        self.assertEqual(self.post_wait()[1]['card']['id'], 'aaaaaaaa-1')
+        self.assertEqual(row()['seen'], 2)
+        self.post_wait(release='aaaaaaaa-1')
+        self.assertEqual(row()['seen'], 0)
+        self.ok('comment_take', ids=['aaaaaaaa-1'])
+        self.assertEqual(row()['seen'], 2)
+
+    def test_an_index_that_does_not_write_does_not_fail_the_take(self):
+        import agent_store
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        with mock.patch.object(agent_store.ChatIndex, 'took', side_effect=OSError), mock.patch('sys.stderr'):
+            self.assertEqual(self.post_wait()[1]['card']['id'], 'aaaaaaaa-1')
+
     def test_the_wait_route_gives_the_next_card_taken_and_hears_who_listens(self):
         agent_cards.LISTENERS = agent_cards.Listeners()
         self.pins(self.pin('aaaaaaaa-1'), self.pin('bbbbbbbb-2'))
@@ -901,6 +924,24 @@ class Live(base.Fixture):
         self.flaky(tools, *range(2, 2000))
         threading.Timer(0.2, ctx.cancelled.set).start()
         self.assertIsNone(self.wait(tools, ctx)['card'])
+
+    def test_a_take_by_hand_carries_the_name_of_the_client_too(self):
+        """`comment_take` — не лише чекання: імʼя клієнта (`Tools.client`, його ставить протокол) лягає в позначку; не назвався — поля нема."""
+        self.pins(self.pin('cccccccc-1'), self.pin('dddddddd-2'))
+        self.ok('comment_take', ids=['dddddddd-2'])
+        self.assertNotIn('client', agent_cards.handed(self.x_dir)['local:dddddddd-2']['taken']['by'])
+        self.tools.client = 'claude\ncode'
+        self.ok('comment_take', ids=['cccccccc-1'])
+        self.assertEqual(agent_cards.handed(self.x_dir)['local:cccccccc-1']['taken']['by']['client'], 'claude code')
+
+    def test_the_name_of_the_client_reaches_the_mark_and_the_listeners(self):
+        agent_cards.LISTENERS = agent_cards.Listeners()
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        tools = self.waiter()
+        self.assertEqual(self.wait(tools, mcp_proto.Waiting(client='claude\ncode'))['card']['id'], 'aaaaaaaa-1')
+        self.assertEqual(agent_cards.handed(self.x_dir)['local:aaaaaaaa-1']['taken']['by']['client'], 'claude code')
+        self.assertEqual(agent_cards.LISTENERS.who(self.x_dir), 'claude code')
 
     def test_comment_wait_returns_as_soon_as_a_card_is_handed(self):
         self.pins(self.pin('aaaaaaaa-1'))

@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import unittest
+import tempfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,7 +31,7 @@ class Cards(base.Base):
         turns, skipped = self.give(B, A, C)
         self.assertEqual([(t['card'], t['pins'], t['text'], t['state']) for t in turns],
                          [(B, ['c-2'], '', 'queued'), (A, ['c-1'], '', 'queued'), (C, ['c-3'], '', 'queued')])
-        self.assertEqual((skipped, len(self.s.snapshot()['turns'])), ([], 3))
+        self.assertEqual((skipped, len(self.s.snapshot()['turns'])), ({}, 3))
 
     def test_a_card_takes_its_own_pin_and_nothing_else_of_the_chat(self):
         self.s.add(['c-1', 'c-9'])
@@ -42,14 +43,14 @@ class Cards(base.Base):
         self.run_card(A)
         self.give(B)
         turns, skipped = self.give(A, B, C, C)
-        self.assertEqual(([t['card'] for t in turns], skipped), ([C], [A, B, C]))
+        self.assertEqual(([t['card'] for t in turns], skipped), ([C], {A: 'busy', B: 'busy'}))
 
     def test_a_pin_of_a_live_card_cannot_be_added_to_the_chat(self):
         self.give(A)
         self.assertEqual(self.s.add(['c-1', 'c-2']), ['c-2'])
 
     def test_junk_keys_make_no_turn(self):
-        self.assertEqual(self.give('c-1', 'team:c-1', 'local:a b', 5), ([], []))
+        self.assertEqual(self.give('c-1', 'team:c-1', 'local:a b', 5), ([], {}))
         self.assertFalse(os.path.exists(self.s.path), 'нема чого писати')
 
     def test_a_chat_message_never_merges_into_a_card_turn(self):
@@ -120,6 +121,7 @@ class Cards(base.Base):
         snap = self.s.snapshot()
         self.assertEqual([(t.get('reason'), t['state']) for t in snap['turns']], [('restart', 'failed'), (None, 'failed')])
         self.assertEqual((snap['pending'], chat['pins']), (['c-9'], ['c-9']), 'у чат вертається лише те, що дизайнер додав сам')
+        self.assertEqual([isinstance(t.get('ended'), int) for t in snap['turns']], [True, True])
 
     def test_sixty_cards_all_stay_in_the_file(self):
         keys = [f'local:c-{i}' for i in range(60)]
@@ -242,7 +244,7 @@ class Waiting(base.Base):
         self.assertEqual(self.next('two'), (None, 0), 'та сама робота двічі не йде сама')
         self.assertEqual(self.s.add(['c-1'], self.pins), ['c-1'], 'чат її бере')
         self.s.remove(['c-1'])
-        self.assertEqual(self.hand(A), ([A], []), "«↑» віддає знову")
+        self.assertEqual(self.hand(A), ([A], {}), "«↑» віддає знову")
         self.assertEqual(self.next('two'), ('c-1', 0))
 
     def test_a_card_of_a_gone_holder_can_be_taken_when_asked_for(self):
@@ -378,7 +380,7 @@ class Space(base.Base):
         self.assertFalse(ab.returning(covered, alive), 'взяв не чеканням')
         self.give('x', B)
         self.look(ask='q1')
-        self.assertTrue(ab.returning(covered, alive))
+        self.assertEqual([b['who'] for b in ab.returning(covered, alive)], ['one'])
         self.assertFalse(ab.returning(covered, lambda pid, started: False), 'процесу вже нема')
         self.pins[1]['replies'] = [{'text': 'q?', 'agent': True}]
         self.assertFalse(ab.returning(covered, alive), 'агент спитав: фразу для копіювання не ховаємо')
@@ -443,6 +445,37 @@ class OnePs(base.Base):
     def test_when_ps_does_not_answer_nobody_is_gone(self):
         with mock.patch.object(ab.subprocess, 'run', side_effect=OSError('no ps')):
             self.assertEqual(self.s._gone_keys(self.marks(10 ** 6, 1)), set())
+
+
+
+class PolledAlive(unittest.TestCase):
+    def test_one_answer_of_ps_serves_three_seconds_of_polls(self):
+        now, asked = [100.0], []
+        stamps = [(41, 'a'), (42, 'b')]
+        with mock.patch.object(ab, '_polled', {}), mock.patch.object(ab, 'processes_alive', lambda s: asked.append(set(s)) or {(41, 'a')}):
+            for step in (0, 2.9):
+                now[0] = 100.0 + step
+                self.assertEqual(ab.alive_polled(stamps, lambda: now[0]), {(41, 'a')})
+            self.assertEqual(len(asked), 1)
+            ab.alive_polled(stamps[:1], lambda: now[0])
+            self.assertEqual(len(asked), 2, 'інші тримачі — інше питання')
+            now[0] = 103.0
+            ab.alive_polled(stamps, lambda: now[0])
+            self.assertEqual(len(asked), 3)
+
+    def test_the_list_of_marks_asks_ps_afresh_unless_it_is_a_poll(self):
+        asked = []
+        marks = {'local:c-1': {'n': 1, 'at': 1, 'taken': {'by': {'pid': 41, 'pstart': 'a'}, 'at': 2}}}
+        store = ab.BatchStore(tempfile.mkdtemp())
+        with mock.patch.object(ab.agent_cards, 'handed', lambda d: marks), mock.patch.object(ab, '_polled', {}), \
+                mock.patch.object(ab, 'processes_alive', lambda s: asked.append(1) or set()):
+            store.handed()
+            store.handed()
+            self.assertEqual(len(asked), 2)
+            self.assertTrue(store.handed(polled=True)[0]['gone'])
+            store.handed(polled=True)
+            self.assertEqual(len(asked), 3)
+
 
 
 if __name__ == '__main__':

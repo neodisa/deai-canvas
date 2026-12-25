@@ -28,10 +28,33 @@ class CardRoutes(hh.Http):
 
     def test_send_runs_one_turn_per_card(self):
         st, d = self.post('cards/send', {'cards': ['local:c-1'], 'mode': 'plan'})
-        self.assertEqual((st, [t['card'] for t in d['turns']], d['skipped']), (200, ['local:c-1'], []))
+        self.assertEqual((st, [t['card'] for t in d['turns']], d['skipped']), (200, ['local:c-1'], {}))
         self.assertTrue(wait_for(lambda: os.path.isfile(os.path.join(self.a_dir, '.gitignore'))))
         with open(os.path.join(self.a_dir, '.gitignore'), encoding='utf-8') as f:
             self.assertIn('.dc-agent-cards.json', f.read().split())
+
+    def test_the_chats_answer_says_what_a_new_conversation_will_run_with(self):
+        import agent_store
+        d = self.call('GET', '/t/a/api/agent/chats')[1]['defaults']
+        self.assertEqual(sorted(d), ['effort', 'mode', 'model'])
+        with mock.patch.object(agent_store.Defaults, 'get', lambda _: {'version': 1, 'mode': 'plan', 'providers': {'claude': {'model': 'opus', 'effort': 'high'}}}):
+            self.assertEqual(self.call('GET', '/t/a/api/agent/chats')[1]['defaults'], {'mode': 'plan', 'model': 'opus', 'effort': 'high'})
+
+    def test_the_list_of_cards(self):
+        st, d = self.call('GET', '/t/a/api/agent/cards')
+        self.assertEqual((st, [(c['card'], c['state']) for c in d['cards']]), (200, [('local:c-1', 'open')]))
+        self.assertEqual(self.call('GET', f'/t/a/api/agent/cards?rev={d["rev"]}'), (200, {'ok': True, 'rev': d['rev'], 'same': True}))
+        h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}
+        self.assertEqual(self.call('GET', '/t/a/api/agent/cards', headers=h), (403, {'ok': False, 'error': 'ui-token'}))
+
+    def test_the_conversation_of_a_card_is_asked_by_its_key(self):
+        st, d = self.call('GET', '/t/a/api/agent/cards/chat?card=local:c-1')
+        self.assertEqual((st, d['chat']), (200, None))
+        self.call('POST', '/t/a/api/agent/cards/send', {'cards': ['local:c-1'], 'note': 'n'})
+        st, d = self.call('GET', '/t/a/api/agent/cards/chat?card=local:c-1')
+        self.assertEqual((st, d['chat']['card'], 'pending' in d['chat']), (200, 'local:c-1', True))
+        self.assertEqual(self.call('GET', '/t/a/api/agent/cards/chat?card=junk')[0], 400)
+        self.assertEqual(self.call('POST', '/t/a/api/agent/cards/send', {'cards': ['local:c-1', 'local:c-2'], 'note': 'n'})[0], 400)
 
     def test_refusals_have_their_codes(self):
         for body, code in (({'cards': ['c-1']}, (400, 'bad-card')), ({'cards': ['local:ghost']}, (404, 'no-card')),
@@ -70,6 +93,29 @@ class CardRoutes(hh.Http):
         h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}
         for path in ('cards/send', 'cards/cancel'):
             self.assertEqual(self.call('POST', f'/t/a/api/agent/{path}', {}, h), (403, {'ok': False, 'error': 'ui-token'}), path)
+
+
+class LongNote(hh.Http):
+    def setUp(self):
+        super().setUp()
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump([{'id': 'c-1', 'text': 'fix', 'status': 'open', 'replies': [], 'meta': {'seq': 1}}], f)
+        self.addCleanup(os.remove, path)
+
+    def test_a_note_over_the_limit_is_refused_and_not_cut(self):
+        st, d = self.call('POST', '/t/a/api/agent/cards/send', {'cards': ['local:c-1'], 'note': 'n' * (agent_batch.USER_TEXT_MAX + 1)})
+        self.assertEqual((st, d['error']), (400, 'note-too-long'))
+
+
+class AlwaysRoutes(hh.Http):
+    def test_the_routes_that_take_always_back(self):
+        st, d = self.call('POST', '/t/a/api/agent/cards/forget-always', {})
+        self.assertEqual((st, d['cleared']), (200, {'tools': [], 'commands': 0}))
+        with mock.patch.object(agent_hub.Hub, 'config', return_value=False) as config:
+            self.call('POST', '/t/a/api/agent/config', {'chat': 'a-1', 'configId': 'always', 'value': []})
+            self.call('POST', '/t/a/api/agent/config', {'chat': 'a-1', 'configId': 'mode', 'value': ['x']})
+        self.assertEqual([c.args[3:] for c in config.call_args_list], [('always', []), ('mode', '')])
 
 
 if __name__ == '__main__':

@@ -51,6 +51,12 @@ def main():
     Fake(scenario, flags, opts.get('--log'), opts.get('--bgpid')).run()
 
 
+#: Відповідь `initialize` без ключа `models` у сценарії: дві моделі, одна `default`, одна з `[1m]` (форма `ModelInfo` з Agent SDK).
+MODELS = [{'value': 'default', 'resolvedModel': 'claude-sonnet-5-5', 'displayName': 'Default (recommended)', 'description': 'The usual choice',
+           'supportsEffort': True, 'supportedEffortLevels': ['low', 'medium', 'high']},
+          {'value': 'opus[1m]', 'resolvedModel': 'claude-opus-5-6[1m]', 'displayName': 'Opus (1M context)', 'description': 'For long work'}]
+
+
 class Fake:
     def __init__(self, scenario, flags, log, bgpid):
         self.sc, self.flags, self.logpath, self.bgpid = scenario, flags, log, bgpid
@@ -174,7 +180,7 @@ class Fake:
             self.msg = None
 
     def assistant(self, blocks):
-        self.emit({'type': 'assistant', 'message': {'model': self.model_name(), 'id': self.msg['id'], 'type': 'message', 'role': 'assistant', 'content': blocks},
+        self.emit({'type': 'assistant', 'message': {'model': self.sc.get('answer_model') or self.model_name(), 'id': self.msg['id'], 'type': 'message', 'role': 'assistant', 'content': blocks},
                    'parent_tool_use_id': None, 'session_id': self.sid})
 
     def block(self, start, deltas, final):
@@ -377,6 +383,8 @@ class Fake:
 
     def op_tool(self, op):
         name, inp, tid = op['name'], op['input'], op['id']
+        if op.get('only_mode') and self.mode != op['only_mode']:      # `ExitPlanMode` кличуть лише в режимі плану
+            return
         self.tool_use(tid, name, inp)
         if op.get('permission') and name not in self.rules:
             body = self.ask_bridge(name, inp, tid)
@@ -385,6 +393,8 @@ class Fake:
             if body['behavior'] == 'deny':
                 self.tool_result(tid, body['message'], True)
                 return
+            if name == 'ExitPlanMode' and 'after_plan' in self.sc:   # план прийнято: наступні `init` ЦЬОГО процесу скажуть інший режим (який саме — не задокументовано)
+                self.mode = self.sc['after_plan']
             for rule in body.get('updatedPermissions') or ():
                 if rule.get('destination') == 'session':
                     self.rules.update(r['toolName'] for r in rule['rules'])
@@ -398,6 +408,48 @@ class Fake:
         if body is None:
             return
         self.tool_result(tid, json.dumps(body['updatedInput']['answers']) if body['behavior'] == 'allow' else body['message'], body['behavior'] == 'deny')
+
+    # ---------- перелік моделей ----------
+
+    def control_line(self, line):
+        """`control_request` / `initialize` (Agent SDK): відповідь до черги ходів, не повідомлення користувача. Інший керувальний запит — вихід 1.
+        `probe` у сценарії — як саме відповідь ламається."""
+        try:
+            o = json.loads(line)
+        except ValueError:
+            return False
+        if not (isinstance(o, dict) and o.get('type') == 'control_request'):
+            return False
+        self.log('control', o)
+        rid = o.get('request_id')
+        if (o.get('request') or {}).get('subtype') != 'initialize':
+            self.die('input: unexpected control request')
+        mode = self.sc.get('probe')
+        if mode == 'ignore_term':
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            while True:
+                time.sleep(1)                       # ані кінець stdin, ані SIGTERM не чуємо: лише SIGKILL (чи стеля `cap_s`)
+        if mode == 'exit':
+            sys.exit(0)
+        if mode == 'child':                         # дитина тримає stdout, а сам процес виходить: EOF не прийде, доки її не вбито з групою
+            kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdin=subprocess.DEVNULL)
+            self.log('child', kid.pid)
+            sys.exit(0)
+        if mode == 'garbage':
+            sys.stdout.write('this is not json\n')
+            sys.stdout.flush()
+        elif mode == 'huge':                        # рядок, довший за межу, без кінця рядка
+            sys.stdout.write('x' * (16 * 1024 * 1024 + 8))
+            sys.stdout.flush()
+        elif mode == 'error':
+            self.emit({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': rid, 'error': 'Unsupported control request'}})
+        elif mode != 'silent':
+            models = self.sc.get('models', MODELS)
+            if mode == 'bad_entries':
+                models = ['opus', {}, {'value': '--model'}, {'value': 'a b'}, {'value': 'ok', 'resolvedModel': 'not an id'}]
+            body = {'commands': [], 'models': models, 'account': {'email': 'ACCOUNT-MARKER@example.invalid', 'organization': 'ORG-MARKER'}}
+            self.emit({'type': 'control_response', 'response': {'subtype': 'success', 'request_id': 'other' if mode == 'wrong_id' else rid, 'response': body}})
+        return True
 
     # ---------- головний цикл ----------
 
@@ -510,6 +562,8 @@ class Fake:
             line = sys.stdin.readline()
             if not line:
                 return
+            if self.control_line(line):
+                continue
             if not self.user_line(line):
                 continue
             self.log('user', line.rstrip('\n'))
@@ -542,6 +596,14 @@ class Fake:
                     said = [{'type': 'text', 'text': f.read()}]
                 self.emit({'type': 'assistant', 'message': {'role': 'assistant', 'content': said}, 'parent_tool_use_id': None, 'session_id': self.sid})
 
+    def side_row(self, model, parent):
+        self.emit({'type': 'assistant', 'message': {'model': model, 'id': 'msg_fake_side', 'type': 'message', 'role': 'assistant',
+                                                    'content': [{'type': 'text', 'text': 'side'}]}, 'parent_tool_use_id': parent, 'session_id': self.sid})
+
+    def op_answer(self, op):
+        """Рядок `assistant` із названою моделлю (`parent` — рядок підагента)."""
+        self.side_row(op['model'], op.get('parent'))
+
     def run_turn_ops(self, ops):
         if self.sc.get('init_at', 'turn') == 'turn':
             self.init()
@@ -550,6 +612,9 @@ class Fake:
             if self.skip_result:
                 return
         self.close_msg()
+        if self.sc.get('answer_model'):               # побічні рядки `assistant`: службовий і від підагента — відповіддю ходу вони не є
+            self.side_row('<synthetic>', None)
+            self.side_row('claude-haiku-4-5-20251001', 'toolu_side')
         if self.noise:
             self.rate_event()
             self.sysrow('task_summary', detail='Working')
