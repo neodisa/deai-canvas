@@ -3692,7 +3692,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, snapMark: () => cmtSnap,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), snapMark: () => cmtSnap,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
@@ -3795,6 +3795,10 @@ function agmPaintParts(ps) {
   if (ps.has('composer')) agmPaintComposer();
   agmTakeFocus();
 }
+/** Репліки піна з панелі — для відкритої картки. */
+const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections.awaiting, ...agentModel().sections.queue, ...agentModel().sections.done].find((i) => i.key === `pin:${id}`)?.thread) || [];
+/** Закрита картка, якій дизайнер щось дописав: пін відкривається знову тим самим шляхом, що й кнопка «Відкрити знову». */
+const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
 const agmCardsData = (model) => ({ sections: model.sections, cards: agm.cards()?.cards, pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener });
 /** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
@@ -3949,6 +3953,7 @@ function agmPaintComposer() {
     paintComposerParts(slot, parts);
   }
   const ta = slot.querySelector('.ds-reply__ta');
+  if (ta && ta.placeholder !== parts.placeholder) ta.placeholder = parts.placeholder;
   const wrote = !!ta && syncComposerValue(slot, agm.state.text, { composing: agmComposing });
   agmSyncSend();
   if (wrote) growReply(ta);
@@ -4469,6 +4474,7 @@ function agmCardAct({ act, value }) {
   else if (act === 'cancel') agm.act('card-cancel', { key: value });
   else if (act === 'chat') agm.act('card-chat', { chat: value });
   else if (act === 'tochat') agm.act('batch-add', { ids: [value] });
+  else if (act === 'open') agm.act('card-open', { key: value });
 }
 bindAgentPanel(agentCards, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });
 agentEl.setAttribute('aria-label', t('agTitle'));
@@ -4525,6 +4531,20 @@ const agmOnClick = (host) => (e) => {
 agentHost.addEventListener('click', agmOnClick(agentHost));
 /* Кнопка історії живе в шапці панелі (`ui.tail`), поза хостом чату. Escape з переліку вертає в чат, з питання про видалення — лише знімає питання. */
 agentCards.addEventListener('click', (e) => { if (agm && e.target.closest?.('[data-agm-act="history"]')) agm.act('history'); });
+/* «Назад» з відкритої картки: фокус вертається на її заголовок у переліку. */
+function agmCloseCard() {
+  const k = agm?.openedCard();
+  if (!k) return;
+  agentUi.wantFocus = `card:pin:${k.slice('local:'.length)}`;
+  agm.act('card-close');
+}
+agentCards.addEventListener('click', (e) => { if (e.target.closest?.('[data-agm-act="card-close"]')) agmCloseCard(); });
+agentEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !agm?.openedCard() || document.querySelector('.ds-menu:popover-open') || (e.target.matches?.('.ds-reply__ta') && e.target.value)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  agmCloseCard();
+}, true);
 agentEl.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !agm?.historyOpen() || composerEl.contains(e.target)) return;
   e.preventDefault();

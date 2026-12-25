@@ -251,7 +251,7 @@ export function contextChipsHTML(items) {
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
 const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
 
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined, card = null } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ ready, pending: n, external: externalWorking, draft: text, t: tr });
   const label = tr("agmInputLabel");
@@ -265,15 +265,25 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
     ? buttonHTML({ label: tr("agmSendCommand"), icon: "up", iconOnly: true, kind: ready ? "primary" : "ghost", size: "sm", disabled: !ready, attrs: 'data-agm-act="send"' })
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
   const chips = chipsHTML(pins) + contextChipsHTML(context);
+  const place_ = card ? "" : placeButtonsHTML({ place, canIsland });
+  const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() && !card.blocked ? "primary" : "ghost", size: "sm", disabled: !text.trim() || card.blocked, attrs: 'data-agm-act="send"' + (card.blocked ? ' data-blocked' : "") }) : "";
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
   return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: "",
-    note: noteHTML(error, limitNote({ rate, now, t: tr })), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
-    right: stop + placeButtonsHTML({ place, canIsland }) + send, field, text };
+    note: noteHTML(error, limitNote({ rate, now, t: tr })) || (card?.blocked ? `<span class="agc-note">${esc(tr("agkBusyNote"))}</span>` : ""), placeholder: card ? tr("agkReplyOn", card.n) : tr("agmInputPh"), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
+    right: stop + place_ + (sendCard || send), field, text };
 }
 
 /** Назви композера й поля зараз: група — `agmComposerLabel`, поле — `agmInputLabel` (мова змінилась — `relabelComposer` ставить їх на місці). */
 export const composerLabels = () => ({ label: tr("agmComposerLabel"), fieldLabel: tr("agmInputLabel"), placeholder: tr("agmInputPh") });
+/** Голова відкритої картки: назад, номер і перші слова коментаря. */
+export function cardHeadHTML({ n, text = "" } = {}) {
+  return `<div class="agc-cardhead">${buttonHTML({ label: tr("agkBack"), icon: "chevleft", iconOnly: true, kind: "ghost", size: "sm", attrs: 'data-agm-act="card-close"' })}${bubble(n)}<span class="agc-cardhead__t" data-tip="${esc(short(text, 200))}">${esc(text)}</span></div>`;
+}
+/** Нитка піна над розмовою картки: репліки, які лежать у самому коментарі. */
+export const threadHTML = (thread) => (arr(thread).length ? `<div class="agc-thread">${arr(thread).map((m) => `<div class="ag-r"><b>${esc(m.name)}</b>${esc(m.text)}</div>`).join("")}</div>` : "");
+/** Картка, в розмові якої ще нічого нема. */
+export const cardEmptyHTML = (text = "") => `<div class="agc-cardempty">${text ? `<p class="agc-cardempty__t">${esc(text)}</p>` : ""}<p>${esc(tr("agkEmpty"))}</p></div>`;
 /** Композер повністю (перша побудова): ті самі шматки, що далі малюються по одному. */
 export function composerHTML(opts = {}) {
   const p = composerParts(opts);

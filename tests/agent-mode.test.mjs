@@ -1717,3 +1717,71 @@ test("застаріла відповідь переліку новішу не �
   held[0]({ rev: "r1", cards: [], pins: "1" }); await a;
   assert.equal(c.cards().pins, "2");
 });
+
+/* ── Відкрита картка ── */
+const withCards = (f, view, row = { id: "cc", card: "local:p1", sessionId: "s", live: "closed", pending: [] }) => {
+  const get = f.client.taskGet.bind(f.client);
+  f.client.taskGet = async (task, route) => (route.startsWith("cards/chat?") ? { chat: view.row === null ? null : row } : route.startsWith("cards?") ? { rev: view.rev ?? "r", cards: view.cards, pins: "a" } : get(task, route));
+  return f;
+};
+
+test("картка відкривається своєю розмовою з власною чернеткою; «назад» вертає розмову «Чату» й її чернетку", async () => {
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 3, text: "заголовок" })), pinThread: () => [{ name: "Агент", text: "питання?" }] });
+  await c.init();
+  c.setText("для чату");
+  await c.act("card-open", { key: "local:p1" });
+  assert.deepEqual([c.openedCard(), c.state.chatId, c.tab(), c.state.text, posts(f, "chat")], ["local:p1", "cc", "chat", "", [{ action: "open", chat: "cc" }]]);
+  assert.match(c.statusBarHTML(), /data-agm-act="card-close"[^]*заголовок/);
+  assert.match(c.bodyHTML(), /agc-thread[^]*питання\?/);
+  assert.equal(c.headHTML(), "", "історії розмов у картці нема");
+  c.setText("для картки");
+  await c.act("card-close");
+  assert.deepEqual([c.openedCard(), c.state.chatId, c.tab(), c.state.text], [null, "c1", "cards", "для чату"]);
+  await c.act("card-open", { key: "local:p1" });
+  assert.equal(c.state.text, "для картки");
+  c.dispose();
+});
+
+test("«↑» поля картки — `cards/send` із `note`; поки картка в черзі чи в роботі, нічого не шле й чернетка лишається; закриту спершу відкриває знову", async () => {
+  const view = { cards: [{ card: "local:p1", state: "open" }], row: null };
+  const f = withCards(fake(), view);
+  const reopened = [];
+  const c = mk(f, { key: "S|a", onReopen: async (id) => { reopened.push(id); return true; } });
+  await c.init();
+  await c.act("card-open", { key: "local:p1" });
+  assert.equal(c.state.chatId, null);
+  assert.match(c.bodyHTML(), /agc-cardempty/);
+  await c.act("menu-open");
+  await c.act("config", { config: "mode", value: "plan" });
+  c.setText("ще слово");
+  await c.act("send");
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], note: "ще слово", mode: "plan" }]);
+  assert.deepEqual([c.state.text, posts(f, "chat").length, posts(f, "send").length, reopened], ["", 0, 0, []]);
+  for (const state of ["queued", "working", "handed"]) {
+    view.cards = [{ card: "local:p1", state }]; view.rev = state;
+    await c.act("card-close"); await c.act("card-open", { key: "local:p1" });
+    c.setText("почекай");
+    await c.act("send");
+    assert.equal(posts(f, "cards/send").length, 1, state);
+    assert.equal(c.state.text, "почекай", state);
+  }
+  view.cards = [{ card: "local:p1", state: "done" }]; view.rev = "done";
+  await c.act("card-close"); await c.act("card-open", { key: "local:p1" });
+  await c.act("send");
+  assert.deepEqual([reopened, posts(f, "cards/send").length], [["p1"], 2]);
+  c.dispose();
+});
+
+test("зі схованою панеллю, іншою вкладкою чи тостом запиту картка закривається сама", async () => {
+  for (const leave of [(c) => c.setShown(false), (c) => c.act("tab", { value: "chat" }), (c) => c.openChat("c1")]) {
+    const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] });
+    const c = mk(f);
+    await c.init();
+    c.setShown(true);
+    await c.act("card-open", { key: "local:p1" });
+    await leave(c);
+    assert.deepEqual([c.openedCard(), c.state.chatId], [null, "c1"]);
+    c.dispose();
+  }
+});

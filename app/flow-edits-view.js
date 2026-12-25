@@ -638,6 +638,9 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     emit({ type: "fe-text", id: item ? item.id : key.slice(cut + 1), key, text: draft, ...(isOther(source) ? { source } : {}) });
   };
   let lastTitleClick = { key: null, at: 0 };
+  let openTimer = 0;
+  const opens = (item) => !!ui.cards && ui.cardsWay === "inside" && item.source === "pin";
+  const openCard = (item) => { emit({ type: "fe-show", id: item.id, key: item.key, item }); emit({ type: "fe-card", act: "open", value: `local:${item.id}` }); };
   const onClick = (e) => {
     const tg = e.target;
     if (!tg?.closest) return;
@@ -686,6 +689,17 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (!card) return;
     const key = card.dataset.key, item = find(key);
     if (!item) return;
+    /* Картка піна в переліку «Тут» відкривається розмовою (і показує місце на макеті); по заголовку — з паузою, щоб подвійний клік лишився правкою тексту. */
+    if (opens(item)) {
+      clearTimeout(openTimer);
+      if (item.canEdit && tg.closest(".ag-t") && e.detail > 0) {
+        const now = typeof e.timeStamp === "number" ? e.timeStamp : performance.now();
+        if (lastTitleClick.key === key && now - lastTitleClick.at < 400) { lastTitleClick = { key: null, at: 0 }; startEdit(key); return; }
+        lastTitleClick = { key, at: now };
+        openTimer = setTimeout(() => openCard(item), 400);
+      } else openCard(item);
+      return;
+    }
     if (item.canEdit && tg.closest(".ag-t")) {                                          // подвійний клік: два кліки по тексту тієї самої картки за 400 мс; рідний `dblclick` не годиться — перший клік замінює вузол
       const now = typeof e.timeStamp === "number" ? e.timeStamp : performance.now();
       if (lastTitleClick.key === key && now - lastTitleClick.at < 400) { lastTitleClick = { key: null, at: 0 }; startEdit(key); return; }
@@ -727,7 +741,8 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     }
     if (e.key === "Enter") {
       const item = find(row.dataset.key);
-      if (item) { e.preventDefault(); ui.open = item.key; rerender(); emit({ type: "fe-show", id: item.id, key: item.key, item }); }
+      if (item && opens(item)) { e.preventDefault(); openCard(item); }
+      else if (item) { e.preventDefault(); ui.open = item.key; rerender(); emit({ type: "fe-show", id: item.id, key: item.key, item }); }
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const cards = [...el.querySelectorAll(".ag-it[data-key]")], i = cards.indexOf(row), j = Math.max(0, Math.min(cards.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));

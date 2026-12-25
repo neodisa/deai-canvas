@@ -218,6 +218,13 @@ h3.ag-sec,.ag-foldh{margin:0;font-weight:inherit}
 .ag-list>.ag-it:first-child{border-top-color:transparent}
 button.ag-t{width:100%;padding:0;border:0;background:none;font-family:inherit;font-weight:inherit;text-align:left;cursor:pointer}
 button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
+/* Відкрита картка: голова на місці вкладок, далі нитка піна й розмова. */
+.agc-cardhead{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0}
+.agc-cardhead__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-fg-1);font-size:var(--ds-fs-3);font-weight:var(--ds-fw-2)}
+.agc-thread{display:grid;gap:var(--ds-g-3);padding:var(--ds-g-4) var(--ds-g-5);border-bottom:1px solid var(--ds-line-1)}
+.agc-cardempty{padding:var(--ds-g-8) var(--ds-g-5);text-align:center;color:var(--ds-fg-3);overflow-wrap:anywhere}
+.agc-cardempty__t{color:var(--ds-fg-1)}
+.agc-note{color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .ag-askrow{display:flex;margin-top:var(--ds-g-3)}
 .ag-all{flex:none;display:flex;padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4);border-top:1px solid var(--ds-line-1)}
 .ag-all__b{flex:1;justify-content:center}
