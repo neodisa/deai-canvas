@@ -6,7 +6,7 @@
  */
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { placeEl } from "./ds-place.js";
+import { placeEl, PLACE_PAD } from "./ds-place.js";
 
 export const MENU_TYPES = Object.freeze(["item", "check", "radio", "header", "sep"]);
 export const MENU_SIDES = Object.freeze(["above", "below"]);
@@ -175,6 +175,39 @@ export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
       trigger.removeAttribute("popovertarget");
     },
   };
+}
+
+/** Оновити пункти ВІДКРИТОГО меню з `fresh` (те саме меню, намальоване наново), не закриваючи його. Пункт із тим самим `data-config` і `data-value`
+ *  лишається тим самим вузлом, а вузол у фокусі не переставляється — переставляються інші довкола нього; рядок під рукою лишається на місці, доки меню
+ *  вміщується у вікні. Пункт у фокусі зник — фокус на вибраний. `attachMenu` читає пункти щоразу наново, тож більше нічого не треба. */
+export function patchMenu(menu, fresh) {
+  if (menu.innerHTML === fresh.innerHTML) return;
+  const doc = menu.ownerDocument;
+  const held = menu.contains(doc.activeElement) ? doc.activeElement : null;
+  const was = held ? held.getBoundingClientRect().top : 0;
+  const keyOf = (el) => (el.dataset.value === undefined ? null : `${el.dataset.config ?? ""}\n${el.dataset.value}`);
+  const old = new Map([...menu.children].filter((el) => keyOf(el) !== null).map((el) => [keyOf(el), el]));
+  const next = [...fresh.children].map((el) => {
+    const same = old.get(keyOf(el));
+    if (!same) return el;
+    for (const { name } of [...same.attributes]) if (!el.hasAttribute(name)) same.removeAttribute(name);
+    for (const { name, value } of [...el.attributes]) same.setAttribute(name, value);
+    same.innerHTML = el.innerHTML;
+    return same;
+  });
+  for (const el of [...menu.children]) if (!next.includes(el)) el.remove();
+  const at = next.indexOf(held);
+  if (at < 0) {
+    menu.append(...next);
+    if (held) (menu.querySelector('[aria-checked="true"]') ?? menu.querySelector(ITEMS))?.focus({ preventScroll: true });
+    return;
+  }
+  for (const el of next.slice(0, at)) menu.insertBefore(el, held);
+  held.after(...next.slice(at + 1));
+  const box = menu.getBoundingClientRect(), moved = held.getBoundingClientRect().top - was;
+  const top = Math.max(PLACE_PAD, Math.min(box.top - moved, doc.defaultView.innerHeight - menu.offsetHeight - PLACE_PAD));
+  menu.style.top = `${Math.round(top)}px`;
+  menu.scrollTop += held.getBoundingClientRect().top - was;
 }
 
 /* ───── Меню з пошуком ─────

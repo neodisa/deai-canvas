@@ -114,15 +114,15 @@ test("дві вкладки: «Картки · N» і «Чат»; число —
   assert.doesNotMatch(statusHTML({ tab: "chat" }), /ds-badge/);
 });
 
-test("таблиця моделей лежить у Deai (не береться з потоку): імена зі спеки, значення — псевдоніми `--model`; зусилля — значення `--effort` без «default», якого маршрут не прийме", () => {
-  assert.deepEqual(MODELS.map((m) => m.id), ["opus", "fable", "sonnet", "haiku"]);
-  assert.deepEqual(MODELS.map((m) => m.name), ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]);
+test("без переліку від `claude` — чотири псевдоніми `--model` без жодної версії; зусилля — значення `--effort` без «default», якого маршрут не прийме", () => {
+  assert.deepEqual(MODELS.map((m) => m.value), ["opus", "fable", "sonnet", "haiku"]);
+  assert.deepEqual(MODELS.map((m) => m.name), ["Opus", "Fable", "Sonnet", "Haiku"]);
   assert.deepEqual([...EFFORTS], ["low", "medium", "high", "xhigh", "max"]);
 });
 
 test("меню моделі: на кнопці коротке імʼя поточної моделі; усередині секції «Модель» і «Зусилля»; галочки з `config`; швидкого режиму нема", () => {
   const h = modelMenuHTML(CONFIG);
-  assert.match(h, /<span class="ds-btn__label">Opus 5\.5<\/span>/);
+  assert.match(h, /<span class="ds-btn__label">Opus<\/span>/);
   assert.match(h, /Model<\/div>/); assert.match(h, /Effort<\/div>/);
   assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="opus"/);
   assert.match(h, /aria-checked="true"[^>]*data-config="effort" data-value="high"/);
@@ -132,16 +132,83 @@ test("меню моделі: на кнопці коротке імʼя пото�
   assert.match(h, />Extra high</);
   assert.doesNotMatch(h, /Fast|fast|ultracode/i, "швидкого режиму в потоці A2 нема: жодного сліду (рядка, пункту, секції)");
   assert.doesNotMatch(h, /data-value="default"/, "«default» не можна поставити через маршрут");
+  assert.doesNotMatch(h, />[^<]*\d\.\d[^<]*</, "жодної версії, написаної в коді");
 });
 
-test("меню моделі: повне id моделі з потоку (`claude-sonnet-5-5`) показується назвою з таблиці; зовсім чужа модель — коротким рядком, без галочки; порожня — «Model»", () => {
-  const full = modelMenuHTML(cfg({ model: "claude-sonnet-5-5" }));
-  assert.match(full, /<span class="ds-btn__label">Sonnet 5\.5<\/span>/);
-  assert.match(full, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
-  const odd = modelMenuHTML(cfg({ model: "weird-x" + EVIL }));
-  clean(odd); assert.match(odd, /weird-x/); assert.doesNotMatch(odd, /aria-checked="true"[^>]*data-config="model"/);
-  assert.match(modelMenuHTML(cfg({ model: null })), /<span class="ds-btn__label">Model<\/span>/);
+const LIST = Object.freeze({ state: "ready", list: [
+  { value: "default", id: "claude-sonnet-5-6", name: "Sonnet 5.6", about: "The usual choice", efforts: ["low", "medium", "high"] },
+  { value: "opus[1m]", id: "claude-opus-5-6[1m]", name: "Opus 5.6 · 1M", about: "", efforts: null },
+  { value: "haiku", id: null, name: "Haiku", about: "Quick", efforts: [] },
+] });
+const itemsOf = (h, config) => [...h.matchAll(new RegExp(`<button[^>]*data-config="${config}" data-value="([^"]*)"[^>]*>`, "g"))].map((m) => m[1]);
+const itemOf = (h, value) => [...h.matchAll(/<button[^>]*>.*?<\/button>/g)].map((m) => m[0]).find((b) => b.includes(`data-value="${value}"`));
+
+test("меню моделі з переліком: назви й другий рядок — як дав `claude`, надсилається `value`; вибране впізнається за `value`, далі за `id`", () => {
+  const h = modelMenuHTML(cfg({ model: "default", effort: null }), { models: LIST });
+  assert.deepEqual(itemsOf(h, "model"), ["default", "opus[1m]", "haiku"]);
+  assert.match(itemOf(h, "default"), /aria-checked="true"/);
+  assert.match(itemOf(h, "default"), /<span class="ds-menu__label">Sonnet 5\.6<span class="ds-menu__why">The usual choice<\/span><\/span>/);
+  assert.doesNotMatch(itemOf(h, "opus[1m]"), /ds-menu__why/);
+  assert.match(h, /<span class="ds-btn__label">Sonnet 5\.6<\/span>/);
+  const byId = modelMenuHTML(cfg({ model: "claude-opus-5-6[1m]" }), { models: LIST });
+  assert.match(itemOf(byId, "opus[1m]"), /aria-checked="true"/);
+  assert.equal(itemsOf(byId, "model").length, 3, "той самий вибір другим пунктом не показується");
+});
+
+test("вибране, якого в переліку нема, — ще один позначений пункт під своєю назвою; порожній чи чужий перелік — псевдоніми", () => {
+  const alias = modelMenuHTML(cfg({ model: "opus" }), { models: LIST });
+  assert.deepEqual(itemsOf(alias, "model"), ["default", "opus[1m]", "haiku", "opus"]);
+  assert.match(itemOf(alias, "opus"), /aria-checked="true".*>Opus</);
+  const full = modelMenuHTML(cfg({ model: "claude-sonnet-4-5" }));
+  assert.deepEqual(itemsOf(full, "model"), ["opus", "fable", "sonnet", "haiku", "claude-sonnet-4-5"]);
+  assert.match(full, /<span class="ds-btn__label">claude-sonnet-4-5<\/span>/, "версії не вигадуємо: пишемо те, що вибрано");
+  const named = modelMenuHTML(cfg({ model: "claude-sonnet-4-5" }), { answered: { id: "claude-sonnet-4-5", name: "Sonnet 4.5" } });
+  assert.match(named, /<span class="ds-btn__label">Sonnet 4\.5<\/span>/, "назву того самого id вже сказала відповідь");
+  for (const models of [null, { state: "pending", list: [] }, { state: "unavailable" }, { list: "junk" }, { list: [null, { value: 5 }, {}] }]) {
+    assert.deepEqual(itemsOf(modelMenuHTML(CONFIG, { models }), "model"), ["opus", "fable", "sonnet", "haiku"], JSON.stringify(models));
+  }
+  assert.match(modelMenuHTML(cfg({ model: null }), { models: LIST }), /<span class="ds-btn__label">Model<\/span>/);
   assert.equal(modelMenuHTML(null), "");
+});
+
+test("чуже з переліку екранується всюди: назва, другий рядок, значення, відповідь", () => {
+  const bad = { list: [{ value: "x" + EVIL, id: null, name: "n" + EVIL, about: "a" + EVIL, efforts: null }] };
+  const h = modelMenuHTML(cfg({ model: "x" + EVIL }), { models: bad, answered: { id: "y", name: "z" + EVIL } });
+  clean(h); assert.match(h, /&lt;img/);
+  clean(modelMenuHTML(cfg({ model: "weird" + EVIL }), { models: bad }));
+});
+
+test("рівні — лише ті, що має вибрана модель; збережений, якого вона не має, показаний вибраним і не пропонується", () => {
+  const offered = (h) => itemsOf(h, "effort");
+  assert.deepEqual(offered(modelMenuHTML(cfg({ model: "default", effort: "high" }), { models: LIST })), ["low", "medium", "high"]);
+  const stored = modelMenuHTML(cfg({ model: "default", effort: "max" }), { models: LIST });
+  assert.deepEqual(offered(stored), ["low", "medium", "high", "max"]);
+  const effort = (v) => [...stored.matchAll(/<button[^>]*>/g)].map((m) => m[0]).find((b) => b.includes(`data-config="effort" data-value="${v}"`));
+  assert.match(effort("max"), /aria-checked="true"/); assert.match(effort("max"), /aria-disabled="true"/);
+  assert.doesNotMatch(effort("high"), /aria-disabled/);
+  assert.equal(offered(modelMenuHTML(cfg({ model: "opus[1m]" }), { models: LIST })).length, 5, "`efforts: null` — не сказано: усі");
+  const none = modelMenuHTML(cfg({ model: "haiku", effort: null }), { models: LIST });
+  assert.deepEqual(offered(none), []); assert.doesNotMatch(none, /Effort<\/div>/);
+});
+
+test("хто відповів — лише в підказці й назві кнопки; кнопка каже те, що вибрано", () => {
+  const answered = { id: "claude-opus-5-6", name: "Opus 5.6" };
+  const trigger = (h) => h.match(/<button[^>]*data-agm-menu="model"[^>]*>.*?<\/button>/)[0];
+  const h = trigger(modelMenuHTML(cfg({ model: "opus" }), { answered }));
+  assert.match(h, /<span class="ds-btn__label">Opus<\/span>/);
+  assert.match(h, /data-tip="Answered: Opus 5\.6"/);
+  assert.match(h, /aria-label="Opus\. Answered: Opus 5\.6"/);
+  assert.match(trigger(modelMenuHTML(cfg({ held: { model: "sonnet" } }), { answered })), /data-tip="Sonnet · from the next turn\. Answered: Opus 5\.6"/);
+  assert.doesNotMatch(trigger(modelMenuHTML(CONFIG)), /data-tip/);
+  const long = trigger(modelMenuHTML(cfg({ model: "m" }), { models: { list: [{ value: "m", name: "A very long model name that will not fit anywhere", about: "", efforts: null }] } }));
+  assert.match(long, /data-tip="A very long model name that will not fit anywhere"/, "обрізана назва — ціла в підказці");
+  assert.match(long, /<span class="ds-btn__label">A very long model name ?…<\/span>/);
+});
+
+test("композер передає перелік і відповідь у меню моделі", () => {
+  const p = composerParts({ config: CONFIG, models: LIST, answered: { id: "a", name: "Sonnet 5.6" } });
+  assert.match(p.left, /data-value="opus\[1m\]"/);
+  assert.match(p.left, /Answered: Sonnet 5\.6/);
 });
 
 test("меню режиму: наші підписи, без bypass і без значень поза UI_MODES, поточний — з `config.mode`", () => {
@@ -172,15 +239,15 @@ test("режим «Авто»: постійна тиха позначка на �
 test("позначка «з наступного ходу» — лише для зміненого ПІД ЧАС ходу (`held`); вибране в спокої (`pending`) просто показано: наступний хід і так перший", () => {
   for (const patch of [{ held: { model: "sonnet" } }, { pending: { model: "sonnet" } }]) {
     const h = modelMenuHTML(cfg(patch));
-    assert.match(h, /Sonnet 5\.5/);
-    assert.equal(/Sonnet 5\.5 · from the next turn/.test(h), !!patch.held, JSON.stringify(patch));
+    assert.match(h, /Sonnet/);
+    assert.equal(/Sonnet · from the next turn/.test(h), !!patch.held, JSON.stringify(patch));
     assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
     assert.match(h, /aria-checked="false"[^>]*data-config="model" data-value="opus"/);
   }
   assert.doesNotMatch(modelMenuHTML(cfg({ pending: { model: "opus" } })), /from the next turn/);
   assert.doesNotMatch(modelMenuHTML(cfg({ model: null, pending: { model: "opus", effort: "max" } })), /from the next turn/, "розмову відкрито знову, нічого не працює: позначка лише розтягувала б кнопку");
   assert.doesNotMatch(modeMenuHTML(cfg({ pending: { mode: "auto" } })), /from the next turn/);
-  assert.match(modelMenuHTML(cfg({ held: { effort: "max" } })), /Opus 5\.5 · from the next turn/, "відкладене зусилля теж позначає кнопку моделі (меню одне)");
+  assert.match(modelMenuHTML(cfg({ held: { effort: "max" } })), /Opus · from the next turn/, "відкладене зусилля теж позначає кнопку моделі (меню одне)");
   assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /Auto · from the next turn/);
 });
 

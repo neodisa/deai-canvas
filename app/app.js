@@ -58,7 +58,7 @@ import { pinTones } from './pin-tones.js';
 import { createTurnShot } from './turn-shot.js';
 import { createShotFrames } from './turn-shot-frames.js';
 import { attachPictures, findAndFlash, flashElement, markPictures, pictureUrl } from './turn-card.js';
-import { attachMenu } from './ds-menu.js';
+import { attachMenu, patchMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
 import { bubbleHTML } from './ds-bubble.js';
@@ -3956,7 +3956,16 @@ function agmPaintComposer() {
     slot.innerHTML = agm.composerHTML(opts);
     paintComposerParts(slot, parts, { prime: true });   // перша побудова вже поклала шматки: лише запамʼятати їх, щоб наступне малювання не переписало те саме
   } else {
-    if (slot.querySelector('.ds-menu:popover-open')) { delete parts.left; delete parts.right; agmParts.add('composer'); }   // відкрите меню: смугу домалюємо, коли воно закриється
+    const open = slot.querySelector('.ds-menu:popover-open');
+    if (open) {                                        // відкрите меню: смугу домалюємо, коли воно закриється
+      if (open.id === 'agc-menu-model') {              // а перелік моделей міг прийти саме зараз — його пункти міняємо на місці
+        const next = document.createElement('template');
+        next.innerHTML = parts.left;
+        const fresh = next.content.querySelector('#agc-menu-model');
+        if (fresh) patchMenu(open, fresh);
+      }
+      delete parts.left; delete parts.right; agmParts.add('composer');
+    }
     paintComposerParts(slot, parts);
   }
   const ta = slot.querySelector('.ds-reply__ta');

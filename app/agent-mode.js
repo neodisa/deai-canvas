@@ -49,7 +49,7 @@ export function createAgentMode({
 }) {
   const st = {
     runtime: null, way: "outside", cards: null, rev: "", card: null, answering: new Set(), chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
-    tab, counts: {}, cardsBusy: new Set(), asks: [], wanted: null, ownOff: false, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, polledAt: -Infinity,
+    tab, counts: {}, cardsBusy: new Set(), asks: [], wanted: null, ownOff: false, models: null, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, polledAt: -Infinity,
   };
   let disposed = false;
   /** B3a: порожній перелік команд чату береться з відповіді `chats`. Подія `commands` від справжнього `init` (без позначки `opening`) його замінює, і відтоді цей чат більше не засівається, навіть коли перетин порожній (`realCmds`, за id чату). */
@@ -94,13 +94,15 @@ export function createAgentMode({
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
+    /* Хто відповів: кінець ходу цієї розмови новіший за її рядок; картка без розмови — те, що сказав перелік. */
+    const who = () => ({ models: st.models, answered: st.chat.answered || rowOf()?.answered || (st.card ? cardOf(st.card.key)?.model : null) || null });
     if (st.card) {
       const config = { ...(st.chat.config || configOf(rowOf()) || noChat()), ...(st.chatId ? {} : st.card.choice) };
-      return { usage: st.chat.usage, ownOff: st.ownOff, config, pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
+      return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, config, pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
         context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: pinInfo([st.card.key.slice("local:".length)])[0]?.n ?? "" } };
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
-    return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q),
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
@@ -379,6 +381,7 @@ export function createAgentMode({
     st.current = c.current || null; st.wayNow = c.way || null;
     if (st.histConfirm && !st.chats.some((r) => r && r.id === st.histConfirm)) st.histConfirm = null;   // рядок видалили в іншому вікні: питання нема про що, і Escape знову закриває перелік
     st.ownOff = c.ownCompactOff === true;
+    st.models = c.models || st.models;                        // перелік моделей: останній прочитаний, із `chats` чи з `cards`
     st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема
     if (st.card) await readCardRow(st.card).catch(swallow);
     seedOpening();
@@ -392,6 +395,7 @@ export function createAgentMode({
     const v = await client.taskGet(task, `cards?rev=${encodeURIComponent(st.rev)}`);
     if (disposed || my !== cardsSeq || !v || v.same === true || !Array.isArray(v.cards)) return false;
     st.cards = v; st.rev = String(v.rev || "");
+    st.models = v.models || st.models;
     return true;
   }
   let batchSeq = 0, polls = 0;
@@ -468,6 +472,7 @@ export function createAgentMode({
     const c = chats.value, b = batch.value;
     st.way = c.way || "outside";
     st.chatId = c.current || null;
+    st.models = c.models || st.models;
     st.ownOff = c.ownCompactOff === true;
     st.chats = arr(c.chats);
     st.batch = batchFrom(b);

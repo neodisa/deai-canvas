@@ -431,7 +431,7 @@ test("налаштування під час ходу (held:true): показа�
   await c.act("config", { config: "model", value: "sonnet" });
   assert.equal(c.state.error, null);
   assert.equal(c.state.chat.config.held.model, "sonnet");
-  assert.match(c.composerHTML(), /Sonnet 5\.5 · from the next turn/);
+  assert.match(c.composerHTML(), /Sonnet · from the next turn/);
   f.emit({ type: "config", sessionId: "s1", model: "sonnet", mode: "plan", effort: "high", held: {}, pending: {} });
   assert.doesNotMatch(c.composerHTML(), /from the next turn/, "сервер застосував: позначки нема");
   const g = fake({ replies: { config: { held: false } } });
@@ -1860,4 +1860,42 @@ test("рядки під карткою: причина з часом, слова
   assert.doesNotMatch(h, /has not read/);
   assert.match(cardNotesHTML({ unread: true }), /has not read/);
   assert.equal(cardNotesHTML({ reason: "constructor" }), "");
+});
+
+/* ───── перелік моделей і хто відповів ───── */
+const MODEL_LIST = (name) => ({ state: "ready", list: [{ value: "opus", id: "claude-opus-5-6", name, about: "", efforts: null }] });
+
+test("перелік моделей приходить із `chats` і з `cards`; останній прочитаний — на кнопці, і зміна переліку карток перемальовує композер", async () => {
+  const f = fake({ chats: [{ id: "c1", model: "opus" }] });
+  const orig = f.client.taskGet;
+  let cards = { rev: "1", cards: [], models: { state: "pending", list: [] } };
+  f.client.taskGet = async (t, p) => {
+    if (p === "chats") return { ...(await orig(t, p)), models: { state: "pending", list: [] } };
+    if (p.startsWith("cards")) return cards;
+    return orig(t, p);
+  };
+  const painted = [];
+  let clock = 0;
+  const c = mk(f, { now: () => (clock += 5000), onChange: (parts) => painted.push(...parts) });
+  await c.init();
+  assert.match(c.composerHTML(), /<span class="ds-btn__label">Opus<\/span>/, "переліку ще нема — псевдонім");
+  cards = { rev: "2", cards: [], models: MODEL_LIST("Opus 5.6") };
+  painted.length = 0;
+  await c.poll();
+  assert.ok(painted.includes("composer"));
+  assert.match(c.composerHTML(), /<span class="ds-btn__label">Opus 5\.6<\/span>/);
+});
+
+test("хто відповів: з рядка чату, а кінець ходу — новіший за нього; кнопка лишається тим, що вибрано", async () => {
+  const f = fake({ chats: [{ id: "c1", model: "opus", answered: { id: "claude-opus-5-5", name: "Opus 5.5" } }] });
+  const c = mk(f);
+  await c.init();
+  assert.match(c.composerHTML(), /data-tip="Answered: Opus 5\.5"/);
+  f.emit({ type: "turn", phase: "start", id: "t1" });
+  f.emit({ type: "turn", phase: "end", id: "t1", state: "done", results: {}, model: { id: "claude-opus-5-6", name: "Opus 5.6" } });
+  assert.match(c.composerHTML(), /data-tip="Answered: Opus 5\.6"/);
+  assert.match(c.composerHTML(), /<span class="ds-btn__label">Opus<\/span>/);
+  f.emit({ type: "turn", phase: "start", id: "t2" });
+  f.emit({ type: "turn", phase: "end", id: "t2", state: "failed", results: {}, model: null });
+  assert.match(c.composerHTML(), /data-tip="Answered: Opus 5\.6"/, "хід без відповіді нічого не стирає");
 });

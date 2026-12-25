@@ -58,6 +58,7 @@ export function applyEvent(chat, ev) {
     case "turn":
       chat.turnOpen = ev.phase === "start";
       if (ev.phase === "end") {
+        if (ev.model) chat.answered = ev.model;                  // хто відповів; хід без відповіді попереднього не стирає
         // одна невдача — один рядок: помилка, що прийшла під час ходу, іде в підсумок ходу, а не окремою карткою
         const had = chat.pendingError;
         const err = ev.error ? (had || { errKind: String(ev.error), text: "" }) : null;

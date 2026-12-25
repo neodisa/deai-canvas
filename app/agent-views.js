@@ -28,11 +28,8 @@ export const LOGIN_CMD = "claude auth login";
 export const UI_MODES = Object.freeze(["manual", "acceptEdits", "plan", "auto"]);
 const MODE_KEYS = Object.freeze({ manual: "agmModeManual", acceptEdits: "agmModeAcceptEdits", plan: "agmModePlan", auto: "agmModeAuto" });
 const MODE_ICONS = Object.freeze({ manual: "help", acceptEdits: "pencil", plan: "doc", auto: "bolt" });
-/**
- * Таблиця моделей лежить тут, а не приходить із потоку (A2 не шле списку варіантів): імена — зі спеки, значення — псевдоніми `--model`.
- * Єдине місце правди; чи приймає їх справжній `claude`, перевіряє контрактний тест A9 (псевдоніми `opus`, `sonnet`, `haiku` є в тестах A1/A2, `fable` — ім'я зі спеки: звірити руками).
- */
-export const MODELS = Object.freeze([{ id: "opus", name: "Opus 5.5" }, { id: "fable", name: "Fable 5.2" }, { id: "sonnet", name: "Sonnet 5.5" }, { id: "haiku", name: "Haiku 5.5" }]);
+/** Чотири псевдоніми `--model`, коли переліку від `claude` нема. Без версій: версію знає лише він, і краще без неї, ніж хибна. */
+export const MODELS = Object.freeze([{ value: "opus", name: "Opus" }, { value: "fable", name: "Fable" }, { value: "sonnet", name: "Sonnet" }, { value: "haiku", name: "Haiku" }]);
 /** Значення `--effort` зі спеки; «default» маршрут `config` не приймає (значення — рядок), тож його не пропонуємо. */
 export const EFFORTS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
 const EFFORT_KEYS = Object.freeze({ low: "agmEffLow", medium: "agmEffMedium", high: "agmEffHigh", xhigh: "agmEffXhigh", max: "agmEffMax" });
@@ -126,31 +123,51 @@ export function statusHTML({ tab = "cards", counts = {} } = {}) {
   });
 }
 
-/** Назва моделі з таблиці: значення (`sonnet`) чи повне id з потоку (`claude-sonnet-5-5` містить `sonnet`); чужа модель — `null` (покажемо коротким рядком). */
-const modelOf = (v) => MODELS.find((m) => typeof v === "string" && v.toLowerCase().includes(m.id)) || null;
+const oneLine = (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+/** Пункти меню моделі: перелік `claude` (`{value, id, name, about, efforts}`), а без нього — псевдоніми. Усе з переліку — чужі рядки: екранує меню. */
+function modelList(models) {
+  const list = arr(models?.list).filter((m) => m && typeof m.value === "string" && m.value)
+    .map((m) => ({ value: m.value, id: typeof m.id === "string" ? m.id : null, name: oneLine(m.name) || m.value, about: oneLine(m.about), efforts: Array.isArray(m.efforts) ? m.efforts : null }));
+  return list.length ? list : MODELS.map((m) => ({ ...m, id: null, about: "", efforts: null }));
+}
+/** Назва з `{id, name}` того, хто відповів; нема — `""`. */
+const answeredName = (a) => oneLine(a?.name);
 
 /* `named` — доступна назва, коли самого підпису замало («Режим: Авто»). Відкладене на наступний хід у текст кнопки не йде (не влазить і нічого не каже обрізаним):
    кнопка показує вже нове значення, а пояснення — у підказці й назві. */
-function triggerHTML(id, label, later, extra = "", icon = null, named = null) {
+function triggerHTML(id, label, later, extra = "", icon = null, named = null, note = "", whole = "") {
   const after = (s) => (later ? `${s} · ${tr("agmAfterTurn")}` : s);
-  const aria = named ?? (later ? label : null);
-  const tip = (icon && named) || later ? label : null;              // кнопка зі значком і назвою може лишитися без слова (вузька панель під час ходу): назва — в підказці
+  const also = (s) => [s ? after(s) : "", note].filter(Boolean).join(". ");      // `note` — друге речення підказки (хто відповів); `whole` — назва цілою, коли на кнопці обрізана
+  const aria = also(named ?? (later || note || whole ? whole || label : ""));
+  const tip = also((icon && named) || later || whole ? whole || label : "");     // кнопка зі значком і назвою може лишитися без слова (вузька панель під час ходу): назва — в підказці
   return buttonHTML({ label, icon, kind: "ghost", size: "sm", attrs: `data-agm-menu="${esc(id)}" popovertarget="agc-menu-${esc(id)}"`
-    + `${tip ? ` data-tip="${esc(after(tip))}"` : ""}${aria ? ` aria-label="${esc(after(aria))}"` : ""}${extra ? ` ${extra}` : ""}` });
+    + `${tip ? ` data-tip="${esc(tip)}"` : ""}${aria ? ` aria-label="${esc(aria)}"` : ""}${extra ? ` ${extra}` : ""}` });
 }
 
-/** Меню моделі: на кнопці — коротке імʼя поточної моделі (з таблиці Deai); усередині секції «Модель» і «Зусилля»; галочки з події `config`. Швидкого режиму нема (A2 його не шле). */
-export function modelMenuHTML(config) {
+/** Меню моделі. На кнопці — назва того, що ВИБРАНО (хто відповів — лише в підказці: це інше); усередині секції «Модель» і «Зусилля», галочки з події `config`.
+ *  `models` — перелік із `chats` / `cards`; вибране поза переліком — ще один позначений пункт. Рівні — лише ті, що має вибрана модель; збережений, якого вона не
+ *  має, показаний вибраним і вдруге не пропонується. Швидкого режиму нема (A2 його не шле). */
+export function modelMenuHTML(config, { models = null, answered = null } = {}) {
   if (!config || typeof config !== "object") return "";
   const model = shownOf(config, "model");
   const effort = shownOf(config, "effort");
-  const known = modelOf(model.value);
+  const list = modelList(models);
+  let chosen = list.find((m) => m.value === model.value) ?? list.find((m) => model.value && m.id === model.value) ?? null;
+  if (!chosen && model.value) {
+    const name = MODELS.find((m) => m.value === model.value)?.name ?? ((answered?.id === model.value && answeredName(answered)) || String(model.value));
+    list.push(chosen = { value: String(model.value), id: null, name, about: "", efforts: null });
+  }
   const items = [{ type: "header", label: tr("agmSecModel") }];
-  for (const m of MODELS) items.push({ type: "check", label: m.name, checked: known ? known.id === m.id : false, attrs: `data-agm-act="config" data-config="model" data-value="${esc(m.id)}"` });
-  items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort") });
-  for (const v of EFFORTS) items.push({ type: "check", label: tr(EFFORT_KEYS[v]), checked: v === effort.value, attrs: `data-agm-act="config" data-config="effort" data-value="${esc(v)}"` });
-  const name = known ? known.name : model.value ? short(model.value, 24) : tr("agmModelMenu");
-  return triggerHTML("model", name, model.later || effort.later) + menuHTML({ id: "agc-menu-model", label: tr("agmModelMenu"), items });
+  for (const m of list) items.push({ type: "check", label: m.name, why: m.about, checked: m === chosen, attrs: `data-agm-act="config" data-config="model" data-value="${esc(m.value)}"` });
+  const offers = (v) => !chosen?.efforts || chosen.efforts.includes(v);
+  const levels = EFFORTS.filter((v) => offers(v) || v === effort.value);
+  if (levels.length) items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort") });
+  for (const v of levels) items.push({ type: "check", label: tr(EFFORT_KEYS[v]), checked: v === effort.value, disabled: !offers(v), attrs: `data-agm-act="config" data-config="effort" data-value="${esc(v)}"` });
+  const full = chosen ? chosen.name : tr("agmModelMenu");
+  const name = short(full, 24);
+  const who = answeredName(answered);
+  return triggerHTML("model", name, model.later || effort.later, "", null, null, who ? tr("agmAnsweredBy", who) : "", name === full ? "" : full)
+    + menuHTML({ id: "agc-menu-model", label: tr("agmModelMenu"), items, attrs: "data-scroll" });
 }
 
 /** Меню режиму: «Питати / Правки / План / Авто» (підписи наші); значень поза `UI_MODES` не пропонуємо ніколи, чужий поточний показуємо як «Питати». */
@@ -251,14 +268,14 @@ export function contextChipsHTML(items) {
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
 const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
 
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined, card = null } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined, card = null, models = null, answered = null } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ ready, pending: n, external: externalWorking, draft: text, t: tr });
   const label = tr("agmInputLabel");
   const field = replyFieldHTML({ id: "agc", value: text, placeholder: label, sendLabel: tr("agmSend"), cancelLabel: tr("agmStop"), open: true, attrs: 'data-agm="field"' })
     .replace(` placeholder="${esc(label)}"`, ` placeholder="${esc(tr("agmInputPh"))}"`);
   const ring = config ? ringHTML({ usage, config, ownOff, canShrink }) : "";
-  const menus = config ? modeMenuHTML(config) + modelMenuHTML(config) : "";
+  const menus = config ? modeMenuHTML(config) + modelMenuHTML(config, { models, answered }) : "";
   const stop = running ? buttonHTML({ label: tr("agmStop"), icon: "stop", iconOnly: true, kind: "line", size: "sm", attrs: 'data-agm-act="cancel"' }) : "";
   /* Команда йде сама: пачка не їде з нею, тож числа на кнопці нема, а назва й підказка це кажуть. */
   const send = command
