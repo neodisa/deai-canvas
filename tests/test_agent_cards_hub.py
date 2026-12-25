@@ -1575,5 +1575,40 @@ class ChoiceAfterTheTaskMoved(Base):
         self.assertEqual(self.rows()[A]['mode'], 'plan')
 
 
+class AtTheVeryEnd(Base):
+    def test_words_that_stopped_fitting_while_the_card_was_prepared_are_refused(self):
+        hub = self.hub_with_pins('limit_error')
+        hub.send_cards('s', 't', [A], note='k' * 100)
+        self.assertTrue(self.all_over())
+        real = hub._card_entries
+
+        def entries(space, task, cards):
+            got = real(space, task, cards)
+            hub.index.add_typed(got[A].id, 'o' * 19000)            # друге вікно встигло раніше
+            return got
+
+        before = self.turns()
+        with mock.patch.object(hub, '_card_entries', entries):
+            self.refused(lambda: hub.send_cards('s', 't', [A], note='n' * 1000), 'note-too-long')
+        self.assertEqual((self.turns(), self.rows()[A]['typed']), (before, ['k' * 100, 'o' * 19000]))
+
+    def test_a_cancel_as_the_turn_ends_names_the_card_once(self):
+        hub = self.hub_with_pins()
+        real, got = hub._card_result, []
+
+        def card_result(e, turn, pins):
+            real(e, turn, pins)
+            if not got:
+                got.append(None)
+                hub.send_cards('s', 't', [A])
+                got[0] = hub.cancel_card('s', 't', A)
+
+        with mock.patch.object(hub, '_card_result', card_result):
+            hub.send_cards('s', 't', [A])
+            self.assertTrue(wait_for(lambda: got and got[0] is not None))
+        self.assertTrue(self.all_over())
+        self.assertEqual(got, [[A]])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -930,6 +930,7 @@ class Hub:
             if any(e.deleting or self._entries.get(e.id) is not e for e in entries.values()):
                 raise HubError('no-chat')
             self._same_way(space, stored)
+            self._room_for_note(space, task, cards, note)      # ще раз під замком: поки картки готували, друге вікно могло дописати
             turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
             self._options.update({t['id']: dict(options, chat=t['chat']) for t in turns})
             if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
@@ -972,7 +973,7 @@ class Hub:
             back = store.take_back(card)
         except OSError:
             back = []
-        return back + [k for k in out if k not in back]
+        return list(dict.fromkeys(back + out))
 
     def _forget_queued(self, space, task, store):
         """Черга хаба — лише ходи, що й досі чекають у сховищі. Кличеться під замком хаба."""

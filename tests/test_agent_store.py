@@ -388,6 +388,8 @@ class TypedWords(unittest.TestCase):
             index.add_typed(i, 'a' * (st.TYPED_MAX - 2))
             index.add_typed(i, 'b')
             self.assertEqual([len(x) for x in index.get(i)['typed']], [st.TYPED_MAX - 2, 1])
+            index.add_typed(i, 'c')                                   # понад межу: наявне лишається
+            self.assertEqual([len(x) for x in index.get(i)['typed']], [st.TYPED_MAX - 2, 1])
             index.drop_typed(i, 1)
             self.assertEqual(index.get(i)['typed'], ['b'])
             index.drop_typed(i, 5)

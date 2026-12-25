@@ -227,10 +227,13 @@ class ChatIndex:
                 self._save(rows)
 
     def add_typed(self, chat_id, note):
+        """Дописати слова. Не вміщуються з наявними — наявні лишаються, нові не беруться."""
         with self._lock:
             row = self.get(chat_id)
             if row:
-                self.update(chat_id, typed=row.get('typed', []) + [note])
+                kept = row.get('typed', []) + [note]
+                if _typed_ok(kept):
+                    self.update(chat_id, typed=kept)
 
     def drop_typed(self, chat_id, n):
         """Прибрати перші `n` записів — ті, що поніс хід; дописане тим часом лишається. Один крок під замком індексу."""
