@@ -425,6 +425,10 @@ class Fake:
         if (o.get('request') or {}).get('subtype') != 'initialize':
             self.die('input: unexpected control request')
         mode = self.sc.get('probe')
+        if mode == 'hold':                          # перелік «приходить пізно»: відповідь — коли тест створить файл-відпустку
+            while not os.path.exists(self.logpath + '.models'):
+                time.sleep(0.05)
+            mode = None
         if mode == 'ignore_term':
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             while True:

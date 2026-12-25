@@ -3958,12 +3958,7 @@ function agmPaintComposer() {
   } else {
     const open = slot.querySelector('.ds-menu:popover-open');
     if (open) {                                        // відкрите меню: смугу домалюємо, коли воно закриється
-      if (open.id === 'agc-menu-model') {              // а перелік моделей міг прийти саме зараз — його пункти міняємо на місці
-        const next = document.createElement('template');
-        next.innerHTML = parts.left;
-        const fresh = next.content.querySelector('#agc-menu-model');
-        if (fresh) patchMenu(open, fresh);
-      }
+      if (open.id === 'agc-menu-model') patchMenu(open, parts.left);   // а перелік моделей міг прийти саме зараз — його пункти міняємо на місці
       delete parts.left; delete parts.right; agmParts.add('composer');
     }
     paintComposerParts(slot, parts);

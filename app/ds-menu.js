@@ -177,12 +177,15 @@ export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
   };
 }
 
-/** Оновити пункти ВІДКРИТОГО меню з `fresh` (те саме меню, намальоване наново), не закриваючи його. Пункт із тим самим `data-config` і `data-value`
+/** Оновити пункти ВІДКРИТОГО меню з `html` (розмітка, в якій є те саме меню, намальоване наново), не закриваючи його. Пункт із тим самим `data-config` і `data-value`
  *  лишається тим самим вузлом, а вузол у фокусі не переставляється — переставляються інші довкола нього; рядок під рукою лишається на місці, доки меню
  *  вміщується у вікні. Пункт у фокусі зник — фокус на вибраний. `attachMenu` читає пункти щоразу наново, тож більше нічого не треба. */
-export function patchMenu(menu, fresh) {
-  if (menu.innerHTML === fresh.innerHTML) return;
+export function patchMenu(menu, html) {
   const doc = menu.ownerDocument;
+  const parsed = doc.createElement("template");
+  parsed.innerHTML = html;
+  const fresh = parsed.content.querySelector(`[id="${menu.id}"]`);
+  if (!fresh || menu.innerHTML === fresh.innerHTML) return;
   const held = menu.contains(doc.activeElement) ? doc.activeElement : null;
   const was = held ? held.getBoundingClientRect().top : 0;
   const keyOf = (el) => (el.dataset.value === undefined ? null : `${el.dataset.config ?? ""}\n${el.dataset.value}`);
@@ -204,9 +207,11 @@ export function patchMenu(menu, fresh) {
   }
   for (const el of next.slice(0, at)) menu.insertBefore(el, held);
   held.after(...next.slice(at + 1));
-  const box = menu.getBoundingClientRect(), moved = held.getBoundingClientRect().top - was;
-  const top = Math.max(PLACE_PAD, Math.min(box.top - moved, doc.defaultView.innerHeight - menu.offsetHeight - PLACE_PAD));
+  menu.style.maxHeight = "";
+  const vh = doc.defaultView.innerHeight, moved = held.getBoundingClientRect().top - was;
+  const top = Math.max(PLACE_PAD, parseFloat(menu.style.top) - moved);
   menu.style.top = `${Math.round(top)}px`;
+  if (top + menu.offsetHeight > vh - PLACE_PAD) menu.style.maxHeight = `${Math.round(vh - PLACE_PAD - top)}px`;    // нижче вікна меню не росте: решта гортається
   menu.scrollTop += held.getBoundingClientRect().top - was;
 }
 

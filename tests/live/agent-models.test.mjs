@@ -1,0 +1,158 @@
+/**
+ * Перелік моделей у меню композера — у справжньому браузері з підробним `claude` (шов: `models` і `probe` сценарію):
+ *   1 перелік є: назви й другий рядок від `claude`, вибір надсилає `value`, рівні — лише моделі, клавіші й Esc як в інших меню; хто відповів — у підказці
+ *   2 перелік пізній: спершу псевдоніми; відкрите меню міняється саме, фокус і рядок під рукою на місці
+ *   3 переліку нема: псевдоніми без версій
+ *   4 чужий текст із тегами лишається текстом; довга назва при панелі 280 не розпирає смугу й меню
+ * Знімки — лише коли задано `DEAI_SHOTS`.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { chromium } from "playwright";
+import { boot, openInside, field, send, P, ROOT } from "./_agent-kit.mjs";
+import { guardRealDeai } from "./_spaces-kit.mjs";
+
+const PORT_BASE = 30100;
+const SHOTS = process.env.DEAI_SHOTS || null;
+let browser;
+test.before(async () => { browser = await chromium.launch({ channel: "chromium" }); });
+test.after(async () => { await browser.close(); });
+
+/** Команда підробного `claude` зі сценарієм `turn_text`, доповненим `extra`; `log` — його журнал. */
+function fake(extra) {
+  const dir = mkdtempSync(path.join(tmpdir(), "deai-models-claude-"));
+  const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; sc = dict(s.SCENARIOS['turn_text'], **json.loads(sys.argv[3])); print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], sc), sys.argv[2] + '/claude.log')))";
+  const cmd = execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, JSON.stringify(extra)], { encoding: "utf8" }).trim();
+  return { cmd, log: path.join(dir, "claude.log") };
+}
+const model = (value, resolvedModel, about, efforts) => ({ value, resolvedModel, displayName: value, description: about, ...(efforts ? { supportsEffort: true, supportedEffortLevels: efforts } : {}) });
+const LIST = [model("sonnet", "claude-sonnet-5-6", "Щоденна робота", ["low", "medium", "high"]), model("opus", "claude-opus-5-6", "Складні задачі"), model("haiku", "claude-haiku-4-5", "Швидка")];
+
+const trigger = (page) => page.locator(`${P} [data-agm-menu="model"]`);
+const menu = (page) => page.locator("#agc-menu-model");
+const labels = (page, config = "model") => menu(page).locator(`[data-config="${config}"]`).evaluateAll((els) => els.map((e) => e.querySelector(".ds-menu__label").firstChild.textContent));
+const values = (page, config = "model") => menu(page).locator(`[data-config="${config}"]`).evaluateAll((els) => els.map((e) => e.dataset.value));
+const focused = (page) => page.evaluate(() => { const e = document.activeElement; return e?.closest("#agc-menu-model") ? { value: e.dataset.value, top: e.getBoundingClientRect().top } : null; });
+const openMenu = async (page) => { await trigger(page).click(); await menu(page).locator('[data-config="model"]').first().waitFor({ state: "visible", timeout: 10000 }); };
+
+async function open(t, port, extra, { width = null, viewport = null } = {}) {
+  const f = fake(extra);
+  const got = await boot(browser, t, port, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: f.cmd });
+  const { page } = got;
+  if (viewport) await page.setViewportSize(viewport);
+  if (width) { await page.evaluate((w) => localStorage.setItem("dc-agent-w", String(w)), width); await page.reload(); }
+  await openInside(page);
+  return { ...got, log: f.log };
+}
+const named = (page, name) => page.waitForFunction((v) => document.querySelector('#agent-panel [data-agm-menu="model"] .ds-btn__label')?.textContent === v, name, { timeout: 30000 });
+
+test("1: перелік від `claude`: назви, другий рядок, вибір, рівні моделі, клавіші, хто відповів", async (t) => {
+  const { page } = await open(t, PORT_BASE, { models: LIST });
+  await openMenu(page);
+  await page.waitForFunction(() => /5\.6/.test(document.querySelector("#agc-menu-model")?.textContent ?? ""), null, { timeout: 30000 });
+  assert.deepEqual(await values(page), ["sonnet", "opus", "haiku"]);
+  assert.deepEqual(await labels(page), ["Sonnet 5.6", "Opus 5.6", "Haiku 4.5"]);
+  assert.match(await menu(page).locator('[data-value="opus"]').innerText(), /Складні задачі/);
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  assert.equal((await focused(page))?.value, "opus");
+  await page.keyboard.press("Escape");
+  await menu(page).waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.agmMenu), "model", "фокус повернувся на кнопку");
+  await openMenu(page);
+  await menu(page).locator('[data-value="sonnet"]').click();
+  await named(page, "Sonnet 5.6");
+  await openMenu(page);
+  assert.deepEqual(await values(page, "effort"), ["low", "medium", "high"]);
+  await page.keyboard.press("Escape");
+  await field(page).fill("привіт");
+  await send(page).click();
+  await page.waitForFunction(() => /^Відповів: /.test(document.querySelector('#agent-panel [data-agm-menu="model"]')?.dataset.tip ?? ""), null, { timeout: 30000 });
+  assert.equal(await trigger(page).locator(".ds-btn__label").textContent(), "Sonnet 5.6");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("2: перелік приходить пізно: відкрите меню міняється саме, фокус і рядок під рукою на місці", async (t) => {
+  const { page, log } = await open(t, PORT_BASE + 100, { models: LIST, probe: "hold" });
+  await openMenu(page);
+  assert.deepEqual(await labels(page), ["Opus", "Fable", "Sonnet", "Haiku"]);
+  await page.waitForFunction(() => document.activeElement?.closest("#agc-menu-model"), null, { timeout: 5000 });     // меню саме ставить фокус на вибране після відкриття
+  await page.waitForTimeout(600);                                     // і доїжджає анімацією
+  await menu(page).locator('[data-config="model"][data-value="sonnet"]').focus();
+  const was = await focused(page);
+  await page.evaluate(() => { window.__held = document.activeElement; });
+  writeFileSync(`${log}.models`, "");
+  await page.waitForFunction(() => /Sonnet 5\.6/.test(document.querySelector("#agc-menu-model")?.textContent ?? ""), null, { timeout: 30000 });
+  assert.equal(await menu(page).evaluate((m) => m.matches(":popover-open")), true, "меню не закрилось");
+  const now = await focused(page);
+  assert.equal(now?.value, "sonnet");
+  assert.equal(await page.evaluate(() => document.activeElement === window.__held), true, "той самий вузол");
+  assert.ok(Math.abs(now.top - was.top) <= 2, `рядок під рукою зрушив: ${was.top} → ${now.top}`);
+  assert.deepEqual((await values(page)).slice(0, 3), ["sonnet", "opus", "haiku"]);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("3: переліку нема — псевдоніми без версій", async (t) => {
+  const { page } = await open(t, PORT_BASE + 200, { probe: "error" });
+  await page.waitForTimeout(8000);                                    // проба вже відповіла помилкою, опит карток це прочитав
+  await openMenu(page);
+  assert.deepEqual(await labels(page), ["Opus", "Fable", "Sonnet", "Haiku"]);
+  assert.doesNotMatch(await menu(page).innerText(), /\d\.\d/);
+  assert.deepEqual(page.__errors, []);
+});
+
+const EVIL = '<img src=x onerror="window.__pwn=1">';
+const LONG = "Claude Opus 5.6 із дуже довгою назвою для перевірки вузької панелі (1M context, preview)";
+const HOSTILE = [model("evil", null, `<script>window.__pwn=2</script>${EVIL}`), model("long", null, LONG)];
+
+test("4: чужий текст лишається текстом; довга назва при панелі 280 не розпирає ні смугу, ні меню", async (t) => {
+  const list = [{ ...HOSTILE[0], displayName: EVIL, resolvedModel: undefined }, { ...HOSTILE[1], displayName: LONG, resolvedModel: undefined }];
+  const { page } = await open(t, PORT_BASE + 300, { models: list }, { width: 280, viewport: { width: 1024, height: 720 } });
+  await openMenu(page);
+  await page.waitForFunction(() => /onerror/.test(document.querySelector("#agc-menu-model")?.textContent ?? ""), null, { timeout: 30000 });
+  assert.equal(await menu(page).locator("img, script").count(), 0);
+  assert.equal(await page.evaluate(() => window.__pwn), undefined);
+  const fits = () => menu(page).evaluate((m) => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && m.scrollWidth <= m.clientWidth + 1; });
+  assert.equal(await fits(), true, "меню в межах вікна й без горизонтальної прокрутки");
+  await menu(page).locator('[data-value="long"]').click();
+  await page.waitForFunction(() => /…/.test(document.querySelector('#agent-panel [data-agm-menu="model"]')?.textContent ?? ""), null, { timeout: 30000 });
+  assert.equal(await page.locator(P).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, "панель не гортається вбік");
+  const [b, p] = await Promise.all([send(page).boundingBox(), page.locator(P).boundingBox()]);
+  assert.ok(b.x + b.width <= p.x + p.width + 1, "«↑» лишається в панелі");
+  const [mine, panel] = await Promise.all([trigger(page).boundingBox(), page.locator(P).boundingBox()]);      // смуга має право перенести кнопку в другий ряд, та не випустити за панель
+  assert.ok(mine.x >= panel.x && mine.x + mine.width <= panel.x + panel.width + 1, "кнопка моделі в межах панелі");
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "long-name-closed-1024-panel280.png") });
+  assert.deepEqual(page.__errors, []);
+});
+
+test("знімки меню (лише з DEAI_SHOTS)", { skip: !SHOTS }, async (t) => {
+  mkdirSync(SHOTS, { recursive: true });
+  const cases = [["list", { models: LIST }, "sonnet"], ["opus-levels", { models: LIST }, "opus"], ["aliases", { probe: "error" }, null],
+    ["long-name", { models: [{ ...HOSTILE[1], displayName: LONG, resolvedModel: undefined }, ...LIST] }, "long"]];
+  let port = PORT_BASE + 400;
+  for (const [name, extra, pick] of cases) {
+    const { page } = await open(t, port, extra, { width: 280, viewport: { width: 1440, height: 900 } });
+    for (const vw of [1440, 1024]) {
+      for (const w of [280, 308]) {
+        await page.setViewportSize({ width: vw, height: vw === 1440 ? 900 : 720 });
+        await page.evaluate((v) => localStorage.setItem("dc-agent-w", String(v)), w);
+        await page.reload();
+        await openInside(page);
+        await openMenu(page);
+        await page.waitForTimeout(6000);
+        if (pick && vw === 1440 && w === 280) await menu(page).locator(`[data-value="${pick}"]`).click(); else await page.keyboard.press("Escape");
+        await openMenu(page);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: path.join(SHOTS, `${name}-${vw}-panel${w}.png`) });
+        await page.keyboard.press("Escape");
+      }
+    }
+    port += 100;
+  }
+});
+
+guardRealDeai(test);
