@@ -28,7 +28,7 @@ class CardRoutes(hh.Http):
 
     def test_send_runs_one_turn_per_card(self):
         st, d = self.post('cards/send', {'cards': ['local:c-1'], 'mode': 'plan'})
-        self.assertEqual((st, [t['card'] for t in d['turns']], d['skipped']), (200, ['local:c-1'], []))
+        self.assertEqual((st, [t['card'] for t in d['turns']], d['skipped']), (200, ['local:c-1'], {}))
         self.assertTrue(wait_for(lambda: os.path.isfile(os.path.join(self.a_dir, '.gitignore'))))
         with open(os.path.join(self.a_dir, '.gitignore'), encoding='utf-8') as f:
             self.assertIn('.dc-agent-cards.json', f.read().split())
@@ -46,6 +46,15 @@ class CardRoutes(hh.Http):
         self.assertEqual(self.call('GET', f'/t/a/api/agent/cards?rev={d["rev"]}'), (200, {'ok': True, 'rev': d['rev'], 'same': True}))
         h = {k: v for k, v in self.hdr.items() if k != 'X-Deai-UI'}
         self.assertEqual(self.call('GET', '/t/a/api/agent/cards', headers=h), (403, {'ok': False, 'error': 'ui-token'}))
+
+    def test_the_conversation_of_a_card_is_asked_by_its_key(self):
+        st, d = self.call('GET', '/t/a/api/agent/cards/chat?card=local:c-1')
+        self.assertEqual((st, d['chat']), (200, None))
+        self.call('POST', '/t/a/api/agent/cards/send', {'cards': ['local:c-1'], 'note': 'n'})
+        st, d = self.call('GET', '/t/a/api/agent/cards/chat?card=local:c-1')
+        self.assertEqual((st, d['chat']['card'], 'pending' in d['chat']), (200, 'local:c-1', True))
+        self.assertEqual(self.call('GET', '/t/a/api/agent/cards/chat?card=junk')[0], 400)
+        self.assertEqual(self.call('POST', '/t/a/api/agent/cards/send', {'cards': ['local:c-1', 'local:c-2'], 'note': 'n'})[0], 400)
 
     def test_refusals_have_their_codes(self):
         for body, code in (({'cards': ['c-1']}, (400, 'bad-card')), ({'cards': ['local:ghost']}, (404, 'no-card')),

@@ -82,7 +82,7 @@ def _post(hub, runtime, space, task, path, b):
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **({'context': b['context']} if b.get('context') is not None else {}))}
     if path == 'cards/send':
-        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32))
+        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX))
     if path == 'cards/cancel':
         card = b.get('card')
         if (card is None) == (b.get('all') is not True):               # рівно одне: `card` або `all: true`
@@ -198,7 +198,7 @@ def get_turn(hub, space, task, chat, turn):
         return CODES.get(e.code, 500), {'error': e.code}
 
 
-def get(hub, runtime, space, task, path, fresh=False, chat='', rev=''):
+def get(hub, runtime, space, task, path, fresh=False, chat='', rev='', card=''):
     """GET `/api/agent/<path>` (крім `events`) → `(status, dict)`. `runtime?fresh=1` — повторна перевірка без кешу."""
     try:
         if path == 'runtime':
@@ -211,6 +211,8 @@ def get(hub, runtime, space, task, path, fresh=False, chat='', rev=''):
             return 200, hub.batch_view(space, task)
         if path == 'cards':
             return 200, hub.cards_view(space, task, rev)
+        if path == 'cards/chat':
+            return 200, {'chat': hub.card_chat(space, task, card)}
         if path == 'asks':
             return 200, {'asks': hub.asks()}
         if path == 'context':

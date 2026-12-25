@@ -59,7 +59,7 @@ class HandOver(Base):
         hub = self.hub_with_pins(log=True)
         self.store().add(['c-9'])
         out = hub.send_cards('s', 't', [B, A, C])
-        self.assertEqual(([t['card'] for t in out['turns']], out['skipped']), ([B, A, C], []))
+        self.assertEqual(([t['card'] for t in out['turns']], out['skipped']), ([B, A, C], {}))
         self.assertTrue(self.all_over())
         said = [m for m in self.log_lines() if m['kind'] == 'user']
         self.assertEqual(len(said), 3)
@@ -353,11 +353,11 @@ class Outside(Base):
     def test_hand_over_marks_cards_in_order_and_starts_no_turn(self):
         hub = self.outside()
         out = hub.send_cards('s', 't', [B, A])
-        self.assertEqual((out['handed'], out['turns'], out['skipped']), ([B, A], [], []))
+        self.assertEqual((out['handed'], out['turns'], out['skipped']), ([B, A], [], {}))
         self.assertEqual((self.handed(), self.turns(), hub.busy(), self.log_lines()), ([(B, False), (A, False)], [], 0, []))
         self.assertEqual([x['card'] for x in hub.batch_view('s', 't')['handed']], [B, A])
         again = hub.send_cards('s', 't', [A, C])
-        self.assertEqual((again['handed'], again['skipped']), ([C], [A]))
+        self.assertEqual((again['handed'], again['skipped']), ([C], {A: 'handed'}))
 
     def test_it_needs_no_runtime(self):
         hub = self.outside()
@@ -376,7 +376,7 @@ class Outside(Base):
         self.assertEqual(self.take('one', 'c-2', 'c-4', 'ghost'), {'taken': ['c-2'], 'refused': {'c-4': 'closed', 'ghost': 'closed'}})
         self.assertEqual(self.handed(), [(B, True)])
         self.assertEqual(self.take('two', 'c-2')['refused'], {'c-2': 'taken'})
-        self.assertEqual(hub.send_cards('s', 't', [B])['skipped'], [B])
+        self.assertEqual(hub.send_cards('s', 't', [B])['skipped'], {B: 'taken'})
 
     def test_a_card_of_the_canvas_agent_is_not_taken(self):
         hub = self.hub_with_pins('long_perm')
@@ -388,7 +388,7 @@ class Outside(Base):
         hub = self.outside()
         hub.send_cards('s', 't', [A])
         self.take('one', 'c-1')
-        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], {A: 'taken'})
         hub.send_cards('s', 't', [B])
         self.host.pins = [asked('c-1', False), pin('c-2')]
         self.assertEqual(hub.send_cards('s', 't', [A])['handed'], [A])
@@ -400,14 +400,14 @@ class Outside(Base):
         self.host.pins[0] = asked('c-1', False)
         hub.send_cards('s', 't', [A])
         self.take('one', 'c-1')
-        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], {A: 'taken'})
 
     def test_here_an_answered_card_can_be_sent_too(self):
         hub = self.outside()
         hub.send_cards('s', 't', [A])
         self.take('one', 'c-1')
         hub.set_way('s', 'inside')
-        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], {A: 'taken'})
         self.host.pins[0] = asked('c-1', False)
         out = hub.send_cards('s', 't', [A])
         self.assertEqual(([t['card'] for t in out['turns']], self.handed()), ([A], []))
@@ -471,7 +471,7 @@ class Outside(Base):
         self.assertEqual(self.take('two', 'c-1'), {'taken': ['c-1'], 'refused': {}})
         self.assertEqual(self.store().handed()[0]['taken']['by']['who'], 'two', 'тримач тепер новий')
         self.assertEqual(self.take('one', 'c-1')['refused'], {'c-1': 'taken'})
-        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], [A])
+        self.assertEqual(hub.send_cards('s', 't', [A])['skipped'], {A: 'taken'})
 
     def test_after_a_progress_reply_only_the_designer_frees_the_card(self):
         hub = self.outside()
@@ -544,7 +544,7 @@ class Outside(Base):
         hub.set_way('s', 'inside')
         self.assertEqual(self.handed(), [(A, True)])
         out = hub.send_cards('s', 't', [A, B])
-        self.assertEqual(([t['card'] for t in out['turns']], out['skipped']), ([B], [A]), 'взяту доробляє той агент')
+        self.assertEqual(([t['card'] for t in out['turns']], out['skipped']), ([B], {A: 'taken'}), 'взяту доробляє той агент')
         self.all_over()
 
     def test_switching_to_outside_empties_the_queue_of_cards_and_hands_nothing(self):
@@ -1020,6 +1020,53 @@ class ScreenFields(Base):
         first = self.view()['rev']
         self.host.pins[0]['text'] = 'інший текст'
         self.assertNotEqual(self.view(first).get('rev'), first)
+
+
+
+class CardWords(Base):
+    def said(self, hub, key=A):
+        return [e for e in hub.journal.replay(self.rows()[key]['id']) if e['type'] == 'user']
+
+    def send(self, *cards):
+        self.hub.send_cards('s', 't', list(cards))
+        self.assertTrue(self.all_over())
+
+    def prompts(self):
+        return [json.dumps(m['msg'], ensure_ascii=False) for m in self.log_lines() if m['kind'] == 'user']
+
+    def test_the_journal_of_a_card_shows_the_designers_words_and_not_the_prompt(self):
+        hub = self.hub_with_pins()
+        self.host.pins[0]['replies'] = [{'text': 'перше'}, {'text': 'агентове', 'agent': True}]
+        self.send(A)
+        self.host.pins[0]['replies'].append({'text': 'друге'})
+        self.send(A)
+        self.assertEqual([(e['text'], e['card']) for e in self.said(hub)], [('перше', A), ('друге', A)])
+
+    def test_words_typed_on_a_card_go_to_its_turn_and_nowhere_else(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A], note='make it wider')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.said(hub)[0]['text'], 'make it wider')
+        self.assertIn('wrote to you on this card', json.dumps(self.prompts(), ensure_ascii=False))
+        self.assertIn('make it wider', json.dumps(self.prompts(), ensure_ascii=False))
+        self.assertEqual(self.host.pins[0].get('replies'), [])
+        self.assertEqual(hub._notes, {})
+
+    def test_words_are_for_one_card_here(self):
+        hub = self.hub_with_pins()
+        self.refused(lambda: hub.send_cards('s', 't', [A, B], note='x'), 'bad-request')
+        hub.set_way('s', 'outside')
+        self.refused(lambda: hub.send_cards('s', 't', [A], note='x'), 'bad-request')
+
+    def test_a_card_has_a_conversation_to_open_once_it_was_sent(self):
+        hub = self.hub_with_pins()
+        self.assertIsNone(hub.card_chat('s', 't', A))
+        self.send(A)
+        row = hub.card_chat('s', 't', A)
+        self.assertEqual((row['id'], row['card'], row['busy'], row['pending']), (self.rows()[A]['id'], A, None, []))
+        self.assertEqual(set(row) - set(hub.chats('s', 't')[0] if hub.chats('s', 't') else row), set())
+        self.refused(lambda: hub.card_chat('s', 't', 'junk'), 'bad-card')
+
 
 
 if __name__ == '__main__':

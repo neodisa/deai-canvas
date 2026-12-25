@@ -30,7 +30,7 @@ class Cards(base.Base):
         turns, skipped = self.give(B, A, C)
         self.assertEqual([(t['card'], t['pins'], t['text'], t['state']) for t in turns],
                          [(B, ['c-2'], '', 'queued'), (A, ['c-1'], '', 'queued'), (C, ['c-3'], '', 'queued')])
-        self.assertEqual((skipped, len(self.s.snapshot()['turns'])), ([], 3))
+        self.assertEqual((skipped, len(self.s.snapshot()['turns'])), ({}, 3))
 
     def test_a_card_takes_its_own_pin_and_nothing_else_of_the_chat(self):
         self.s.add(['c-1', 'c-9'])
@@ -42,14 +42,14 @@ class Cards(base.Base):
         self.run_card(A)
         self.give(B)
         turns, skipped = self.give(A, B, C, C)
-        self.assertEqual(([t['card'] for t in turns], skipped), ([C], [A, B, C]))
+        self.assertEqual(([t['card'] for t in turns], skipped), ([C], {A: 'busy', B: 'busy'}))
 
     def test_a_pin_of_a_live_card_cannot_be_added_to_the_chat(self):
         self.give(A)
         self.assertEqual(self.s.add(['c-1', 'c-2']), ['c-2'])
 
     def test_junk_keys_make_no_turn(self):
-        self.assertEqual(self.give('c-1', 'team:c-1', 'local:a b', 5), ([], []))
+        self.assertEqual(self.give('c-1', 'team:c-1', 'local:a b', 5), ([], {}))
         self.assertFalse(os.path.exists(self.s.path), 'нема чого писати')
 
     def test_a_chat_message_never_merges_into_a_card_turn(self):
@@ -243,7 +243,7 @@ class Waiting(base.Base):
         self.assertEqual(self.next('two'), (None, 0), 'та сама робота двічі не йде сама')
         self.assertEqual(self.s.add(['c-1'], self.pins), ['c-1'], 'чат її бере')
         self.s.remove(['c-1'])
-        self.assertEqual(self.hand(A), ([A], []), "«↑» віддає знову")
+        self.assertEqual(self.hand(A), ([A], {}), "«↑» віддає знову")
         self.assertEqual(self.next('two'), ('c-1', 0))
 
     def test_a_card_of_a_gone_holder_can_be_taken_when_asked_for(self):

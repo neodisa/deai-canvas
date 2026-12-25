@@ -287,21 +287,21 @@ class BatchStore:
 
     def queue_cards(self, chat, keys, pins=None):
         """Віддати картки: по ходу `queued` на кожну, у порядку `keys`, одним записом; `chat` — розмова всім чи `{ключ: розмова}`. Хід картки несе рівно свій пін, без тексту, і ні з чим не
-        зливається. Пін, що вже в живому ході, пропускається; пін із чипа чату з чипа знімається. Режиму й моделі в ході нема: файл пачки доступний агентові.
-        → `(ходи, пропущені ключі)`."""
+        зливається. Пін, що вже в живому ході (`busy`) чи в руках зовнішнього агента (`taken`), пропускається; пін із чипа чату з чипа знімається. Режиму й
+        моделі в ході нема: файл пачки доступний агентові. → `(ходи, {пропущений ключ: причина})`."""
         with self._lock:
             d = self._load()
-            taken = self._taken(d) | self._held(pins)
-            turns, skipped = [], []
+            live, held = self._taken(d), self._held(pins)
+            turns, skipped, seen = [], {}, set()
             pid, started = self._stamp()
             for key in keys:
                 pin = agent_cards.pin_of(key)
-                if pin is None:
+                if pin is None or pin in seen:
                     continue
-                if pin in taken:
-                    skipped.append(key)
+                seen.add(pin)
+                if pin in live or pin in held:
+                    skipped[key] = 'busy' if pin in live else 'taken'
                     continue
-                taken.add(pin)
                 q = {'id': 't-' + uuid.uuid4().hex[:12], 'chat': chat[key] if isinstance(chat, dict) else chat, 'card': key, 'pins': [pin], 'text': '', 'at': int(self._clock()),
                      'state': 'queued', 'results': {}, 'hashes': {}, 'pid': pid, 'pstart': started}
                 d['turns'].append(q)
@@ -368,18 +368,18 @@ class BatchStore:
 
     def hand(self, keys, pins):
         """Віддати картки зовнішньому агентові, у порядку `keys`. Вже віддана (крім тієї, в чиєму треді агент відповів після взяття) чи з живим
-        ходом — пропускається. `pins` — піни задачі. → `(віддані, пропущені)`."""
+        ходом — пропускається. `pins` — піни задачі. → `(віддані, {пропущений ключ: 'busy' | 'taken' | 'handed'})`."""
         by_id = {p.get('id'): p for p in pins if isinstance(p, dict)}
 
         def change(doc, d):
-            live, out, skipped, gone = self._taken(d), [], [], self._gone_keys(doc['handed'])
+            live, out, skipped, gone = self._taken(d), [], {}, self._gone_keys(doc['handed'])
             for key in keys:
                 pin = agent_cards.pin_of(key)
-                if pin is None:
+                if pin is None or key in out or key in skipped:
                     continue
                 was = doc['handed'].get(key)
-                if pin in live or key in out or (was and key not in gone and not agent_cards.asked_since(was, by_id.get(pin))):
-                    skipped.append(key)
+                if pin in live or (was and key not in gone and not agent_cards.asked_since(was, by_id.get(pin))):
+                    skipped[key] = 'busy' if pin in live else 'taken' if was['taken'] else 'handed'
                     continue
                 doc['seq'] += 1
                 doc['handed'][key] = {'n': doc['seq'], 'at': int(self._clock()), 'taken': None}
@@ -800,6 +800,14 @@ def card_note(pin, seen=0):
         text += ('\nThe designer wrote in the thread of this pin' + (' since your last turn' if seen else '') + '; answer to that:\n'
                  + json.dumps(said, ensure_ascii=False))
     return _foreign(text)
+
+
+CARD_SAID = 'The designer wrote to you on this card; answer to that:\n'
+
+
+def designer_note(note):
+    """Блок зі словами, які дизайнер набрав на картці (не в треді піна)."""
+    return _foreign(CARD_SAID + json.dumps([agent_policy.clean_text(note, PIN_TEXT_MAX)], ensure_ascii=False))
 
 
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
