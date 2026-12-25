@@ -840,6 +840,18 @@ def designer_note(note):
     return _foreign(CARD_SAID + json.dumps([agent_policy.clean_text(note, USER_TEXT_MAX)], ensure_ascii=False))
 
 
+CARD_LOST = ('The earlier conversation about this card was lost, and this one starts anew. What was said in it, oldest first, in case it helps; '
+             'the files are the source of truth:')
+RECAP_ITEMS = 8                  # стільки останніх реплік вистачає, щоб не переробляти вже зроблене
+RECAP_TEXT_MAX = 300
+
+
+def recap_note(said):
+    """Блок короткого переказу: `said` — `[('designer' | 'agent', текст)]` з журналу розмови."""
+    rows = [{who: one(text, RECAP_TEXT_MAX)} for who, text in said[-RECAP_ITEMS:]]
+    return _foreign(CARD_LOST + '\n' + json.dumps(rows, ensure_ascii=False))
+
+
 def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
     """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
     ходу (`host.skills_line`: рядок навичок простору, вибраних у «Скілах»; порожній, коли нічого не вибрано), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,

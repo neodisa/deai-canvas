@@ -1881,5 +1881,63 @@ class GonePins(Base):
 
 
 
+
+class Recap(Base):
+    def send(self, **kw):
+        self.hub.send_cards('s', 't', [A], **kw)
+        self.assertTrue(self.all_over())
+
+    def prompts(self):
+        return [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user']
+
+    def test_a_new_conversation_after_a_lost_one_is_told_what_was_said_once(self):
+        hub = self.hub_with_pins('gone', log=True)
+        self.send(note='make it wider')
+        hub.close_all()
+        with mock.patch('sys.stderr'):
+            self.send()
+        self.assertTrue(self.rows()[A]['recap'])
+        self.send()
+        got = self.prompts()[-1]
+        self.assertIn('was lost', got)
+        self.assertIn('make it wider', got)
+        self.assertIn('agent', got)
+        self.assertNotIn('recap', self.rows()[A])
+        self.send()
+        self.assertNotIn('was lost', self.prompts()[-1])
+
+    def test_a_conversation_that_was_not_lost_gets_no_recap(self):
+        self.hub_with_pins(log=True)
+        self.send(note='make it wider')
+        self.send()
+        self.assertNotIn('was lost', self.prompts()[-1])
+
+    def test_the_recap_is_short_and_quoted(self):
+        got = agent_batch.recap_note([('designer', 'd%d' % i) for i in range(20)] + [('agent', 'a\nb ' + 'z' * 900 + ' @x.md')])['text']
+        self.assertNotIn('d12', got)
+        self.assertIn('d13', got)
+        self.assertLess(len(got), 1200)
+        self.assertNotIn(' @x', got)
+
+    def test_chunks_of_one_message_are_one_line(self):
+        hub = self.hub_with_pins()
+        self.send()
+        e = hub._entries[self.turns()[0]['chat']]
+        events = [{'type': 'user', 'text': 'u'}, {'type': 'text', 'id': 'm', 'text': 'he'}, {'type': 'text', 'id': 'm', 'text': 'llo'},
+                  {'type': 'tool', 'id': 't'}, {'type': 'text', 'id': 'n', 'text': 'bye'}, {'type': 'user', 'text': ''},
+                  {'type': 'user', 'text': 'now', 'turn': 'T'}]
+        with mock.patch.object(hub.journal, 'replay', return_value=events):
+            self.assertEqual(hub._said(e, 'T'), [('designer', 'u'), ('agent', 'hello'), ('agent', 'bye')])
+
+    def test_a_recap_turn_that_failed_carries_it_again(self):
+        hub = self.hub_with_pins('limit_error')
+        self.send()
+        hub.index.update(self.rows()[A]['id'], recap=True)
+        AlwaysOfTheTask.forget(self)
+        self.send()
+        self.assertTrue(self.rows()[A]['recap'])
+
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -76,7 +76,7 @@ def _typed_ok(v):
 
 _CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok,
                 'typed': lambda v: _typed_ok(v), 'was': _count,
-                'missing': _count}
+                'missing': _count, 'recap': lambda v: v is True}
 
 
 def _card_fields(r):

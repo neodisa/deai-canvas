@@ -866,8 +866,22 @@ class Hub:
         """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
         if e.chat is not None:
             e.chat.spec.session_id = None
-        e.row['sessionId'], e.row['seen'] = None, 0
-        self.index.update(e.id, sessionId=None, seen=0)
+        e.row['sessionId'], e.row['seen'], e.row['recap'] = None, 0, True
+        self.index.update(e.id, sessionId=None, seen=0, recap=True)
+
+    def _said(self, e, turn_id):
+        """Що в розмові вже казали, з журналу: слова дизайнера й тексти агента (шматки одного повідомлення — разом)."""
+        out, last = [], None
+        for ev in self.journal.replay(e.id):
+            kind, text = ev.get('type'), ev.get('text')
+            if kind not in ('user', 'text') or not isinstance(text, str) or not text.strip() or (kind == 'user' and ev.get('turn') == turn_id):
+                continue
+            if kind == 'text' and last is not None and ev.get('id') == last:
+                out[-1] = ('agent', out[-1][1] + text)
+                continue
+            out.append(('designer' if kind == 'user' else 'agent', text))
+            last = ev.get('id') if kind == 'text' else None
+        return out
 
     def _same_way(self, space, stored):
         """Записаний спосіб перевіряється ще раз під замком вузла, яким `set_way` його й пише: перемикання між перевіркою й віддачею не лишає
@@ -1237,6 +1251,10 @@ class Hub:
             blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
             seen = e.row.get('seen') or 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
             e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(agent_batch.replies_to_send(sent[0], seen))
+            if e.row.get('recap'):
+                said = self._said(e, turn['id'])
+                if said:
+                    blocks.append(agent_batch.recap_note(said))
             e.typed = (self.index.get(e.id) or {}).get('typed')
             if e.typed:
                 blocks.append(agent_batch.designer_note('\n'.join(e.typed)))
@@ -1282,6 +1300,9 @@ class Hub:
             self._forget_session(e)
         elif e.row.get('card') and e.heard is not None and outcome == 'done':
             self.index.update(e.id, seen=e.heard)    # збійний і спинений ходи не рахуються: ті самі слова підуть ще раз
+            if e.row.get('recap'):                   # переказ дійшов разом із ходом: удруге він не потрібен
+                e.row['recap'] = None
+                self.index.update(e.id, recap=None)
             if e.typed:                              # лише те, що цей хід справді поніс
                 self.index.drop_typed(e.id, len(e.typed))
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
