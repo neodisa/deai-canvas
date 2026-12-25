@@ -624,7 +624,6 @@ export function createAgentMode({
       try { onSendError(code); } catch { /* сповіщення не валить контролер */ }
       if (code === "way-changed") await reloadChats().then(() => { st.way = st.wayNow || st.way; }, swallow);
     } finally { for (const k of wanted) st.cardsBusy.delete(k); }
-    if (disposed) return;                                          // задачу чи простір змінили, поки запит ішов: у нову нічого не малюємо
     await loadBatch().catch(swallow);
     if (st.way === "inside") { if (!st.chatId) await reloadChats().then(() => { st.chatId = st.current || st.chatId; }, swallow); ensureStream(); }
     changed();

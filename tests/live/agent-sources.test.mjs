@@ -83,10 +83,13 @@ test("1: пін, поставлений у «Макеті» (G — приціл)
   assert.deepEqual((await items(page)).filter((k) => k.startsWith("pin:")), [`pin:${c.id}`]);
   await act(card.first(), "[data-close]");
   await page.waitForSelector('#agent-panel [data-ag="fold-done"]');
-  assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 0, "закритий пін схований у складеній «Готово»");
+  assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1, "щойно закритий пін видно й під складеними «Готовими»");
   assert.deepEqual(await srcs(page), { flow: 0, pin: 1, team: 0, tuner: 0 }, "закритий пін лишається в джерелі: його видно в «Готово»");
   await page.click('#agent-panel [data-ag="fold-done"]');
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1);
+  await page.click('#agent-panel [data-ag="fold-done"]');
+  await page.waitForFunction(() => document.querySelectorAll('#agent-panel .ag-it[data-src="pin"]').length === 0);   // складку бачили розгорнутою: тепер закритий пін схований
+  await page.click('#agent-panel [data-ag="fold-done"]');
   await waitStatus(page, c.id, "resolved");
   await act(page.locator('#agent-panel .ag-it[data-src="pin"]').first(), "[data-reopen]");
   await page.waitForFunction(() => !document.querySelector('#agent-panel [data-ag="fold-done"]'));

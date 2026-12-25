@@ -26,7 +26,7 @@ import { chromium } from "playwright";
 import { DICT } from "../../app/i18n.js";
 import { LOGIN_CMD } from "../../app/agent-views.js";
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, FAKE, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
+import { addToChat, toChat, COUNTER, FAKE, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
 
 const RESULTS_PORT_BASE = 42000;
 const STOP_PORT_BASE = 42100;
@@ -108,10 +108,9 @@ test("1: пачка з двох пінів → відправка → резул
   const { server, page } = await boot(t, RESULTS_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
   await openInside(page);
   await addPin(page, "Перша правка", 60);
-  await page.locator(`${P} [data-agm-act="batch-remove"]`).first().waitFor({ timeout: 15000 });
   await addPin(page, "Друга правка", 160);
-  await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 2, null, { timeout: 15000 });
   await persisted(page, "Перша правка"); await persisted(page, "Друга правка");
+  await addToChat(page, "Перша правка"); await addToChat(page, "Друга правка");
   assert.equal((await batchOf(page)).length, 2);
   await send(page).click();
   await working(page).waitFor({ timeout: 20000 });
@@ -329,6 +328,7 @@ test("8: приховане вікно рахує бейдж, але не пок
   await toastIs(UK.agmAskPerm("Задача t1"));
   await closeToast();
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
+  await toChat(page);                                                                              // після перемикання способу перед очима «Картки»: картка дозволу — в «Чаті»
   await field(page).waitFor({ timeout: 10000 });
   asksNow = [askStub("studio", "t1", "r3", "permission", shown)];
   await poll(page);
@@ -392,7 +392,7 @@ test("10: агент у вікні дизайнера (удар MCP) — біл�
   assert.deepEqual(page.__errors, []);
 });
 
-test("11: «Зовні» під час ходу не зупиняє його; повернення в «Тут» показує працюючий чат", async (t) => {
+test("11: «Зовні» під час ходу не зупиняє його; повернення в «Тут» показує картки, а в «Чаті» — працюючий хід", async (t) => {
   const { page } = await boot(t, MIDWAY_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
@@ -402,6 +402,8 @@ test("11: «Зовні» під час ходу не зупиняє його; п
   const view = await api(page, "t1", "GET", "batch");
   assert.ok(view.turns.some((x) => x.state === "running"), "сервер тримає хід живим");
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"][aria-checked="true"]`);
+  await toChat(page);
   await working(page).waitFor({ timeout: 20000 });
   await page.locator(`${P} [data-agm-act="cancel"]`).click();
   await page.waitForSelector(`${P} .agc-turn`, { timeout: 20000 });
@@ -637,8 +639,8 @@ test("19: піни пачки позначені `inBatch` для зовнішн
   await openInside(page);
   await addPin(page, "Перша правка", 60);
   await persisted(page, "Перша правка");
-  await page.locator(`${P} [data-agm-act="batch-remove"]`).first().waitFor({ timeout: 15000 });
-  const inBatch = () => mcpCall(server, "comments", {}).structuredContent?.comments ?? JSON.parse(mcpCall(server, "comments", {}).content[0].text).comments;
+  await addToChat(page, "Перша правка");
+  const inBatch = () => mcpCall(server, "comments", { open: true }).structuredContent?.comments ?? JSON.parse(mcpCall(server, "comments", { open: true }).content[0].text).comments;   // `open`: невіддані картки перелік без прохання не показує
   const line2 = async () => {
     const res = await fetch(`${server.url}/api/agent-state/claude/prompt/studio`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: "s-live", prompt: "x" }) });
     return (await res.json()).hookSpecificOutput.additionalContext.split("\n")[1] ?? "";

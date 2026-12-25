@@ -13,7 +13,7 @@ import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { VIEW, guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, FAKE, P, addPin, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
+import { addToChat, COUNTER, FAKE, P, addPin, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
 
 const TYPE_PORT_BASE = 24300;
 const AWAY_PORT_BASE = 24400;
@@ -89,6 +89,7 @@ const stored = async (response) => assert.equal((await response).status(), 200, 
 async function sendPin(page) {
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await send(page).click();
 }
 async function sendText(page, text) {
@@ -124,6 +125,7 @@ test("a: чип відкрито, закрито, відкрито, клік у 
   let before = nextBefore(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await page.bringToFront();
   await send(page).click();
   await page.waitForSelector(HIDDEN, { state: "attached" });
@@ -160,6 +162,7 @@ test("b: одразу після відправки «Налаштування �
   let before = nextBefore(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await page.bringToFront();
   await send(page).click();
   await page.waitForSelector(HIDDEN, { state: "attached" });

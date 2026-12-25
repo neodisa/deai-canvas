@@ -3671,6 +3671,8 @@ function agmPinInfo(ids) {
  *  вічно (відправка йшла б у попередню задачу). Ключ `простір|задача` розрізняє: контролер, чий ключ уже не збігається, знімається тут. */
 /** Розмова, яку просили відкрити з тоста, поки контролера її задачі ще нема: `{key, chat}`. */
 let agmWant = null;
+/** Вкладка «Картки»/«Чат» кожної задачі, поки жива сторінка: контролер знімають і в «Огляді», а дизайнер повертається туди, де був. */
+const agmTabs = new Map();
 function agmEnsure() {
   if (!agmAllowed()) { if (agm) agmDrop(); return null; }
   const key = `${spaceNow().id}|${currentTaskId}`;
@@ -3678,7 +3680,7 @@ function agmEnsure() {
   if (agm) return agm;
   let own = null;
   agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, snapMark: () => cmtSnap,
-    openedChats: agmOpened, onChange: (parts) => agmSchedule(parts),
+    openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
     turnShot,
@@ -3718,7 +3720,7 @@ function agmDrop() {
   if (agm) agmPress.cancel();   // інша задача, простір чи вид: натискання, що чекало цього контролера, більше нічого не відкриває
   /* Чернетку ведуть правки й відправка (контролер), тож тут нічого не зберігаємо: `dispose` лише дописує відкладені записи. Текст, що відправляється, давно зник із чернетки (`sendStart`). */
   agmComposing = false;
-  if (agm) agm.dispose();
+  if (agm) { agmTabs.set(agm.key, agm.tab()); agm.dispose(); }
   agm = null; agmHeadSig = '';
   ctxView.leave();   // поповер — про простір і задачу, яких уже нема на екрані
   agmParts.clear();
@@ -4299,6 +4301,7 @@ function agmShellAct(name, data) {
   if (name !== 'place' || !PLACES.includes(place)) return;
   try { writePlace(localStorage, place); } catch (e) { /* без сховища місце просто не запамʼятається */ }
   if (place === 'panel') {
+    agm?.act('tab', { value: 'chat' });                                   // переносять поле: у панелі воно живе на вкладці «Чат»
     openAgent();                                                          // закриває секцію й ставить вузол під чат у панелі одразу
     composerEl.querySelector('.ds-reply__ta')?.focus({ preventScroll: true });
   } else if (agmOffersIsland()) {

@@ -61,6 +61,16 @@ export async function openInsideRaw(page) {
 export async function toChat(page) {
   await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
 }
+/** Пін у поле чату («Додати в чат» на його картці): сам у поле він більше не лягає. Лишає панель на вкладці «Чат». Пін мусить уже лежати в задачі. */
+export async function addToChat(page, text) {
+  const had = await page.locator(`${P} [data-agm-act="batch-remove"]`).count();
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  const row = page.locator(`${P} .ag-it`).filter({ hasText: text });
+  await row.hover();
+  await row.locator("[data-card-tochat]").click();
+  await toChat(page);
+  await page.waitForFunction((n) => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === n, had + 1, { timeout: 20000 });
+}
 export async function openInside(page) {
   await openInsideRaw(page);
   await toChat(page);

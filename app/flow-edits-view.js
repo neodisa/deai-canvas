@@ -424,6 +424,7 @@ function morph(old, fresh) {
 }
 /** Перелік карток латається за ключем: незмінний рядок лишається тим самим вузлом (сто карток без змін — жодного дотику), рядок із фокусом стоїть на місці. */
 export function patchList(body, html) {
+  body.agHtml = html;
   const tpl = body.ownerDocument.createElement("template");
   tpl.innerHTML = html;
   const have = new Map([...body.children].map((n) => [keyOf(n), n]));
@@ -439,17 +440,33 @@ export function patchList(body, html) {
     node.agSrc = src;
     want.push(node);
   }
-  for (const n of [...body.children]) if (!want.includes(n)) n.remove();   // спершу прибираємо замінені й зниклі: інакше вставки зсували б і чіпали всі наступні рядки
+  /* Заголовок групи над рядком із фокусом лишається разом з ним, доки той не переїде: інакше рядок стояв би під чужою групою чи без жодної. */
+  let head = pinned?.previousElementSibling;
+  while (head && !head.classList.contains("ag-sec")) head = head.previousElementSibling;
+  if (want.includes(head)) head = null;
+  for (const n of [...body.children]) if (!want.includes(n) && n !== head) n.remove();   // спершу прибираємо замінені й зниклі: інакше вставки зсували б і чіпали всі наступні рядки
   if (!pinned) {
     want.forEach((n, i) => { if (body.children[i] !== n) body.insertBefore(n, body.children[i] ?? null); });
     return;
+  }
+  /* Фокус пішов із переліку — рядок переїжджає на своє місце (опит без змін нічого не малює, тож чекати його не можна). Фокус на іншу кнопку переліку
+     нічого не зсуває: інакше рядки втікали б з-під курсора; туди вони переїдуть наступною латкою. Відкладено на такт: вузол не рухаємо посеред події фокуса. */
+  if (!pinned.agLeave) {
+    const row = pinned;
+    row.agLeave = (e) => {
+      if (body.contains(e.relatedTarget)) return;
+      row.removeEventListener("focusout", row.agLeave);
+      row.agLeave = null;
+      setTimeout(() => { if (body.isConnected) patchList(body, body.agHtml); }, 0);
+    };
+    row.addEventListener("focusout", row.agLeave);
   }
   /* Рядок із фокусом не рухаємо: перед ним стають ті, хто йшов перед його колишнім сусідом, решта — після. */
   let prev = pinned.previousElementSibling;
   while (prev && !want.includes(prev)) prev = prev.previousElementSibling;
   const others = want.filter((n) => n !== pinned);
   const cut = prev ? others.indexOf(prev) + 1 : 0;
-  for (const n of others.slice(0, cut)) body.insertBefore(n, pinned);
+  for (const n of others.slice(0, cut)) body.insertBefore(n, head ?? pinned);
   let tail = pinned;
   for (const n of others.slice(cut)) { if (tail.nextElementSibling !== n) tail.after(n); tail = n; }
 }

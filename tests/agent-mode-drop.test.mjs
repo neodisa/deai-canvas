@@ -11,21 +11,21 @@ assert.ok(i >= 0, "у app.js нема `function agmDrop() {`");
 const j = SRC.indexOf("\n}\n", i);
 assert.ok(j > i, "у app.js нема кінця `agmDrop`");
 const BODY = SRC.slice(i, j + 3);
-const make = new Function("deps", `const { agmParts, agmDestroySegs, agentUi, agentEl, agentHost, composerEl, paintIslandTop, cancelAnimationFrame, agmPress, ctxView, init } = deps;
+const make = new Function("deps", `const { agmParts, agmDestroySegs, agentUi, agentEl, agentHost, composerEl, paintIslandTop, cancelAnimationFrame, agmPress, ctxView, agmTabs, init } = deps;
 let agm = init.agm, agmHeadSig = 'sig', agmFrame = init.frame, agmComposing = init.composing, islandCmpOpen = init.cmp;
 ${BODY}
 return { drop: agmDrop, get: () => ({ agm, agmHeadSig, agmFrame, agmComposing, islandCmpOpen }) };`);
 
 function setup({ composing = true, text = "half-typed", sending = false, withAgm = true, frame = 7, cmp = false } = {}) {
   const st = { disposed: 0, cleared: 0, cancelled: [], segs: 0, composerCleared: 0, composerRemoved: 0, top: 0, pressCancelled: 0, popLeft: 0 };
-  const agm = withAgm ? { key: "k1", state: { text, sending }, dispose: () => { st.disposed += 1; } } : null;
+  const agm = withAgm ? { key: "k1", state: { text, sending }, tab: () => "chat", dispose: () => { st.disposed += 1; } } : null;
   const deps = {
     agmParts: new Set(["composer", "head"]), agmDestroySegs: () => { st.segs += 1; },
     agentUi: { lead: "x", statusHTML: "y", tab: "chat" }, agentEl: { dataset: { agcTab: "chat", agcFail: "1" } },
     agentHost: { replaceChildren: () => { st.cleared += 1; } }, cancelAnimationFrame: (f) => st.cancelled.push(f),
     composerEl: { replaceChildren: () => { st.composerCleared += 1; }, remove: () => { st.composerRemoved += 1; } }, paintIslandTop: () => { st.top += 1; },
     agmPress: { cancel: () => { st.pressCancelled += 1; } },
-    ctxView: { leave: () => { st.popLeft += 1; } },
+    ctxView: { leave: () => { st.popLeft += 1; } }, agmTabs: new Map(),
     init: { agm, frame, composing, cmp },
   };
   return { ...make(deps), deps, st };
@@ -40,6 +40,7 @@ test("скидання посеред складання тексту: прап�
   assert.equal(e.deps.agmParts.size, 0);
   assert.deepEqual([e.deps.agentUi.lead, e.deps.agentUi.statusHTML, e.deps.agentUi.ctxHTML, e.deps.agentUi.tab], ["", "", "", undefined]);
   assert.deepEqual(e.deps.agentEl.dataset, {});
+  assert.deepEqual([...e.deps.agmTabs], [["k1", "chat"]], "вкладка задачі запамʼятовується: після «Огляду» дизайнер повертається туди, де був");
 });
 
 test("чернетка: скидання її НЕ веде (власник — контролер: правки й відправка пишуть її самі); `dispose` лише дописує відкладені записи; малювальник чернетки не знає", () => {

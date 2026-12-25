@@ -18,7 +18,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { COUNTER, MODE, P, boot as bootKit } from "./_agent-kit.mjs";
+import { COUNTER, MODE, P, toChat, boot as bootKit } from "./_agent-kit.mjs";
 
 const CARD_PORT_BASE = 49100;
 const CONNECT_PORT_BASE = 49200;
@@ -60,6 +60,7 @@ async function chooseInsideTop(page) {
   await page.locator(COUNTER).click();
   await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
   await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).click();
+  await toChat(page);                                                  // типова вкладка — «Картки»: поле — в «Чаті»
   await page.waitForSelector(`${P} ${FIELD}`, { timeout: 20000 });
   await page.locator('[data-agm-act="place"][data-place="island"]').click();
   await page.waitForSelector(`${TOP} ${FIELD}`, { timeout: 10000 });

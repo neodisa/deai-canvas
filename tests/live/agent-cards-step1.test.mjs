@@ -4,8 +4,14 @@
  *   2 «Віддати всі · N»: перша в роботі, друга в черзі; × знімає з черги лише її; друге вікно бачить те саме за один опит і нічого не віддає вдруге
  *   3 латка переліку: сто незмінних рядків не чіпаються; рядок із набором у полі стоїть на місці, хоч його група вже інша
  *   4 набране в полі чату переживає перезавантаження й видно одразу
+ *   5 запит агента під час ходу картки: «Чекають на вас», кнопка веде в чат, де стоїть картка дозволу
+ *   6 агент відповів у нитці: картка чекає з полем; репліка, що не лягла, нічого не віддає й лишає набране; прийнята — спершу в нитку, потім «↑»
+ *   7 «↑» з клавіатури: фокус лишається на тій самій кнопці, що тепер «зупинити»
+ *   8 картки й «Віддати всі» — лише ітерації на екрані; хід картки з іншої ітерації видно в чаті
  */
 import assert from "node:assert/strict";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { boot, openInsideRaw, openInside, addPin, persisted, field, P } from "./_agent-kit.mjs";
@@ -109,7 +115,7 @@ test("3: латка переліку: сто незмінних рядків н�
     patchList(body, list(moved, { 7: " готово", 3: " працює" }));
     const held = { focus: document.activeElement === ta, caret: ta.selectionStart, value: ta.value, same: node.isConnected, at: [...body.children].indexOf(node), text: node.textContent };
     ta.blur();
-    patchList(body, list(moved, { 7: " готово", 3: " працює" }));
+    await new Promise((r) => setTimeout(r, 20));                    // сам, без нового опиту: фокус пішов із переліку
     const after = [...body.children].at(-1).dataset.key;
     body.remove();
     return { same, touched: [...touched].sort(), held, after };
@@ -131,6 +137,98 @@ test("4: набране в полі чату після перезавантаж
   await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
   assert.equal(await field(page).inputValue(), "недописане");
   assert.equal(await field(page).isVisible(), true);
+});
+
+const sends = (page) => { const got = []; page.on("request", (r) => { if (r.url().endsWith("/api/agent/cards/send")) got.push(r.postDataJSON()); }); return got; };
+const local = (page, rows) => page.evaluate(async (body) => {
+  const headers = { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "", "Content-Type": "application/json" };
+  if (body) return (await fetch("/t/t1/api/local-comments", { method: "POST", headers, body: JSON.stringify({ comments: body }) })).status;
+  const j = await (await fetch("/t/t1/api/local-comments", { headers })).json();
+  return Array.isArray(j) ? j : j.comments;
+}, rows ?? null);
+const reopen = async (page) => {
+  await page.reload(); await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator('#hud [data-island="agent"][data-act="agent"]').click();
+  await page.waitForSelector(`${P} [data-agm="tabs"]`, { timeout: 20000 });
+};
+
+test("5: запит агента в ході картки веде в чат", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 400, "perm_write");
+  await openCards(page);
+  await pins(page, "Альфа");
+  await rowOf(page, "Альфа").locator("[data-card-send]").click();
+  await waitRows(page, { waiting: ["Альфа"] });
+  await rowOf(page, "Альфа").locator("[data-card-chat]").click();
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="chat"][aria-checked="true"]`);
+  await page.waitForSelector(`${P} [data-agm-act="perm"]`, { timeout: 20000 });
+  assert.deepEqual(page.__errors, []);
+});
+
+test("6: відповідь на картці: спершу нитка, потім віддача; репліка, що не лягла, нічого не віддає", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 500, "long");
+  await openCards(page);
+  await pins(page, "Альфа");
+  const rowsNow = await local(page);
+  rowsNow[0].replies = [{ id: "r1", author: "AI", agent: true, text: "Який саме відступ?", ts: "25.12.2026 12:00" }];
+  assert.equal(await local(page, rowsNow), 200);
+  await reopen(page);
+  await waitRows(page, { waiting: ["Альфа"] });
+  const got = sends(page);
+  const answer = rowOf(page, "Альфа").locator(".ds-reply__ta");
+  await page.evaluate(() => { const L = document.querySelector("#frame").contentWindow.CommentLayer; window.__reply = L.reply; L.reply = () => null; });
+  await answer.fill("вісім");
+  await answer.press("Enter");
+  await page.waitForTimeout(1500);
+  assert.equal(got.length, 0, "репліка не лягла — картку не віддано");
+  assert.equal(await answer.inputValue(), "вісім");
+  await page.evaluate(() => { document.querySelector("#frame").contentWindow.CommentLayer.reply = window.__reply; });
+  await answer.press("Enter");
+  await waitRows(page, { work: ["Альфа"] });
+  assert.equal(got.length, 1);
+  assert.equal(got[0].cards.length, 1);
+  assert.equal((await local(page))[0].replies.at(-1).text, "вісім", "репліка вже в нитці, коли картка пішла");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("7: «↑» з клавіатури лишає фокус на тій самій кнопці", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 600, "long");
+  await openCards(page);
+  await pins(page, "Альфа");
+  const go = rowOf(page, "Альфа").locator(".ag-go button");
+  await go.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.hasAttribute("data-card-cancel") && document.activeElement.dataset.fk.startsWith("go:pin:"), null, { timeout: 5000 });
+  assert.match(await page.locator("#agent-panel .ag-live").textContent(), /1/);
+  await waitRows(page, { open: ["Альфа"] });                        // рядок із фокусом не переїздить: стоїть під своєю групою зі словом стану
+  await page.waitForFunction(() => /працює/.test(document.querySelector("#agent-panel .ag-it .ag-w")?.textContent ?? ""), null, { timeout: 10000 });   // зміст міняється на місці
+  await page.evaluate(() => document.activeElement.blur());
+  await waitRows(page, { work: ["Альфа"] });
+});
+
+test("8: лише картки ітерації на екрані; хід з іншої ітерації видно в чаті", async (t) => {
+  const { page, dirs } = await boot(browser, t, PORT_BASE + 700, "long");
+  await openCards(page);
+  await pins(page, "Альфа");
+  await rowOf(page, "Альфа").locator("[data-card-send]").click();
+  await waitRows(page, { work: ["Альфа"] });
+  cpSync(path.join(dirs.t1, "iterations", "it1"), path.join(dirs.t1, "iterations", "it2"), { recursive: true });
+  const file = path.join(dirs.t1, "iterations.json"), all = JSON.parse(readFileSync(file, "utf8"));
+  all.iterations.push({ id: "it2", date: "25.12.2026 12:00", note: "друга", published: true });
+  writeFileSync(file, JSON.stringify(all));
+  await reopen(page);
+  await page.locator('[data-dd="iter"]').click();
+  await page.locator('.dd [data-act="iter"][data-val="it2"]').click();
+  await waitRows(page, {});
+  await pins(page, "Бета");
+  await waitRows(page, { open: ["Бета"] });
+  assert.match(await allBtn(page).textContent(), /Віддати всі · 1/);
+  const got = sends(page);
+  await allBtn(page).click();
+  await waitRows(page, { work: ["Бета"] });
+  assert.equal(got[0].cards.length, 1);
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await page.waitForSelector(`${P} [data-agm-act="cancel"]`, { timeout: 20000 });
+  assert.deepEqual(page.__errors, []);
 });
 
 guardRealDeai();
