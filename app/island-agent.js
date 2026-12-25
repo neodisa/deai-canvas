@@ -115,7 +115,7 @@ export function islandSendModel({ ready = false, pending = 0, external = false, 
 export function islandCardsCap({ n = 0, ready = true, external = false, t }) {
   if (!(n > 0)) return null;
   if (!ready) return { show: true, kind: "default", pressed: null, n, icon: "up", label: t("islSendNotReadyLabel", n), tip: t("islSendNotReadyTip"), action: "open" };
-  return { show: true, kind: "primary", pressed: null, n, icon: "up", label: t("islCapLabel", n), tip: external ? `${t("agkAll", n)}. ${t("agmExternalWarn")}` : t("agkAll", n), action: "send" };
+  return { show: true, kind: "primary", pressed: null, n, icon: "up", label: t("agkAll", n), tip: external ? `${t("agkAll", n)}. ${t("agmExternalWarn")}` : t("agkAll", n), action: "send" };
 }
 
 /** Модель торця → `agent.send` острівця ДС (`text` — число, а без числа порожній: торець лише з годинником; `attrs` — стала дія делегації `#hud`, що стан читає на кліку); нема торця — `null`. */

@@ -160,7 +160,7 @@ async function eightStates(t, dict, lang) {
   await intoChat(page, /Правка [45]/);
   await armAim(page);
   await row(page, 5, dict, { word: dict.islWordWorking, cap: { text: "2", primary: true }, menu: true, pins: { work: 3, batch: 2 } });
-  assert.equal(await page.getAttribute(CAP, "aria-label"), dict.islCapLabel(2), "стан 5: назва торця — «Надіслати · 2»");
+  assert.equal(await page.getAttribute(CAP, "aria-label"), dict.agkAll(2), "стан 5: назва торця — «Віддати всі · 2»");
   await sendFromComposer(page);                                            // пачка з поля стає в чергу
   if (!(await page.evaluate(() => window.__dcCmtAim()))) await armAim(page);
   await row(page, 6, dict, { word: dict.islWordWorking, cap: null, menu: true, pins: { work: 3, batch: 2 } });   // у черзі віддавати вже нічого

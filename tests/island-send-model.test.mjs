@@ -14,10 +14,10 @@ test("торець: нема чого віддавати — нема й тор�
   for (const n of [0, -2, undefined, NaN]) assert.equal(islandCardsCap({ n, t: tr("uk") }), null, String(n));
 });
 
-test("торець: «↑ N», назва «Надіслати · N», підказка «Віддати всі · N» — двома мовами; чужий агент лише дописує попередження", () => {
+test("торець: «↑ N», назва й підказка — «Віддати всі · N» — двома мовами; чужий агент лише дописує попередження", () => {
   for (const lang of ["uk", "en"]) {
     const t = tr(lang);
-    assert.deepEqual(islandCardsCap({ n: 3, t }), { show: true, kind: "primary", pressed: null, n: 3, icon: "up", label: t("islCapLabel", 3), tip: t("agkAll", 3), action: "send" });
+    assert.deepEqual(islandCardsCap({ n: 3, t }), { show: true, kind: "primary", pressed: null, n: 3, icon: "up", label: t("agkAll", 3), tip: t("agkAll", 3), action: "send" });
     assert.equal(islandCardsCap({ n: 3, external: true, t }).tip, `${t("agkAll", 3)}. ${t("agmExternalWarn")}`);
   }
 });
@@ -31,7 +31,7 @@ test("торець: середовище не готове — причина в
 test("`capOf`: модель → `agent.send` ДС (число рядком, стала дія делегації); нема торця — `null`", () => {
   const t = tr("uk");
   assert.equal(capOf(null), null);
-  assert.deepEqual(capOf(islandCardsCap({ n: 3, t })), { text: "3", kind: "primary", pressed: null, icon: "up", label: t("islCapLabel", 3), tip: t("agkAll", 3), attrs: 'data-act="agentcap"' });
+  assert.deepEqual(capOf(islandCardsCap({ n: 3, t })), { text: "3", kind: "primary", pressed: null, icon: "up", label: t("agkAll", 3), tip: t("agkAll", 3), attrs: 'data-act="agentcap"' });
 });
 
 test("причина черги: слот, задача, «у чаті X» (назва без зайвих пробілів, не довша за 40), безіменний чат — слово «Чат»; без ходу в черзі — порожньо", () => {

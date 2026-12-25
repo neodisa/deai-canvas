@@ -20,7 +20,7 @@ The window polls with `rev` every 2 s, also with the panel closed. It holds one 
 
 Groups, first match: «Чекають на вас» (`waiting`), «В роботі» (`queued`, `working`; a waiting chat message is a one-line row here), «Відкриті» (`open`, `returned` with its reason in words), «Готові» (folded; cards that ended since the fold was last opened stay visible with their reply field). In «Зовні» with nobody listening a handed card stays in «Відкриті».
 
-Counters. **«Віддати всі · N» and the island's «Надіслати · N» are the number of rows that have «↑», and those are exactly the rows of «Відкриті».** «Картки · N» counts every row outside «Готові». The island's badge counts waiting cards and chat requests.
+Counters. **«Віддати всі · N», under the list and on the island, is the number of rows that have «↑», and those are exactly the rows of «Відкриті».** «Картки · N» counts every row outside «Готові». The island's badge counts waiting cards and chat requests.
 
 ## 2. Today's panel
 
