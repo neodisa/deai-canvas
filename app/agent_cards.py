@@ -139,10 +139,15 @@ class Listeners:
     """Коли агент, що чекає, востаннє питав про задачу. Лише памʼять канваса: після рестарту ніхто не слухає, доки не спитає."""
 
     def __init__(self, clock=time.monotonic):
-        self._clock, self._seen = clock, {}
+        self._clock, self._seen, self._who = clock, {}, {}
 
-    def note(self, task_dir):
+    def note(self, task_dir, who=''):
         self._seen[os.path.realpath(task_dir)] = self._clock()
+        self._who[os.path.realpath(task_dir)] = who
+
+    def who(self, task_dir):
+        """Як клієнт того, хто питав останнім, назвав себе; `''` — не назвав."""
+        return self._who.get(os.path.realpath(task_dir), '')
 
     def listening(self, task_dir):
         at = self._seen.get(os.path.realpath(task_dir))

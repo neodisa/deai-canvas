@@ -283,6 +283,7 @@ class Tools:
         self.env = os.environ if env is None else env       # шов тестів: `DEAI_AGENT_RUNNER` читається звідси
         pid, started = agent_batch.own_stamp()
         self.who = {'who': 'mcp-' + uuid.uuid4().hex[:12], 'pid': pid, 'pstart': started}      # цей сервер серед інших: взяту картку дістає лише він
+        self.client = ''                                # як клієнт назвав себе (`Waiting.client`)
         self._ask, self._asking = '', threading.Lock()  # номер запиту чекання: той самий, доки запит не дістане відповіді
         self._connected, self._sid = False, None        # чи канвас хоч раз відповів цьому серверу, і простір з тієї пори
 
@@ -581,7 +582,8 @@ class Tools:
 
     def _wait_ask(self, sid, tid, **extra):
         """Один запит «що далі» до канваса (`/api/agent-wait`)."""
-        st, d = self.canvas.call('POST', '/api/agent-wait', dict({'space': sid, 'task': tid, 'by': self.who}, **extra))
+        by = dict(self.who, client=self.client) if self.client else self.who
+        st, d = self.canvas.call('POST', '/api/agent-wait', dict({'space': sid, 'task': tid, 'by': by}, **extra))
         self._connected = True
         if st == 503:
             raise CanvasBusy(st, d)
@@ -608,6 +610,7 @@ class Tools:
                 raise
             sid = self._sid                                 # канвас перезапускається: чекаємо в тому самому просторі
         self._sid = sid
+        self.client = str(waiting.client or '')[:60]
         ib, asked = self.inbox(), args.get('seconds')
         # довго чекати — лише з Claude Code: інший клієнт може обірвати виклик за 60 с і не сказати, а картка лишиться взятою
         patient = waiting.token is not None and str(waiting.client).lower().startswith('claude')

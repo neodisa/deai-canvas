@@ -62,6 +62,8 @@ class Entry:
         self.cancel_flag = False
         self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
         self.said_before = 0                          # хід картки: скільки відповідей агента було в треді на старті
+        self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
+        self.step_at = 0.0
         self.last_event = time.monotonic()
         self.silent_told = False
         self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
@@ -85,6 +87,9 @@ class Entry:
             agent_events.sse_frame(dict(ev, seq=1))   # вигляд події перевіряється ДО кільця: одна зіпсована подія не отруює потік
         except (ValueError, TypeError):
             ev = {'type': 'error', 'kind': 'protocol'}
+        if ev.get('type') == 'tool' and self.turn_id is not None and not ev.get('fold'):
+            where = ev.get('locations')
+            self.step = {'kind': ev.get('kind'), 'title': ev.get('title'), 'where': where[0] if where else None}
         with self._putlock:                           # кільце й журнал — одним кроком: журнал у порядку `seq`
             out = self.ring.append(ev)
             if not self.stopped:
@@ -107,6 +112,7 @@ class Hub:
         self._lock = threading.RLock()
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
+        self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що вдався, його знімає
         self._options = {}              # хід картки → `{mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
@@ -1015,6 +1021,7 @@ class Hub:
         e.turn_id = item['turn']
         e.last_error = None
         e.heard = None
+        e.step = e.step_shown = None
         try:
             self._follow_task(e)               # задачу могли перейменувати чи перенести: тека, сховище пачки й cwd процесу — нові
             store = self.store(e.task_dir)
@@ -1134,7 +1141,11 @@ class Hub:
         if turn.get('card'):
             self._card_result(e, turn, pins)
         if halt:
-            self._halt_cards(halt, self._resets_at(e) if halt == 'limit' else None)
+            resets = self._resets_at(e) if halt == 'limit' else None
+            self._limit = {'reason': halt, 'resetsAt': resets, 'at': int(time.time())}
+            self._halt_cards(halt, resets)
+        elif outcome == 'done':
+            self._limit = None
         if payload.get('error') == 'gone' and e.row.get('card'):
             self._forget_session(e)
         elif e.row.get('card') and e.heard is not None and outcome != 'failed':
@@ -1428,20 +1439,39 @@ class Hub:
 
     # ---------- огляд ----------
 
+    def limit_now(self):
+        """Ліміт, вхід чи оплата, через які картки стоять, чи `None`: минув час скидання — вже не стоять."""
+        got = self._limit
+        if got is None or (got['resetsAt'] is not None and got['resetsAt'] <= time.time()):
+            return None
+        return dict(got)
+
+    def _step_of(self, e):
+        now = self._clock()
+        if e.step != e.step_shown and (e.step_shown is None or now - e.step_at >= 1):
+            e.step_shown, e.step_at = e.step, now
+        return e.step_shown
+
     def listener(self, space, task):
         """Чи чекає хтось на картки, для вікна: `listening` — цю задачу питають просто зараз; `busy` — не питають, але живий тримач картки простору
-        прийшов чеканням і спитає знову, коли доробить (вікно каже «У черзі»); `nobody`. Читає всі задачі простору й запускає `ps`: не під замком."""
-        if agent_cards.LISTENERS.listening(self._task_dir(space, task)):
-            return 'listening'
+        прийшов чеканням і спитає знову, коли доробить (вікно каже «У черзі»); `nobody`. Читає всі задачі простору й запускає `ps`: не під замком.
+        → `{state, who}`, `who` — як клієнт назвав себе, чи `None`."""
+        task_dir = self._task_dir(space, task)
+        if agent_cards.LISTENERS.listening(task_dir):
+            return {'state': 'listening', 'who': agent_cards.LISTENERS.who(task_dir) or None}
         covered = {}
         for tid in self.host.tasks(space):
             d = self.host.task_dir(space, tid)
             if d and agent_cards.handed(d):
                 covered[tid] = (d, self.host.read_pins(space, tid))
-        return 'busy' if agent_batch.returning(covered) else 'nobody'
+        holders = agent_batch.returning(covered)
+        if not holders:
+            return {'state': 'nobody', 'who': None}
+        name = holders[0].get('client')
+        return {'state': 'busy', 'who': agent_batch.one(name, 60) if isinstance(name, str) and name else None}
 
     def cards_view(self, space, task, rev=''):
-        """Перелік карток задачі — `{rev, cards, listener, way}`; `rev` — відбиток решти відповіді, тож незмінений перелік — це `{rev, same}`,
+        """Перелік карток задачі — `{rev, cards, listener, way, limit, defaults, pins}`; `rev` — відбиток решти відповіді, тож незмінений перелік — це `{rev, same}`,
         і його можна питати часто. Картки — за номером піна."""
         task_dir = self._task_dir(space, task)
         store = self.store(task_dir)
@@ -1455,24 +1485,28 @@ class Hub:
             queued = [q['turn'] for q in self._queue if (q['space'], q['task']) == (space, task)]
             running = self._running.get((space, task))
             reasons = dict(self._reason)
-            asks = {x.turn_id: next(iter(x.asks.items()), None) for x in self._entries.values()
-                    if x.space == space and x.task == task and x.turn_id is not None}
+            on_air = {x.turn_id: x for x in self._entries.values() if x.space == space and x.task == task and x.turn_id is not None}
         live, ended = {}, {}
         for t in turns:
             for pid in t['pins']:
                 if t['state'] not in agent_batch.LIVE:
-                    ended[pid] = {'result': t['results'].get(pid), 'at': t['at'],
+                    ended[pid] = {'result': t['results'].get(pid), 'at': t.get('ended') or t['at'], 'ended': t.get('ended'), 'via': 'card' if t.get('card') else 'chat',
                                   'reason': t.get('reason') or {'failed': 'failed', 'cancelled': 'stopped'}.get(t['state']) or 'no-answer'}
                     continue
                 if pid in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
                     continue
                 item = {'chat': t.get('chat'), 'state': 'queued', 'place': queued.index(t['id']) + 1 if t['id'] in queued else 0,
-                        'wait': reasons.get(t['id'])}
+                        'wait': reasons.get(t['id']), 'via': 'card' if t.get('card') else 'chat'}
                 if t['id'] == running or t['state'] == 'running':
                     item['state'] = 'working'
-                    ask = asks.get(t['id'])
-                    if ask:
-                        item['ask'] = {'request': ask[0], 'on': 'permission' if ask[1]['type'] == 'permission' else 'question'}
+                    e = on_air.get(t['id'])
+                    if e is not None:
+                        item['step'] = self._step_of(e)
+                        ask = next(iter(list(e.asks.items())), None)
+                        if ask:                             # той самий обʼєкт, що в `chats[].pending`, і чат, якому відповідати
+                            found = next((w for w in (e.chat.pending() if e.chat else ()) if w.get('request') == ask[0]), None)
+                            item['ask'] = {'on': 'permission' if ask[1]['type'] == 'permission' else 'question',
+                                           'request': dict(found or {'request': ask[0], 'type': ask[1]['type']}, chat=e.id)}
                 live[pid] = item
         out = []
         for p in sorted((p for p in pins if isinstance(p, dict) and isinstance(p.get('id'), str)), key=lambda p: (self._pin_n(p) or 0, p['id'])):
@@ -1480,14 +1514,22 @@ class Hub:
             if not agent_cards.pin_of(key):
                 continue
             row, mark, now = rows.get(key) or {}, marks.get(key), live.get(p['id'])
+            before = ended.get(p['id'])
+            if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
+                before = dict(row['last'], ended=row['last']['at'], via='card')
             card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 'chat': (now or {}).get('chat') or row.get('id'),
-                    **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=ended.get(p['id']) or row.get('last'),
-                                           note=row.get('note'))}
+                    'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
+                    'model': None,                               # хто справді відповів — група 3
+                    **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
+            if card['state'] == 'working':
+                card['step'] = (now or {}).get('step')
             words = (row.get('last') or {}).get('words')
             if words:
                 card['words'] = words
             out.append(card)
-        view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task)}
+        view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
+                'defaults': self.new_chat_options(),
+                'pins': hashlib.sha1(json.dumps(pins, sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
         now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
         return {'rev': now_rev, 'same': True} if rev == now_rev else dict(view, rev=now_rev)
 

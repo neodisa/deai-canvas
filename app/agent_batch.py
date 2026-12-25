@@ -578,7 +578,7 @@ class BatchStore:
                     res[pid] = 'question'
                 else:
                     res[pid] = 'back'
-            t['results'] = res
+            t['results'], t['ended'] = res, int(self._clock())
             if t.get('card') and 'back' in res.values():
                 edited = any(p in by_id and p in t.get('hashes', {}) and t['hashes'][p] != text_hash(by_id[p].get('text')) for p in t['pins'])
                 t['reason'] = reason or {'failed': 'failed', 'cancelled': 'stopped'}.get(outcome) or ('unreadable' if unread else 'edited' if edited else 'no-answer')
@@ -602,7 +602,7 @@ class BatchStore:
             back, changed = [], False
             for t in d['turns']:
                 if t['state'] in LIVE:
-                    t['state'], t['results'] = 'failed', {p: 'back' for p in t['pins']}
+                    t['state'], t['results'], t['ended'] = 'failed', {p: 'back' for p in t['pins']}, int(self._clock())
                     if 'context' in t:
                         t['context'] = agent_context.public(t['context'])
                     if t.get('card'):
@@ -627,18 +627,18 @@ class BatchStore:
 
 
 def returning(covered, alive=process_alive):
-    """Чи є серед задач (`{задача: (тека, піни)}`) відкрита картка, яку живий тримач узяв саме чеканням і досі тримає: такий спитає знову, коли доробить. Картка, про яку агент
+    """→ `by` тих тримачів (порожньо — нікого). Чи є серед задач (`{задача: (тека, піни)}`) відкрита картка, яку живий тримач узяв саме чеканням і досі тримає: такий спитає знову, коли доробить. Картка, про яку агент
     спитав, не рахується: вікно не повинно ховати фразу для копіювання."""
-    stamps = []
+    found = []
     for task_dir, pins in covered.values():
         opened = {p.get('id'): p for p in pins if isinstance(p, dict) and not is_resolved(p)}
-        stamps += [(v['taken']['by']['pid'], v['taken']['by']['pstart']) for k, v in agent_cards.handed(task_dir).items()
+        found += [v['taken']['by'] for k, v in agent_cards.handed(task_dir).items()
                    if v['taken'] and v['taken'].get('ask') and agent_cards.pin_of(k) in opened and agent_cards.held(v, opened[agent_cards.pin_of(k)])]
+    stamps = {(b['pid'], b['pstart']) for b in found}
     if not stamps:
-        return False
-    if alive is process_alive:
-        return bool(processes_alive(stamps))
-    return any(alive(*s) for s in stamps)
+        return []
+    live = processes_alive(stamps) if alive is process_alive else {s for s in stamps if alive(*s)}
+    return [b for b in found if (b['pid'], b['pstart']) in live]
 
 
 def next_card(covered, first, by, ignore=None, alive=process_alive, ask='', everywhere=None):
@@ -716,6 +716,11 @@ def _target(pin):
     if q.get('it'):
         return q['it'][0], (q.get('page') or [''])[0]
     return None, None
+
+
+def iteration_of(pin):
+    """Ітерація піна (`it3`) чи `None`."""
+    return _target(pin)[0]
 
 
 class _FirstTag(HTMLParser):

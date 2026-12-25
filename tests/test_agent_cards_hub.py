@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -315,9 +316,11 @@ class Outside(Base):
     def test_the_batch_answer_says_whether_somebody_listens(self):
         hub = self.outside()
         with mock.patch.object(agent_cards, 'LISTENERS', agent_cards.Listeners()):
-            self.assertEqual(hub.batch_view('s', 't')['listener'], 'nobody')
+            self.assertEqual(hub.batch_view('s', 't')['listener'], {'state': 'nobody', 'who': None})
             agent_cards.LISTENERS.note(self.host.task_dir('s', 't'))
-            self.assertEqual(hub.batch_view('s', 't')['listener'], 'listening')
+            self.assertEqual(hub.batch_view('s', 't')['listener'], {'state': 'listening', 'who': None})
+            agent_cards.LISTENERS.note(self.host.task_dir('s', 't'), 'claude-code')
+            self.assertEqual(hub.batch_view('s', 't')['listener'], {'state': 'listening', 'who': 'claude-code'})
 
     def test_a_living_holder_from_another_task_will_ask_again(self):
         hub = self.outside()
@@ -325,9 +328,9 @@ class Outside(Base):
         hub.send_cards('s', 'u', [A])
         other = self.hub.store(self.host.task_dir('s', 'u'))
         with mock.patch.object(agent_cards, 'LISTENERS', agent_cards.Listeners()):
-            self.assertEqual(hub.batch_view('s', 't')['listener'], 'nobody', 'віддано, та ще не взято')
-            other.wait_next(holder('one'), self.host.pins, 'q1')
-            self.assertEqual(hub.batch_view('s', 't')['listener'], 'busy')
+            self.assertEqual(hub.batch_view('s', 't')['listener'], {'state': 'nobody', 'who': None}, 'віддано, та ще не взято')
+            other.wait_next(dict(holder('one'), client='codex\nx'), self.host.pins, 'q1')
+            self.assertEqual(hub.batch_view('s', 't')['listener'], {'state': 'busy', 'who': 'codex x'})
 
     def test_no_ps_runs_while_the_hub_lock_is_held(self):
         hub = self.outside()
@@ -842,10 +845,14 @@ class StateList(Base):
         got = self.view()
         self.assertEqual([c['card'] for c in got['cards']], [B, C, 'local:c-4', A], 'за номером піна')
         cards = {c['card']: c for c in got['cards']}
-        self.assertEqual((cards[A]['state'], cards[A]['request'], cards[A]['chat']), ('waiting', hub.asks()[0]['request'], turns[0]['chat']))
+        asked = hub.chats('s', 't') or [{'pending': hub._entries[turns[0]['chat']].chat.pending()}]
+        self.assertEqual((cards[A]['state'], cards[A]['chat']), ('waiting', turns[0]['chat']))
+        self.assertEqual(cards[A]['request'], dict(asked[0]['pending'][0], chat=turns[0]['chat']))
+        self.assertEqual((cards[A]['request']['request'], cards[A]['request']['type'], cards[A]['via']), (hub.asks()[0]['request'], 'permission', 'card'))
         self.assertEqual([(cards[k]['state'], cards[k]['place'], cards[k]['wait']) for k in (B, C)], [('queued', 1, 'task'), ('queued', 2, 'task')])
         self.assertEqual(cards['local:c-4']['state'], 'done')
-        self.assertEqual((got['way'], got['listener']), ('inside', 'nobody'))
+        self.assertEqual((got['way'], got['listener']['state'], got['limit']), ('inside', 'nobody', None))
+        self.assertEqual(got['defaults'], hub.new_chat_options())
 
     def test_a_finished_card_says_how_it_ended_in_the_agents_words(self):
         self.hub_with_pins('turn_text')
@@ -884,6 +891,135 @@ class StateList(Base):
         self.hub_with_pins()
         self.host.unreadable = True
         self.refused(self.view, 'pins-unreadable')
+
+
+
+class ScreenFields(Base):
+    def view(self, rev=''):
+        return self.hub.cards_view('s', 't', rev)
+
+    def card(self, key=A):
+        return next(c for c in self.view()['cards'] if c['card'] == key)
+
+    def test_a_working_card_says_its_step(self):
+        self.hub_with_pins('perm_write')
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(wait_for(lambda: self.hub.asks()))
+        entry = next(x for x in self.hub._entries.values() if x.turn_id)
+        self.assertTrue(wait_for(lambda: entry.step is not None))
+        card = self.card()
+        self.assertEqual(card['state'], 'waiting')
+        self.hub.answer_permission('s', 't', entry.id, self.hub.asks()[0]['request'], 'allow_once')
+        self.assertTrue(self.all_over())
+        self.assertNotIn('step', self.card())
+
+    BUSY = {'turns': [[{'op': 'tool', 'id': 'toolu_r', 'name': 'Read', 'input': {'file_path': '<TASK>/a.css'}, 'result': 'x'}, {'op': 'wait'}]]}
+
+    def test_a_card_at_work_carries_its_step_and_a_new_turn_starts_without_one(self):
+        hub = self.hub_with_pins(self.BUSY)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(wait_for(lambda: (self.card().get('step') or {}).get('where') == 'a.css'))
+        got = self.card()
+        self.assertEqual((got['state'], got['via'], got['step']['kind']), ('working', 'card', 'read'))
+        e = next(x for x in hub._entries.values() if x.turn_id)
+        hub.cancel('s', 't')
+        self.assertTrue(self.all_over())
+        e.step = e.step_shown = {'kind': 'old'}
+        seen, build = [], hub._prompt
+        hub._prompt = lambda entry, *a: seen.append((entry.step, entry.step_shown)) or build(entry, *a)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(wait_for(lambda: seen))
+        self.assertEqual(seen[0], (None, None))
+        hub.cancel('s', 't')
+        self.assertTrue(self.all_over())
+
+    def test_a_chat_turn_at_work_says_so(self):
+        hub = self.hub_with_pins(self.BUSY)
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: self.card()['state'] == 'working'))
+        self.assertEqual(self.card()['via'], 'chat')
+        hub.cancel('s', 't')
+        self.assertTrue(self.all_over())
+
+    def test_the_step_is_the_last_tool_call_and_moves_at_most_once_a_second(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        e = hub._entries[self.turns()[0]['chat']]
+        now = [100.0]
+        hub._clock = lambda: now[0]
+        e.turn_id, e.step, e.step_shown = 't-x', None, None
+        tool = {'type': 'tool', 'kind': 'read', 'title': 'Read a.css', 'locations': ['a.css'], 'fold': False}
+        e.put(dict(tool))
+        first = {'kind': 'read', 'title': 'Read a.css', 'where': 'a.css'}
+        self.assertEqual(hub._step_of(e), first)
+        e.put(dict(tool, title='Edit b.css', kind='edit', locations=[]))
+        now[0] += 0.9
+        self.assertEqual(hub._step_of(e), first, 'не частіше разу на секунду')
+        now[0] += 0.2
+        self.assertEqual(hub._step_of(e), {'kind': 'edit', 'title': 'Edit b.css', 'where': None})
+        now[0] += 5
+        e.put(dict(tool, title='quiet', fold=True))
+        self.assertEqual(hub._step_of(e)['title'], 'Edit b.css', 'згорнуті виклики кроком не є')
+        e.turn_id = None
+        e.put(dict(tool, title='after the turn'))
+        self.assertEqual(e.step['title'], 'Edit b.css')
+
+    def test_a_card_says_where_it_came_from_when_it_ended_and_which_iteration_it_is_in(self):
+        self.hub_with_pins()
+        self.host.pins[0]['meta'] = {'seq': 1, 'version': '3/me'}
+        self.assertEqual([self.card()[k] for k in ('it', 'via', 'endedAt', 'model')], ['it3', None, None, None])
+        before = int(time.time())
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        got = self.card()
+        self.assertEqual(got['via'], 'card')
+        self.assertGreaterEqual(got['endedAt'], before)
+        self.assertIsNone(self.card(B)['it'])
+        store = self.store()
+        with store._lock:
+            d = store._load()
+            d['turns'] = []
+            store._save(d)
+        self.assertEqual((self.card()['via'], self.card()['endedAt']), ('card', self.rows()[A]['last']['at']))
+
+    def test_a_turn_from_the_chat_says_so(self):
+        hub = self.hub_with_pins()
+        self.store().add(['c-1'])
+        t = hub.send('s', 't', 'go')
+        self.assertTrue(self.finished('s', 't', t['id']))
+        self.assertEqual((self.card()['via'], self.card()['turns']), ('chat', 0))
+        self.assertIsInstance(self.card()['endedAt'], int)
+
+    def limit(self, resets):
+        return {'turns': [[{'op': 'rate', 'status': 'rejected', 'resets': resets}, {'op': 'result', 'error': 'limit'}]]}
+
+    def test_the_limit_is_said_once_at_the_top_until_it_is_over(self):
+        hub = self.hub_with_pins(self.limit(7200))
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        got = self.view()['limit']
+        self.assertEqual(sorted(got), ['at', 'reason', 'resetsAt'])
+        self.assertEqual(got['reason'], 'limit')
+        self.assertGreater(got['resetsAt'], time.time())
+        hub._limit['resetsAt'] = int(time.time()) - 1
+        self.assertIsNone(self.view()['limit'])
+        hub._limit['resetsAt'] = None
+        self.assertEqual(self.view()['limit']['reason'], 'limit')
+
+    def test_a_turn_that_worked_lifts_the_limit(self):
+        hub = self.hub_with_pins()
+        hub._limit = {'reason': 'auth', 'resetsAt': None, 'at': 1}
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertIsNone(self.view()['limit'])
+
+    def test_any_change_of_the_pin_file_is_a_new_rev(self):
+        self.hub_with_pins()
+        first = self.view()['rev']
+        self.host.pins[0]['text'] = 'інший текст'
+        self.assertNotEqual(self.view(first).get('rev'), first)
 
 
 if __name__ == '__main__':

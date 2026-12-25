@@ -120,6 +120,7 @@ class Cards(base.Base):
         snap = self.s.snapshot()
         self.assertEqual([(t.get('reason'), t['state']) for t in snap['turns']], [('restart', 'failed'), (None, 'failed')])
         self.assertEqual((snap['pending'], chat['pins']), (['c-9'], ['c-9']), 'у чат вертається лише те, що дизайнер додав сам')
+        self.assertEqual([isinstance(t.get('ended'), int) for t in snap['turns']], [True, True])
 
     def test_sixty_cards_all_stay_in_the_file(self):
         keys = [f'local:c-{i}' for i in range(60)]
@@ -378,7 +379,7 @@ class Space(base.Base):
         self.assertFalse(ab.returning(covered, alive), 'взяв не чеканням')
         self.give('x', B)
         self.look(ask='q1')
-        self.assertTrue(ab.returning(covered, alive))
+        self.assertEqual([b['who'] for b in ab.returning(covered, alive)], ['one'])
         self.assertFalse(ab.returning(covered, lambda pid, started: False), 'процесу вже нема')
         self.pins[1]['replies'] = [{'text': 'q?', 'agent': True}]
         self.assertFalse(ab.returning(covered, alive), 'агент спитав: фразу для копіювання не ховаємо')

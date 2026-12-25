@@ -11287,14 +11287,17 @@ class Handler(SimpleHTTPRequestHandler):
                 store = agent_batch.BatchStore(covered[named]['dir'], ignore=ensure_task_gitignore)
                 self._send_json({'ok': True, 'released': store.release(release, by['who'])})
                 return
+            holder = {k: by[k] for k in ('who', 'pid', 'pstart')}
+            if isinstance(by.get('client'), str) and by['client']:
+                holder['client'] = agent_batch.one(by['client'], 60)
             for task in covered.values():
-                agent_cards.LISTENERS.note(task['dir'])
+                agent_cards.LISTENERS.note(task['dir'], holder.get('client', ''))
             every = {k: v for k, v in tasks.items() if isinstance(v.get('dir'), str)} if ask else covered       # загублена могла бути з іншої задачі
             found = {tid: (task['dir'], agent_counts.read_local(task)) for tid, task in every.items()
                      if agent_cards.handed(task['dir']) or tid == named}                                       # піни читаємо лише там, де щось віддано
             look = {tid: v for tid, v in found.items() if tid in covered}
             first = agent_state.pick_task(VIEWS.latest(), entry['id'], tasks, current)
-            tid, pid, order, remaining = agent_batch.next_card(look, first, {k: by[k] for k in ('who', 'pid', 'pstart')}, ignore=ensure_task_gitignore,
+            tid, pid, order, remaining = agent_batch.next_card(look, first, holder, ignore=ensure_task_gitignore,
                                                                         ask=ask, everywhere=found)
         except agent_cards.Unreadable:
             self._send_json({'ok': False, 'error': 'cards-unreadable'}, status=503)

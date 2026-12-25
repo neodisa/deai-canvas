@@ -902,6 +902,15 @@ class Live(base.Fixture):
         threading.Timer(0.2, ctx.cancelled.set).start()
         self.assertIsNone(self.wait(tools, ctx)['card'])
 
+    def test_the_name_of_the_client_reaches_the_mark_and_the_listeners(self):
+        agent_cards.LISTENERS = agent_cards.Listeners()
+        self.pins(self.pin('aaaaaaaa-1'))
+        self.hand('aaaaaaaa-1')
+        tools = self.waiter()
+        self.assertEqual(self.wait(tools, mcp_proto.Waiting(client='claude\ncode'))['card']['id'], 'aaaaaaaa-1')
+        self.assertEqual(agent_cards.handed(self.x_dir)['local:aaaaaaaa-1']['taken']['by']['client'], 'claude code')
+        self.assertEqual(agent_cards.LISTENERS.who(self.x_dir), 'claude code')
+
     def test_comment_wait_returns_as_soon_as_a_card_is_handed(self):
         self.pins(self.pin('aaaaaaaa-1'))
         tools = self.waiter(WAIT_PLAIN_S=10)
