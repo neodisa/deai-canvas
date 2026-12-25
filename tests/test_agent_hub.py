@@ -98,7 +98,7 @@ class Host:
     def mcp_servers(self, space):
         return []
 
-    def system_prompt(self, space, task):
+    def system_prompt(self, space, task, team=False):
         return 'agent mode'
 
     def skills_line(self, space):

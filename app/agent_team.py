@@ -5,6 +5,8 @@ import time
 
 TTL_S = 60
 RETRY_MAX_S = 600
+#: Стільки рядків і більше — сховище могло обрізати відповідь власною межею (типово 1000, нижче за нашу): відсутність у ній нічого не доводить.
+STORE_ROWS = 1000
 
 
 class Copies:
@@ -29,11 +31,11 @@ class Copies:
         return out
 
     def whole(self, space, task):
-        """`(піни, номер читання)`, коли остання копія — повне вдале читання; інакше `None`: тоді відсутність коментаря ні про що не каже.
-        Мережі не чіпає й читання не починає."""
+        """`(піни, номер читання, коли прочитано)`, коли остання копія — повне вдале читання; інакше `None`: тоді відсутність коментаря ні про що
+        не каже. Мережі не чіпає й читання не починає."""
         with self._lock:
             row = self._row((space, task))
-            return (row['pins'], row['got']) if row['state'] == 'ok' and row['complete'] else None
+            return (row['pins'], row['got'], row['read']) if row['state'] == 'ok' and row['complete'] else None
 
     def busy(self, space, task):
         with self._lock:
@@ -51,6 +53,8 @@ class Copies:
             got = self._read(space, task)
         except Exception:  # noqa: BLE001 — чужий модуль: як і «не прочитано»
             got = None
+        if got is not None and got != 'off':     # порожня відповідь (вийшли з облікового запису, не той канал) і повна по вінця — не доказ, що коментаря нема
+            got = got[0], got[1] and 0 < len(got[0]) < STORE_ROWS
         with self._lock:
             row = self._row((space, task))
             row['running'] -= 1

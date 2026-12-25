@@ -68,6 +68,7 @@ class Entry:
         self.journal = journal
         self.ring = agent_events.Ring(row['id'])
         self.norm = agent_events.Normaliser(self.put, task_dir)
+        self.norm.quiet_tools = agent_cards.kind_of(row.get('card')) == 'team'      # вивід інструмента може нести слова команди: у журнал не лягає
         self.chat = None
         self.asks = {}
         self.turn_id = None
@@ -291,7 +292,7 @@ class Hub:
                                          team=agent_cards.kind_of(row.get('card')) == 'team')
             extra = {k: v for k, v in (('interrupt_wait_s', self.interrupt_wait_s), ('bridge_script', self.bridge_script)) if v is not None}
             deps = agent_runner.Deps(home=self.home, launch_argv=self.runtime.launch_argv, claude_path=self.runtime.claude_path,
-                                     mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task),
+                                     mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task, **({'team': True} if agent_cards.kind_of(e.row.get('card')) == 'team' else {})),
                                      canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space), context=lambda: self.context_of(e.space),
                                      version=self.version, snapshot_s=self.snapshot_s,
                                      grace_s=self.grace_s, **extra)
@@ -1395,7 +1396,7 @@ class Hub:
         if found is None:                  # перевірка перед стартом упала: без коментаря відправляти нічого
             raise HubError('team-unavailable')
         pins = {p['id']: p for p in found if isinstance(p, dict) and 'id' in p}
-        threads = {i: len(p['replies']) if isinstance(p.get('replies'), list) else 0 for i, p in pins.items()} if team else None
+        threads = {i: agent_batch.thread_print(p) for i, p in pins.items()} if team else None
         turn = store.mark_running(item['turn'], {i: p.get('text') for i, p in pins.items()}, threads=threads)
         if turn is None:                   # × на рядку черги встиг раніше: хід скасовано
             raise HubError('cancelled')
@@ -2030,16 +2031,15 @@ class Hub:
         key = f'{kind}:{p["id"]}'
         if not agent_cards.pin_of(key):
             return None
-        if kind == 'team' and agent_batch.is_resolved(p) and not (rows.get(key) or {}).get('turns'):
-            return None
+        if kind == 'team' and agent_batch.is_resolved(p) and not (key in live or key in ended or (rows.get(key) or {}).get('turns') or (rows.get(key) or {}).get('typed')):
+            return None                     # чужих закритих сотні; той, якого віддавали чи на якому щось набрали, лишається
         row, mark, now = rows.get(key) or {}, marks.get(key), live.get(key)
         before = ended.get(key)
         if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
             before = dict(row['last'], ended=row['last']['at'], via='card')
         if before and before.get('result') == 'made':
-            rs = p.get('replies')
             before = dict(before, same=before.get('hash') in (None, agent_batch.text_hash(p.get('text')))
-                          and before.get('replies') in (None, len(rs) if isinstance(rs, list) else 0))
+                          and before.get('replies') in (None, agent_batch.thread_print(p)))
         card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
                 'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
@@ -2221,7 +2221,7 @@ class Hub:
         whole = self.team.whole(e.space, e.task)
         if whole is None:
             return
-        pins, read = whole
+        pins, read, _at = whole
         if any(isinstance(p, dict) and p.get('id') == agent_cards.pin_of(e.row['card']) for p in pins):
             e.gone_ticks = 0
         elif read != e.gone_read:                   # те саме читання двічі не рахується
@@ -2269,9 +2269,13 @@ class Hub:
                     self.index.update(row['id'], missing=None, missingDay=None)
                 continue
             seen = row.get('missing') or 0
-            if day > (row.get('missingDay') or 0):      # лише пізніший день: годинник, що скаче через північ, не рахує двічі
+            if agent_cards.kind_of(key) == 'team':       # день того читання, що не знайшло, а не того погляду: копія може бути вчорашньою
+                day_of = int(whole[2] // 86400)
+            else:
+                day_of = day
+            if day_of > (row.get('missingDay') or 0):      # лише пізніший день: годинник, що скаче через північ, не рахує двічі
                 seen += 1
-                self.index.update(row['id'], missing=seen, missingDay=day)
+                self.index.update(row['id'], missing=seen, missingDay=day_of)
             if seen >= GONE_DAYS:
                 try:
                     self.delete_chat(space, task, row['id'], card_too=True)

@@ -57,8 +57,8 @@ def _count(v):
 
 def _last_ok(v):
     """Підсумок останнього ходу картки: `{turn, result, reason, words, at}`, коли хтось відповів — `model`, а в командної картки — відбиток тексту
-    коментаря (`hash`) і скільки в треді було відповідей (`replies`)."""
-    if isinstance(v, dict) and not (('hash' not in v or isinstance(v['hash'], str) and len(v['hash']) <= 40) and ('replies' not in v or _count(v['replies']))):
+    коментаря (`hash`) і треду (`replies`)."""
+    if isinstance(v, dict) and not all(k not in v or isinstance(v[k], str) and len(v[k]) <= 40 for k in ('hash', 'replies')):
         return False
     return (isinstance(v, dict) and set(v) - {'model', 'hash', 'replies'} == {'turn', 'result', 'reason', 'words', 'at'} and ('model' not in v or _value_ok(v['model'])) and isinstance(v['turn'], str) and len(v['turn']) <= 40
             and v['result'] in CARD_RESULTS and (v['reason'] is None or v['reason'] in CARD_REASONS)

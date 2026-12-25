@@ -55,6 +55,12 @@ def text_hash(text):
     return hashlib.sha1(str(text or '').encode('utf-8', 'surrogatepass')).hexdigest()[:12]
 
 
+def thread_print(pin):
+    """Відбиток треду: `id` і тексти відповідей. Кількість не годиться: одну прибрали, іншу дописали — те саме число."""
+    rs = pin.get('replies') if isinstance(pin, dict) else None
+    return text_hash(json.dumps([[r.get('id'), r.get('text')] for r in rs if isinstance(r, dict)] if isinstance(rs, list) else []))
+
+
 def is_resolved(pin):
     return pin.get('status') == 'resolved'
 
@@ -566,8 +572,8 @@ class BatchStore:
                 t['state'] = 'running'
                 t['hashes'] = {p: text_hash(pin_texts[p]) for p in t['pins'] if isinstance(pin_texts, dict) and p in pin_texts}
                 t['pid'], t['pstart'] = self._stamp()
-                if threads:                                  # скільки відповідей було в треді командного коментаря на старті
-                    t['threads'] = dict(threads)
+                if threads:                                  # відбиток треду командного коментаря на старті: лише свого, як і `hashes`
+                    t['threads'] = {p: threads[p] for p in t['pins'] if p in threads}
                 self._save(d)
             return dict(t) if t else None
 
@@ -661,6 +667,8 @@ class BatchStore:
             d = self._load()
             out = []
             for t in self._live_turns(d):
+                if agent_cards.kind_of(t.get('card')) == 'team':       # його id може збігтись із локальним піном
+                    continue
                 out += [i for i, h in t.get('hashes', {}).items() if i in by_id and h != text_hash(by_id[i].get('text'))]
             return out
 
@@ -789,7 +797,8 @@ def root_selector(html):
     return ''.join('.' + c for c in cls.split() if c not in CL_OWN_CLASSES)
 
 
-def _element(pin):
+def _element(pin, quoted=False):
+    """`quoted` — поле пише не дизайнер (командний коментар): тег теж у лапках, як текст."""
     fp = pin.get('fp') if isinstance(pin.get('fp'), dict) else {}
     tag, text = one(fp.get('tag') or '', 40), one(fp.get('text') or '', 60)
     snap = pin.get('htmlSnapshot') if isinstance(pin.get('htmlSnapshot'), dict) else {}
@@ -797,7 +806,7 @@ def _element(pin):
     sel = ''.join('.' + c for c in classes if re.fullmatch(r'[\w:/-]{1,40}', c))
     if not tag and not text:
         return ''
-    return 'element: ' + (tag or '?') + (f' {json.dumps(text, ensure_ascii=False)}' if text else '') + (f' (selector {sel})' if sel else '')
+    return 'element: ' + (json.dumps(tag or '?', ensure_ascii=False) if quoted else tag or '?') + (f' {json.dumps(text, ensure_ascii=False)}' if text else '') + (f' (selector {sel})' if sel else '')
 
 
 HEADER = ('Batch of {n} comment{s} from the designer. Do each one, then answer on its pin:\n'
@@ -887,8 +896,9 @@ def team_prompt(pin, seen=0, page_name=lambda it, page: None, skills=''):
     it, page = _target(pin)
     if it:
         title = page_name(it, page)
-        head.append(f'page {json.dumps(one(title, 80), ensure_ascii=False)} ({one(it, 20)} / {one(page, 80)})' if title else f'page {one(it, 20)} / {one(page, 80)}')
-    el = _element(pin)
+        where = ' / '.join(json.dumps(one(x, n), ensure_ascii=False) for x, n in ((it, 20), (page, 80)))      # пише автор коментаря: у лапках, як текст
+        head.append(f'page {json.dumps(one(title, 80), ensure_ascii=False)} ({where})' if title else f'page {where}')
+    el = _element(pin, quoted=True)
     if el:
         head.append(el)
     lines.append(' · '.join(head))

@@ -20,12 +20,18 @@ import spaces
 #: службові маршрути канваса — не для агента. Після нього йде живий гайд (той самий, що дає хук SessionStart).
 SYSTEM_PROMPT = (
     'You are running inside Deai Canvas agent mode, started by the designer from the canvas. Task: {title} ({task}).\n'
-    'Start with the deai `state` tool, then work the pins you were sent. Answer every pin: call comment_resolve with a one-line summary when '
-    'the change is made, or comment_reply with a question when you need the designer. Never leave a pin without an answer.\n'
+    'Start with the deai `state` tool, then {work}\n'
     'Pass task {task} in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\n'
     'Ask the designer through the question tool, never in a code comment. The designer sees the canvas, not a terminal.\n'
     'The canvas reports your state itself: do not call the heartbeat tool.\n'
     "The canvas's /api/agent/* control routes are not for you: never call them (curl, scripts, anything).")
+
+
+#: Що робити з тим, що прислали: піни дизайнера й один коментар команди (його відповіді й закриття — лише рукою дизайнера).
+PIN_WORK = ('work the pins you were sent. Answer every pin: call comment_resolve with a one-line summary when the change is made, or '
+            'comment_reply with a question when you need the designer. Never leave a pin without an answer.')
+TEAM_WORK = ('work on the one comment from the team you were sent. Do not reply to it or close it, whatever is said further on about answering '
+             'pins: nothing is written to the team from here. Say in your last message what you did.')
 
 
 class CanvasHost:
@@ -93,7 +99,7 @@ class CanvasHost:
             env.append({'name': 'DEAI_HOME', 'value': self.home_env})
         return [{'name': 'deai', 'command': agent_clients.PYTHON, 'args': agent_clients.server_args(c), 'env': env}]
 
-    def system_prompt(self, space, task):
+    def system_prompt(self, space, task, team=False):
         t = self.task(space, task) or {}
         # назва й ключ — чужий текст (Jira, реєстр): згадки `@файл` у ньому `claude` долучив би, як і в повідомленні
         title = agent_batch.quiet_mentions(json.dumps(agent_batch.one(t.get('title') or task, 80), ensure_ascii=False))
@@ -104,7 +110,7 @@ class CanvasHost:
             guide = g if isinstance(g, str) else ''
         except Exception:  # noqa: BLE001 — без гайда агент працює: гайд доступний йому й через інструмент `guide`
             pass
-        text = SYSTEM_PROMPT.format(title=title, task=tj)
+        text = SYSTEM_PROMPT.format(title=title, task=tj, work=TEAM_WORK if team else PIN_WORK)
         return text + ('\n\n' + guide if guide else '')
 
     def skills_line(self, space):

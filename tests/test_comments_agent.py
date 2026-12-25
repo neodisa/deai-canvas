@@ -1682,5 +1682,18 @@ class AgentTeamRead(unittest.TestCase):
         self.assertIsNone(self.read(error=dm.ModuleError('module-error', message='x')))
 
 
+class RepliesUnread(unittest.TestCase):
+    """Відповіді тредів не прочитались — для вузла агента це «не прочитано», а не «відповідей нема»."""
+
+    read = AgentTeamRead.read
+
+    def test_the_mark_of_the_module_is_kept_and_counts_as_not_read(self):
+        raw = type('L', (list,), {'replies_unread': True})([{'id': 'a', 'text': 'x'}])
+        pins = serve.agent_pins(raw)
+        self.assertTrue(pins.replies_unread)
+        self.assertFalse(serve.agent_pins([{'id': 'a'}]).replies_unread)
+        self.assertIsNone(self.read(pins))
+
+
 if __name__ == '__main__':
     unittest.main()

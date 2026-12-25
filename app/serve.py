@@ -3921,6 +3921,7 @@ class ModulePins(list):
     ніж «є, але не прочитались»."""
     skipped = 0
     truncated = 0
+    replies_unread = False      # модуль не прочитав тредів: порожні `replies` тут нічого не означають
 
     def note(self):
         """Один рядок для людини про те, що не ввійшло, або `''`."""
@@ -4128,6 +4129,7 @@ def agent_pins(raw):
     if not isinstance(raw, list):
         raise deai_modules.ModuleError('module-error', message='the comments module must answer list() with a list')
     out, seen, size = ModulePins(), set(), 0
+    out.replies_unread = getattr(raw, 'replies_unread', False) is True
     try:
         total = len(raw)
         for i, c in enumerate(raw):
@@ -6440,6 +6442,8 @@ def _agent_team(sid, tid):
         with spaces.request_space(sid):
             _tid, task = task_for(load_tasks(), tid)
             pins = ProjectComments(spaces.active_space()).pins(task, tid)
+        if pins.replies_unread:          # «тредів не прочитали» — не «відповідей нема»: інакше хід пішов би без треду
+            return None
         return list(pins), not (pins.skipped or pins.truncated)
     except spaces.RoleOff:
         return 'off'
