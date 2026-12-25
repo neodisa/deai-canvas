@@ -80,6 +80,7 @@ class Entry:
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
         self.gone_ticks = 0                           # скільки тіків поспіль піна картки, чий хід іде, нема у файлі
+        self.gone_read = 0                            # номер читання команди, яке вже пораховано
         self.answered = None                          # id моделі, що відповіла в цьому ході
         self.last_event = time.monotonic()
         self.silent_told = False
@@ -2076,10 +2077,28 @@ class Hub:
                     e.silent_told = True
                     e.put({'type': 'silent', 'minutes': int((now - last) // 60)})
 
+    def _stop_if_gone_team(self, e):
+        whole = self.team.whole(e.space, e.task)
+        if whole is None:
+            return
+        pins, read = whole
+        if any(isinstance(p, dict) and p.get('id') == agent_cards.pin_of(e.row['card']) for p in pins):
+            e.gone_ticks = 0
+        elif read != e.gone_read:                   # те саме читання двічі не рахується
+            e.gone_ticks, e.gone_read = e.gone_ticks + 1, read
+        if e.gone_ticks >= 2:
+            e.gone_ticks = 0
+            try:
+                self.cancel_card(e.space, e.task, e.row['card'])
+            except (HubError, OSError):
+                pass
+
     def _stop_if_gone(self, e):
         """Пін картки видалили, поки її хід іде: два тіки поспіль у ПРОЧИТАНОМУ файлі його нема — хід зупиняється. Нема самого файла (git на кілька
-        секунд перемкнув гілку) — не свідчить ні про що. Збій тут не спиняє тік."""
+        секунд перемкнув гілку) — не свідчить ні про що. Збій тут не спиняє тік. Командний коментар — два повні читання сховища без нього (читає
+        перелік карток, поки його опитують; тік сам у мережу не ходить)."""
         if agent_cards.kind_of(e.row['card']) == 'team':
+            self._stop_if_gone_team(e)
             return
         try:
             pins = self.host.read_pins_checked(e.space, e.task)
@@ -2095,16 +2114,17 @@ class Hub:
 
     def _forget_missing(self, space, task, pins, rows):
         """Розмови карток, чиї піни не знайшлись `GONE_DAYS` різних днів: у рядку — скільки таких днів і останній із них; погляд, що знайшов пін,
-        стирає обидва. Дні, а не час: між поглядами файла не бачить ніхто, і годинник може стрибнути. Нема самого файла — не свідчить ні про що.
+        стирає обидва. Локальні судяться за файлом задачі, командні — лише за повним читанням сховища. Дні, а не час: між поглядами файла не бачить ніхто, і годинник може стрибнути. Нема самого файла — не свідчить ні про що.
         `pins` — лише прочитані."""
-        if not self.host.pins_there(space, task):
-            return
-        here = {p.get('id') for p in pins if isinstance(p, dict)}
+        whole = self.team.whole(space, task)
+        here = {'local': {p.get('id') for p in pins if isinstance(p, dict)} if self.host.pins_there(space, task) else None,
+                'team': None if whole is None else {p.get('id') for p in whole[0] if isinstance(p, dict)}}
         day = int(time.time() // 86400)
         for key, row in rows.items():
-            if agent_cards.kind_of(key) != 'local':
-                continue                        # про командний коментар файл задачі не каже нічого
-            if agent_cards.pin_of(key) in here:
+            found = here.get(agent_cards.kind_of(key))
+            if found is None:                   # нема з чого судити: ні файла, ні повного читання
+                continue
+            if agent_cards.pin_of(key) in found:
                 if row.get('missing') is not None:
                     self.index.update(row['id'], missing=None, missingDay=None)
                 continue

@@ -2734,6 +2734,64 @@ class TeamTurns(Base):
             self.doCleanups()
             self.setUp()
 
+    def days(self, n=9):
+        for day in range(n):
+            self.hub.team.read('s', 't')
+            with mock.patch('time.time', return_value=86400.0 * (1000 + day) + 5):
+                self.hub.cards_view('s', 't')
+
+    def test_a_deleted_comment_loses_its_conversation_after_seven_days_of_complete_reads(self):
+        self.team_hub()
+        self.send()
+        cid = self.rows()[T1]['id']
+        for answer in (([], False), None, 'off'):                  # неповне, не прочитане, без коментарів — нічого не каже
+            self.answer = answer
+            self.days()
+            self.assertEqual((self.rows()[T1]['id'], self.rows()[T1].get('missing')), (cid, None), answer)
+        self.answer = ([], True)
+        self.days(3)
+        self.answer = ([team_pin()], True)
+        self.days(1)
+        self.assertIsNone(self.rows()[T1].get('missing'))
+        self.answer = ([], True)
+        self.days()
+        self.assertNotIn(T1, self.rows())
+
+    def test_the_end_of_a_turn_on_a_deleted_comment_says_deleted(self):
+        hub = self.team_hub(scenario='perm_write')
+        hub.send_cards('s', 't', [T1])
+        self.assertTrue(wait_for(lambda: hub.asks()))
+        self.answer = ([], True)
+        ask = hub.asks()[0]
+        hub.answer_permission(ask['space'], ask['task'], ask['chat'], ask['request'], 'allow_once')
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.turns()[0]['results'], self.turns()[0]['state']), ({'t-1': 'deleted'}, 'done'))
+
+    def test_a_running_turn_stops_after_two_complete_reads_without_the_comment(self):
+        hub = self.team_hub(scenario='long_perm')
+        hub.send_cards('s', 't', [T1])
+        self.assertTrue(wait_for(lambda: hub.asks()))
+
+        def read(answer, ticks=1):
+            self.answer = answer
+            hub.team.read('s', 't')
+            for _ in range(ticks):
+                hub.tick()
+        reads = len(self.reads)
+        for _ in range(3):
+            hub.tick()
+        self.assertEqual(len(self.reads), reads, 'тік сам мережу не чіпає')
+        read(([], False), 2)
+        read(None, 2)
+        read(([], True), 2)                                        # перше повне без нього — ще не все, і двічі не рахується
+        read(([team_pin()], True))                                 # знайшовся — лічба спочатку
+        read(([], True), 2)
+        self.assertEqual(self.turns()[0]['state'], 'running')
+        read(None)                                                 # сховище мовчить: не рахується й не стирає
+        read(([], True))
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.turns()[0]['state'], 'cancelled')
+
     def test_a_team_turn_holds_no_local_pin_with_the_same_id(self):
         hub = self.team_hub(team_pin('c-1'))
         with mock.patch.object(hub, '_pump', lambda: None):
