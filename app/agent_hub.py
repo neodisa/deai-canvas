@@ -1527,7 +1527,7 @@ class Hub:
         if pins is None:
             raise HubError('pins-unreadable')                # порожній перелік сказав би, що карток нема
         rows = self.index.cards(space, task)
-        marks = {h['card']: h for h in store.handed()}
+        marks = {h['card']: h for h in store.handed(polled=True)}
         with self._lock:
             turns = store.snapshot()['turns']
             queued = [q['turn'] for q in self._queue if (q['space'], q['task']) == (space, task)]

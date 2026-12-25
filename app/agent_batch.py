@@ -110,6 +110,23 @@ def processes_alive(stamps):
     return {(p, s) for p, s in stamps if process_alive(p, s, lambda pid: now.get(pid, ''))}
 
 
+#: Стільки перелік карток вірить одній відповіді `ps`: він питається часто, а `ps` — майже вся ціна опиту. Взяття карток питає щоразу.
+POLL_ALIVE_S = 3.0
+_polled = {}                       # `frozenset(штампи)` → `(коли, живі)`
+
+
+def alive_polled(stamps, clock=time.monotonic):
+    key = frozenset(stamps)
+    got = _polled.get(key)
+    if got and clock() - got[0] < POLL_ALIVE_S:
+        return got[1]
+    live = processes_alive(key)
+    if len(_polled) > 64:
+        _polled.clear()
+    _polled[key] = (clock(), live)
+    return live
+
+
 def process_alive(pid, started, lstart=None):
     """Чи живий процес, що поставив штамп. Нема штампа (старий файл) — вважаємо живим, не вгадуємо; інакше pid мусить існувати з тим самим часом старту."""
     if isinstance(pid, bool) or not isinstance(pid, int):
@@ -193,12 +210,12 @@ class BatchStore:
         """Те саме сховище з уже перевіреними тримачами: для кроку під замком вузла, де `ps` запускати не можна."""
         return BatchStore(self.task_dir, self._clock, self._stamp, looked([self.task_dir], self._alive), self._ignore)
 
-    def _gone_keys(self, marks):
+    def _gone_keys(self, marks, ask=None):
         """Ключі взятих карток, чиїх тримачів-процесів уже нема (pid із часом старту): такі картки повернулись і самі нікому не переходять."""
         taken = {k: (v['taken']['by']['pid'], v['taken']['by']['pstart']) for k, v in marks.items() if v.get('taken')}
         if not taken:
             return set()
-        live = processes_alive(taken.values()) if self._alive is process_alive else {s for s in set(taken.values()) if self._alive(*s)}
+        live = (ask or processes_alive)(taken.values()) if self._alive is process_alive else {s for s in set(taken.values()) if self._alive(*s)}
         return {k for k, s in taken.items() if s not in live}
 
     def _held(self, pins):
@@ -435,11 +452,12 @@ class BatchStore:
             return gone, bool(gone), set()
         return self._edit_cards(change)
 
-    def handed(self):
-        """Віддані картки за порядком віддачі: `[{card, n, at, taken, gone}]`; `gone` — тримача вже нема."""
+    def handed(self, polled=False):
+        """Віддані картки за порядком віддачі: `[{card, n, at, taken, gone}]`; `gone` — тримача вже нема. `polled` — для опиту вікна: відповідь `ps`
+        до `POLL_ALIVE_S` давня годиться."""
         with self._lock:
             marks = agent_cards.handed(self.task_dir)
-            gone = self._gone_keys(marks)
+            gone = self._gone_keys(marks, alive_polled if polled else None)
             return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
 
     def _ready(self, doc, d, by, pins):
@@ -637,7 +655,7 @@ def returning(covered, alive=process_alive):
     stamps = {(b['pid'], b['pstart']) for b in found}
     if not stamps:
         return []
-    live = processes_alive(stamps) if alive is process_alive else {s for s in stamps if alive(*s)}
+    live = alive_polled(stamps) if alive is process_alive else {s for s in stamps if alive(*s)}
     return [b for b in found if (b['pid'], b['pstart']) in live]
 
 

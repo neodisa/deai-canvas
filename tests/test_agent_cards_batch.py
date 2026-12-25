@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import unittest
+import tempfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -444,6 +445,37 @@ class OnePs(base.Base):
     def test_when_ps_does_not_answer_nobody_is_gone(self):
         with mock.patch.object(ab.subprocess, 'run', side_effect=OSError('no ps')):
             self.assertEqual(self.s._gone_keys(self.marks(10 ** 6, 1)), set())
+
+
+
+class PolledAlive(unittest.TestCase):
+    def test_one_answer_of_ps_serves_three_seconds_of_polls(self):
+        now, asked = [100.0], []
+        stamps = [(41, 'a'), (42, 'b')]
+        with mock.patch.object(ab, '_polled', {}), mock.patch.object(ab, 'processes_alive', lambda s: asked.append(set(s)) or {(41, 'a')}):
+            for step in (0, 2.9):
+                now[0] = 100.0 + step
+                self.assertEqual(ab.alive_polled(stamps, lambda: now[0]), {(41, 'a')})
+            self.assertEqual(len(asked), 1)
+            ab.alive_polled(stamps[:1], lambda: now[0])
+            self.assertEqual(len(asked), 2, 'інші тримачі — інше питання')
+            now[0] = 103.0
+            ab.alive_polled(stamps, lambda: now[0])
+            self.assertEqual(len(asked), 3)
+
+    def test_the_list_of_marks_asks_ps_afresh_unless_it_is_a_poll(self):
+        asked = []
+        marks = {'local:c-1': {'n': 1, 'at': 1, 'taken': {'by': {'pid': 41, 'pstart': 'a'}, 'at': 2}}}
+        store = ab.BatchStore(tempfile.mkdtemp())
+        with mock.patch.object(ab.agent_cards, 'handed', lambda d: marks), mock.patch.object(ab, '_polled', {}), \
+                mock.patch.object(ab, 'processes_alive', lambda s: asked.append(1) or set()):
+            store.handed()
+            store.handed()
+            self.assertEqual(len(asked), 2)
+            self.assertTrue(store.handed(polled=True)[0]['gone'])
+            store.handed(polled=True)
+            self.assertEqual(len(asked), 3)
+
 
 
 if __name__ == '__main__':
