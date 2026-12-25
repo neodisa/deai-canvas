@@ -1335,6 +1335,28 @@ class Stops(Base):
         self.assertFalse(os.path.exists(path))
         self.assertEqual((e.dropped, self.events_threads()), (1, []))
 
+    def test_shutdown_between_adding_a_start_thread_and_starting_it(self):
+        hub = self.make('turn_text')
+        Real, errors, ran, closers = threading.Thread, [], [], []
+
+        def close():
+            try:
+                hub.shutdown()
+            except Exception as ex:  # noqa: BLE001
+                errors.append(ex)
+
+        class Slow(Real):
+            def start(self):
+                closers.append(Real(target=close))       # вимкнення приходить саме тут: потік ще не стартував
+                closers[0].start()
+                closers[0].join(0.3)
+                super().start()
+
+        with mock.patch.object(agent_hub.threading, 'Thread', lambda *a, **kw: Slow(*a, **kw) if kw.get('name') == 'probe' else Real(*a, **kw)):
+            hub._spawn(lambda: ran.append(1), (), 'probe')
+        closers[0].join(10)
+        self.assertEqual((errors, ran, closers[0].is_alive()), ([], [1], False))
+
     def test_shutdown_waits_for_every_events_worker_to_exit(self):
         hub = self.make()
         e = hub._entry('s', 't', hub.new_chat('s', 't')['id'])

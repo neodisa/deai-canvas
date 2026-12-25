@@ -344,9 +344,9 @@ class Hub:
                 with self._lock:
                     self._starters.discard(threading.current_thread())
         t = threading.Thread(target=run, name=name, daemon=True)
-        with self._lock:
+        with self._lock:                     # разом: `shutdown` чекає лише потоки, що вже стартували, — інший `join` відхиляє
+            t.start()
             self._starters.add(t)
-        t.start()
 
     def _halted(self, e):
         return self._stop.is_set() or e.stopped or self._updating
