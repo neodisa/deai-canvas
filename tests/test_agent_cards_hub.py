@@ -739,10 +739,18 @@ class Answers(Base):
         self.assertTrue(self.finished('s', 't', t['id']))
         self.assertNotIn(agent_batch.CARD_NOTE, self.prompts()[-1])
 
-    def test_only_the_freshest_answers_go(self):
+    def test_the_oldest_answers_go_first_up_to_a_total_size(self):
         pin_ = {'replies': [{'text': f'r{i:02}', 'agent': False} for i in range(14)] + [None, 'x']}
-        got = agent_batch.card_note(pin_, 0)['text']
-        self.assertEqual(('r03' in got, 'r04' in got, 'r13' in got), (False, True, True))
+        self.assertEqual(agent_batch.replies_to_send(pin_, 0), [f'r{i:02}' for i in range(14)])
+        self.assertEqual(agent_batch.replies_to_send(pin_, 12), ['r12', 'r13'])
+        big = {'replies': [{'text': c * 9000} for c in 'abc']}
+        self.assertEqual([t[0] for t in agent_batch.replies_to_send(big, 0)], ['a', 'b'])
+        self.assertEqual([t[0] for t in agent_batch.replies_to_send(big, 2)], ['c'])
+        self.assertIn('b' * 9000, agent_batch.card_note(big, 0)['text'])
+
+    def test_one_answer_over_the_total_goes_cut_and_marked(self):
+        got = agent_batch.replies_to_send({'replies': [{'text': 'q' * 30000}, {'text': 'next'}]}, 0)
+        self.assertEqual((len(got), len(got[0]), got[0][-1]), (1, agent_batch.REPLIES_SIZE_MAX, '…'))
 
 
 
@@ -1381,6 +1389,32 @@ class FailedStart(Base):
             hub.send_cards('s', 't', [A])
             self.assertTrue(self.all_over())
         self.assertEqual((self.rows()[A]['turns'], self.rows()[A]['last']['words']), (2, ''))
+
+
+class Rest(Base):
+    def test_what_did_not_fit_stays_unheard_and_goes_next(self):
+        hub = self.hub_with_pins(log=True)
+        self.host.pins[0]['replies'] = [{'text': c * 9000} for c in 'abc']
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        card = lambda: next(c for c in hub.cards_view('s', 't')['cards'] if c['card'] == A)
+        self.assertEqual((self.rows()[A]['seen'], card().get('unheard')), (2, True))
+        said = [e for e in hub.journal.replay(self.rows()[A]['id']) if e['type'] == 'user'][-1]['text']
+        self.assertEqual((said[0], 'ccc' in said), ('a', False))
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.rows()[A]['seen'], card().get('unheard')), (3, None))
+        self.assertIn('c' * 9000, json.dumps(self.log_lines()[-1]))
+
+    def test_a_removed_answer_does_not_push_seen_past_the_thread(self):
+        hub = self.hub_with_pins()
+        self.host.pins[0]['replies'] = [{'text': 'one'}, {'text': 'two'}]
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        del self.host.pins[0]['replies'][0]
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.rows()[A]['seen'], 1)
 
 
 if __name__ == '__main__':

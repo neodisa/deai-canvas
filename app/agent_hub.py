@@ -1098,9 +1098,9 @@ class Hub:
             said = {'type': 'user', 'text': turn['text'], 'turn': turn['id'],
                     'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]}
             if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
-                new = agent_batch.designer_replies(sent[0])[e.row.get('seen') or 0:][-agent_batch.REPLIES_SENT:]
+                new = agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
                 said['card'] = turn['card']
-                lines = [agent_policy.clean_text(t, agent_batch.PIN_TEXT_MAX) for t in new] + [agent_policy.clean_text(e.typed or '', agent_batch.USER_TEXT_MAX)]
+                lines = new + [agent_policy.clean_text(e.typed or '', agent_batch.USER_TEXT_MAX)]
                 said['text'] = '\n'.join(t for t in lines if t)
             if turn.get('context'):
                 said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
@@ -1161,7 +1161,8 @@ class Hub:
                                           shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots, context=turn.get('context') or ())
         if turn.get('card') and sent:
             blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
-            e.heard = len(agent_batch.designer_replies(sent[0]))       # запамʼятається, коли хід не збійний
+            seen = e.row.get('seen') or 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
+            e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(agent_batch.replies_to_send(sent[0], seen))
             e.typed = (self.index.get(e.id) or {}).get('typed')
             if e.typed:
                 blocks.append(agent_batch.designer_note(e.typed))

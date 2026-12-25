@@ -800,7 +800,7 @@ PICTURE_LIMITS = ('The pictures of the pins are renderings of the page: video, W
 
 CARD_NOTE = ('This conversation is about one card only. Other cards may have changed the files since you last read them: '
              'read them again before you edit.')
-REPLIES_SENT = 10               # відповідей дизайнера в один хід картки, найсвіжіші
+REPLIES_SIZE_MAX = USER_TEXT_MAX      # знаків відповідей дизайнера в один хід картки; решта піде з наступним
 
 
 def designer_replies(pin):
@@ -809,12 +809,24 @@ def designer_replies(pin):
     return [str(r.get('text') or '') for r in rs if isinstance(r, dict) and r.get('agent') is not True] if isinstance(rs, list) else []
 
 
+def replies_to_send(pin, seen=0):
+    """Відповіді дизайнера, які понесе хід: від найдавнішої нечутої, поки вміщуються разом. Перша, довша за всю межу, іде обрізаною з «…»,
+    інакше вона не дійшла б ніколи."""
+    out, size = [], 0
+    for text in designer_replies(pin)[seen:]:
+        text = agent_policy.clean_text(text, REPLIES_SIZE_MAX)
+        if out and size + len(text) > REPLIES_SIZE_MAX:
+            break
+        out.append(text)
+        size += len(text)
+    return out
+
+
 def card_note(pin, seen=0):
     """Блок ходу картки: перечитати файли, а також те, що дизайнер написав у треді після минулого ходу цієї розмови (`seen` — скільки її
     відповідей розмова вже чула)."""
-    text, new = CARD_NOTE, designer_replies(pin)[seen:]
-    if new:
-        said = [agent_policy.clean_text(t, PIN_TEXT_MAX) for t in new[-REPLIES_SENT:]]
+    text, said = CARD_NOTE, replies_to_send(pin, seen)
+    if said:
         text += ('\nThe designer wrote in the thread of this pin' + (' since your last turn' if seen else '') + '; answer to that:\n'
                  + json.dumps(said, ensure_ascii=False))
     return _foreign(text)
