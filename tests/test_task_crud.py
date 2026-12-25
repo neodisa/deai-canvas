@@ -163,8 +163,13 @@ class TaskCrudApi(Fixture):
 
     def test_a_failure_to_drop_them_is_not_a_failure_of_the_purge(self):
         for hub in (None, mock.Mock(**{'forget_task.side_effect': OSError('disk')})):
-            with mock.patch.object(serve, '_AGENT', hub), mock.patch('agent_hub.forget_task_files', side_effect=OSError('disk')), mock.patch('sys.stderr'):
+            with mock.patch.object(serve, '_AGENT', hub), mock.patch('agent_hub.forget_task_files', side_effect=OSError('disk')) as files, mock.patch('sys.stderr'):
                 self.assertIsNone(serve._agent_forget_task('p', 'x'))
+            if hub is None:
+                files.assert_called_once()
+            else:                                  # є вузол — він прибирає й свою памʼять, не лише файли
+                hub.forget_task.assert_called_once_with('p', 'x')
+                files.assert_not_called()
 
     def test_purge_rmtree_failure_keeps_record(self):
         self.snapshot_p()

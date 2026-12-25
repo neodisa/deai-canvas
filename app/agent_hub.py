@@ -484,7 +484,6 @@ class Hub:
             gone = [e for e in self._entries.values() if (e.space, e.task) == (space, task)]
             for e in gone:
                 e.deleting = True
-            self._current.pop((space, task), None)
         for e in gone:                                     # процеси вже зупинив `stop_task` перед кошиком
             self._stop_worker(e)
         forget_task_files(self.home, self.index, self.journal, space, task)

@@ -1934,18 +1934,18 @@ class RecapWithoutRepeats(Base):
         hub._stop.clear()
         self.host.pins[0]['replies'] = [{'text': 'REPLYWORD\nsecond line'}]
         with mock.patch('sys.stderr'):
-            hub.send_cards('s', 't', [A])
+            hub.send_cards('s', 't', [A], note='LOSTWORD')       # хід не дійшов: слова й лишились чекати, і стоять у розмові
             self.assertTrue(self.all_over())
         self.assertTrue(self.rows()[A]['recap'])
         hub.runtime.sc = scenarios.write_scenario(hub.runtime.home, 'turn_text')
         hub.send_cards('s', 't', [A])
         self.assertTrue(self.all_over())
         said = [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user'][-1]
-        self.assertEqual([said.count(w) for w in ('NOTEWORD', 'REPLYWORD', 'second line')], [1, 1, 1], said)
+        self.assertEqual([said.count(w) for w in ('NOTEWORD', 'LOSTWORD', 'REPLYWORD', 'second line')], [1, 1, 1, 1], said)
 
     def test_only_the_carried_lines_go(self):
         hub = self.hub_with_pins()
-        said = [('user', 'ok\nkeep me', 't-1'), ('text', 'ok', None), ('user', 'ok', 't-2')]
+        said = [('user', 'ok\nkeep me', 't-1'), ('text', 'ok', None), ('text', ' ', None), ('user', 'ok', 't-2')]
         with mock.patch.object(hub.journal, 'replay', return_value=[dict(type=k, text=x, turn=t, id=str(i)) for i, (k, x, t) in enumerate(said)]):
             self.assertEqual(hub._said(mock.Mock(id='c'), 't-9', ['ok']), [('designer', 'keep me'), ('agent', 'ok')])
 
