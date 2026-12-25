@@ -20,6 +20,7 @@ import agent_journal
 import agent_pictures
 import agent_policy
 import agent_runner
+import agent_store
 import agent_stream
 
 MAX_LIVE = 3
@@ -58,6 +59,7 @@ class Entry:
         self.turn_id = None
         self.cancel_flag = False
         self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
+        self.said_before = 0                          # хід картки: скільки відповідей агента було в треді на старті
         self.last_event = time.monotonic()
         self.silent_told = False
         self.last_error = None                        # останній `error` чату в цьому старті: з нього береться вид помилки ходу, що не стартував
@@ -795,6 +797,13 @@ class Hub:
             chat.set_config(key, value)
         self.index.update(e.id, **options)
 
+    def _clear_notes(self, space, task, keys):
+        """Картки віддано наново: причина, з якою їх колись прибрали з черги, більше не про них."""
+        rows = self.index.cards(space, task)
+        for key in keys:
+            if rows.get(key, {}).get('note'):
+                self.index.update(rows[key]['id'], note=None)
+
     def _forget_session(self, e):
         """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
         if e.chat is not None:
@@ -839,6 +848,7 @@ class Hub:
             with self._lock:
                 self._same_way(space, stored)
                 handed, skipped = self._cards_step(lambda: looked.hand(cards, pins))
+                self._clear_notes(space, task, handed)
             return {'turns': [], 'handed': handed, 'skipped': skipped}
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
@@ -850,6 +860,7 @@ class Hub:
                 raise HubError('no-chat')
             self._same_way(space, stored)
             turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
+            self._clear_notes(space, task, [t['card'] for t in turns])
             self._options.update({t['id']: options for t in turns})
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
         self._pump()
@@ -1020,6 +1031,8 @@ class Hub:
             if turn is None:                   # × на рядку черги встиг раніше: хід скасовано
                 raise HubError('cancelled')
             sent = [pins[i] for i in turn['pins'] if i in pins]
+            if turn.get('card') and sent:
+                e.said_before = agent_cards.agent_replies(sent[0])
             blocks = self._prompt(e, turn, sent, 'blocks')
             if not blocks:                     # ні тексту, ні пінів (їх видалили, поки хід чекав): адаптеру нічого відправляти
                 raise HubError('cancelled')
@@ -1114,7 +1127,12 @@ class Hub:
             pins = self._pins_at_end(store, payload.get('id') or e.turn_id, e.space, e.task)
         except Exception:  # noqa: BLE001 — читання впало: картка «не прочиталась», а не «видалена»
             pins = None if (store.get(payload.get('id') or e.turn_id) or {}).get('card') else []
-        turn = store.finish(payload.get('id') or e.turn_id, pins, outcome) or {}
+        halt = payload.get('error') if payload.get('error') in agent_store.CARD_HALTS else None
+        turn = store.finish(payload.get('id') or e.turn_id, pins, outcome, halt) or {}
+        if turn.get('card'):
+            self._card_result(e, turn, pins)
+        if halt:
+            self._halt_cards(halt, self._resets_at(e) if halt == 'limit' else None)
         if payload.get('error') == 'gone' and e.row.get('card'):
             self._forget_session(e)
         elif e.row.get('card') and e.heard is not None and outcome != 'failed':
@@ -1123,6 +1141,54 @@ class Hub:
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e))
+
+    def _card_result(self, e, turn, pins):
+        """Чим скінчився хід картки — у рядок її розмови: пачка тримає лише останні ходи, а перелік карток показує це й далі."""
+        pid = turn['pins'][0]
+        result = turn['results'].get(pid)
+        pin = next((p for p in pins or () if isinstance(p, dict) and p.get('id') == pid), None)
+        last = {'turn': turn['id'], 'result': result, 'reason': turn.get('reason'),
+                'words': self._words(e, pin, result), 'at': int(time.time())}
+        e.row['last'], e.row['turns'] = last, (e.row.get('turns') or 0) + 1
+        self.index.update(e.id, last=last, turns=e.row['turns'])
+
+    @staticmethod
+    def _words(e, pin, result):
+        """Один рядок агента про хід: причина закриття піна, інакше відповіді, які він написав у тред за хід, інакше його останнє повідомлення."""
+        said = ''
+        if pin is not None:
+            if result == 'done':
+                said = str(pin.get('resolveReason') or '')
+            if not said.strip():
+                rs = pin.get('replies') if isinstance(pin.get('replies'), list) else []
+                said = ' '.join(str(r.get('text') or '') for r in [r for r in rs if isinstance(r, dict) and r.get('agent') is True][e.said_before:])
+        return agent_batch.one(said if said.strip() else e.last_text, agent_store.WORDS_MAX)
+
+    @staticmethod
+    def _resets_at(e):
+        """Коли скинеться ліміт, за останньою подією `claude`; не знаємо — `None`."""
+        at = (getattr(e.chat, 'rate', None) or {}).get('resetsAt')
+        return int(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 <= at < 10 ** 12 else None
+
+    def _halt_cards(self, reason, resets_at):
+        """Ліміт, вхід чи оплата: решта карток у черзі всієї машини впала б так само. Вони знову відкриті, з причиною; самі не перезапускаються."""
+        note = {'reason': reason, 'resetsAt': resets_at, 'at': int(time.time())}
+        with self._lock:
+            tasks = {}
+            for q in self._queue:
+                tasks.setdefault((q['space'], q['task']), []).append(q)
+            for (space, task), items in tasks.items():
+                try:
+                    store = self.store(self._task_dir(space, task))
+                    rid = self._running.get((space, task))
+                    waiting = {t['id']: t for t in store.snapshot()['turns'] if t['state'] == 'queued' and t.get('card')}
+                    for q in items:
+                        turn = waiting.get(q['turn'])
+                        if turn and store.cancel_card(turn['card'], {rid} if rid else ()):
+                            self.index.update(q['chat'], note=note)
+                    self._forget_queued(space, task, store)
+                except (HubError, OSError):
+                    pass                            # задачу прибрано чи файл не записався: її ходи впадуть самі
 
     def _release_dropped(self, e):
         """Кінець ходу чату, що вже зупинений, відкинуто (`_sink`), тож `_finish` не прийде: слот задачі віддаємо тут, і лише якщо він ще ЦЬОГО ходу (пізній

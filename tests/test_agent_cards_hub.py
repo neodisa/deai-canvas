@@ -741,5 +741,90 @@ class Answers(Base):
         self.assertEqual(('r03' in got, 'r04' in got, 'r13' in got), (False, True, True))
 
 
+
+class Results(Base):
+    def last(self, key=A):
+        return self.rows()[key]['last']
+
+    def during(self, change):
+        """Віддати першу картку, поки хід чекає дозволу — змінити піни, дозволити й дочекатись кінця."""
+        turn = self.hub.send_cards('s', 't', [A])['turns'][0]
+        self.assertTrue(wait_for(lambda: self.hub.asks()))
+        change(self.host.pins[0])
+        self.hub.answer_permission('s', 't', turn['chat'], self.hub.asks()[0]['request'], 'allow_once')
+        self.assertTrue(self.all_over())
+        return turn
+
+    def test_the_words_are_the_last_message_of_the_agent(self):
+        self.hub_with_pins('perm_write')
+        turn = self.during(lambda p: None)
+        got = self.last()
+        self.assertEqual((got['turn'], got['result'], got['reason'], got['words'], self.rows()[A]['turns']),
+                         (turn['id'], 'back', 'no-answer', 'ok', 1))
+
+    def test_the_reply_written_during_the_turn_wins_over_the_last_message(self):
+        self.hub_with_pins('perm_write')
+        self.host.pins[0]['replies'] = [{'text': 'old', 'agent': True}]
+        self.during(lambda p: p['replies'].extend([{'text': 'which\nside?', 'agent': True}, {'text': 'mine', 'agent': False},
+                                                   {'text': 'and ' + 'x' * 400, 'agent': True}]))
+        words = self.last()['words']
+        self.assertTrue(words.startswith('which side? and xxx'), words)
+        self.assertEqual(len(words), 280)
+
+    def test_the_reason_of_the_close_wins_over_the_reply(self):
+        self.hub_with_pins('perm_write')
+        self.during(lambda p: p.update(status='resolved', resolveReason='moved the button', replies=[{'text': 'done too', 'agent': True}]))
+        self.assertEqual((self.last()['result'], self.last()['reason'], self.last()['words']), ('done', None, 'moved the button'))
+
+    def test_a_close_without_a_reason_falls_back(self):
+        self.hub_with_pins('perm_write')
+        self.during(lambda p: p.update(status='resolved'))
+        self.assertEqual(self.last()['words'], 'ok')
+
+
+class Halt(Base):
+    def halted(self, scenario):
+        hub = self.hub_with_pins(scenario, max_live=1, log=True)
+        hub.send_cards('s', 't', [A, B])
+        hub.send_cards('s', 'u', [C])
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        return hub
+
+    def test_the_limit_returns_the_queued_cards_of_every_task(self):
+        hub = self.halted('limit_error')
+        self.assertEqual(len([m for m in self.log_lines() if m['kind'] == 'user']), 1, 'пішла лише перша')
+        self.assertEqual([(t['card'], t['state'], t['reason']) for t in self.turns()], [(A, 'failed', 'limit')])
+        self.assertEqual(self.hub.store(self.host.task_dir('s', 'u')).snapshot()['turns'], [])
+        for key, task in ((B, 't'), (C, 'u')):
+            self.assertEqual(hub.ring('s', task, hub.index.cards('s', task)[key]['id']).since(0), [], 'хід, знятий із черги, не стартує')
+            note = hub.index.cards('s', task)[key]['note']
+            self.assertEqual((note['reason'], note['resetsAt']), ('limit', 1796985000))
+        self.assertEqual(self.rows()[A]['last']['reason'], 'limit')
+        self.assertNotIn('note', self.rows()[A])
+
+    def test_a_login_error_has_no_time_of_reset(self):
+        self.halted('auth_error')
+        self.assertEqual((self.rows()[B]['note']['reason'], self.rows()[B]['note']['resetsAt']), ('auth', None))
+
+    def test_only_a_limit_has_a_time_of_reset(self):
+        self.halted({'turns': [[{'op': 'rate', 'status': 'allowed'}, {'op': 'result', 'error': 'auth'}]]})
+        self.assertEqual((self.rows()[B]['note']['reason'], self.rows()[B]['note']['resetsAt']), ('auth', None))
+
+    def test_another_failure_lets_the_next_card_start(self):
+        self.halted('odd_error')
+        self.assertEqual([(t['card'], t['reason']) for t in self.turns()], [(A, 'failed'), (B, 'failed')])
+        self.assertNotIn('note', self.rows()[B])
+
+    def test_a_new_hand_over_drops_the_note(self):
+        hub = self.halted('limit_error')
+        hub.send_cards('s', 't', [B])
+        self.assertNotIn('note', self.rows()[B])
+        hub.set_way('s', 'outside')
+        hub.index.update(self.rows()[A]['id'], note={'reason': 'auth', 'resetsAt': None, 'at': 1})
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        hub.send_cards('s', 't', [A])
+        self.assertNotIn('note', self.rows()[A])
+
+
 if __name__ == '__main__':
     unittest.main()
