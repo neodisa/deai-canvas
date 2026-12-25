@@ -143,6 +143,8 @@ class Listed(Base):
         self.runtime.sc = scenarios.write_scenario(self.home, dict({'turns': [[]]}, **sc))
 
     def rev(self):
+        self.hub.cards_view('s', 't')                            # перший погляд лише починає читати команду: `rev` беремо, коли воно лягло
+        self.assertTrue(th.wait_for(lambda: not self.hub.team.busy('s', 't')))
         return self.hub.cards_view('s', 't')['rev']
 
     def get(self, path, **kw):

@@ -15,7 +15,7 @@ class Copies:
         self._rows = {}
 
     def _row(self, key):
-        return self._rows.setdefault(key, {'pins': [], 'state': 'unchecked', 'read': None, 'due': None, 'fails': 0, 'busy': False})
+        return self._rows.setdefault(key, {'pins': [], 'state': 'unchecked', 'read': None, 'due': None, 'fails': 0, 'busy': False, 'running': 0, 'asked': 0, 'got': 0})
 
     def look(self, space, task):
         """Те, що є, без чекання → `(піни, стан, коли їх прочитано)`; стара копія — читання у фоні. `коли` — лише для `unavailable`."""
@@ -33,18 +33,29 @@ class Copies:
             return self._row((space, task))['busy']
 
     def read(self, space, task):
-        """Свіже читання (кликати без замків): що повернуло джерело, те й лягає в копію."""
+        """Свіже читання (кликати без замків): що повернуло джерело, те й лягає в копію — крім відповіді старішого читання, що скінчилось пізніше."""
+        with self._lock:
+            row = self._row((space, task))
+            row['asked'] += 1
+            ticket = row['asked']
+            row['running'] += 1
+            row['busy'] = True
         try:
             got = self._read(space, task)
         except Exception:  # noqa: BLE001 — чужий модуль: як і «не прочитано»
             got = None
         with self._lock:
             row = self._row((space, task))
+            row['running'] -= 1
+            row['busy'] = row['running'] > 0
+            if ticket < row['got']:
+                return got
+            row['got'] = ticket
             if got is None:
                 row['state'], wait = 'unavailable', min(TTL_S * 2 ** (row['fails'] + 1), RETRY_MAX_S)
                 row['fails'] += 1
             else:
                 row['state'], row['pins'] = ('off', []) if got == 'off' else ('ok', got[0])
                 row['read'], row['fails'], wait = int(time.time()), 0, TTL_S
-            row['due'], row['busy'] = self._clock() + wait, False
+            row['due'] = self._clock() + wait
         return got

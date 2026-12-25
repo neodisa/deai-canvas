@@ -1,7 +1,8 @@
 """Охорона командної картки: команді без «так» дизайнера не йде нічого. Замість модуля коментарів — пастка: усе, крім читань, рахується записом."""
 import ast
-import glob
+import contextlib
 import importlib
+import io
 import json
 import os
 import sys
@@ -20,9 +21,8 @@ import serve  # noqa: E402
 READS = {'list', 'recent', 'client_config', 'check'}
 WRITES = {'resolve', 'reply'}
 TEAM_ID = 'tttttttt-1111'
-FLAG = {'DEAI_TEAM_READONLY': '1'}
-#: Функції, що ходять у модуль коментарів: двері, публікація (читає) і два маршрути сторінки (віддають їй налаштування для браузера).
-ROUTED = {'_module', 'publish_comments', '_commented', '_comment_config'}
+RUNNER = {'DEAI_AGENT_RUNNER': '1'}                     # будь-яка розмова канваса
+FLAG = dict(RUNNER, DEAI_TEAM_READONLY='1')              # розмова командної картки
 ROW = {'id': TEAM_ID, 'author': 'Person Name', 'text': 'x', 'status': 'open', 'meta': {'version': '1/main', 'assignee': 'claude'},
        'replies': [{'id': 'r-1', 'author': 'Other Person', 'text': 'y'}]}
 
@@ -72,10 +72,32 @@ class Door(unittest.TestCase):
             self.refused(lambda: self.pc._module('a_function_added_later', {}, 't', False))
         self.assertEqual(self.trap.calls, ['list', 'recent'])
 
-    def test_without_it_the_writes_pass(self):
-        self.pc.reply({}, 't', TEAM_ID, 'x')
-        self.pc.resolve({}, 't', TEAM_ID, 'r')
+    def test_outside_the_canvas_the_writes_pass_as_before(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('DEAI_AGENT_RUNNER', None)
+            self.pc.reply({}, 't', TEAM_ID, 'x')
+            self.pc.resolve({}, 't', TEAM_ID, 'r' * 3000)
         self.assertEqual(self.trap.writes(), ['reply', 'resolve'])
+
+    def test_in_a_conversation_a_write_passes_only_when_the_call_says_team(self):
+        with mock.patch.dict(os.environ, RUNNER):
+            for call in (lambda: self.pc.reply({}, 't', TEAM_ID, 'x'), lambda: self.pc.resolve({}, 't', TEAM_ID, 'r'),
+                         lambda: self.pc.reply({}, 't', TEAM_ID, 'x', team=1)):
+                with self.assertRaises(dm.ModuleError) as c:
+                    call()
+                self.assertIn('call again with team: true, the designer will be asked', c.exception.message)
+            self.assertEqual(self.trap.writes(), [])
+            self.pc.reply({}, 't', TEAM_ID, 'x', team=True)
+            self.pc.resolve({}, 't', TEAM_ID, 'r', team=True)
+            with self.assertRaises(dm.ModuleError) as c:
+                self.pc.reply({}, 't', TEAM_ID, 'w' * 2001, team=True)
+            self.assertIn('2000', c.exception.message)
+        self.assertEqual(self.trap.writes(), ['reply', 'resolve'])
+
+    def test_a_team_card_is_refused_whatever_the_call_says(self):
+        with mock.patch.dict(os.environ, FLAG):
+            self.refused(lambda: self.pc.reply({}, 't', TEAM_ID, 'x', team=True))
+        self.assertEqual(self.trap.calls, [])
 
     def test_every_function_of_the_role_is_known_as_a_read_or_a_write(self):
         role = set(dm.ROLE_FUNCTIONS['comments']) | set(dm.ROLE_OPTIONAL_FUNCTIONS['comments'])
@@ -83,20 +105,25 @@ class Door(unittest.TestCase):
         self.assertLessEqual(set(serve.TEAM_READS), READS)
 
 
-def arguments(schema):
+def arguments(schema, team=None):
     """Набори аргументів інструмента за його ж схемою: id команди в кожному полі id, кожне значення кожного вибору."""
     base, choices = {}, []
     for name, spec in (schema.get('properties') or {}).items():
-        if name in ('id', 'card'):
+        if name in ('id', 'card', 'prefix'):
             base[name] = TEAM_ID
         elif name == 'ids':
             base[name] = [TEAM_ID]
         elif name == 'task':
             base[name] = 'x'
+        elif name == 'team':
+            if team is not None:
+                base[name] = team
         elif 'enum' in spec:
             choices.append((name, spec['enum']))
         elif spec.get('type') == 'string':
             base[name] = 'text'
+        elif name == 'seconds':
+            base[name] = 1                                 # `comment_wait` поза канвасом інакше чекав би 50 с
     out = [base]
     for name, values in choices:
         out = [dict(a, **{name: v}) for a in out for v in values]
@@ -109,42 +136,110 @@ class Canvas:
 
 
 class EveryTool(base_tools.Live):
-    """Кожен інструмент, який сам називає сервер `deai`, у середовищі розмови командної картки."""
+    """Кожен інструмент, який сам називає сервер `deai`, у середовищі розмови канваса."""
 
     def setUp(self):
         super().setUp()
         self.trap = Trap(self)
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for k in FLAG:
+            os.environ.pop(k, None)
 
-    def run_all(self, env):
-        tools = mt.Tools(Canvas(), lambda: importlib.import_module('inbox'), space=self.p_id, env=dict(env, DEAI_AGENT_RUNNER='1'))
-        said = []
-        with mock.patch.dict(os.environ, env):
-            for tool in mt.tool_list():
-                for args in arguments(tool['inputSchema']):
-                    try:
-                        res, _err = self.call(tool['name'], tools=tools, **args)
-                        said.append((tool['name'], res['text']))
-                    except Exception as e:  # noqa: BLE001 — канвас-заглушка відповідає порожнім: збій тут не запис
-                        said.append((tool['name'], type(e).__name__))
+    def in_env(self, env):
+        os.environ.update(env)
+        return mt.Tools(Canvas(), lambda: importlib.import_module('inbox'), space=self.p_id, env=dict(env))
+
+    def run_all(self, env, team=None):
+        tools, said = self.in_env(env), []
+        for tool in mt.tool_list():
+            for args in arguments(tool['inputSchema'], team):
+                try:
+                    res, _err = self.call(tool['name'], tools=tools, **args)
+                    said.append((tool['name'], res['text']))
+                except Exception as e:  # noqa: BLE001 — канвас-заглушка відповідає порожнім: збій тут не запис
+                    said.append((tool['name'], type(e).__name__))
         return said
 
-    def test_no_tool_reaches_a_write(self):
-        said = self.run_all(FLAG)
+    def local_pins(self, *pins):
+        ib = importlib.import_module('inbox')
+        _tid, task = ib.resolve_task('x')
+        ib.spaces.clear_request_space()
+        path = os.path.join(task['dir'], '.dc-local-comments.json')
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump(list(pins), fh)
+        return path
+
+    def test_no_tool_writes_in_a_conversation_without_the_word(self):
+        said = self.run_all(RUNNER)
         self.assertEqual({n for n, _ in said}, {t['name'] for t in mt.tool_list()})
         self.assertEqual(self.trap.writes(), [])
         self.assertIn('list', self.trap.calls, 'інструменти справді дійшли до модуля')
+        self.assertIn('call again with team: true', ' '.join(t for _n, t in said))
 
-    def test_the_harness_does_see_a_write_without_the_flag(self):
-        self.run_all({})
+    def test_no_tool_writes_from_a_team_card_even_with_the_word(self):
+        for team in (None, True):
+            self.run_all(FLAG, team)
+        self.assertEqual(self.trap.writes(), [])
+
+    def test_the_harness_does_see_a_write_where_one_is_allowed(self):
+        self.run_all(RUNNER, True)
+        self.assertLessEqual(WRITES, set(self.trap.writes()))
+        del self.trap.calls[:]
+        os.environ.pop('DEAI_AGENT_RUNNER')
+        self.run_all({})                                   # зовнішній агент: жодної нової вимоги
         self.assertLessEqual(WRITES, set(self.trap.writes()))
 
+    def test_flow_edit_takes_flow_edits_only(self):
+        for env in (RUNNER, {}):
+            tools = self.in_env(env)
+            for action in ('take', 'resolve', 'reply'):
+                res, err = self.call('flow_edit', tools=tools, task='x', id=TEAM_ID, action=action, text='words')
+                self.assertTrue(err, action)
+                self.assertIn('flow edit id', res['text'])
+        self.assertEqual(self.trap.calls, [])
+
+    def test_a_closed_local_pin_that_prefixes_a_team_id_opens_nothing(self):
+        self.local_pins({'id': TEAM_ID[:8], 'status': 'resolved', 'text': 'alias'})
+        tools = self.in_env(RUNNER)
+        self.call('comment_reply', tools=tools, task='x', id=TEAM_ID[:8], text='words')
+        self.call('comment_resolve', tools=tools, task='x', ids=[TEAM_ID[:8]], reason='done')
+        self.assertEqual(self.trap.writes(), [])
+
+    def test_a_mixed_call_does_the_local_pin_and_says_what_it_did_not(self):
+        path = self.local_pins({'id': 'aaaaaaaa-1111', 'status': 'open', 'text': 'l'})
+        tools = self.in_env(RUNNER)
+        res, err = self.call('comment_resolve', tools=tools, task='x', ids=['aaaaaaaa-1111', TEAM_ID], reason='done')
+        self.assertTrue(err)
+        self.assertIn('✓ aaaaaaaa', res['text'])
+        self.assertIn('call again with team: true', res['text'])
+        self.assertEqual(self.trap.writes(), [])
+        with open(path, encoding='utf-8') as fh:
+            self.assertEqual(json.load(fh)[0]['status'], 'resolved')
+
+    def test_with_the_word_the_approved_call_writes(self):
+        self.call('comment_resolve', tools=self.in_env(RUNNER), task='x', ids=[TEAM_ID], reason='done', team=True)
+        self.assertEqual(self.trap.writes(), ['resolve'])
+
+    def test_the_shell_cli_meets_the_same_door(self):
+        ib = importlib.import_module('inbox')
+        os.environ.update(RUNNER)
+        for argv in (['--task', 'x', 'resolve', TEAM_ID, '--reason=r'], ['--task', 'x', 'reply', TEAM_ID, '--text=t']):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                ib.main(argv)
+            ib.spaces.clear_request_space()
+        self.assertEqual(self.trap.writes(), [])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ib.main(['--task', 'x', 'resolve', TEAM_ID, '--reason=r', '--team'])     # слова з оболонки не сказати
+
     def test_the_comments_of_a_team_conversation_name_no_authors(self):
-        tools = mt.Tools(Canvas(), lambda: importlib.import_module('inbox'), space=self.p_id, env=dict(FLAG))
-        res, err = self.call('comments', tools=tools, task='x', all=True)
+        res, err = self.call('comments', tools=self.in_env(FLAG), task='x', all=True)
         self.assertFalse(err, res['text'])
         self.assertEqual([c['id'] for c in res['data']['comments']], [TEAM_ID])
         self.assertNotIn('Person', res['text'])
-        res, _ = self.call('comments', task='x', all=True)
+        os.environ.pop('DEAI_TEAM_READONLY')
+        res, _ = self.call('comments', tools=self.in_env({}), task='x', all=True)
         self.assertIn('Person Name', res['text'])
 
 
@@ -152,32 +247,64 @@ for _name in [n for n in dir(base_tools.Live) if n.startswith('test_')]:
     setattr(EveryTool, _name, None)
 
 
+#: Кожен виклик у модуль ролі, чия функція пише в тред чи не названа прямо. Новий рядок тут — нове місце запису: чи пускають його двері.
+KNOWN = {('app/deai_modules.py', '_call_limited', 'fn', '<var>'), ('app/deai_modules.py', '_resolve_fn', 'fn', '<var>'), ('app/deai_modules.py', 'call_tool', 'fn', '<var>'),
+         ('app/serve.py', 'ProjectComments._module', 'call', '<var>'), ('app/serve.py', 'ProjectComments.reply', '_module', 'reply'),
+         ('app/serve.py', 'ProjectComments.reply', 'fn', 'reply'), ('app/serve.py', 'ProjectComments.resolve', '_module', 'resolve'),
+         ('app/serve.py', '_vcs_call', 'call', '<var>'), ('app/serve.py', 'notify_call', 'call', '<var>'),     # інші ролі: vcs і notify
+         ('bin/inbox.py', 'cmd_reply', 'fn', 'reply'),                                                          # лише питає, чи функція є
+         ('bin/registry.py', 'main', 'fn', '<var>')}                                                            # argparse, не модуль
+
+
+def calls_into_modules(source, name):
+    """`{(файл, функція, чим кличе, яку функцію)}` — і на рівні модуля, і в `async`, і методи."""
+    tree = ast.parse(source)
+    aliases = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == 'deai_modules'} | {'deai_modules'}
+    bare = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == 'deai_modules' for a in n.names if a.name == 'call'}
+    out = set()
+
+    def walk(node, where):
+        for child in ast.iter_child_nodes(node):
+            inner = f'{where}.{child.name}'.lstrip('.') if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else where
+            if isinstance(child, ast.Call):
+                f, at = child.func, None
+                if isinstance(f, ast.Attribute) and f.attr == 'call' and isinstance(f.value, ast.Name) and f.value.id in aliases or isinstance(f, ast.Name) and f.id in bare:
+                    at = 1
+                elif isinstance(f, ast.Attribute) and f.attr in ('fn', '_module'):
+                    at = 0
+                if at is not None:
+                    arg = child.args[at] if len(child.args) > at else None
+                    word = arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else '<var>'
+                    if word in WRITES or word == '<var>':
+                        out.add((name, where, f.attr if isinstance(f, ast.Attribute) else 'call', word))
+            walk(child, inner)
+    walk(tree, '')
+    return out
+
+
 class OneDoor(unittest.TestCase):
-    """Нове місце, що ходить у модуль коментарів, мусить бути помічене: пишуть туди лише двері."""
+    """Нове місце, що пише в модуль коментарів, мусить бути помічене."""
 
-    def functions(self):
-        for path in sorted(glob.glob(os.path.join(ROOT, 'app', '*.py')) + glob.glob(os.path.join(ROOT, 'bin', '*.py'))):
-            with open(path, encoding='utf-8') as fh:
-                tree = ast.parse(fh.read())
-            owner = {id(f): c.name for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for f in c.body}
-            for f in ast.walk(tree):
-                if isinstance(f, ast.FunctionDef):
-                    calls = [n for n in ast.walk(f) if isinstance(n, ast.Call)]
-                    names = {getattr(n.func, 'attr', getattr(n.func, 'id', None)) for n in calls}
-                    words = {a.value for n in calls for a in n.args if isinstance(a, ast.Constant) and isinstance(a.value, str)}
-                    yield (os.path.basename(path), owner.get(id(f), ''), f.name), names, words
+    def sources(self):
+        for base, dirs, files in os.walk(ROOT):
+            dirs[:] = [d for d in dirs if d not in ('tests', 'node_modules') and not d.startswith('.')]
+            for f in sorted(files):
+                if f.endswith('.py'):
+                    with open(os.path.join(base, f), encoding='utf-8') as fh:
+                        yield os.path.relpath(os.path.join(base, f), ROOT), fh.read()
 
-    def test_the_writing_functions_are_called_through_the_door_only(self):
-        routed, inside = set(), set()
-        for where, names, words in self.functions():
-            if 'comments_route' in names:
-                routed.add(where)
-                if where[1] != 'ProjectComments':
-                    self.assertFalse(words & WRITES, where)
-            if '_module' in names:
-                inside.add(where[1])
-        self.assertEqual(inside, {'ProjectComments'})
-        self.assertEqual({w[2] for w in routed}, ROUTED, 'нове місце з модулем коментарів: читає воно чи пише')
+    def test_every_call_that_writes_or_hides_its_name_is_known(self):
+        found = set()
+        for name, source in self.sources():
+            found |= calls_into_modules(source, name)
+        self.assertEqual(found, KNOWN)
+
+    def test_the_planted_writes_of_the_review_are_seen(self):
+        for planted in ("def f(space):\n    prov, _ = comments_provider(space)\n    deai_modules.call(prov, 'reply', {}, 'c', 'i', 't')\n",
+                        "import deai_modules as dm\ndm.call(PROV, 'resolve', {}, 'c', 'i', 'r')\n",
+                        "from deai_modules import call\nasync def f(p):\n    call(p, 'reply', {})\n",
+                        "def f(p, name):\n    p.fn(name)({})\n"):
+            self.assertTrue(calls_into_modules(planted, 'app/x.py') - KNOWN, planted)
 
 
 if __name__ == '__main__':

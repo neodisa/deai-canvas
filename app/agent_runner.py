@@ -328,6 +328,7 @@ class Chat:
         perm = {'command': sys.executable, 'args': ['-B', script],
                 'env': {'DEAI_PORT': str(self.deps.canvas_port()), 'DEAI_CHAT': self.spec.chat_id, 'DEAI_BRIDGE_SECRET': self._secret.new()}}
         servers = self.deps.mcp_servers()
+        env['DEAI_AGENT_RUNNER'] = '1'    # оболонка агента успадковує: `bin/inbox.py` з неї стає перед тими самими дверима, що й сервер `deai`
         if self.spec.team:                # двері Deai до команди зачинені і в процесі `claude`, і в його сервері `deai`
             env['DEAI_TEAM_READONLY'] = '1'
             servers = [dict(x, env=[*x['env'], {'name': 'DEAI_TEAM_READONLY', 'value': '1'}]) if x.get('name') == agent_policy.AUTO_SERVER else x for x in servers]
@@ -351,7 +352,7 @@ class Chat:
                                              hooks_off=off, auto_compact=used['autoCompact'] != 'off', append_prompt=prompt,
                                              allow=ctx['allow'] if ctx else (),
                                              deny=[*(ctx['deny'] if ctx else ()), *(agent_policy.TEAM_WRITES if self.spec.team else ())],
-                                             ask=agent_policy.TEAM_ASK if self.spec.team else ())
+                                             ask=agent_policy.TEAM_ASK if self.spec.team else agent_policy.TEAM_WORD_TOOLS)
             log = os.path.join(self.deps.home, 'logs', f'agent-{self.spec.chat_id}.log')
             holder = []
             stream = agent_stream.Stream(list(argv) + flags, env, self.spec.task_dir, log, lambda o: self._on_line(holder[0], o),
@@ -836,7 +837,7 @@ class Chat:
         if stopped:                           # «Стоп» уже натиснуто, SIGINT ще в дорозі: нова картка нікому не потрібна
             return agent_policy.deny(agent_policy.STOP_MESSAGE)
         d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered, plan=plan,
-                                team_card=self.spec.team, task=self.spec.task)
+                                team_card=self.spec.team)
         if d['route'] == 'deny':
             return agent_policy.deny(d['message'])
         if d['route'] == 'auto':

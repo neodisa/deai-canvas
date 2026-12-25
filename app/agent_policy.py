@@ -11,7 +11,6 @@ import os
 import re
 import unicodedata
 
-import agent_counts
 import space_context
 import spaces
 
@@ -50,7 +49,12 @@ TEAM_WRITES = ('mcp__deai__comment_reply', 'mcp__deai__comment_resolve', 'mcp__d
 TEAM_ASK = ('Bash', 'Monitor')
 TEAM_CARD_MESSAGE = ('This card is a team comment: nothing is written to the team from here. Change the files and say what you did in your last message; '
                      'the designer answers and closes the comment.')
-PIN_PREFIX_MIN = 6              # як `inbox.MIN_PREFIX`: коротший id — лише повний
+#: Відповідь і закриття, що самі кажуть «це командний коментар» (`team`): без слова двері Deai команді нічого не напишуть (`serve.ProjectComments`).
+TEAM_WORD_TOOLS = TEAM_WRITES[:2]
+TEAM_WORDS_MAX = 2000           # слова, що йдуть команді, дизайнер бачить цілими; довші повертаються агентові ще до питання
+TEAM_IDS_MAX = 50
+TEAM_SHORTEN_MESSAGE = (f'Nothing was asked and nothing written: name 1 to {TEAM_IDS_MAX} comment ids and give the words for the team as plain text of at most '
+                        f'{TEAM_WORDS_MAX} characters, without control or invisible characters, so that the designer sees all of it. Shorten and call again.')
 
 
 class PolicyError(ValueError):
@@ -68,25 +72,21 @@ def _asks_each_time(name):
     return not keyed_by_name(name) or tool_parts(name)[0] not in (None, AUTO_SERVER)
 
 
-def _may_reach_the_team(req, task_dir, task):
-    """Чи може ця відповідь чи закриття піти в командний коментар. «Ні» — лише коли кожен id називає локальний пін задачі цієї розмови (так само,
-    як добирає `inbox`: спершу локальні відкриті) і задачу названо саме її: інакше інструмент піде в ту, що відкрита на машині."""
-    name, inp = req['tool_name'], req['input']
-    if name not in TEAM_WRITES[:2]:
-        return False
-    ids = [inp.get('id')] if name == TEAM_WRITES[0] else inp.get('ids')
-    if task is None or inp.get('task') != task or not isinstance(ids, list) or not ids:
-        return True
-    pins = agent_counts.read_local({'dir': task_dir})
+def _says_team(req):
+    """Виклик інструмента `deai`, що сам називає себе командним: `team` — будь-що, крім `false`."""
+    return tool_parts(req['tool_name'])[0] == AUTO_SERVER and req['input'].get('team', False) is not False
 
-    def local(i):
-        i = i.strip().lower()
-        for p in pins:
-            pid = str(p.get('id') or '').lower()
-            if pid and (pid == i or len(i) >= PIN_PREFIX_MIN and p.get('status') != 'resolved' and pid.startswith(i)):
-                return True
-        return False
-    return not all(isinstance(i, str) and local(i) for i in ids)
+
+def _team_request(req):
+    """`{ids, text}` для картки дозволу — кому й які слова, окремо й цілими; `None` — показати цілими не вийде."""
+    name, inp = req['tool_name'], req['input']
+    reply = name == TEAM_WORD_TOOLS[0]
+    ids, words = [inp.get('id')] if reply else inp.get('ids'), inp.get('text' if reply else 'reason')
+    if not (isinstance(ids, list) and 0 < len(ids) <= TEAM_IDS_MAX and all(isinstance(i, str) and i and clean_text(i, 64) == i for i in ids)):
+        return None
+    if not (isinstance(words, str) and clean_text(words, TEAM_WORDS_MAX) == words):
+        return None
+    return {'ids': list(ids), 'text': words}
 
 
 def always_key(req):
@@ -405,7 +405,7 @@ def _context_call(req, task_dir, readonly, readable, answered):
     return 'read' if all(project(t) for t in targets) else None
 
 
-def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None, plan=False, team_card=False, task=None):
+def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None, plan=False, team_card=False):
     """`{'route': 'auto'|'question'|'card'|'deny', …}`. `readonly` — теки контексту, які не редагують: правка в них — `deny` (раніше за
     «Завжди»). `readable` — ті з них, які зараз можна читати без питань: читання лише з них — `auto`. `answered` — ті, чий диск
     відповів для цього запуску (типово всі `readable`): лише їх диск тут і питають. Решта: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
@@ -423,7 +423,13 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None,
         return {'route': 'auto', 'why': 'context'}
     if team_card and name in TEAM_WRITES:
         return {'route': 'deny', 'message': TEAM_CARD_MESSAGE}
-    once = _asks_each_time(name) if team_card else _may_reach_the_team(req, task_dir, task)
+    says = _says_team(req)
+    team = None
+    if says and name in TEAM_WORD_TOOLS:
+        team = _team_request(req)
+        if team is None:
+            return {'route': 'deny', 'message': TEAM_SHORTEN_MESSAGE}
+    once = says or team_card and _asks_each_time(name)
     server, tool = tool_parts(name)
     if server == AUTO_SERVER and tool in AUTO_TOOLS and not once:
         return {'route': 'auto', 'why': 'deai'}
@@ -433,6 +439,8 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None,
     card = describe(req, task_dir, silent)
     if once:
         card['options'] = [k for k in card['options'] if k != 'allow_always']
+    if team:
+        card['team'] = team
     return {'route': 'card', 'card': card}
 
 

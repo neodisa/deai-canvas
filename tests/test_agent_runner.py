@@ -153,7 +153,8 @@ class Harness:
         return [r for r in rows if kind is None or r['kind'] == kind]
 
     def argvs(self):
-        return [r['msg'] for r in self.records('argv')]
+        """Прапори запусків БЕЗ сталого правила «спитай про відповідь і закриття»: воно є в кожній розмові, і його перевіряє `TeamConversation`."""
+        return [scenarios.without_standing_rule(r['msg']) for r in self.records('argv')]
 
     def flag(self, name, n=-1):
         a = self.argvs()[n]
@@ -782,12 +783,16 @@ class TeamConversation(unittest.TestCase):
         self.assertIn('DEAI_TEAM_READONLY', h.records('env')[0]['msg'])
         self.assertNotIn('--strict-mcp-config', h.argvs()[0])
 
-    def test_any_other_conversation_has_none_of_it(self):
+    def test_any_other_conversation_shuts_the_door_too_and_asks_about_the_two_team_tools(self):
         h = self.run_one()
         self.assertTrue(h.wait_kind('turn_end'))
-        self.assertNotIn('permissions', json.loads(h.flag('--settings')))
+        argv = h.records('argv')[0]['msg']
+        said = json.loads(argv[argv.index('--settings') + 1])['permissions']
+        self.assertEqual(said, {'ask': ['mcp__deai__comment_reply', 'mcp__deai__comment_resolve']})     # власний дозвіл дизайнера не відповість за нього
         self.assertEqual(self.cfg(h)['deai']['env'], {'DEAI_PORT': '1'})
-        self.assertNotIn('DEAI_TEAM_READONLY', h.records('env')[0]['msg'])
+        keys = h.records('env')[0]['msg']
+        self.assertIn('DEAI_AGENT_RUNNER', keys, 'оболонка агента успадковує: `bin/inbox.py` з неї стає перед тими самими дверима')
+        self.assertNotIn('DEAI_TEAM_READONLY', keys)
 
     def test_auto_mode_becomes_accept_edits(self):
         h = self.run_one(spec=self.spec(mode='auto'))

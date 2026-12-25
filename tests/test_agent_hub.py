@@ -1576,7 +1576,7 @@ class TaskMove(Base):
         return [os.path.realpath(m['msg']) for m in self.log_lines() if m['kind'] == 'cwd']
 
     def argvs(self):
-        return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        return [scenarios.without_standing_rule(m['msg']) for m in self.log_lines() if m['kind'] == 'argv']
 
     def one_turn_then_rename(self, hub):
         t1 = hub.send('s', 't', 'one')
@@ -2116,7 +2116,7 @@ class StreamJson(Base):
         hub = self.make('turn_text')
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
-        argv = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0]
+        argv = scenarios.without_standing_rule([m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0])
         self.assertEqual(argv[argv.index('--settings') + 1], agent_stream.HOOKS_OFF)
         deps = hub._chat_of(hub._entry('s', 't', hub.current_chat('s', 't'))).deps
         self.assertEqual((deps.canvas_port(), deps.hooks_off()), (self.bridge.port, True))
@@ -2127,7 +2127,7 @@ class StreamJson(Base):
         hub.hooks_off = lambda space: seen.append(space) or False                 # шов плану A5: метод перевизначається (за простором)
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
-        argv = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0]
+        argv = scenarios.without_standing_rule([m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0])
         self.assertNotIn('--settings', argv)
         self.assertEqual(set(seen), {'s'}, 'шов отримує простір чату, а не нічого')
 

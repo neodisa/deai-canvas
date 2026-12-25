@@ -20,6 +20,7 @@ import agent_cards  # noqa: E402
 import agent_host  # noqa: E402
 import agent_counts  # noqa: E402
 import agent_hub  # noqa: E402
+import agent_team  # noqa: E402
 import agent_journal  # noqa: E402
 import agent_pictures  # noqa: E402
 import agent_policy  # noqa: E402
@@ -2596,6 +2597,41 @@ class CardPictures(Base):
             self.shoot(hub, second)
         self.assertEqual([c.kwargs['kept'] for c in prune.call_args_list], [{first['id']}, {first['id'], second['id']}])
 
+
+class TeamCopyOrder(unittest.TestCase):
+    def test_an_older_read_that_ends_later_does_not_win(self):
+        gate, entered, answers = threading.Event(), threading.Event(), [(['old'], True), (['new'], True)]
+
+        def read(space, task):
+            got = answers.pop(0)
+            if got[0] == ['old']:
+                entered.set()
+                gate.wait(10)
+            return got
+        copies = agent_team.Copies(read)
+        copies.look('s', 't')                                   # фонове читання пішло й чекає
+        self.assertTrue(entered.wait(5))
+        self.assertEqual(copies.read('s', 't'), (['new'], True))
+        self.assertTrue(copies.busy('s', 't'), 'фонове ще йде')
+        gate.set()
+        self.assertTrue(wait_for(lambda: not copies.busy('s', 't')))
+        self.assertEqual(copies.look('s', 't')[0], ['new'])
+
+
+class TeamBorrowsNothing(Base):
+    def test_taking_always_back_lends_a_team_conversation_nothing(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        hub.index.update(self.rows()[A]['id'], always=['mcp__deai__state'])
+        row = hub.index.card_row('s', 't', 'team:t-1', 'claude', **hub.new_chat_options())
+        e = hub._entry('s', 't', row['id'])
+        e.chat = hub._chat_of(e)
+        lent = {}
+        for key in (A, 'team:t-1'):
+            chat = next(x for x in hub._entries.values() if x.row.get('card') == key).chat
+            chat.lend = lambda names, k=key: lent.__setitem__(k, set(names))
+        hub._relend('s', 't')
+        self.assertEqual(lent, {A: {'mcp__deai__state'}})
 
 if __name__ == '__main__':
     unittest.main()

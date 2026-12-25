@@ -57,6 +57,7 @@ import context_settings  # теки проєктів у `.claude/settings.local.
 import claude_hook  # Stop-хук Claude Code простору: правки AI в історії без скіла власника (23.11.2026)
 import agent_batch  # пачка й віддані картки (`/api/agent-handed`)
 import agent_cards
+import agent_policy  # межа слів для команди (`team_door`)
 import agent_clients  # «Підключити» агентів: пакет хуків, сервера MCP і вказівника для кожного клієнта (план В)
 import agent_state  # стан канваса для агента: три рядки для хуків клієнтів і `GET /api/agent-state` (план А підключення агентів)
 import agent_seen  # «відтоді, як ти дивився»: мітки тем гайду, які сесія агента вже бачила (`agent-seen.json`)
@@ -4226,6 +4227,24 @@ def for_agent(c, store):
 
 
 TEAM_READS = ('list', 'recent')       # усе інше в модулі коментарів — запис, доки не сказано інакше
+TEAM_NEEDS_WORD = 'this is a team comment: call again with team: true, the designer will be asked'
+
+
+def team_door(fn, args, team):
+    """Чому цей виклик модуля коментарів не пройде (`None` — пройде). Двері стоять там, де пишуть, і зачинені за умовчанням у КОЖНІЙ розмові канваса
+    (`DEAI_AGENT_RUNNER`): крім двох читань пише лише виклик, що сам сказав `team` (тоді дизайнера вже спитали, `agent_policy`), а з розмови
+    командної картки — ніякий, і функція, якої сьогодні ще нема, теж. Агента ззовні канваса це не стосується."""
+    if fn in TEAM_READS:
+        return None
+    if os.environ.get('DEAI_TEAM_READONLY') == '1':
+        return 'this conversation writes nothing to the team'
+    if os.environ.get('DEAI_AGENT_RUNNER') != '1':
+        return None
+    if team is not True:
+        return TEAM_NEEDS_WORD
+    if len(args) > 1 and len(str(args[1])) > agent_policy.TEAM_WORDS_MAX:
+        return f'the words for the team are longer than {agent_policy.TEAM_WORDS_MAX} characters: shorten them'
+    return None
 
 
 class ProjectComments:
@@ -4298,16 +4317,16 @@ class ProjectComments:
         return (self.kind == 'module' and self.prov.id == COMMENTS_MODULE
                 and getattr(self.prov, 'origin', 'builtin') == 'builtin')
 
-    def _module(self, fn, task, tid, internal, *args):
+    def _module(self, fn, task, tid, internal, *args, team=False):
         """Виклик функції модуля (`list`/`resolve`) для каналу задачі — і для модуля простору, і для ЛІГИ (`comments_route`);
         будь-який `ModuleError` — з очищеним текстом.
 
         Простір без постачальника ролі (`kind == 'off'`) сюди не доходить: `_check` відмовляє раніше (`RoleOff` — `OSError`, а не
         `ModuleError`: наявні `except OSError` деградують чесно). Умови «є інтеграції» тут нема: їх рішення — наявність явного запису
         `supabase-comments` (4d-4b), а закон ізоляції тримає `comments_route`."""
-        if fn not in TEAM_READS and os.environ.get('DEAI_TEAM_READONLY') == '1':
-            # Розмова командної картки: крім двох читань, нічого — і функція, якої сьогодні ще нема.
-            raise deai_modules.ModuleError('module-error', message='comments: this conversation writes nothing to the team')
+        refused = team_door(fn, args, team)
+        if refused:
+            raise deai_modules.ModuleError('module-error', message=f'comments: {refused}')
         try:
             mod, ctx, channel = comments_route(self.space, self.prov)
             return deai_modules.call(mod, fn, ctx, channel(task, tid, internal), *args,
@@ -4331,7 +4350,7 @@ class ProjectComments:
             return None
         return agent_news(self._module('recent', task, tid, False))
 
-    def reply(self, task, tid, pin_id, text, internal=False):
+    def reply(self, task, tid, pin_id, text, internal=False, team=False):
         """Відповісти на коментар від імені агента (`reply(ctx, channel, id, text, author)` необовʼязкової функції модуля; автор
         — `AI`). Модуль без `reply` → `None` («не підтримує»), а не помилка: викликач скаже це людині. Решту (коментар існує й
         відкритий, межі тексту й автора) перевіряє сам модуль. `id` — лише за білим списком `_AGENT_ID`, як у `resolve`."""
@@ -4340,9 +4359,9 @@ class ProjectComments:
             return None
         if not isinstance(pin_id, str) or not _AGENT_ID.fullmatch(pin_id):
             raise deai_modules.ModuleError('module-error', message='comments: the pin id is not a safe identifier')
-        return self._module('reply', task, tid, internal, pin_id, text, 'AI')
+        return self._module('reply', task, tid, internal, pin_id, text, 'AI', team=team)
 
-    def resolve(self, task, tid, pin_id, reason, iteration=None, internal=False):
+    def resolve(self, task, tid, pin_id, reason, iteration=None, internal=False, team=False):
         """Закрити пін модулем (`resolve(ctx, channel, id, reason[, iteration])`); номер ітерації — лише коли
         `takes_iteration`. `id` — лише за білим списком `_AGENT_ID` (як і в `list`).
 
@@ -4355,7 +4374,7 @@ class ProjectComments:
         if not isinstance(pin_id, str) or not _AGENT_ID.fullmatch(pin_id):
             raise deai_modules.ModuleError('module-error', message='comments: the pin id is not a safe identifier')
         args = (pin_id, reason, iteration) if self.takes_iteration and iteration is not None else (pin_id, reason)
-        self._module('resolve', task, tid, internal, *args)
+        self._module('resolve', task, tid, internal, *args, team=team)
         return None
 
 

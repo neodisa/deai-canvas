@@ -274,7 +274,7 @@ class TeamCard(Base):
     """Розмова командної картки: команді без «так» дизайнера не йде нічого."""
 
     def team(self, name, inp=None, always=()):
-        return ap.decide(req(name, inp or {}), task_dir=self.task, always=always, team_card=True, task='t')
+        return ap.decide(req(name, inp or {}), task_dir=self.task, always=always, team_card=True)
 
     def test_the_four_ways_through_deai_are_refused_whatever_was_allowed(self):
         self.assertEqual(sorted(ap.TEAM_WRITES), ['mcp__deai__comment_reply', 'mcp__deai__comment_resolve', 'mcp__deai__flow_edit', 'mcp__deai__publish'])
@@ -296,42 +296,50 @@ class TeamCard(Base):
         self.assertEqual(self.team('mcp__deai__iteration_new')['card']['options'], list(ap.BUTTON_KINDS))
 
 
-class TeamWrites(Base):
-    """Решта розмов канваса: локальні піни — самі, командні — лише з «так»."""
-    LOCAL = [{'id': 'aaaaaaaa-1111', 'status': 'open'}, {'id': 'bbbbbbbb-2222', 'status': 'resolved'}, {'id': 'c-1', 'status': 'open'}]
+class TeamWord(Base):
+    """Виклик `deai`, що сам каже `team`, іде до дизайнера завжди, хоч які id; без слова двері команді нічого не напишуть, тож решта — сама."""
 
-    def setUp(self):
-        super().setUp()
-        with open(os.path.join(self.task, '.dc-local-comments.json'), 'w', encoding='utf-8') as f:
-            json.dump(self.LOCAL, f)
+    def say(self, name, inp, **kw):
+        return ap.decide(req(name, inp), task_dir=self.task, **kw)
 
-    def say(self, name, always=(), **inp):
-        return ap.decide(req(name, dict({'task': 't'}, **inp)), task_dir=self.task, always=always, task='t')
+    def test_without_the_word_the_two_tools_stay_automatic_whatever_the_ids(self):
+        for name, inp in ((REPLY, {'id': TEAM_ID, 'text': 'x'}), (RESOLVE, {'ids': [TEAM_ID], 'reason': 'r', 'team': False})):
+            self.assertEqual(self.say(name, inp), {'route': 'auto', 'why': 'deai'}, inp)
 
-    def test_a_local_pin_stays_automatic(self):
-        for ids in (['aaaaaaaa-1111'], ['AAAAAA'], ['c-1'], ['bbbbbbbb-2222'], ['aaaaaaaa-1111', 'c-1']):
-            self.assertEqual(self.say(RESOLVE, ids=ids, reason='r')['route'], 'auto', ids)
-        self.assertEqual(self.say(REPLY, id=' aaaaaaaa ', text='x')['route'], 'auto')
+    def test_with_the_word_no_always_of_any_kind_answers(self):
+        for word in (True, 'yes', 0, None, {}):
+            inp = {'ids': ['aaaaaaaa-1111'], 'reason': 'done', 'team': word}
+            for kw in ({}, {'always': {RESOLVE}}, {'plan': True, 'always': {RESOLVE}}, {'team_card': False}):
+                out = self.say(RESOLVE, inp, **kw)
+                self.assertEqual((out['route'], out['card']['options']), ('card', ['allow_once', 'reject_once']), (word, kw))
+        for name in ('mcp__deai__flow_edit', 'mcp__deai__state'):
+            self.assertEqual(self.say(name, {'team': True}, always={name})['route'], 'card', name)
+        self.assertEqual(self.say('mcp__figma__get', {'team': True}, always={'mcp__figma__get'})['route'], 'auto', 'чужий інструмент — не наш параметр')
 
-    def test_anything_that_may_be_a_team_comment_asks_and_shows_the_words(self):
-        out = self.say(REPLY, always={REPLY}, id=TEAM_ID, text='Питання до команди')
-        self.assertEqual((out['route'], out['card']['options']), ('card', ['allow_once', 'reject_once']))
-        self.assertIn('Питання до команди', out['card']['full'])
-        out = self.say(RESOLVE, ids=['aaaaaaaa-1111', TEAM_ID], reason='Закрито, бо зроблено')
-        self.assertIn('Закрито, бо зроблено', out['card']['full'])
-        for ids in ([TEAM_ID], ['aaaaa'], ['c-'], ['bbbbbbbb'], ['zzzzzzzz'], [], 'aaaaaaaa-1111', [5], None, ['']):
-            self.assertEqual(self.say(RESOLVE, ids=ids, reason='r')['route'], 'card', ids)
+    def test_the_card_carries_the_target_and_the_words_apart_and_in_full(self):
+        words = 'слово ' * 300 + '\nОСТАННЄ'
+        out = self.say(RESOLVE, {'reason': words, 'ids': [TEAM_ID, 'aaaaaaaa-1111'], 'team': True})
+        self.assertEqual(out['card']['team'], {'ids': [TEAM_ID, 'aaaaaaaa-1111'], 'text': words})
+        out = self.say(REPLY, {'text': 'w' * 2000, 'id': TEAM_ID, 'team': True})
+        self.assertEqual(out['card']['team'], {'ids': [TEAM_ID], 'text': 'w' * 2000})
 
-    def test_without_its_own_task_named_it_asks(self):
-        for name in (None, 'other'):
-            inp = {'id': 'aaaaaaaa-1111', 'text': 'x', **({'task': name} if name else {})}
-            self.assertEqual(ap.decide(req(REPLY, inp), task_dir=self.task, task='t')['route'], 'card', name)
-        self.assertEqual(ap.decide(req(REPLY, {'id': 'aaaaaaaa-1111', 'text': 'x'}), task_dir=self.task)['route'], 'card')
+    def test_what_cannot_be_shown_in_full_is_refused_before_anybody_is_asked(self):
+        bad = [(REPLY, {'id': TEAM_ID, 'text': 'w' * 2001}), (RESOLVE, {'ids': [TEAM_ID], 'reason': 'w' * 2001}), (REPLY, {'id': TEAM_ID, 'text': 'a\u202eb'}),
+               (REPLY, {'id': TEAM_ID}), (REPLY, {'id': 5, 'text': 'x'}), (REPLY, {'id': 'a' * 65, 'text': 'x'}), (RESOLVE, {'ids': [], 'reason': 'r'}),
+               (RESOLVE, {'ids': ['a'] * 51, 'reason': 'r'}), (RESOLVE, {'ids': 'aaaaaaaa', 'reason': 'r'}), (RESOLVE, {'ids': ['x\u200b'], 'reason': 'r'})]
+        for name, inp in bad:
+            out = self.say(name, dict(inp, team=True))
+            self.assertEqual(out['route'], 'deny', inp)
+            self.assertIn('2000', out['message'])
+
+    def test_a_team_card_still_refuses(self):
+        out = self.say(REPLY, {'id': TEAM_ID, 'text': 'x', 'team': True}, team_card=True)
+        self.assertEqual(out, {'route': 'deny', 'message': ap.TEAM_CARD_MESSAGE})
 
 
 class Routes(Base):
     def test_listed_deai_tools_are_allowed_without_a_card(self):
-        for name in sorted(ap.AUTO_TOOLS - {'comment_reply', 'comment_resolve'}):          # ці два — лише для локальних пінів: `TeamWrites`
+        for name in sorted(ap.AUTO_TOOLS):
             self.assertEqual(self.d(req(f'mcp__deai__{name}'))['route'], 'auto', name)
 
     def test_unlisted_deai_tools_ask(self):

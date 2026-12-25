@@ -1651,7 +1651,7 @@ class Hub:
         """Живі розмови карток задачі дістають позичене наново: забране в одній не лишається в інших."""
         names = self._task_always(space, task)
         for e in list(self._entries.values()):
-            if e.space == space and e.task == task and e.row.get('card') and e.chat is not None:
+            if e.space == space and e.task == task and agent_cards.kind_of(e.row.get('card')) == 'local' and e.chat is not None:     # командна не позичає
                 e.chat.lend(names)
 
     def forget_card_always(self, space, task):

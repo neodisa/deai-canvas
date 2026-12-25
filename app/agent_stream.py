@@ -76,7 +76,8 @@ def build_flags(*, mode, mcp_config, model=None, effort=None, resume=None, hooks
         flags += ['--resume', resume]
     flags += ['--mcp-config', mcp_config, '--permission-prompt-tool', PERM_TOOL_FULL]
     # Один `--settings` з усім, що Deai ВИМИКАЄ (як claude поводиться з повтореним прапором, не перевірено, тож двох не буває). Нічого не вимкнено —
-    # прапора нема: вирішують власні налаштування дизайнера. Увімкнути те, що вимкнув дизайнер, Deai не пробує.
+    # прапора нема. Правило `ask` (runner дає його кожній розмові) змушує claude спитати Deai і там, де власний дозвіл
+    # дизайнера відповів би сам. Увімкнути те, що вимкнув дизайнер, Deai не пробує.
     off = {}
     if hooks_off:
         off['disableAllHooks'] = True
