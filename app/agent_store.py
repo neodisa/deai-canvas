@@ -22,7 +22,7 @@ PREVIEW_MAX = 480                      # із запасом: перелік п�
 CHAT_ID_RE = re.compile(r'a-[0-9a-f]{12}')       # рівно те, що робить `ChatIndex.create`
 ALWAYS_MAX = 50                       # правил «Завжди для цього» на чат
 TITLE_MAX = 80
-_LOCK = threading.Lock()              # один на всі екземпляри: хаб може створити їх кілька, а записи рідкісні
+_LOCK = threading.RLock()              # один на всі екземпляри: хаб може створити їх кілька, а записи рідкісні
 
 
 def _mode_ok(m):
@@ -182,7 +182,18 @@ class ChatIndex:
 
     def cards(self, space, task):
         """Розмови карток задачі: `{ключ картки: рядок}`."""
-        return {r['card']: r for r in self._all() if r['space'] == space and r['task'] == task and r.get('card')}
+        found = {}
+        for r in self._all():                       # двох рядків картки не заводять; коли вже є два — той, де були ходи, далі новіший
+            if r['space'] == space and r['task'] == task and r.get('card'):
+                have = found.get(r['card'])
+                if have is None or (r.get('turns') or 0, r['updatedAt']) > (have.get('turns') or 0, have['updatedAt']):
+                    found[r['card']] = r
+        return found
+
+    def card_row(self, space, task, card, provider, **options):
+        """Рядок розмови картки: наявний, а нема — новий. Під замком індексу: дві віддачі з двох вікон дістають одну розмову."""
+        with self._lock:
+            return self.cards(space, task).get(card) or self.create(space, task, provider, card=card, **options)
 
     def get(self, chat_id):
         return next((r for r in self._all() if r['id'] == chat_id), None)

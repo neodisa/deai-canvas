@@ -428,8 +428,10 @@ class Hub:
         if e.chat:
             self._close(e.chat, 'closed')
 
-    def delete_chat(self, space, task, chat_id):
+    def delete_chat(self, space, task, chat_id, card_too=False):
         e = self._entry(space, task, chat_id)
+        if e.row.get('card') and not card_too:           # історія картки: у переліку розмов її нема, і маршрут чатів її не чіпає
+            raise HubError('card-chat')
         chat = self._chat_of(e)
         with self._lock:                                               # перевірка й позначка — одним кроком із `_pump`: хід не призначається чату, що видаляється
             if chat.state in ('running', 'waiting') or e.turn_id is not None or any(q['chat'] == chat_id for q in self._queue):
@@ -806,8 +808,9 @@ class Hub:
 
     def _card_entries(self, space, task, keys):
         """Розмова кожної картки: своя, одна на картку; нема — заводиться. → `{ключ: Entry}`."""
-        have = self.index.cards(space, task)
-        return {k: self._entry(space, task, (have.get(k) or self._new_row(space, task, card=k))['id']) for k in dict.fromkeys(keys)}
+        auto = self.defaults.get()['providers'].get('claude', {}).get('autoCompact')
+        options = dict(self.new_chat_options(), auto_compact=auto)
+        return {k: self._entry(space, task, self.index.card_row(space, task, k, 'claude', **options)['id']) for k in dict.fromkeys(keys)}
 
     def _apply_options(self, e, chat, turn_id):
         """Режим і модель, з якими віддано картку, — її розмові, ДО запуску процесу; живий простий процес з іншими перезапускається з `--resume`.

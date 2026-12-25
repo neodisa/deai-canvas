@@ -1069,5 +1069,61 @@ class CardWords(Base):
 
 
 
+
+class OneConversation(Base):
+    def card_rows(self):
+        return [r for r in self.hub.index._all() if r.get('card')]
+
+    def test_two_hand_overs_at_once_make_one_conversation(self):
+        hub = self.hub_with_pins('long_perm')
+        real, make, both, inside = hub.index.cards, hub.index.card_row, threading.Barrier(2), threading.local()
+
+        def cards(space, task):          # пошук ПОЗА замком усередині `card_row` обидві віддачі зробили б разом — і завели б по розмові
+            got = real(space, task)
+            if getattr(inside, 'yes', False) and not hub.index._lock._is_owned():
+                both.wait(5)
+            return got
+
+        def card_row(*a, **kw):
+            inside.yes = True
+            try:
+                return make(*a, **kw)
+            finally:
+                inside.yes = False
+        hub.index.cards, hub.index.card_row = cards, card_row
+        out = []
+        threads = [threading.Thread(target=lambda: out.append(hub.send_cards('s', 't', [A]))) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        hub.index.cards, hub.index.card_row = real, make
+        ran = [o for o in out if o['turns']][0]['turns'][0]['chat']
+        self.assertEqual(([r['id'] for r in self.card_rows()], hub.card_chat('s', 't', A)['id']), ([ran], ran))
+        hub.cancel_card('s', 't')
+
+    def test_of_two_rows_left_by_an_older_build_the_one_with_turns_is_the_card(self):
+        hub = self.hub_with_pins()
+        first = hub.index.create('s', 't', 'claude', mode='manual', card=A)
+        worked = hub.index.create('s', 't', 'claude', mode='manual', card=A)
+        hub.index.update(worked['id'], turns=1)
+        hub.index.create('s', 't', 'claude', mode='manual', card=A)
+        self.assertEqual(hub.index.cards('s', 't')[A]['id'], worked['id'])
+        self.assertEqual(hub.send_cards('s', 't', [A])['turns'][0]['chat'], worked['id'])
+        self.assertTrue(self.all_over())
+        self.assertNotEqual(first['id'], worked['id'])
+
+    def test_a_card_conversation_cannot_be_deleted_as_a_chat(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        cid = hub.card_chat('s', 't', A)['id']
+        self.refused(lambda: hub.delete_chat('s', 't', cid), 'card-chat')
+        self.assertEqual(hub.card_chat('s', 't', A)['id'], cid)
+        hub.delete_chat('s', 't', cid, card_too=True)
+        self.assertIsNone(hub.card_chat('s', 't', A))
+
+
+
 if __name__ == '__main__':
     unittest.main()
