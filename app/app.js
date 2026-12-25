@@ -3696,7 +3696,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), snapMark: () => cmtSnap,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), onReply: (id, text) => agmPinReply(id, text), snapMark: () => cmtSnap,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
@@ -3803,6 +3803,8 @@ function agmPaintParts(ps) {
 const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections.awaiting, ...agentModel().sections.queue, ...agentModel().sections.done].find((i) => i.key === `pin:${id}`)?.thread) || [];
 /** Закрита картка, якій дизайнер щось дописав: пін відкривається знову тим самим шляхом, що й кнопка «Відкрити знову». */
 const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
+/** Відповідь на питання в нитці з відкритої картки — той самий запис, що й із поля рядка переліку. */
+const agmPinReply = async (id, text) => (await routePanelEvent({ type: 'fe-reply', id, key: `pin:${id}`, text, awaiting: false, source: 'pin' }, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR }))?.ok !== false;
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
 const agmCardsData = (model) => ({ sections: model.sections, cards: agm.cards()?.cards, pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener });
 /** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
@@ -3901,16 +3903,21 @@ const agmSides = new Map();   // яку сторону картки «Що зм�
 let agmKeptAsks = null;      // вибране в картках питань, поки замість чату стоїть перелік розмов
 let agmPainted = null;       // розмова, намальована останньою (перелік — не розмова)
 let agmLeft = null;          // місце читача в чаті, поки замість нього стоїть перелік
-function agmPaintChat() {
+function agmPaintChat(force = false) {
   const el = agentHost.querySelector('[data-agm="chat"]');
   if (!el || !agm) return;
   if (agm.state.chat === agmPainted && agm.state.chat.gap && !agm.state.chat.rows.length && !agm.bodyHTML() && !el.querySelector('.agc-hist')) return;   // `reset`: аркуш чистий, повтор іде слідом; старе лишається, і місце читача теж
+  const html = agm.bodyHTML(), mark = `${agm.state.chatId}\n${html}`;
+  /* Та сама розмова тими самими словами (опит після зміни іншої картки): вузли не чіпаємо — фокус, виділене й набране в запиті агента лишаються. */
+  if (!force && el.agmMark === mark && el.firstChild) { markPictures(el, agmShotView()); if (!el.querySelector('.agc-hist')) agmPainted = agm.state.chat; return; }
+  el.agmMark = mark;
   const opened = [...el.querySelectorAll('details')].map((d) => d.open);
   const picked = snapshotAsks(el);
   const wasHist = !!el.querySelector('.agc-hist');
   const place = wasHist ? agmLeft : { end: agmAtEnd(el), top: el.clientHeight ? el.scrollTop : Number(el.dataset.top || 0) };
   const fk = agmFocusKey();
-  el.innerHTML = agm.bodyHTML();
+  const caret = String(fk).endsWith('.agc-custom') ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  el.innerHTML = html;
   attachPictures(el, agmSides, agmShotView());
   const isHist = !!el.querySelector('.agc-hist');
   if (isHist && !wasHist) { agmKeptAsks = { chat: agm.state.chatId, picked, prints: printsOf(openAsks(agm.state.chat)) }; agmLeft = place; }
@@ -3931,6 +3938,7 @@ function agmPaintChat() {
     agmStampCards(Date.now());
   }
   agmRefocus(fk);
+  if (caret) document.activeElement?.setSelectionRange?.(...caret);
 }
 /** Куди контролер просить поставити фокус (перелік розмов відкрився, рядок видалено, перелік закрито): знімається, щойно елемент намальовано. */
 function agmTakeFocus() {
@@ -4020,6 +4028,10 @@ function agmFocusKey() {
   const menu = a.closest?.('.ds-menu');
   const trg = a.closest?.('[data-agm-menu]') || (menu && menu.id ? (composerEl.querySelector(`[popovertarget="${q(menu.id)}"]`) || agentHost.querySelector(`[popovertarget="${q(menu.id)}"]`)) : null);
   if (trg?.dataset.agmMenu) return `[data-agm-menu="${q(trg.dataset.agmMenu)}"]`;
+  if (a.matches?.('.agc-custom')) {                                // своя відповідь на питання агента: у тому самому запиті й питанні
+    agmFocusIn = agentEl;
+    return `.agc-card[data-request="${q(a.closest('.agc-card')?.dataset.request || '')}"] .agc-q[data-key="${q(a.closest('.agc-q')?.dataset.key || '')}"] .agc-custom`;
+  }
   const act = a.closest?.('[data-agm-act]');
   if (!act) return null;
   const req = act.dataset.request ?? act.closest('[data-request]')?.dataset.request;
@@ -4066,7 +4078,7 @@ const agmPoller = createPoller({
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') agmPoller.kick(); });
 window.__dcAgm = () => (agm ? { key: agm.key, task: currentTaskId, way: agm.way() } : null);   // живі тести: контролер якої задачі тримає панель
 window.__dcAgmPaint = () => paintAgent();
-window.__dcAgmChat = () => agmPaintChat();   // живі тести: перемальовка чату без події (недообрана відповідь мусить пережити її)
+window.__dcAgmChat = () => agmPaintChat(true);   // живі тести: перемальовка чату без події (недообрана відповідь мусить пережити її)
 /** Т-В21 (6б): розгорнута в «Агенті» картка піна (`pin:<id>`) — його відповіді людина бачила: гасимо «нове» (число в дереві, плашка «Агента») тим самим маркером, що й плашка та «Коментарі».
  *  Бейдж C рахує лише новини ПРО командні коментарі; відповіді на піни агента гаснуть тут, з картки «Агент».
  *  Кличе `paintAgent`, куди сходяться клік по картці, ↑/↓, `openAgent({focus})` і нова відповідь, що прийшла при вже розгорнутій картці. */
@@ -4574,6 +4586,8 @@ function agmCloseCard() {
 }
 agentCards.addEventListener('click', (e) => { if (e.target.closest?.('[data-agm-act="card-close"]')) agmCloseCard(); });
 agentEl.addEventListener('keydown', (e) => {
+  /* Своя відповідь із набраним — як інші поля відповіді: Esc лише знімає фокус. */
+  if (e.key === 'Escape' && !e.defaultPrevented && e.target.matches?.('.agc-custom') && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.blur(); return; }
   if (e.key !== 'Escape' || e.defaultPrevented || !agm?.openedCard() || document.querySelector('.ds-menu:popover-open') || (e.target.matches?.('.ds-reply__ta') && e.target.value)) return;
   e.preventDefault();
   e.stopPropagation();
