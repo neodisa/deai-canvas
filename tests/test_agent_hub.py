@@ -163,6 +163,12 @@ class BridgeServer:
 
 
 class Base(unittest.TestCase):
+    def no_worker_left(self, before):
+        left = [t for t in threading.enumerate() if t not in before and t.name.startswith('agent-events-')]
+        for t in left:
+            t.join(2)
+        self.assertEqual([t.name for t in left if t.is_alive()], [], 'потік подій пережив свій хаб і завадить іншим тестам')
+
     def make(self, scenario='turn_text', log=False, **kw):
         home = tempfile.mkdtemp(prefix='hub-')
         self.addCleanup(shutil.rmtree, home, True)
@@ -174,6 +180,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.bridge.stop)
         self.hub = agent_hub.Hub(home=home, runtime=self.runtime, host=self.host, index=agent_store.ChatIndex(home),
                                  defaults=agent_store.Defaults(home), **dict({'tick_s': 3600, 'canvas_port': lambda: self.bridge.port}, **kw))
+        self.addCleanup(self.no_worker_left, set(threading.enumerate()))     # зареєстровано раніше — біжить після `shutdown`
         self.addCleanup(self.hub.shutdown)
         return self.hub
 

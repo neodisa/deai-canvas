@@ -1164,8 +1164,9 @@ class TypedWordsStay(Base):
         hub.set_way('s', 'outside')
         hub.cancel_card('s', 't')
         self.assertTrue(self.all_over())
-        hub._entries.clear()
+        # спершу диск: перезапуск буває й без впорядкованого вимкнення, тож слова мусять бути там ДО нього
         self.assertEqual(agent_store.ChatIndex(hub.home).cards('s', 't')[B]['typed'], ['SECRET words'])
+        hub.shutdown()
 
     def test_a_failed_and_a_stopped_turn_keep_the_words_and_the_replies(self):
         for scenario in ('auth_error', 'long_perm'):
