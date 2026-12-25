@@ -6,6 +6,7 @@ Hub не знає про HTTP і про serve.py: усе, що йому потр
 """
 import collections
 import hashlib
+import itertools
 import json
 import os
 import queue
@@ -63,6 +64,7 @@ class Entry:
         self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
         self.said_before = 0                          # хід картки: скільки відповідей агента було в треді на старті
         self.typed = None                             # набране на картці, що пішло з цим ходом
+        self.started = 0                              # номер старту ходу (`Hub._order`)
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
         self.last_event = time.monotonic()
@@ -113,7 +115,9 @@ class Hub:
         self._lock = threading.RLock()
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
-        self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що вдався, його знімає
+        self._order = itertools.count(1)        # порядок стартів ходів і збоїв ліміту
+        self._limit_after = 0
+        self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що стартував після нього й вдався, його знімає
         self._options = {}              # хід картки → `{mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
@@ -139,7 +143,12 @@ class Hub:
             first = task_dir not in self._recovered
             self._recovered.add(task_dir)
         if first:
+            cut = [t for t in s.snapshot()['turns'] if t['state'] in agent_batch.LIVE and t.get('card')]
             s.recover()                  # хід, що «біг» до рестарту канваса, не біжить: `failed`, піни назад у пачку
+            for t in cut:                # і в рядку розмови картки: інакше там лишився б підсумок попереднього ходу
+                row = self.index.get(t.get('chat'))
+                if row and row.get('card') == t['card']:
+                    self.index.update(row['id'], last={'turn': t['id'], 'result': 'back', 'reason': 'restart', 'words': '', 'at': int(time.time())})
         return s
 
     def _task_dir(self, space, task):
@@ -1050,6 +1059,7 @@ class Hub:
         e.last_error = None
         e.heard = e.typed = None
         e.step = e.step_shown = None
+        e.started = next(self._order)
         try:
             self._follow_task(e)               # задачу могли перейменувати чи перенести: тека, сховище пачки й cwd процесу — нові
             store = self.store(e.task_dir)
@@ -1178,8 +1188,9 @@ class Hub:
         if halt:
             resets = self._resets_at(e) if halt == 'limit' else None
             self._limit = {'reason': halt, 'resetsAt': resets, 'at': int(time.time())}
+            self._limit_after = next(self._order)
             self._halt_cards(halt, resets)
-        elif outcome == 'done':
+        elif outcome == 'done' and e.started > self._limit_after:
             self._limit = None
         if payload.get('error') == 'gone' and e.row.get('card'):
             self._forget_session(e)
@@ -1560,6 +1571,8 @@ class Hub:
                     **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
             if card['state'] == 'working':
                 card['step'] = (now or {}).get('step')
+            if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):
+                card['unheard'] = True                          # у треді є слова дизайнера, які ще не пішли жодним вдалим ходом
             words = (row.get('last') or {}).get('words')
             if words:
                 card['words'] = words

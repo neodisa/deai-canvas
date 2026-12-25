@@ -1182,5 +1182,72 @@ class TypedWordsStay(Base):
 
 
 
+
+class Unheard(Base):
+    def card(self, key=A):
+        return next(c for c in self.hub.cards_view('s', 't')['cards'] if c['card'] == key)
+
+    def test_words_written_while_the_turn_runs_are_marked_unheard(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        self.host.pins[0]['replies'] = [{'text': 'wait, blue'}]
+        self.assertNotIn('unheard', self.card())
+        self.host.pins[0]['status'] = 'resolved'
+        hub.cancel_card('s', 't', A)
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.card()['state'], self.card()['unheard']), ('done', True))
+
+    def test_words_a_turn_carried_are_heard(self):
+        hub = self.hub_with_pins()
+        self.host.pins[0]['replies'] = [{'text': 'blue'}]
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertNotIn('unheard', self.card())
+        self.host.pins[0]['replies'].append({'text': 'agent', 'agent': True})
+        self.assertNotIn('unheard', self.card())
+
+    def test_a_stopped_turn_with_a_progress_reply_returns_the_card(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        self.host.pins[0]['replies'] = [{'text': 'on it', 'agent': True}]
+        hub.cancel_card('s', 't', A)
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.card()['state'], self.card()['reason']), ('returned', 'stopped'))
+
+    def test_a_turn_lost_to_a_restart_takes_the_words_of_the_one_before(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(A)
+        cid = self.rows()[A]['id']
+        hub.index.update(cid, turns=1, last={'turn': 't-000000000001', 'result': 'done', 'reason': None, 'words': 'old words', 'at': 1})
+        hub._recovered.clear()                                  # те саме, що перший дотик задачі після рестарту канваса
+        hub.store(self.host.task_dir('s', 't'))
+        row = self.rows()[A]
+        self.assertEqual((row['last']['reason'], row['last']['words'], row['turns']), ('restart', '', 1))
+        hub.cancel_card('s', 't')
+
+    def test_a_halt_marks_its_moment_after_the_turns_that_already_run(self):
+        hub = self.hub_with_pins('limit_error')
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.assertGreater(hub._limit_after, hub._entries[self.rows()[A]['id']].started)
+
+    def test_a_turn_that_started_before_the_limit_does_not_lift_it(self):
+        hub = self.hub_with_pins('perm_write')
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(wait_for(lambda: hub.asks()))
+        hub._limit, hub._limit_after = {'reason': 'limit', 'resetsAt': None, 'at': 1}, next(hub._order)
+        a = hub.asks()[0]
+        hub.answer_permission('s', 't', a['chat'], a['request'], 'allow_once')
+        self.assertTrue(self.all_over())
+        self.assertEqual(hub.limit_now()['reason'], 'limit')
+        hub.send_cards('s', 't', [B])
+        self.assertTrue(wait_for(lambda: hub.asks()))
+        a = hub.asks()[0]
+        hub.answer_permission('s', 't', a['chat'], a['request'], 'allow_once')
+        self.assertTrue(self.all_over())
+        self.assertIsNone(hub.limit_now())
+
+
+
 if __name__ == '__main__':
     unittest.main()

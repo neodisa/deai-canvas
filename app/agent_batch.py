@@ -570,7 +570,7 @@ class BatchStore:
                     res[pid] = 'deleted'
                 elif is_resolved(pin):
                     res[pid] = 'done'
-                elif outcome == 'failed':
+                elif outcome == 'failed' or (outcome == 'cancelled' and t.get('card')):
                     res[pid] = 'back'
                 elif pid in t.get('hashes', {}) and t['hashes'][pid] != text_hash(pin.get('text')):
                     res[pid] = 'back'

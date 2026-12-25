@@ -104,6 +104,10 @@ def held(entry, pin):
     return bool(entry.get('taken')) and not asked_since(entry, pin)
 
 
+#: Причини, з якими хід не дійшов кінця: те, що агент устиг написати в тред, не робить картку такою, що чекає відповіді.
+CUT_SHORT = ('stopped', 'failed', 'restart', 'limit', 'auth', 'billing')
+
+
 def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
     """Стан картки, ніде не записаний: виводиться щоразу. Перше, що підходить: живий хід (`live` — `{state: 'queued' | 'working', place, wait, ask}`);
     пін закрито; позначка віддачі зовнішньому агентові (`mark`, `gone` — тримача вже нема); агент відповів останнім; минулий хід скінчився без
@@ -126,9 +130,12 @@ def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
             return {'state': 'working', 'by': 'outside', 'since': mark['taken']['at'], **({'gone': True} if gone else {})}
         if not asked:
             return {'state': 'handed', 'since': mark['at']}          # дизайнер відповів: агент візьме її знову
+    noted = note and (not ended or note['at'] >= ended['at'])
+    if not mark and not noted and ended and ended['result'] == 'back' and ended['reason'] in CUT_SHORT:
+        return {'state': 'returned', 'reason': ended['reason']}       # хід урвано: репліка про хід роботи — не питання
     if asked:
         return {'state': 'waiting', 'on': 'reply'}
-    if note and (not ended or note['at'] >= ended['at']):
+    if noted:
         return {'state': 'open', 'reason': note['reason'], **({'resetsAt': note['resetsAt']} if note['resetsAt'] is not None else {})}
     if ended and ended['result'] == 'back':
         return {'state': 'returned', 'reason': ended['reason']}

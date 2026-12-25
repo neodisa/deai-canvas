@@ -102,6 +102,15 @@ class State(unittest.TestCase):
     def mark(self, taken=None, at=5):
         return {'at': at, 'n': 1, 'taken': None if taken is None else {'by': {}, 'at': 7, 'replies': taken}}
 
+    def test_a_turn_cut_short_returns_the_card_even_after_a_progress_reply(self):
+        for reason in cards.CUT_SHORT:
+            ended = {'result': 'back', 'reason': reason, 'at': 9}
+            self.assertEqual(self.of(replies=['a'], ended=ended), {'state': 'returned', 'reason': reason}, reason)
+        self.assertEqual(self.of(replies=['a'], ended={'result': 'back', 'reason': 'edited', 'at': 9}), {'state': 'waiting', 'on': 'reply'})
+        stopped = {'result': 'back', 'reason': 'stopped', 'at': 9}
+        self.assertEqual(self.of(replies=['a'], ended=stopped, mark=self.mark(0)), {'state': 'waiting', 'on': 'reply'}, 'відтоді віддано назовні')
+        self.assertEqual(self.of(ended=stopped, note={'reason': 'limit', 'resetsAt': None, 'at': 10}), {'state': 'open', 'reason': 'limit'})
+
     def test_a_live_turn_wins_over_everything(self):
         ask = {'on': 'question', 'request': 'r1'}
         self.assertEqual(self.of('resolved', live={'state': 'queued', 'place': 2, 'wait': 'task'}), {'state': 'queued', 'place': 2, 'wait': 'task'})
