@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { COUNTER, P, ROOT, boot, field, openInside, send } from "./_agent-kit.mjs";
+import { COUNTER, P, ROOT, boot, field, openInside, send, toChat } from "./_agent-kit.mjs";
 
 const PORT_BASE = 20200;
 const BAR = `${P} .ag-ctxbar`;
@@ -139,6 +139,7 @@ test("3: найвужче вікно з кільцем, вибраним еле�
     await page.evaluate((l) => localStorage.setItem("dc-lang", l), lang);
     await page.reload();
     if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+    await toChat(page);   // після перезавантаження задача відкривається на «Картках», а композер (кільце, режим) — у «Чаті»
     await page.waitForSelector(CHIP, { timeout: 20000 });
     for (const sel of ['[data-agm-menu="ring"]', '[data-agm-menu="mode"]', '[data-agm-act="context-remove"]']) {
       await page.locator(`${P} ${sel}`).waitFor({ timeout: 20000 });
