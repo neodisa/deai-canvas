@@ -871,8 +871,10 @@ class Hub:
         e.row['sessionId'], e.row['seen'], e.row['recap'] = None, 0, True
         self.index.update(e.id, sessionId=None, seen=0, recap=True)
 
-    def _said(self, e, turn_id):
-        """Що в розмові вже казали, з журналу: слова дизайнера й тексти агента (шматки одного повідомлення — разом)."""
+    def _said(self, e, turn_id, carried=()):
+        """Що в розмові вже казали, з журналу: слова дизайнера й тексти агента (шматки одного повідомлення — разом). `carried` — те, що цей хід
+        і так несе: ці рядки зі слів дизайнера прибрано, щоб агент не читав їх двічі."""
+        going = {line for x in carried for line in agent_policy.clean_text(x, agent_batch.USER_TEXT_MAX).split('\n')}
         out, last = [], None
         for ev in self.journal.replay(e.id):
             kind, text = ev.get('type'), ev.get('text')
@@ -881,6 +883,10 @@ class Hub:
             if kind == 'text' and last is not None and ev.get('id') == last:
                 out[-1] = ('agent', out[-1][1] + text)
                 continue
+            if kind == 'user':
+                text = '\n'.join(line for line in text.split('\n') if line not in going)
+                if not text.strip():
+                    continue
             out.append(('designer' if kind == 'user' else 'agent', text))
             last = ev.get('id') if kind == 'text' else None
         return out
@@ -1254,11 +1260,11 @@ class Hub:
             blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
             seen = e.row.get('seen') or 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
             e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(agent_batch.replies_to_send(sent[0], seen))
+            e.typed = (self.index.get(e.id) or {}).get('typed')
             if e.row.get('recap'):
-                said = self._said(e, turn['id'])
+                said = self._said(e, turn['id'], agent_batch.replies_to_send(sent[0], seen) + list(e.typed or ()))
                 if said:
                     blocks.append(agent_batch.recap_note(said))
-            e.typed = (self.index.get(e.id) or {}).get('typed')
             if e.typed:
                 blocks.append(agent_batch.designer_note('\n'.join(e.typed)))
         return blocks

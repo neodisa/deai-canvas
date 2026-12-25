@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_agent_hub as th  # noqa: E402
 from test_agent_hub import pin, wait_for  # noqa: E402
+import scenarios  # noqa: E402
 import agent_batch  # noqa: E402
 import agent_cards  # noqa: E402
 import agent_host  # noqa: E402
@@ -1921,6 +1922,31 @@ class GonePins(Base):
         with open(os.path.join(d, agent_counts.LOCAL_FILE), 'w') as fh:
             fh.write('[]')
         self.assertEqual((host.pins_there('s', 't'), host.pins_there('s', 'ghost')), (True, False))
+
+
+class RecapWithoutRepeats(Base):
+    def test_what_this_turn_sends_is_left_out_of_the_recap(self):
+        hub = self.hub_with_pins('gone', log=True)
+        hub.send_cards('s', 't', [A], note='NOTEWORD')
+        self.assertTrue(self.all_over())
+        hub.close_all()
+        hub._stop.clear()
+        self.host.pins[0]['replies'] = [{'text': 'REPLYWORD\nsecond line'}]
+        with mock.patch('sys.stderr'):
+            hub.send_cards('s', 't', [A])
+            self.assertTrue(self.all_over())
+        self.assertTrue(self.rows()[A]['recap'])
+        hub.runtime.sc = scenarios.write_scenario(hub.runtime.home, 'turn_text')
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        said = [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user'][-1]
+        self.assertEqual([said.count(w) for w in ('NOTEWORD', 'REPLYWORD', 'second line')], [1, 1, 1], said)
+
+    def test_only_the_carried_lines_go(self):
+        hub = self.hub_with_pins()
+        said = [('user', 'ok\nkeep me', 't-1'), ('text', 'ok', None), ('user', 'ok', 't-2')]
+        with mock.patch.object(hub.journal, 'replay', return_value=[dict(type=k, text=x, turn=t, id=str(i)) for i, (k, x, t) in enumerate(said)]):
+            self.assertEqual(hub._said(mock.Mock(id='c'), 't-9', ['ok']), [('designer', 'keep me'), ('agent', 'ok')])
 
 
 class TicksOfOneTurn(Base):
