@@ -457,8 +457,8 @@ class BatchStore:
         до `POLL_ALIVE_S` давня годиться."""
         with self._lock:
             marks = agent_cards.handed(self.task_dir)
-            gone = self._gone_keys(marks, alive_polled if polled else None)
-            return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
+        gone = self._gone_keys(marks, alive_polled if polled else None)    # `ps` (до 5 с) — поза замком: під ним чекав би й хаб
+        return sorted(({'card': k, **v, 'gone': k in gone} for k, v in marks.items()), key=lambda x: x['n'])
 
     def _ready(self, doc, d, by, pins):
         """Що `by`, який чекає, міг би взяти зараз: віддане й не взяте; його власне, на яке дизайнер відповів; чуже з відповіддю дизайнера, коли

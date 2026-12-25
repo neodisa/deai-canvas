@@ -1962,6 +1962,29 @@ class ChatInTheList(Base):
             self.assertEqual(card()['chat'], cid, field)
 
 
+class HandedAsksOutsideTheLock(Base):
+    def test_ps_is_asked_with_the_store_lock_free(self):
+        self.hub_with_pins()
+        store = self.store()
+        store.hand([A], self.host.pins)
+        free = []
+
+        def ask(marks, ask=None):
+            def probe():
+                got = store._lock.acquire(blocking=False)
+                free.append(got)
+                if got:
+                    store._lock.release()
+            t = threading.Thread(target=probe)
+            t.start()
+            t.join()
+            return set()
+
+        with mock.patch.object(store, '_gone_keys', ask):
+            self.assertEqual([h['card'] for h in store.handed(polled=True)], [A])
+        self.assertEqual(free, [True])
+
+
 class TicksOfOneTurn(Base):
     def test_a_miss_of_the_last_turn_does_not_count_in_the_next(self):
         hub = self.hub_with_pins('long_perm')
