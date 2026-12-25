@@ -26,6 +26,7 @@
 
 .agc-host .agc-cwrap{border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
 .agc-host .ds-composer{padding:var(--ds-g-5) var(--ds-g-5) var(--ds-g-4)}
+.agc-host .ds-composer:has(.agc-ring):has([data-agm-act="cancel"]){padding-inline:var(--ds-g-4)}   /* кільце, «Зупинити» й «↑» на 280 мають стати в один ряд */
 /* У ПАНЕЛІ кнопка місця стоїть своїм рядком над чипами: чипи дістають усю ширину й стають по два в ряд. Над острівцем — як у ДС. */
 .agc-host .ds-composer__head:has(>:not(:empty)){flex-direction:column-reverse;align-items:stretch}
 .agc-host .ds-composer__lead{flex:none}
