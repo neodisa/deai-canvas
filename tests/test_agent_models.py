@@ -72,6 +72,13 @@ def probe_threads():
     return [t for t in threading.enumerate() if t.name == 'agent-models' and t.is_alive()]
 
 
+def answer_line(rid='q["request_id"]', subtype='success', kind='control_response', value='a'):
+    return ("json.dumps({'type':%r,'response':{'subtype':%r,'request_id':%s,'response':{'models':[{'value':%r}]}}})" % (kind, subtype, rid, value))
+
+
+HEAD = "import json,sys,time\nq=json.loads(sys.stdin.readline())\n"
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix='models-')
@@ -194,6 +201,10 @@ class Probe(Base):
         self.assertTrue(good['about'].startswith('<b>'))          # чищення — не екранування: це робить екран
         self.assertEqual(bare, {'value': 'bare', 'id': None, 'name': 'bare', 'about': '', 'efforts': None})
 
+    def test_a_text_that_is_not_text(self):
+        got = self.settled(self.make({'turns': [], 'models': [{'value': 'a', 'displayName': 5, 'description': {'x': 1}}]}))
+        self.assertEqual((got['list'][0]['name'], got['list'][0]['about']), ('a', ''))
+
     def test_at_most_ten_efforts(self):
         got = self.settled(self.make({'turns': [], 'models': [{'value': 'a', 'supportedEffortLevels': ['e%d' % i for i in range(20)]}]}))
         self.assertEqual(got['list'][0]['efforts'], ['e%d' % i for i in range(10)])
@@ -281,6 +292,29 @@ class BadCases(Base):
         self.runtime.argv = [sys.executable, '-c', code]
         self.assertEqual([x['value'] for x in self.settled(m)['list']], ['a'])
 
+    def script(self, code):
+        m = self.make()
+        self.runtime.argv = [sys.executable, '-c', HEAD + code]
+        return self.settled(m)
+
+    def test_a_line_that_is_not_a_control_response_is_not_the_answer(self):
+        got = self.script("print(%s)\nprint(%s)\n" % (answer_line(kind='system', value='other'), answer_line()))
+        self.assertEqual([x['value'] for x in got['list']], ['a'])
+
+    def test_an_error_that_carries_a_list(self):
+        self.assertEqual(self.script("print(%s)\n" % answer_line(subtype='error'))['state'], 'unavailable')
+
+    def test_a_short_line_right_after_a_long_one_cut_in_two(self):
+        code = ("s=json.dumps({'type':'system','pad':'x'*600})\nsys.stdout.write(s[:500]); sys.stdout.flush(); time.sleep(0.3)\n"
+                "sys.stdout.write(s[500:]+chr(10)+%s+chr(10)); sys.stdout.flush(); sys.stdin.read()\n" % answer_line())
+        self.assertEqual([x['value'] for x in self.script(code)['list']], ['a'])
+
+    def test_after_the_answer_claude_gets_to_end_by_itself(self):
+        mark = os.path.join(self.home, 'ended')
+        code = "print(%s, flush=True)\nsys.stdin.read()\ntime.sleep(0.3)\nopen(%r,'w').close()\n" % (answer_line(), mark)
+        self.assertEqual(self.script(code)['state'], 'ready')
+        self.assertTrue(os.path.exists(mark), 'killed before the end of its stdin reached it')
+
     def test_a_broken_runtime_reaches_no_caller(self):
         m = self.make()
         self.runtime.snapshot = mock.Mock(side_effect=ValueError('boom'))
@@ -366,6 +400,17 @@ class Stale(Base):
         self.settled(m)
         self.assertEqual(self.probes(), 2)
 
+    def test_another_path_to_a_binary_of_the_same_age(self):
+        paths = [os.path.join(self.home, n) for n in ('claude-a', 'claude-b')]
+        for p in paths:
+            open(p, 'w').close()
+            os.utime(p, (1, 1))
+        m = self.make()
+        for p in paths:
+            self.runtime.path = p
+            self.settled(m)
+        self.assertEqual(self.probes(), 2)
+
     def test_the_list_of_another_key_is_not_shown(self):
         m = self.start()
         self.runtime.version = '2.1.354'
@@ -412,6 +457,19 @@ class Stale(Base):
         self.clock.now += 5
         self.settled(m)
         self.assertEqual(len(self.runtime.fresh), asked + 1)
+        self.settled(m, fresh=True)                      # «перевірити ще раз» вікна не чекає
+        self.assertEqual((len(self.runtime.fresh), self.probes()), (asked + 2, 2))
+
+    def test_one_probe_at_a_time(self):
+        m = self.make({'turns': [], 'probe': 'silent'}, timeout=2)
+        m.view()
+        end = time.monotonic() + 10
+        while not self.rows('control') and time.monotonic() < end:
+            time.sleep(0.02)
+        m.view()
+        m.view(fresh=True)
+        time.sleep(0.3)
+        self.assertEqual((self.probes(), len(probe_threads())), (1, 1))
 
 
 class File(Base):
@@ -430,7 +488,8 @@ class File(Base):
                dict(good, list=[1]), dict(good, list=[dict(item, value='a b')]), dict(good, list=[dict(item, id='a b')]), dict(good, list=[dict(item, name=1)]),
                dict(good, list=[dict(item, about=None)]), dict(good, list=[dict(item, efforts='low')]), dict(good, list=[dict(item, efforts=[1])]),
                dict(good, list=[dict(item, extra=1)]), dict(good, list=[dict(item, name='n' * 81)]), dict(good, list=[dict(item, about='a' * 201)]),
-               dict(good, list=[item] * 41), dict(good, list=[]), dict(good, pad='p' * (1 << 20))]
+               dict(good, list=[item] * 41), dict(good, list=[]), dict(good, pad='p' * (1 << 20)), json.dumps(good) + ' ' * (1 << 20),
+               {k: v for k, v in good.items() if k != 'key'}]
         for i, doc in enumerate(bad, 1):
             data = doc if isinstance(doc, bytes) else (doc if isinstance(doc, str) else json.dumps(doc)).encode('utf-8')
             with open(self.path, 'wb') as f:
@@ -455,6 +514,32 @@ class File(Base):
             self.assertEqual(self.settled(m)['state'], 'ready')
             self.settled(m)
         self.assertEqual(self.probes(), 1)
+
+    def test_a_newer_result_that_was_not_written_wins_over_the_file(self):
+        m = self.make()
+        self.settled(m)
+        self.runtime.use({'turns': [], 'probe': 'error'})
+        self.clock.now += 1
+        with mock.patch.object(agent_models.atomic_io, 'atomic_write_json', side_effect=OSError('full')):
+            self.assertEqual(self.settled(m, fresh=True)['state'], 'unavailable')
+        self.assertEqual(self.cache()['state'], 'ready')
+
+    def test_what_a_caller_does_to_the_answer_changes_nothing(self):
+        m = self.make()
+        with mock.patch.object(agent_models.atomic_io, 'atomic_write_json', side_effect=OSError('full')):
+            got = self.settled(m)
+            name = got['list'][0]['name']
+            got['list'][0]['name'] = 'changed'
+            got['list'].pop()
+            again = m.view()
+        self.assertEqual((len(again['list']), again['list'][0]['name']), (2, name))
+
+    def test_a_file_that_others_could_read_is_made_private(self):
+        os.makedirs(os.path.dirname(self.path))
+        open(self.path, 'w').close()
+        os.chmod(self.path, 0o644)
+        self.settled(self.make())
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
 
     def test_the_write_is_atomic(self):
         m = self.make()
@@ -506,6 +591,13 @@ class Close(Base):
         self.assertTrue(m.wait(5))
         self.assertEqual(self.probes(), 1)
         m.close()
+
+    def test_close_after_a_probe_signals_no_one(self):
+        m = self.make()
+        self.settled(m)
+        with mock.patch.object(agent_models, '_killpg') as kill:
+            m.close()
+        kill.assert_not_called()                          # номер прибраного процесу міг дістатись чужій групі
 
     def test_close_while_the_runtime_is_still_answering(self):
         hold = threading.Event()

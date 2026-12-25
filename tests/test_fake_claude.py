@@ -216,6 +216,7 @@ class Run(unittest.TestCase):
         self.assertIn('[1m]', body['models'][1]['resolvedModel'])
         self.assertEqual(body['account']['email'], 'ACCOUNT-MARKER@example.invalid')
         self.assertEqual([r for r in self.rows() if r['kind'] == 'user'], [])
+        self.assertEqual([r['msg']['request_id'] for r in self.rows() if r['kind'] == 'control'], ['r-1'])
         lines = self.turn(p)                                   # після запиту хід грається як завжди
         self.assertEqual(lines[0]['subtype'], 'init')
         self.assertEqual(lines[-1]['type'], 'result')
