@@ -74,6 +74,7 @@ class Entry:
         self.heard = None                             # хід картки: скільки відповідей дизайнера розмова почує, коли він буде вдалим
         self.said_before = None                       # хід картки: скільки відповідей агента було в треді на старті; `None` — хід до нього не дійшов
         self.typed = None                             # набране на картці, що пішло з цим ходом
+        self.read = None                              # хід, що вже прочитав `typed` і ще не скінчився
         self.choosing = threading.Lock()              # режим і модель картки: вибір при віддачі й `config` не перетинаються
         self.started = 0                              # номер старту ходу (`Hub._order`)
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
@@ -130,6 +131,7 @@ class Hub:
         self._current = {}              # (space, task) → chat id
         self._order = itertools.count(1)        # порядок стартів ходів і збоїв ліміту
         self._limit_after = 0
+        self._wishes = {}               # (простір, задача, картка) → хід, після якого картка піде з дописаним; лише в памʼяті
         self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що стартував після нього й вдався, його знімає
         self._options = {}              # хід картки → `{chat, mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
@@ -672,6 +674,10 @@ class Hub:
             e.norm.feed('turn_end', payload)
         finally:
             self._release(e.space, e.task, e, tid)
+            with self._lock:
+                due = [k for k, w in self._wishes.items() if w['turn'] == tid and w['done']]
+            for key in due:
+                self._spawn(self._go_on, (key,), 'agent-next')
 
     def _beat_for_state(self, e, state):
         status = {'running': 'in_progress', 'waiting': 'waiting', 'error': 'blocked'}.get(state)
@@ -969,7 +975,8 @@ class Hub:
         """Віддати картки, у порядку переліку. Або всі, або жодна: невідомий ключ, піна нема чи він закритий — нічого не віддано. «Тут» — по ходу
         на кожну; «Зовні» — ходів нема, картки позначені відданими й чекають, доки їх візьме агент дизайнера. Картка, що вже чекає чи в роботі,
         пропускається. `note` — слова, набрані на картці (рівно одна картка, «Тут»): лишаються в її розмові, у тред не пишуться.
-        → `{'turns', 'handed', 'skipped': {ключ: причина}}`. `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`,
+        Пін уже в живому ході — слова лишаються (`_keep_words`), картка не в `skipped`.
+        → `{'turns', 'handed', 'skipped': {ключ: причина}, 'kept': {ключ: 'joined'|'next'}}`. `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`,
         `no-chat`, `pins-unreadable`, `cards-unreadable`, `cards-unwritable`, `way-changed`, `note-too-long`."""
         if self._updating:
             raise HubError('updating')
@@ -1024,7 +1031,7 @@ class Hub:
             with contextlib.suppress(OSError):     # позначки вже лягли: віддача відбулась, а рядок розмови — як вийде
                 self.index.handed_cards({rows[k]['id']: (None, None) for k in handed if k in rows})
         self._clear_notes(noted, handed)
-        return {'turns': [], 'handed': handed, 'skipped': skipped}
+        return {'turns': [], 'handed': handed, 'skipped': skipped, 'kept': {}}
 
     def _starts_now(self, key):
         """Чи стартує хід, поставлений у чергу цієї миті: у задачі нічого не йде й не чекає, а слот є й після тих, хто чекає лише слота.
@@ -1039,7 +1046,7 @@ class Hub:
             if len('\n'.join(kept + [note])) > agent_store.TYPED_MAX:
                 raise HubError('note-too-long')
 
-    def _queue_here(self, space, task, task_dir, cards, pins, stored, noted, options, note):
+    def _queue_here(self, space, task, task_dir, cards, pins, stored, noted, options, note, only_if=None):
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
         self._room_for_note(space, task, cards, note)
@@ -1051,7 +1058,10 @@ class Hub:
                 raise HubError('no-chat')
             self._same_way(space, stored)
             self._room_for_note(space, task, cards, note)      # ще раз під замком: поки картки готували, друге вікно могло дописати
+            if only_if and not only_if():
+                return None
             free = self._starts_now((space, task))             # до черги: після неї в задачі вже є хід
+            was = store.snapshot()['turns']                    # до черги: зайнятий пін є в одному з них, навіть коли його хід кінчиться цієї миті
             undo = []
 
             def rows_first(turns):
@@ -1072,9 +1082,72 @@ class Hub:
                 raise
             self._options.update({t['id']: dict(options, chat=t['chat']) for t in turns})
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
+            kept = {}
+            if note and skipped.get(cards[0]) == 'busy':
+                del skipped[cards[0]]
+                kept[cards[0]] = self._keep_words((space, task, cards[0]), entries[cards[0]].id, was, note, options)
         self._clear_notes(noted, [t['card'] for t in turns])
         self._pump()
-        return {'turns': turns, 'handed': [], 'skipped': skipped}
+        return {'turns': turns, 'handed': [], 'skipped': skipped, 'kept': kept}
+
+    def _keep_words(self, key, chat_id, turns, note, options):
+        """Слова картці, чий пін уже в живому ході. Її власний хід, що їх ще не читав, понесе їх сам (`joined`); інакше вони лишаються, а картка
+        піде з ними після цього ходу (`next`). Під замком хаба — тим самим, під яким `_prompt` читає `typed`."""
+        pin = agent_cards.pin_of(key[2])
+        turn = next(t for t in turns if t['state'] in agent_batch.LIVE and pin in t['pins'])
+        self.index.add_typed(chat_id, note)
+        if turn.get('card') and not any(e.read == turn['id'] for e in self._entries.values()):
+            if any(q['turn'] == turn['id'] for q in self._queue):
+                self._options[turn['id']].update(options)
+            return 'joined'
+        old = self._wishes.get(key)
+        self._wishes[key] = {'turn': turn['id'], 'options': dict(old['options'] if old else {}, **options), 'done': False}
+        return 'next'
+
+    def _carried(self, chat_id):
+        """Скільки перших записів `typed` несе хід, що йде."""
+        e = self._entries.get(chat_id)
+        return len(e.typed or ()) if e is not None and e.read is not None and e.read == e.turn_id else 0
+
+    def drop_note(self, space, task, card):
+        """Забрати назад слова картки, яких не несе жоден хід, разом із наміром піти з ними. → `{'dropped': bool}`."""
+        if not agent_cards.pin_of(card):
+            raise HubError('bad-card')
+        self._task_dir(space, task)
+        with self._lock:
+            self._wishes.pop((space, task, card), None)
+            row = self.index.cards(space, task).get(card) or {}
+            kept = row.get('typed') or []
+            n = self._carried(row['id']) if kept else 0
+            if len(kept) > n:
+                self.index.update(row['id'], typed=kept[:n])
+            return {'dropped': len(kept) > n}
+
+    def _go_on(self, key):
+        """Хід, після якого картка мала піти з дописаним, скінчився: поставити її в чергу — раз. Не вийшло — слова чекають наступної «↑»."""
+        space, task, card = key
+        wish = self._wishes.get(key)
+
+        def still():                    # під замком хаба: тим часом могли забрати слова, спинити чи почати оновлення
+            return (self._wishes.get(key) is wish and not (self._updating or self._stop.is_set() or self.limit_now())
+                    and bool((self.index.cards(space, task).get(card) or {}).get('typed')))
+
+        try:
+            stored = self.host.get_way(space)
+            if wish and self._way_of(stored) != 'outside':
+                self._queue_here(space, task, self._task_dir(space, task), [card], self._pins_of(space, task, [card]), stored,
+                                 self._noted(space, task), wish['options'], '', only_if=still)
+        except (HubError, OSError):
+            pass
+        finally:
+            with self._lock:
+                if self._wishes.get(key) is wish:
+                    self._wishes.pop(key, None)
+
+    def _forget_wishes(self, drop):
+        """Прибрати наміри, для яких `drop(ключ, намір)` — правда. Під замком хаба."""
+        for key in [k for k, w in self._wishes.items() if drop(k, w)]:
+            del self._wishes[key]
 
     @staticmethod
     def _cards_step(step):
@@ -1099,6 +1172,7 @@ class Hub:
         with self._lock:                  # увесь крок під замком хаба: поки він триває, наступний хід не призначається, тож «Стоп» не влучить у чужий
             rid = self._running.get((space, task))
             row = store.get(rid) if rid else None
+            self._forget_wishes(lambda k, w: k[:2] == (space, task) and card in (None, k[2]))
             out = store.cancel_card(card, {rid} if rid else ())
             self._forget_queued(space, task, store)
             mine = row is not None and bool(row.get('card')) and card in (None, row['card'])
@@ -1239,7 +1313,7 @@ class Hub:
             return None
         e.turn_id = item['turn']
         e.last_error = None
-        e.heard = e.typed = e.said_before = None
+        e.heard = e.typed = e.said_before = e.read = None
         e.last_text, e.last_mid = '', None             # рядок картки — лише з цього ходу, навіть коли він не стартує
         e.answered = None
         e.step = e.step_shown = None
@@ -1361,7 +1435,8 @@ class Hub:
             blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
             seen = e.row.get('seen') or 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
             e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(agent_batch.replies_to_send(sent[0], seen))
-            e.typed = (self.index.get(e.id) or {}).get('typed')
+            with self._lock:                              # один крок із `_keep_words` і `drop_note`
+                e.typed, e.read = (self.index.get(e.id) or {}).get('typed'), turn['id']
             if e.row.get('recap'):
                 said = self._said(e, turn['id'], agent_batch.replies_to_send(sent[0], seen) + list(e.typed or ()))
                 if said:
@@ -1406,6 +1481,8 @@ class Hub:
             self._limit = {'reason': halt, 'resetsAt': resets, 'at': int(time.time())}
             self._limit_after = next(self._order)
             self._halt_cards(halt, resets)
+            with self._lock:
+                self._wishes.clear()
         elif outcome == 'done' and e.started > self._limit_after:
             self._limit = None
         if payload.get('error') == 'gone' and e.row.get('card'):
@@ -1415,8 +1492,14 @@ class Hub:
             if e.row.get('recap'):                   # переказ дійшов разом із ходом: удруге він не потрібен
                 e.row['recap'] = None
                 self.index.update(e.id, recap=None)
-            if e.typed:                              # лише те, що цей хід справді поніс
-                self.index.drop_typed(e.id, len(e.typed))
+        with self._lock:
+            if e.typed and outcome == 'done' and e.heard is not None:
+                self.index.drop_typed(e.id, len(e.typed))    # лише те, що цей хід справді поніс
+            e.read = None
+            tid = turn.get('id')                             # не `done` чи оновлення чекає — нового не починаємо
+            self._forget_wishes(lambda k, w: w['turn'] == tid and (outcome != 'done' or bool(self._on_idle)))
+            for w in self._wishes.values():
+                w['done'] = w['done'] or w['turn'] == tid
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e),
@@ -1507,6 +1590,8 @@ class Hub:
             e = next((x for x in self._entries.values() if x.turn_id == tid and x.space == space and x.task == task), None) if tid else None
         if e is None or (chat and e.id != chat):
             return False
+        with self._lock:
+            self._forget_wishes(lambda k, w: w['turn'] == tid)
         if e.chat and e.chat.state in ('running', 'waiting') and e.chat.cancel():
             return True
         e.cancel_flag = True            # хід ще стартує: `_start` перевірить прапорець перед відправкою й одразу після
@@ -1704,6 +1789,8 @@ class Hub:
                 if not d:
                     continue
                 if way == 'outside':
+                    with self._lock:
+                        self._forget_wishes(lambda k, w: k[:2] == (space, task))
                     self.store(d).clear_pending()
                     self.cancel_card_queue(space, task)
                 else:
@@ -1800,6 +1887,7 @@ class Hub:
             card = self._card_of(p, rows, marks, live, ended)
             if card:
                 self._add_picture(card, rows.get(card['card']) or {}, marks.get(card['card']), task_dir)
+                self._add_words(card, space, task, rows.get(card['card']) or {}, live.get(p['id']))
                 out.append(card)
         view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
                 'defaults': self.new_chat_options(), 'models': self.models_view(),
@@ -1836,7 +1924,7 @@ class Hub:
         return live, ended
 
     def _live_item(self, t, queued, running, reasons, on_air):
-        item = {'chat': t.get('chat'), 'state': 'queued', 'place': queued.index(t['id']) + 1 if t['id'] in queued else 0,
+        item = {'chat': t.get('chat'), 'turn': t['id'], 'state': 'queued', 'place': queued.index(t['id']) + 1 if t['id'] in queued else 0,
                 'wait': reasons.get(t['id']), 'via': 'card' if t.get('card') else 'chat'}
         if t['id'] == running or t['state'] == 'running':
             item['state'] = 'working'
@@ -1869,12 +1957,20 @@ class Hub:
             card['step'] = (now or {}).get('step')
         if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):
             card['unheard'] = True                          # у треді є слова дизайнера, які ще не пішли жодним вдалим ходом
-        if row.get('typed') and (now or {}).get('via') != 'card':
-            card['unsent'] = '\n'.join(row['typed'])[:UNSENT_MAX]     # набране, якого не несе жоден хід: піде з наступною «↑»
         words = (row.get('last') or {}).get('words')
         if words:
             card['words'] = words
         return card
+
+    def _add_words(self, card, space, task, row, now):
+        """Набране, якого ще не несе жоден хід: `next` — піде саме (із ходом у черзі чи після того, що йде), `unsent` — чекає «↑»."""
+        words = (row.get('typed') or [])[self._carried(row['id']):] if row else []
+        if not words:
+            return
+        wish = self._wishes.get((space, task, card['card']))
+        own = bool(now and now['via'] == 'card' and not any(e.read == now['turn'] for e in list(self._entries.values())))
+        goes = own or bool(wish and (wish['done'] or (now and now['turn'] == wish['turn'])))
+        card['next' if goes else 'unsent'] = '\n'.join(words)[:UNSENT_MAX]
 
     @staticmethod
     def _card_model(row, mark, now, before):
