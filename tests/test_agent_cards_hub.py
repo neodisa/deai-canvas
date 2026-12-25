@@ -2865,6 +2865,74 @@ class KeptWords(Base):
         self.assertTrue(self.all_over())
         self.assertEqual(chat(), {'unsent': 'alpha\nbeta'})
 
+    def test_the_turn_the_card_makes_for_the_words_waits_for_the_choice_named_with_them(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.held()
+        real, seen = hub._choose, []
+
+        def late(*args):                        # хід скінчився й наступний уже поза чергою, а вибір ще не застосований
+            if not seen:
+                self.release()
+                self.assertTrue(wait_for(lambda: len(self.turns()) == 2 and not hub._queue))
+                time.sleep(0.3)
+                seen.append(len(self.prompts()))
+            return real(*args)
+
+        hub._choose = late
+        self.assertEqual(self.note('alpha', mode='plan')['kept'], {A: 'next'})
+        self.over(2)
+        self.assertEqual(seen, [1], 'до вибору другий хід нічого не послав')
+        self.assertEqual((self.modes()[-1], len(self.modes())), ('plan', 2))
+
+    def test_a_slow_stop_of_the_card_process_does_not_hold_the_hub(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        self.release()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        chat = self.chat_of('s', 't', self.rows()[A]['id'])
+        os.remove(self.log + '.release')
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: len(self.prompts()) == 2))
+        entered, gate, answered = threading.Event(), threading.Event(), threading.Event()
+        real = chat._stop_process
+
+        def slow(*args, **kw):
+            entered.set()
+            gate.wait(8)
+            return real(*args, **kw)
+
+        chat._stop_process = slow
+        sender = threading.Thread(target=self.note, args=('alpha',), kwargs={'mode': 'plan'})
+        sender.start()
+        self.assertTrue(entered.wait(8))
+        threading.Thread(target=lambda: (hub.cards_view('s', 't'), answered.set())).start()
+        free = answered.wait(3)
+        gate.set()
+        sender.join(8)
+        self.assertTrue(free, 'інший запит чекав на зупинку процесу')
+        self.release()
+        self.over(3)
+
+    def test_a_choice_that_cannot_be_written_leaves_the_words_kept(self):
+        hub = self.hub_with_pins('hold_release', log=True)
+        first = self.held()
+        real = hub.index.update
+
+        def full(chat_id, **fields):
+            if 'mode' in fields or 'effort' in fields:
+                raise OSError('disk')
+            return real(chat_id, **fields)
+
+        hub.index.update = full
+        self.assertEqual(self.note('alpha', mode='plan', effort='high')['kept'], {A: 'next'})
+        self.assertEqual(self.typed(), ['alpha'])
+        held = self.chat_of('s', 't', first['chat']).held
+        self.assertEqual((held.get('mode'), held.get('effort')), ('plan', 'high'), 'чат дістав обидва')
+        hub.index.update = real
+        self.release()
+        self.over(2)
+
     def test_words_over_the_limit_are_refused_before_anything_is_written(self):
         hub = self.hub_with_pins('hold_release', log=True)
         self.held()

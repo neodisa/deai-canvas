@@ -1096,13 +1096,16 @@ class Hub:
                 if note and skipped.get(cards[0]) == 'busy':
                     del skipped[cards[0]]
                     kept[cards[0]] = self._keep_words((space, task, cards[0]), entries[cards[0]].id, was, note, options)
-                    if card and kept[cards[0]] == 'next':          # хід уже поза чергою: вибір іде тією ж дорогою, що `config` розмови
-                        for key, value in options.items():
-                            self._choose(card, chat, key, value)
                 if only_if:
                     self._auto.update(t['id'] for t in turns)
                 elif not note:                                     # «↑» на картці, що чекає: тепер це хід дизайнера
                     self._auto.difference_update(t['id'] for t in was if t.get('card') in skipped)
+            # Хід уже поза чергою: вибір іде тією ж дорогою, що `config` розмови. Поза замком хаба (зупинка простого процесу триває, а потоки чату
+            # під своїм замком самі чекають на хаб), але під `choosing`: наступний хід картки чекає на нього, перш ніж візьме своє.
+            if card and kept.get(cards[0]) == 'next':
+                for key, value in options.items():
+                    with contextlib.suppress(OSError):   # `chats.json` не пишеться: слова лежать, вибір живе в чаті до його перестворення, рядок — старий
+                        self._choose(card, chat, key, value)
         self._clear_notes(noted, [t['card'] for t in turns])
         self._pump()
         return {'turns': turns, 'handed': [], 'skipped': skipped, 'kept': kept}
