@@ -464,7 +464,7 @@ export function messageHTML(row, ctx = {}) {
  * Весь чат: блоки по порядку (службові рядки злито в «Деталі»), «Працює…» поки хід іде, картка збою наприкінці. `edited` — id пінів, текст яких змінили
  * після відправки: їхній рядок у повідомленні ходу, що йде, каже «змінено після відправки» (агент тримає старий текст).
  */
-export function chatHTML(chat, { edited = [], conversation = null } = {}) {
+export function chatHTML(chat, { edited = [], conversation = null, results = true } = {}) {   // `results: false` — розмова картки: «повернуто в пачку» й «Повторити» там ні до чого, стан каже сама картка
   let userRow = null;
   const lastUser = [...chat.rows].reverse().find((r) => r.kind === "user");
   const mark = chat.turnOpen && edited.length ? new Set(edited) : null;
@@ -482,6 +482,7 @@ export function chatHTML(chat, { edited = [], conversation = null } = {}) {
       return detailsHTML(b.rows) + (denied ? `<div class="agc-turn agc-turn--err" role="alert">${esc(tr("agmBridgeDenied"))}</div>` : "");
     }
     if (b.kind === "user") { userRow = b; deniedShown = false; }
+    if (!results && b.kind === "turnEnd" && !b.error && !b.cancelled) return "";
     return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation });
   });
   if (chat.turnOpen) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));

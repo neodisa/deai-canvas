@@ -661,7 +661,7 @@ export function createAgentMode({
       if (st.card) {
         const id = st.card.key.slice("local:".length);
         const c = cardOf(st.card.key) || {};
-        return threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId }) : cardEmptyHTML(st.chatId ? "" : pinInfo([id])[0]?.text)) + line
+        return threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false }) : cardEmptyHTML(st.chatId ? "" : pinInfo([id])[0]?.text)) + line
           + (c.state === "queued" ? cardQueuedHTML(c.wait) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }
