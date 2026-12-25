@@ -154,7 +154,7 @@ class Probe(Base):
         self.settled(m)
         argv = self.rows('argv')[0]
         self.assertEqual(argv, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
-                                '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'])
+                                '--strict-mcp-config', '--setting-sources', 'user', '--settings', '{"disableAllHooks":true}'])
         self.assertEqual(os.path.realpath(self.rows('cwd')[0]), os.path.realpath(self.probe_dir))
         self.assertEqual(os.listdir(self.probe_dir), [])
         self.assertEqual([n for n in self.rows('env')[0] if n.startswith('DEAI')], [])
@@ -216,11 +216,13 @@ class Probe(Base):
 
 class BadCases(Base):
     def check(self, scenario, timeout=10):
+        """Межа велика: під навантаженням фальшивий стартує довго, а тест мусить перевіряти відповідь, а не його старт."""
         m = self.make(scenario, timeout=timeout)
         before = time.monotonic()
         self.assertEqual(m.view(), {'state': 'pending', 'list': []})
         self.assertLess(time.monotonic() - before, 0.5)
-        self.assertTrue(m.wait(timeout + 10), 'the probe did not end')
+        self.assertTrue(m.wait(timeout + 20), 'the probe did not end')
+        self.assertEqual(self.probes(), 1, 'the fake never got the request')
         self.assertEqual(m.view(), {'state': 'unavailable', 'list': []})
         self.assertTrue(m.wait(10))
         self.no_process_left()
@@ -232,7 +234,7 @@ class BadCases(Base):
         self.check({'turns': [], 'probe': 'error'})
 
     def test_silence_ends_by_the_timeout(self):
-        self.check({'turns': [], 'probe': 'silent'}, timeout=1)
+        self.check({'turns': [], 'probe': 'silent'})
 
     def test_an_exit_with_no_answer(self):
         start = time.monotonic()
@@ -250,16 +252,19 @@ class BadCases(Base):
         self.assertLess(time.monotonic() - start, 8)
 
     def test_an_answer_to_another_request_is_not_ours(self):
-        self.check({'turns': [], 'probe': 'wrong_id'}, timeout=1)
+        self.check({'turns': [], 'probe': 'wrong_id'})
+
+    def test_models_that_are_not_a_list(self):
+        self.check({'turns': [], 'models': 7})
 
     def test_no_good_entry(self):
         self.check({'turns': [], 'probe': 'bad_entries'})
 
     def test_a_process_that_ignores_the_end_of_stdin(self):
-        self.check({'turns': [], 'probe': 'ignore_term'}, timeout=1)
+        self.check({'turns': [], 'probe': 'ignore_term'})
 
     def test_a_child_that_holds_stdout(self):
-        self.check({'turns': [], 'probe': 'child'}, timeout=2)
+        self.check({'turns': [], 'probe': 'child'})
         self.assertEqual(len(self.rows('child')), 1)
 
     def test_a_command_that_does_not_start(self):
@@ -323,33 +328,31 @@ class BadCases(Base):
 
 
 class Folder(Base):
-    """Тека проби — наша й порожня: у непорожній (чужий `CLAUDE.md`, `.claude`) чи підміненій проба не запускається."""
+    """Тека проби — наша й одна. Файли в ній не заважають (налаштування проєкту відсікає `--setting-sources user`), посилання в інше місце — не тека."""
 
-    def refused(self, m):
-        self.assertEqual(self.settled(m), {'state': 'unavailable', 'list': []})
-        self.assertEqual(self.rows('pid'), [])
-
-    def test_a_file_in_it(self):
-        os.makedirs(self.probe_dir)
-        open(os.path.join(self.probe_dir, 'CLAUDE.md'), 'w').close()
-        self.refused(self.make())
-
-    def test_a_dot_folder_in_it(self):
+    def test_files_left_in_it_do_not_turn_the_list_off(self):
         os.makedirs(os.path.join(self.probe_dir, '.claude'))
-        self.refused(self.make())
+        for name in ('.DS_Store', 'CLAUDE.md'):
+            open(os.path.join(self.probe_dir, name), 'w').close()
+        self.assertEqual(self.settled(self.make())['state'], 'ready')
+        self.assertEqual(os.path.realpath(self.rows('cwd')[0]), os.path.realpath(self.probe_dir))
+
+    def test_the_same_folder_every_time(self):
+        m = self.make()
+        self.settled(m)
+        self.settled(m, fresh=True)
+        self.assertEqual({os.path.realpath(c) for c in self.rows('cwd')}, {os.path.realpath(self.probe_dir)})
+        self.assertEqual(len(self.rows('cwd')), 2)
 
     def test_a_link_to_another_folder(self):
         other = os.path.join(self.home, 'project')
         os.makedirs(other)
         os.makedirs(os.path.dirname(self.probe_dir))
         os.symlink(other, self.probe_dir)
-        self.refused(self.make())
-
-    def test_emptied_and_checked_again(self):
-        os.makedirs(os.path.join(self.probe_dir, '.claude'))
         m = self.make()
-        self.refused(m)
-        os.rmdir(os.path.join(self.probe_dir, '.claude'))
+        self.assertEqual(self.settled(m), {'state': 'unavailable', 'list': []})
+        self.assertEqual(self.rows('pid'), [])
+        os.unlink(self.probe_dir)
         self.assertEqual(self.settled(m, fresh=True)['state'], 'ready')
 
 
@@ -461,9 +464,9 @@ class Stale(Base):
         self.assertEqual((len(self.runtime.fresh), self.probes()), (asked + 2, 2))
 
     def test_one_probe_at_a_time(self):
-        m = self.make({'turns': [], 'probe': 'silent'}, timeout=2)
+        m = self.make({'turns': [], 'probe': 'silent'}, timeout=60)     # кінчає її `close` у прибиранні
         m.view()
-        end = time.monotonic() + 10
+        end = time.monotonic() + 30
         while not self.rows('control') and time.monotonic() < end:
             time.sleep(0.02)
         m.view()
@@ -569,6 +572,78 @@ class File(Base):
             json.dump(doc, f)
         self.assertNotIn('Foreign', json.dumps(m.view()))
         self.assertTrue(m.wait(20))
+
+
+class Records(Base):
+    """Запис рахується лише з `0 <= at <= тепер`; пізня невдача не затирає свіжіший добрий перелік."""
+
+    UNWRITABLE = dict(side_effect=OSError('read only'))
+
+    def rereads(self, m):
+        for _ in range(5):
+            self.assertEqual(self.settled(m)['state'], 'ready')
+            self.clock.now += 6
+
+    def test_a_clock_set_back_asks_once_even_with_an_unwritable_file(self):
+        m = self.make()
+        self.settled(m)
+        self.clock.now -= 3600
+        with mock.patch.object(agent_models.atomic_io, 'atomic_write_json', **self.UNWRITABLE):
+            self.rereads(m)
+        self.assertEqual(self.probes(), 2)
+
+    def test_a_time_that_cannot_be_is_no_record_and_starts_no_storm(self):
+        m = self.make()
+        self.settled(m)
+        good = self.cache()
+        for i, at in enumerate((10 ** 400, float('nan'), float('inf'), -1, self.clock.now + 1000), 1):
+            with open(self.path, 'w', encoding='utf-8') as f:
+                json.dump(dict(good, at=at), f)
+            n = self.again()
+            with mock.patch.object(agent_models.atomic_io, 'atomic_write_json', **self.UNWRITABLE):
+                self.rereads(n)
+            self.assertEqual(self.probes(), i + 1, repr(at)[:20])
+
+    def test_a_record_of_this_very_moment_counts(self):
+        m = self.make()
+        self.settled(m)
+        self.assertEqual(self.settled(self.again())['state'], 'ready')
+        self.assertEqual(self.probes(), 1)
+
+    def slow_failure(self, meanwhile):
+        """Проба `a`, що падає; поки вона чекає, робиться `meanwhile`."""
+        a = self.make()
+
+        def fail():
+            meanwhile()
+            self.clock.now += 5
+            return None
+        a._probe = fail
+        a.view()
+        self.assertTrue(a.wait(30))
+        return a
+
+    def test_a_late_failure_does_not_replace_a_newer_good_list(self):
+        def meanwhile():
+            self.clock.now += 1
+            self.assertEqual(self.settled(self.again())['state'], 'ready')
+        a = self.slow_failure(meanwhile)
+        self.assertEqual(self.cache()['state'], 'ready')
+        self.assertEqual(len(self.cache()['list']), 2)
+        self.assertEqual(a.view()['state'], 'ready')
+
+    def test_a_late_failure_carries_the_list_of_the_fresh_reading(self):
+        """Інший канвас устиг записати свою невдачу з добрим переліком, якого на старті цієї проби ще не було."""
+        def meanwhile():
+            self.clock.now += 1
+            b = self.again()
+            self.settled(b)
+            self.runtime.use({'turns': [], 'probe': 'error'})
+            self.clock.now += 1
+            self.settled(b, fresh=True)
+        a = self.slow_failure(meanwhile)
+        self.assertEqual((self.cache()['state'], len(self.cache()['list'])), ('unavailable', 2))
+        self.assertEqual(len(a.view()['list']), 2)
 
 
 class Close(Base):

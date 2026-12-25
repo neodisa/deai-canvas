@@ -1,6 +1,7 @@
 """Перелік моделей, які вміє `claude` дизайнера (план «cards, group 3», частина «моделі»). stdlib.
 
-Окрема проба, не старт ходу: `claude -p` у порожній теці `<DEAI_HOME>/agent/probe`, один рядок `control_request` / `initialize` у stdin (виняток з
+Окрема проба, не старт ходу: `claude -p` у своїй теці `<DEAI_HOME>/agent/probe` (одна й та сама: на кожну робочу теку `claude` може лишати запис
+у `~/.claude.json`), лише з налаштуваннями користувача (`--setting-sources user`), без хуків і MCP; один рядок `control_request` / `initialize` у stdin (виняток з
 правила `agent_stream`: запит задокументований лише через Agent SDK), відповідь `control_response` зі списком `models`. Жодного повідомлення
 користувача не пишеться, тож модель нічого не отримує. У тій самій відповіді є `account` (пошта акаунта): він не читається, не зберігається і не
 логується, stdout проби не йде ні в який журнал, stderr відкинуто.
@@ -36,7 +37,7 @@ MAX_LINE = agent_stream.MAX_LINE
 FILE_MAX = 1 << 20
 ENTRIES_MAX, EFFORTS_MAX, NAME_MAX, ABOUT_MAX = 40, 10, 80, 200
 FLAGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config',
-         '--settings', agent_stream.HOOKS_OFF]
+         '--setting-sources', 'user', '--settings', agent_stream.HOOKS_OFF]
 ID_RE = re.compile(r'claude-([a-z]+)-([0-9]{1,2})(?:-([0-9]{1,2}))?(?:-[0-9]{8})?(\[1m\])?')
 
 
@@ -192,7 +193,8 @@ class Models:
         with self._lock:
             self._key, self._ready = key, True
         old = self._record(key)
-        if old and not fresh and 0 <= self._clock() - old['at'] < (TTL_S if old['state'] == 'ready' else RETRY_S):
+        started = self._clock()
+        if old and not fresh and started - old['at'] < (TTL_S if old['state'] == 'ready' else RETRY_S):
             return
         try:
             found = self._probe()
@@ -200,8 +202,11 @@ class Models:
             found = None
         if self._closed:                                   # вбита зупинкою проба — не невдача
             return
+        latest = None if found else self._record(key)      # поки проба чекала, другий канвас міг записати свіжіше
+        if latest and latest['state'] == 'ready' and latest['at'] > started:
+            return
         rec = {'version': 1, 'key': key, 'at': self._clock(), 'state': 'ready' if found else 'unavailable',
-               'list': found or (old['list'] if old else [])}
+               'list': found or (latest['list'] if latest else [])}
         self._mem = rec
         try:
             atomic_io.atomic_write_json(self._path, rec)
@@ -210,8 +215,11 @@ class Models:
             pass
 
     def _record(self, key):
-        """Найновіший запис для цього ключа: з файла (його міг записати й другий канвас) чи власний."""
-        found = [r for r in (self._read(), self._mem) if r and r['key'] == key]
+        """Найновіший запис для цього ключа: з файла (його міг записати й другий канвас) чи власний. Рахується лише `0 <= at <= тепер`: час із
+        майбутнього (годинник перевели назад), `NaN` чи величезне число — не запис."""
+        records = (self._read(), self._mem)
+        now = self._clock()
+        found = [r for r in records if r and r['key'] == key and 0 <= r['at'] <= now]
         return max(found, key=lambda r: r['at']) if found else None
 
     def _read(self):
@@ -232,8 +240,9 @@ class Models:
         """Перелік із `claude` або `None`."""
         folder = os.path.join(self._home, 'agent', 'probe')
         os.makedirs(folder, mode=0o700, exist_ok=True)
-        # Тека наша й порожня: чужий `CLAUDE.md` чи `.claude` у ній прочитав би `claude`, а посилання вело б, наприклад, у проєкт.
-        if os.path.realpath(folder) != os.path.join(os.path.realpath(self._home), 'agent', 'probe') or os.listdir(folder):
+        # Тека наша: посилання вело б, наприклад, у проєкт. Файли в ній не заважають (`.DS_Store` кладе сама система): налаштувань проєкту проба
+        # не читає, а без повідомлення `CLAUDE.md` нічого не робить.
+        if os.path.realpath(folder) != os.path.join(os.path.realpath(self._home), 'agent', 'probe'):
             return None
         argv = self._runtime.launch_argv()
         if not argv:
@@ -250,8 +259,8 @@ class Models:
             ask = {'type': 'control_request', 'request_id': rid, 'request': {'subtype': 'initialize', 'hooks': None}}
             proc.stdin.write((json.dumps(ask) + '\n').encode('utf-8'))
             proc.stdin.flush()
-            models = self._answer(proc.stdout, rid)
-            items = [x for x in map(_entry, models if isinstance(models, list) else []) if x]
+            # Нема відповіді чи `models` не перелік — виняток тут (`_check` прийме його за невдачу) або жодного придатного запису.
+            items = [x for x in map(_entry, self._answer(proc.stdout, rid)) if x]
             return items[:ENTRIES_MAX] or None
         finally:
             self._end(proc)
