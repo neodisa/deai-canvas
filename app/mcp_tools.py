@@ -55,7 +55,7 @@ PIN_ID = 'A pin id from comments (the full id or its first 6 characters or more)
 
 
 #: Без цього слова в розмові канваса відповідь і закриття до команди не доходять.
-TEAM = {'type': 'boolean', 'description': 'Team comment: the designer is asked first.'}
+TEAM = {'type': 'boolean', 'description': 'Only when an answer told you to: this is a team comment, and in the canvas the designer is asked.'}
 
 
 def _schema(props=None, required=()):

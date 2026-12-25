@@ -125,7 +125,7 @@ def holder_name(mark):
     return ' '.join(agent_policy.clean_text(name, 60).split()) or None if isinstance(name, str) else None
 
 
-def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
+def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None, team=False):
     """Стан картки, ніде не записаний: виводиться щоразу. Перше, що підходить: живий хід (`live` — `{state: 'queued' | 'working', place, wait, ask}`);
     пін закрито; позначка віддачі зовнішньому агентові (`mark`, `gone` — тримача вже нема); агент відповів останнім; минулий хід скінчився без
     результату (`ended` — `{result, reason, at}`); картку зняли з черги (`note` — `{reason, resetsAt, at}`); відкрита."""
@@ -139,7 +139,10 @@ def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
         return {'state': 'done'}
     rs = pin.get('replies')
     last = rs[-1] if isinstance(rs, list) and rs else None
-    asked = isinstance(last, dict) and last.get('agent') is True
+    asked = not team and isinstance(last, dict) and last.get('agent') is True      # командну картку агент не питає: у тред він не пише
+    if ended and ended['result'] == 'made' and not (note and note['at'] >= ended['at']):
+        # «Зроблено» тримається, доки коментар той самий: інший текст чи нова відповідь — картка знову відкрита
+        return {'state': 'made' if ended.get('same', True) else 'open'}
     if mark:
         if not mark.get('taken'):
             return {'state': 'handed', 'since': mark['at']}

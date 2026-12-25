@@ -973,18 +973,24 @@ class Hub:
         на кожну; «Зовні» — ходів нема, картки позначені відданими й чекають, доки їх візьме агент дизайнера. Картка, що вже чекає чи в роботі,
         пропускається. `note` — слова, набрані на картці (рівно одна картка, «Тут»): лишаються в її розмові, у тред не пишуться.
         → `{'turns', 'handed', 'skipped': {ключ: причина}}`. `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`,
-        `no-chat`, `pins-unreadable`, `cards-unreadable`, `cards-unwritable`, `way-changed`, `note-too-long`."""
+        `no-chat`, `pins-unreadable`, `cards-unreadable`, `cards-unwritable`, `way-changed`, `note-too-long`, а в командної картки (вона віддається
+        лише сама й лише «Тут») — `team-one-at-a-time`, `team-outside`, `team-unavailable`."""
         if self._updating:
             raise HubError('updating')
         task_dir = self._task_dir(space, task)
-        if not (isinstance(cards, list) and 0 < len(cards) <= CARDS_MAX and all(agent_cards.kind_of(k) == 'local' for k in cards)):     # командну картку ще не віддати: спершу охорона
+        if not (isinstance(cards, list) and 0 < len(cards) <= CARDS_MAX and all(agent_cards.kind_of(k) for k in cards)):
             raise HubError('bad-card')
+        team = any(agent_cards.kind_of(k) == 'team' for k in cards)
+        if team and len(cards) != 1:                        # «Віддати всі» командних не бере: тут це тримає сервер, а не лише вікно
+            raise HubError('team-one-at-a-time')
         if note and len(cards) != 1:
             raise HubError('bad-request')
         options = self._asked_options(mode, model, effort)
+        stored = self.host.get_way(space)
+        if team and self._way_of(stored) == 'outside':
+            raise HubError('team-outside')
         pins = self._pins_of(space, task, cards)
         noted = self._noted(space, task)
-        stored = self.host.get_way(space)
         if self._way_of(stored) == 'outside':
             return self._hand_outside(space, task, task_dir, cards, pins, stored, noted, note)
         if options.get('model'):                            # у кожній із розмов; картці без розмови — те, з чим піде нова
@@ -1007,14 +1013,25 @@ class Hub:
 
     def _pins_of(self, space, task, cards):
         """Відкриті піни задачі, серед яких є всі названі картки."""
-        read = self.host.read_pins_checked(space, task)
+        read = self._turn_pins(space, task, cards[0])
         if read is None:                                    # «не прочитали» — не те, що «такої картки нема»
-            raise HubError('pins-unreadable')
+            raise HubError('team-unavailable' if agent_cards.kind_of(cards[0]) == 'team' else 'pins-unreadable')
         found = {p.get('id'): p for p in read if isinstance(p, dict) and not agent_batch.is_resolved(p)}
         missing = [k for k in cards if agent_cards.pin_of(k) not in found]
         if missing:
             raise HubError('no-card', missing[0])
         return list(found.values())
+
+    def _turn_pins(self, space, task, card):
+        """Піни, з яких іде хід картки `card`: локальні — з файла задачі, командні — свіжим читанням сховища (мережа: не під замком хаба).
+        `None` — не знаємо: не прочитано, коментарів у просторі нема, або читання неповне й картки в ньому не видно."""
+        if agent_cards.kind_of(card) != 'team':
+            return self.host.read_pins_checked(space, task)
+        got = self.team.read(space, task)
+        if got is None or got == 'off':
+            return None
+        pins, complete = got
+        return pins if complete or any(p.get('id') == agent_cards.pin_of(card) for p in pins if isinstance(p, dict)) else None
 
     def _hand_outside(self, space, task, task_dir, cards, pins, stored, noted, note):
         if note:                                        # зовнішній агент читає тред піна, а не цей запит
@@ -1177,24 +1194,30 @@ class Hub:
             turn = store.get(item['turn'])
             if not turn or turn['state'] != 'queued' or not turn.get('card'):
                 return False
-            pins = self.host.read_pins_checked(item['space'], item['task'])
+            team = agent_cards.kind_of(turn['card']) == 'team'
+            pins = self._turn_pins(item['space'], item['task'], turn['card'])
             pin = next((p for p in pins or () if isinstance(p, dict) and p.get('id') in turn['pins']), None)
             if pins is None:                                        # не прочитали — не знаємо: хід не зникає, картка повертається з причиною
-                store.finish(item['turn'], None, 'done')
+                store.finish(item['turn'], None, 'failed' if team else 'done', 'team-unavailable' if team else None)
             elif pin is None:
                 store.cancel_card(turn['card'])
             elif agent_batch.is_resolved(pin):
                 store.finish(item['turn'], pins, 'done')
             else:
+                if team:
+                    item['pins'] = pins                             # те саме читання піде в повідомлення
                 return False
         except Exception:  # noqa: BLE001 — не вдалося перевірити: хід іде звичайним шляхом, там ці помилки вже названі
             return False
         self._release(item['space'], item['task'], self._entries.get(item['chat']), item['turn'])
         return True
 
-    def _pins_at_end(self, store, turn_id, space, task):
-        """Піни на кінець ходу. Для ходу картки — `None`, коли файл не прочитався."""
+    def _pins_at_end(self, store, turn_id, space, task, fresh=False):
+        """Піни на кінець ходу. Для ходу картки — `None`, коли вони не прочитались. Командні читаються лише після ходу, що скінчився добре (`fresh`):
+        збійний і спинений повертає картку й без того."""
         card = (store.get(turn_id) or {}).get('card')
+        if agent_cards.kind_of(card) == 'team':
+            return self._turn_pins(space, task, card) if fresh else None
         return (self.host.read_pins_checked if card else self.host.read_pins)(space, task)
 
     def _abandon(self, item):
@@ -1266,8 +1289,13 @@ class Hub:
 
     def _claim(self, e, store, item):
         """Хід стає `running`; → він і піни, які понесе."""
-        pins = {p['id']: p for p in self.host.read_pins(e.space, e.task) if isinstance(p, dict) and 'id' in p}
-        turn = store.mark_running(item['turn'], {i: p.get('text') for i, p in pins.items()})
+        team = agent_cards.kind_of((store.get(item['turn']) or {}).get('card')) == 'team'
+        found = item.get('pins') if team else self.host.read_pins(e.space, e.task)
+        if found is None:                  # перевірка перед стартом упала: без коментаря відправляти нічого
+            raise HubError('team-unavailable')
+        pins = {p['id']: p for p in found if isinstance(p, dict) and 'id' in p}
+        threads = {i: len(p['replies']) if isinstance(p.get('replies'), list) else 0 for i, p in pins.items()} if team else None
+        turn = store.mark_running(item['turn'], {i: p.get('text') for i, p in pins.items()}, threads=threads)
         if turn is None:                   # × на рядку черги встиг раніше: хід скасовано
             raise HubError('cancelled')
         sent = [pins[i] for i in turn['pins'] if i in pins]
@@ -1280,7 +1308,7 @@ class Hub:
             own = agent_cards.kind_of(turn['card']) == 'local'       # командна картка не позичає й не дає
             e.chat.lend(self._task_always(e.space, e.task, list(pins.values())) if own else ())
         if turn.get('card') and sent:
-            e.said_before = agent_cards.agent_replies(sent[0])
+            e.said_before = None if team else agent_cards.agent_replies(sent[0])     # у командний тред агент не пише
         return turn, sent
 
     def _blocks(self, e, turn, sent):
@@ -1296,8 +1324,11 @@ class Hub:
         """Що дизайнер бачить у розмові до відправки: його слова, початок ходу, назва."""
         said = {'type': 'user', 'text': turn['text'], 'turn': turn['id'],
                 'pins': [{'id': p['id'], 'n': self._pin_n(p), 'text': agent_policy.clean_text(p.get('text') or '', 4000)} for p in sent]}
+        team = agent_cards.kind_of(turn.get('card')) == 'team'
+        if team:                                         # чужих слів журнал не тримає: вікно бере їх із коментарів, які вже має
+            said['pins'] = [dict(p, text='') for p in said['pins']]
         if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
-            new = agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
+            new = [] if team else agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
             said['card'] = turn['card']
             lines = new + [agent_policy.clean_text(t, agent_batch.USER_TEXT_MAX) for t in e.typed or ()]
             said['parts'] = [t for t in lines if t]                 # межі повідомлень: переказ прибирає лише ціле
@@ -1309,7 +1340,7 @@ class Hub:
         e.put(said)
         e.put({'type': 'turn', 'phase': 'start', 'id': turn['id'], 'stamps': self._stamps(e)})
         e.last_text, e.last_mid = '', None
-        if not turn.get('command') and not (self.index.get(e.id) or {}).get('title'):
+        if not (team or turn.get('command')) and not (self.index.get(e.id) or {}).get('title'):
             self.index.update(e.id, title=turn['text'] or (sent[0].get('text') if sent else '') or '')
         if self._halted(e):                # останній шлагбаум перед відправкою
             raise HubError('cancelled')
@@ -1358,15 +1389,25 @@ class Hub:
             skills = self.host.skills_line(e.space) or ''
         except Exception:  # noqa: BLE001 — навички не обов'язкові: без них хід іде
             skills = ''
-        blocks = agent_batch.build_prompt(turn['text'], sent, page_name=lambda it, page: self.host.page_name(e.space, e.task, it, page),
-                                          shots_dir=self.host.shots_dir(e.space, e.task), skills=skills, shots=shots, context=turn.get('context') or ())
+        page_name = lambda it, page: self.host.page_name(e.space, e.task, it, page)  # noqa: E731
+        team = agent_cards.kind_of(turn.get('card')) == 'team'
+        seen = e.row.get('seen') or 0          # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
+        if team and sent:
+            blocks = agent_batch.team_prompt(sent[0], seen, page_name=page_name, skills=skills)
+        else:
+            blocks = agent_batch.build_prompt(turn['text'], sent, page_name=page_name, shots_dir=self.host.shots_dir(e.space, e.task), skills=skills,
+                                              shots=shots, context=turn.get('context') or ())
         if turn.get('card') and sent:
-            blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
-            seen = e.row.get('seen') or 0      # лише те, що справді йде; у рядок — тільки після вдалого ходу (`done`)
-            e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(agent_batch.replies_to_send(sent[0], seen))
+            if team:
+                new = [t for who, t in agent_batch.team_thread(sent[0], seen) if who == 'team']
+                carried = []                       # тред у журнал не лягає: переказові нема чого повторювати
+            else:
+                blocks.append(agent_batch.card_note(sent[0], seen))
+                new = carried = agent_batch.replies_to_send(sent[0], seen)
+            e.heard = min(seen, len(agent_batch.designer_replies(sent[0]))) + len(new)
             e.typed = (self.index.get(e.id) or {}).get('typed')
             if e.row.get('recap'):
-                said = self._said(e, turn['id'], agent_batch.replies_to_send(sent[0], seen) + list(e.typed or ()))
+                said = self._said(e, turn['id'], carried + list(e.typed or ()))
                 if said:
                     blocks.append(agent_batch.recap_note(said))
             if e.typed:
@@ -1395,7 +1436,7 @@ class Hub:
         except Exception as ex:  # noqa: BLE001 — збій коміту чи пушу не ховає результат ходу; в журнал іде лише імʼя винятку
             print(f'agent: turn-end sync {type(ex).__name__}', file=sys.stderr)
         try:
-            pins = self._pins_at_end(store, payload.get('id') or e.turn_id, e.space, e.task)
+            pins = self._pins_at_end(store, payload.get('id') or e.turn_id, e.space, e.task, fresh=outcome == 'done')
         except Exception:  # noqa: BLE001 — читання впало: картка «не прочиталась», а не «видалена»
             pins = None if (store.get(payload.get('id') or e.turn_id) or {}).get('card') else []
         halt = payload.get('error') if payload.get('error') in agent_store.CARD_HALTS else None
@@ -1430,8 +1471,11 @@ class Hub:
         pid = turn['pins'][0]
         result = turn['results'].get(pid)
         pin = next((p for p in pins or () if isinstance(p, dict) and p.get('id') == pid), None)
-        last = {'turn': turn['id'], 'result': result, 'reason': turn.get('reason'),
-                'words': self._words(e, pin, result), 'at': int(time.time()), **({'model': e.answered} if e.answered else {})}
+        team = agent_cards.kind_of(turn.get('card')) == 'team'
+        last = {'turn': turn['id'], 'result': result, 'reason': turn.get('reason'),     # у командної — лише слова агента: чужих тут не лишаємо
+                'words': self._words(e, None if team else pin, result), 'at': int(time.time()), **({'model': e.answered} if e.answered else {})}
+        if result == 'made':
+            last.update({k: v for k, v in (('hash', turn.get('hashes', {}).get(pid)), ('replies', (turn.get('threads') or {}).get(pid))) if v is not None})
         e.row['last'], e.row['turns'] = last, (e.row.get('turns') or 0) + 1
         self.index.update(e.id, last=last, turns=e.row['turns'])
 
@@ -1833,6 +1877,7 @@ class Hub:
                 pid = agent_cards.pin_of(key)
                 if t['state'] not in agent_batch.LIVE:
                     ended[key] = {'result': t['results'].get(pid), 'at': t.get('ended') or t['at'], 'ended': t.get('ended'), 'via': 'card' if t.get('card') else 'chat',
+                                  'hash': (t.get('hashes') or {}).get(pid), 'replies': (t.get('threads') or {}).get(pid),
                                   'reason': t.get('reason') or {'failed': 'failed', 'cancelled': 'stopped'}.get(t['state']) or 'no-answer'}
                     continue
                 if key in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
@@ -1868,11 +1913,15 @@ class Hub:
         before = ended.get(key)
         if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
             before = dict(row['last'], ended=row['last']['at'], via='card')
+        if before and before.get('result') == 'made':
+            rs = p.get('replies')
+            before = dict(before, same=before.get('hash') in (None, agent_batch.text_hash(p.get('text')))
+                          and before.get('replies') in (None, len(rs) if isinstance(rs, list) else 0))
         card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
                 'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
                 'model': agent_models.answered(now.get('model') if now and now['state'] == 'working' else (row.get('last') or {}).get('model')),
-                **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
+                **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'), team=kind == 'team')}
         if card['state'] == 'working':
             card['step'] = (now or {}).get('step')
         if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):
@@ -2030,6 +2079,8 @@ class Hub:
     def _stop_if_gone(self, e):
         """Пін картки видалили, поки її хід іде: два тіки поспіль у ПРОЧИТАНОМУ файлі його нема — хід зупиняється. Нема самого файла (git на кілька
         секунд перемкнув гілку) — не свідчить ні про що. Збій тут не спиняє тік."""
+        if agent_cards.kind_of(e.row['card']) == 'team':
+            return
         try:
             pins = self.host.read_pins_checked(e.space, e.task)
             if pins is None or not self.host.pins_there(e.space, e.task) or any(isinstance(p, dict) and p.get('id') == agent_cards.pin_of(e.row['card']) for p in pins):

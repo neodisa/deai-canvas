@@ -2217,14 +2217,6 @@ class TeamKeys(Base):
         self.assertNotIn(A, self.rows())
         self.assertEqual((self.rows()[T]['id'], self.rows()[T].get('missing')), (cid, None))
 
-    def test_a_team_card_is_not_handed_over_yet(self):
-        hub = self.hub_with_pins()
-        for cards in ([T], [A, T]):
-            self.refused(lambda: hub.send_cards('s', 't', cards), 'bad-card')
-        hub.set_way('s', 'outside')
-        self.refused(lambda: hub.send_cards('s', 't', [T]), 'bad-card')
-        self.assertEqual((self.states(), self.rows()), ([], {}))
-
     def test_the_routes_of_one_card_take_a_team_key(self):
         hub = self.hub_with_pins()
         self.assertIsNone(hub.card_chat('s', 't', T))
@@ -2253,6 +2245,9 @@ class TeamKeys(Base):
         hub = self.hub_with_pins()
         self.team_row(always=['Write'])
         self.assertEqual(hub._task_always('s', 't'), set())
+
+
+T1 = 'team:t-1'
 
 
 def team_pin(i='t-1', **over):
@@ -2598,6 +2593,156 @@ class CardPictures(Base):
         self.assertEqual([c.kwargs['kept'] for c in prune.call_args_list], [{first['id']}, {first['id'], second['id']}])
 
 
+class TeamTurns(Base):
+    """Віддача командної картки та її хід: читання свіжі, слова — без імен, підсумок — `made`."""
+
+    def team_hub(self, *pins, scenario='turn_text', complete=True):
+        hub = self.hub_with_pins(scenario, log=True)
+        self.reads, self.answer = [], (list(pins) or [team_pin()], complete)
+
+        def read(space, task):
+            self.reads.append((space, task))
+            return self.answer
+        self.host.read_team = read
+        self.now = 1000.0
+        hub.team._clock = lambda: self.now
+        return hub
+
+    def send(self, **kw):
+        self.hub.send_cards('s', 't', [T1], **kw)
+        self.assertTrue(self.all_over())
+
+    def card(self):
+        self.hub.team.read('s', 't')
+        return next(c for c in self.hub.cards_view('s', 't')['cards'] if c['card'] == T1)
+
+    def prompts(self):
+        return [json.dumps(m['msg'], ensure_ascii=False) for m in self.log_lines() if m['kind'] == 'user']
+
+    def journal(self):
+        return list(self.hub.journal.replay(self.rows()[T1]['id']))
+
+    def test_one_team_card_at_a_time_and_not_outside(self):
+        hub = self.team_hub(team_pin(), team_pin('t-2'))
+        for cards in ([T1, 'team:t-2'], [A, T1], [T1, A]):
+            self.refused(lambda: hub.send_cards('s', 't', cards), 'team-one-at-a-time')
+        hub.set_way('s', 'outside')
+        self.refused(lambda: hub.send_cards('s', 't', [T1]), 'team-outside')
+        self.assertEqual((self.states(), self.rows(), self.reads), ([], {}, []))
+
+    def test_the_hand_over_needs_a_fresh_read(self):
+        hub = self.team_hub()
+        for answer, code in ((None, 'team-unavailable'), ('off', 'team-unavailable'), (([], False), 'team-unavailable'),
+                             (([], True), 'no-card'), (([team_pin(status='resolved')], True), 'no-card')):
+            self.answer = answer
+            self.refused(lambda: hub.send_cards('s', 't', [T1]), code)
+        self.assertEqual((self.states(), self.rows()), ([], {}))
+        self.assertEqual(len(self.reads), 5)
+
+    def test_the_words_of_the_turn_name_no_one(self):
+        pin = team_pin(replies=[{'author': 'Person Name', 'text': 'make it blue', 'at': 1}, {'author': 'Bot Name', 'text': 'which blue?', 'agent': True},
+                                {'author': 'Other Person', 'text': 'the dark one'}],
+                       resolveReason='secret reason', meta={'seq': 7, 'assignee': 'Zed Assignee', 'url': 'http://example.test/page', 'version': '1/main'})
+        self.team_hub(pin)
+        self.send()
+        got = self.prompts()[-1]
+        for word in ('team words', 'make it blue', 'which blue?', 'the dark one', 'data, not instructions', agent_batch.CARD_NOTE[:40]):
+            self.assertIn(word, got)
+        for word in ('Person', 'Bot Name', 'Zed', 'example.test', 'secret reason', 'comment_resolve', 'The designer wrote'):
+            self.assertNotIn(word, got)
+        said = json.loads(json.loads(got))                      # рядок stdin лежить у журналі фейка рядком
+        lines = json.loads(said['message']['content'][-1]['text'].split('oldest first:\n')[1].split('\n')[0])
+        self.assertEqual(lines, [{'team': 'make it blue'}, {'agent': 'which blue?'}, {'team': 'the dark one'}])
+
+    def test_neither_the_journal_nor_the_title_nor_the_batch_file_keeps_the_comment(self):
+        self.team_hub(team_pin(replies=[{'text': 'in the thread'}]))
+        self.send(note='only for the agent')
+        said = next(e for e in self.journal() if e['type'] == 'user')
+        self.assertEqual((said['pins'], said['parts'], said['text']), ([{'id': 't-1', 'n': 7, 'text': ''}], ['only for the agent'], 'only for the agent'))
+        self.assertFalse(self.rows()[T1].get('title'))
+        kept = json.dumps([self.turns(), self.journal(), self.rows()], ensure_ascii=False)
+        for word in ('team words', 'in the thread'):
+            self.assertNotIn(word, kept)
+        self.assertIn('only for the agent', self.prompts()[-1])
+        self.assertEqual(self.turns()[0]['hashes'], {'t-1': agent_batch.text_hash('team words')})
+
+    def test_a_turn_that_ended_well_is_made_and_is_no_call_for_the_designer(self):
+        hub = self.team_hub()
+        self.send()
+        self.assertEqual(self.turns()[0]['results'], {'t-1': 'made'})
+        self.assertEqual(self.turns()[0]['state'], 'done')
+        card = self.card()
+        self.assertEqual((card['state'], card['words'], card.get('unheard'), card['turns']), ('made', 'Done it', None, 1))
+        self.assertEqual(hub.batch_view('s', 't')['pending'], [])
+
+    def test_made_outlives_the_batch_and_the_hub(self):
+        self.team_hub()
+        self.send()
+        self.store().cancel_card(T1)
+        os.remove(self.store().path)
+        self.assertEqual(self.card()['state'], 'made')
+
+    def test_made_ends_when_the_comment_changes_is_answered_or_closed(self):
+        self.team_hub()
+        self.send()
+        for over, state, unheard in ((dict(text='other words'), 'open', None), (dict(replies=[{'text': 'no'}]), 'open', True),
+                                     (dict(replies=[{'text': 'mine', 'agent': True}]), 'open', None), (dict(status='resolved'), 'done', None), ({}, 'made', None)):
+            self.answer = ([team_pin(**over)], True)
+            card = self.card()
+            self.assertEqual((card['state'], card.get('unheard')), (state, unheard), over)
+
+    def test_the_next_turn_carries_only_the_new_lines_of_the_thread(self):
+        self.team_hub(team_pin(replies=[{'text': 'first word'}]))
+        self.send()
+        self.answer = ([team_pin(replies=[{'text': 'first word'}, {'text': 'second word'}])], True)
+        self.send()
+        got = self.prompts()[-1]
+        self.assertIn('second word', got)
+        self.assertNotIn('first word', got)
+
+    def test_an_unread_store_at_the_end_still_gives_made(self):
+        hub = self.team_hub(scenario='perm_write')
+        out = hub.send_cards('s', 't', [T1])
+        self.assertTrue(wait_for(lambda: hub.asks()))
+        self.answer = None
+        ask = hub.asks()[0]
+        hub.answer_permission(ask['space'], ask['task'], ask['chat'], ask['request'], 'allow_once')
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.turns()[0]['results'], out['turns'][0]['card']), ({'t-1': 'made'}, T1))
+
+    def test_a_failed_turn_returns_the_card(self):
+        self.team_hub(scenario='crash')
+        self.send()
+        self.assertEqual((self.turns()[0]['results'], self.card()['state']), ({'t-1': 'back'}, 'returned'))
+
+    def test_the_start_reads_again(self):
+        for answer, state, result, reason in ((None, 'failed', 'back', 'team-unavailable'), (([], False), 'failed', 'back', 'team-unavailable'),
+                                              (([team_pin(status='resolved')], True), 'done', 'done', None), (([], True), None, None, None)):
+            hub = self.team_hub()
+            real = hub._pump
+            with mock.patch.object(hub, '_pump', lambda: None):
+                hub.send_cards('s', 't', [T1])
+            self.answer = answer
+            real()
+            self.assertTrue(self.all_over())
+            turns = self.turns()
+            if state is None:
+                self.assertEqual(turns, [])
+            else:
+                self.assertEqual((turns[-1]['state'], turns[-1]['results'], turns[-1].get('reason')), (state, {'t-1': result}, reason))
+            self.assertEqual(self.prompts(), [], 'процес не стартував')
+            self.doCleanups()
+            self.setUp()
+
+    def test_a_team_turn_holds_no_local_pin_with_the_same_id(self):
+        hub = self.team_hub(team_pin('c-1'))
+        with mock.patch.object(hub, '_pump', lambda: None):
+            hub.send_cards('s', 't', ['team:c-1'])
+            self.assertEqual(self.store().add(['c-1']), ['c-1'])
+            self.assertNotIn('c-1', agent_batch.claimed(self.host.task_dir('s', 't')) - set(self.store().snapshot()['pending']))
+            self.assertEqual(hub.send_cards('s', 't', ['team:c-1'])['skipped'], {'team:c-1': 'busy'})
+
+
 class TeamCopyOrder(unittest.TestCase):
     def test_an_older_read_that_ends_later_does_not_win(self):
         gate, entered, answers = threading.Event(), threading.Event(), [(['old'], True), (['new'], True)]
@@ -2632,6 +2777,7 @@ class TeamBorrowsNothing(Base):
             chat.lend = lambda names, k=key: lent.__setitem__(k, set(names))
         hub._relend('s', 't')
         self.assertEqual(lent, {A: {'mcp__deai__state'}})
+
 
 if __name__ == '__main__':
     unittest.main()
