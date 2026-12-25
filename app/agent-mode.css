@@ -210,6 +210,8 @@ body:is(.with-agent,.with-insp,.with-cmt,.with-mod,.with-hist):not(.home-open) .
 .ag-go{position:absolute;right:var(--ds-g-4);top:var(--ds-g-3);display:flex;flex-direction:column;gap:var(--ds-g-1)}
 .ag-body .ag-it.ag-has-go.ag-has-go .ag-act{right:var(--ds-h-3);top:0;padding-top:var(--ds-g-3);padding-right:var(--ds-g-2)}
 [data-agm="tabs"]>.ds-seg__item{flex:1 1 0}
+/* Дві дії картки стовпчиком («↑» і × у картки, чий тримач зник): рядок росте під обидві. */
+.ag-body .ag-it:has(.ag-go__b+.ag-go__b){box-sizing:border-box;min-height:calc(var(--ds-h-2) * 2 + var(--ds-g-3) * 2 + var(--ds-g-1))}
 .ag-askrow{display:flex;margin-top:var(--ds-g-3)}
 .ag-all{flex:none;display:flex;padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4);border-top:1px solid var(--ds-line-1)}
 .ag-all__b{flex:1;justify-content:center}
