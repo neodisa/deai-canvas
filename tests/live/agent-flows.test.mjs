@@ -759,7 +759,7 @@ test("23: «Зупинити» і відразу нова відправка —
   const now = pidsOf(server);
   assert.equal(now.length, 1);
   assert.notEqual(now[0], old, "це новий процес, не старий");
-  const starts = fake.rows("argv").map((r) => r.msg);
+  const starts = fake.rows("argv").map((r) => r.msg).filter((a) => !a.includes("--no-session-persistence"));   // проба переліку моделей — не розмова
   assert.equal(starts.length, 2, "два запуски `claude`");
   assert.equal(starts[0].includes("--resume"), false, "перший — нова розмова");
   const at = starts[1].indexOf("--resume");

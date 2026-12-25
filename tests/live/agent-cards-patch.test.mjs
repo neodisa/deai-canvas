@@ -37,10 +37,10 @@ async function sheet(t) {
     const pin = (n, extra = {}) => ({ key: `pin:p${n}`, source: "pin", type: "pin", id: `p${n}`, n, state: "new", title: `comment ${n}`, where: "page", thread: [], last: "", nodes: [], canEdit: true, canClose: true, canUndo: false, canHistory: false, canReopen: false, canTakeBack: false, canReset: false, at: n, ...extra });
     const ui = v.newUiState(); ui.cardsWay = "inside"; ui.tab = "cards";
     window.W = { events: [], items: [pin(1), pin(2), pin(3)], pin };
-    window.W.draw = (batch = {}, items = window.W.items) => {
+    window.W.draw = (view = {}, items = window.W.items) => {
       const sections = { awaiting: items.filter((i) => i.state === "awaiting"), queue: items.filter((i) => i.state !== "awaiting"), checks: [], orphans: 0, done: [] };
       const model = { sections, counts: { checks: 0 }, empty: null, markState: "idle", scope: null, forceDone: false, redDot: false, byNode: {} };
-      ui.cards = m.cardsModel({ sections, batch: { listener: "listening", ...batch } });
+      ui.cards = m.cardsModel({ sections, listener: "listening", ...view });
       v.renderAgentPanel(el, model, tr, ui);
     };
     v.bindAgentPanel(el, { ui, onEvent: (e) => window.W.events.push(e), rerender: () => window.W.draw() });
@@ -55,16 +55,16 @@ test("1: латка не міняє дію під фокусом і не лиш�
   const page = await sheet(t);
   const all = await actions(page);
   assert.deepEqual(all.map((k) => k.split(":")[0]), ["data-close", "data-edit", "data-card-tochat"]);
-  const running = { turns: [{ id: "t", state: "running", card: "local:p1", pins: ["p1"], chat: "c" }] };
+  const running = { cards: [{ card: "local:p1", state: "working" }] };
   for (const fk of all) {
-    for (const [batch, item] of [[{ pending: ["p1"] }, {}], [running, {}], [{}, { canEdit: false }], [{}, { canClose: false, canUndo: true }]]) {
+    for (const [view, item] of [[{ pending: ["p1"] }, {}], [running, {}], [{}, { canEdit: false }], [{}, { canClose: false, canUndo: true }]]) {
       await page.evaluate(() => { document.activeElement.blur(); window.W.draw({}, []); window.W.draw(); });
       await page.evaluate((k) => { document.querySelector('[data-key="pin:p1"] button.ag-t').focus(); document.querySelector(`[data-fk="${k}"]`).focus(); }, fk);   // дії видно лише з фокусом на рядку
       assert.equal((await focused(page)).fk, fk);
-      await page.evaluate(([b, i]) => window.W.draw(b, [{ ...window.W.items[0], ...i }, ...window.W.items.slice(1)]), [batch, item]);
+      await page.evaluate(([b, i]) => window.W.draw(b, [{ ...window.W.items[0], ...i }, ...window.W.items.slice(1)]), [view, item]);
       const at = await focused(page);
       assert.equal(at.row, "pin:p1", `${fk}: фокус у тому самому рядку`);
-      assert.ok(at.fk === fk || at.fk === "title:pin:p1", `${fk} ${JSON.stringify([batch, item])}: фокус на ${at.fk ?? "рядку"}`);
+      assert.ok(at.fk === fk || at.fk === "title:pin:p1", `${fk} ${JSON.stringify([view, item])}: фокус на ${at.fk ?? "рядку"}`);
       const now = await actions(page);
       assert.equal(new Set(now).size, now.length, `копій нема: ${now}`);
       assert.equal(await page.locator('[data-key="pin:p1"] .ag-act').count(), 1);
@@ -78,7 +78,7 @@ test("2: другий клік подвійного в переліку нічо
   const box = await page.locator('[data-card-send="local:p1"]').boundingBox();
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.click(x, y);
-  await page.evaluate(() => window.W.draw({ turns: [{ id: "t", state: "queued", card: "local:p1", pins: ["p1"], chat: "c" }] }));
+  await page.evaluate(() => window.W.draw({ cards: [{ card: "local:p1", state: "queued" }] }));
   const second = async (px, py) => { await page.mouse.move(px, py); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); };   // другий клік подвійного: `detail` 2
   await second(x, y);
   assert.deepEqual(await page.evaluate(() => window.W.events.map((e) => [e.type, e.act])), [["fe-card", "send"]], "другий клік картку назад не забрав");
@@ -94,7 +94,7 @@ test("2: другий клік подвійного в переліку нічо
 test("3: заголовок групи лишається над рядком із фокусом, доки той не переїде", async (t) => {
   const page = await sheet(t);
   await page.locator('[data-key="pin:p2"] button.ag-t').focus();
-  await page.evaluate(() => window.W.draw({ turns: [{ id: "t", state: "running", card: "local:p2", pins: ["p2"], chat: "c" }] }, window.W.items.slice(1, 2)));
+  await page.evaluate(() => window.W.draw({ cards: [{ card: "local:p2", state: "working" }] }, window.W.items.slice(1, 2)));
   assert.equal(await page.evaluate(() => document.querySelector('[data-key="pin:p2"]').closest(".ag-grp")?.querySelector(":scope > .ag-sec")?.dataset.key === "sec:open"), true);
   assert.deepEqual(page.__errors, []);
 });
@@ -108,9 +108,9 @@ test("4: перелік — групи з заголовком і списком
   await page.keyboard.press("ArrowDown");
   assert.deepEqual(await focused(page), { row: "pin:p2", fk: "title:pin:p2", isRow: false });
   await page.keyboard.press("Enter");
-  assert.deepEqual(await page.evaluate(() => window.W.events.map((e) => [e.type, e.key])), [["fe-show", "pin:p2"]]);
+  assert.deepEqual(await page.evaluate(() => window.W.events.map((e) => [e.type, e.key ?? e.act])), [["fe-show", "pin:p2"], ["fe-card", "open"]]);   // Enter на картці відкриває її розмову
   /* Картка з фокусом переходить в іншу групу: вона стоїть, де була, під своїм заголовком, і переїжджає, коли фокус пішов. */
-  await page.evaluate(() => { document.querySelector('[data-key="pin:p2"] button.ag-t').focus(); window.W.draw({ turns: [{ id: "t", state: "running", card: "local:p2", pins: ["p2"], chat: "c" }] }); });
+  await page.evaluate(() => { document.querySelector('[data-key="pin:p2"] button.ag-t').focus(); window.W.draw({ cards: [{ card: "local:p2", state: "working" }] }); });
   const where = () => page.evaluate(() => document.querySelector('[data-key="pin:p2"]').closest(".ag-grp").dataset.key);
   assert.deepEqual([await where(), (await focused(page)).fk], ["grp:open", "title:pin:p2"]);
   await page.evaluate(() => document.activeElement.blur());

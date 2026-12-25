@@ -153,15 +153,16 @@ const reopen = async (page) => {
   await page.waitForSelector(`${P} [data-agm="tabs"]`, { timeout: 20000 });
 };
 
-test("5: запит агента в ході картки веде в чат", async (t) => {
+test("5: запит агента в ході картки відповідається в самій картці", async (t) => {
   const { page } = await boot(browser, t, PORT_BASE + 400, "perm_write");
   await openCards(page);
   await pins(page, "Альфа");
   await rowOf(page, "Альфа").locator("[data-card-send]").click();
   await waitRows(page, { waiting: ["Альфа"] });
-  await rowOf(page, "Альфа").locator("[data-card-chat]").click();
-  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="chat"][aria-checked="true"]`);
-  await page.waitForSelector(`${P} [data-agm-act="perm"]`, { timeout: 20000 });
+  await rowOf(page, "Альфа").locator(".agc-card--perm").waitFor({ timeout: 20000 });
+  await page.waitForTimeout(700);
+  await rowOf(page, "Альфа").locator('[data-option="allow_once"]').click();
+  await rowOf(page, "Альфа").locator(".agc-card--perm").waitFor({ state: "detached", timeout: 20000 });
   assert.deepEqual(page.__errors, []);
 });
 
@@ -206,7 +207,7 @@ test("7: «↑» з клавіатури лишає фокус на тій са�
   await waitRows(page, { work: ["Альфа"] });
 });
 
-test("8: лише картки ітерації на екрані; хід з іншої ітерації видно в чаті", async (t) => {
+test("8: лише картки ітерації на екрані; хід з іншої ітерації видно в пілюлі, а не в «Чаті»", async (t) => {
   const { page, dirs } = await boot(browser, t, PORT_BASE + 700, "long");
   await openCards(page);
   await pins(page, "Альфа");
@@ -228,7 +229,10 @@ test("8: лише картки ітерації на екрані; хід з і�
   await waitRows(page, { work: ["Бета"] });
   assert.equal(got[0].cards.length, 1);
   await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
-  await page.waitForSelector(`${P} [data-agm-act="cancel"]`, { timeout: 20000 });
+  await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
+  assert.equal(await page.locator(`${P} [data-agm-act="cancel"]`).count(), 0, "хід картки — у її розмові, не в «Чаті»");
+  await page.locator(`${P} [data-ag="close"]`).click();
+  await page.waitForFunction(() => /Працює/.test(document.querySelector('#hud [data-island="agent"]')?.closest("#hud")?.textContent ?? ""), null, { timeout: 20000 });
   assert.deepEqual(page.__errors, []);
 });
 

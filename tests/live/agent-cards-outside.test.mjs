@@ -79,7 +79,7 @@ test("2–4: агент чекає, бере, питає, отримує від�
   await rowOf(page, "Альфа").locator("[data-card-send]").click();
   const card = (await got).card;
   assert.match(String(card.text), /Альфа/);
-  await word(page, "Альфа", "працює · з \\d\\d:\\d\\d$");
+  await word(page, "Альфа", "працює · live · з \\d\\d:\\d\\d$");
   await rowOf(page, "Бета").locator("[data-card-send]").click();
   await word(page, "Бета", "у черзі");
   await status(page, "^Підключено");

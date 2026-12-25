@@ -684,7 +684,7 @@ test("25: два швидкі Enter дають рівно один запит se
   assert.deepEqual(page.__errors, []);
 });
 
-test("26: у «Зовні» потік не відкривається; читається лише пачка (стан карток)", async (t) => {
+test("26: у «Зовні» потік не відкривається; читаються лише перелік карток і пачка", async (t) => {
   const { page, context } = await boot(t, WAY_PORT_BASE, "turn_text");
   await context.addInitScript(() => { window.__es = 0; const E = window.EventSource; window.EventSource = class extends E { constructor(...a) { super(...a); window.__es += 1; } }; });
   await page.reload();
@@ -699,7 +699,7 @@ test("26: у «Зовні» потік не відкривається; чита
   // опит пачки живе на `paintClaude` (його викликає зміна стану Claude чи лист каналу бейджа): б'ємо в нього явно, інакше без зміни стану опит не настає ніколи
   await page.evaluate(() => { const ch = new BroadcastChannel("deai-canvas-badge"); ch.postMessage("tick"); setTimeout(() => ch.close(), 1000); });
   await page.waitForTimeout(3500);
-  assert.deepEqual(reqs.filter((r) => r !== "GET /t/t1/api/agent/batch"), [], "у «Зовні» з агентських — лише читання пачки");
+  assert.deepEqual(reqs.filter((r) => !/^GET \/t\/t1\/api\/agent\/(batch|cards)$/.test(r)), [], "у «Зовні» з агентських — лише читання переліку карток і пачки");
   assert.equal(await page.evaluate(() => window.__es), es, "нових EventSource нема");
   assert.deepEqual(page.__errors, []);
 });
