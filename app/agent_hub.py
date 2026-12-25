@@ -48,6 +48,10 @@ class HubError(Exception):
         self.code, self.detail = code, detail
 
 
+#: Стільки набраного, що ще не дійшло, показує картка; повний текст лишається в домі Deai.
+UNSENT_MAX = 280
+
+
 class Entry:
     """Чат у памʼяті: процес-обгортка, кільце подій, нормалізатор, відкриті запити до дизайнера."""
 
@@ -1591,6 +1595,8 @@ class Hub:
                 card['step'] = (now or {}).get('step')
             if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):
                 card['unheard'] = True                          # у треді є слова дизайнера, які ще не пішли жодним вдалим ходом
+            if row.get('typed') and (now or {}).get('via') != 'card':
+                card['unsent'] = row['typed'][:UNSENT_MAX]     # набране, якого не несе жоден хід: піде з наступною «↑»
             words = (row.get('last') or {}).get('words')
             if words:
                 card['words'] = words

@@ -1333,5 +1333,38 @@ class LastChoice(Base):
         self.assertEqual(self.rows()[A]['mode'], 'plan')
 
 
+class Unsent(Base):
+    def card(self, key=A):
+        return next(c for c in self.hub.cards_view('s', 't')['cards'] if c['card'] == key)
+
+    def test_words_that_did_not_arrive_show_on_the_card(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(B)
+        hub.send_cards('s', 't', [A], note='keep me ' + 'z' * 400)
+        self.assertNotIn('unsent', self.card(), 'хід у черзі несе їх')
+        hub.cancel_card('s', 't', A)
+        self.assertEqual(self.card()['unsent'], ('keep me ' + 'z' * 400)[:280])
+        hub.cancel_card('s', 't')
+
+    def test_a_running_turn_carries_them_and_a_done_one_takes_them(self):
+        hub = self.hub_with_pins('long_perm')
+        hub.send_cards('s', 't', [A], note='mine')
+        self.assertTrue(wait_for(lambda: self.hub.asks()))
+        self.assertNotIn('unsent', self.card())
+        hub.cancel_card('s', 't')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.card()['unsent'], 'mine')
+
+    def test_a_chat_turn_with_the_pin_does_not_carry_them(self):
+        hub = self.hub_with_pins('long_perm')
+        self.working(B)
+        hub.send_cards('s', 't', [A], note='mine')
+        hub.cancel_card('s', 't', A)
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go')
+        self.assertEqual((self.card()['state'], self.card()['unsent']), ('queued', 'mine'))
+        hub.cancel_card('s', 't')
+
+
 if __name__ == '__main__':
     unittest.main()
