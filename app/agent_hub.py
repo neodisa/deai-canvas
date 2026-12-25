@@ -1749,7 +1749,8 @@ class Hub:
         before = ended.get(p['id'])
         if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
             before = dict(row['last'], ended=row['last']['at'], via='card')
-        card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 'chat': (now or {}).get('chat') or row.get('id'),
+        card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
+                'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
                 'model': None,                               # хто справді відповів — група 3
                 **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}

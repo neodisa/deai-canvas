@@ -1949,6 +1949,19 @@ class RecapWithoutRepeats(Base):
             self.assertEqual(hub._said(mock.Mock(id='c'), 't-9', ['ok']), [('designer', 'keep me'), ('agent', 'ok')])
 
 
+class ChatInTheList(Base):
+    def test_a_conversation_with_nothing_in_it_is_not_named(self):
+        hub = self.hub_with_pins()
+        hub.index.card_row('s', 't', A, 'claude', mode='plan')
+        card = lambda: next(c for c in hub.cards_view('s', 't')['cards'] if c['card'] == A)
+        self.assertIsNone(card()['chat'])
+        cid = self.rows()[A]['id']
+        for field in ({'turns': 1}, {'typed': ['words']}, {'last': {'turn': 't-' + '0' * 12, 'result': 'back', 'reason': 'restart', 'words': '', 'at': 1}}):
+            hub.index.update(cid, turns=None, typed=None, last=None)
+            hub.index.update(cid, **field)
+            self.assertEqual(card()['chat'], cid, field)
+
+
 class TicksOfOneTurn(Base):
     def test_a_miss_of_the_last_turn_does_not_count_in_the_next(self):
         hub = self.hub_with_pins('long_perm')
