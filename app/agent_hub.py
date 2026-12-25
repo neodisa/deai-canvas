@@ -886,8 +886,8 @@ class Hub:
 
     def _said(self, e, turn_id, carried=()):
         """Що в розмові вже казали, з журналу: слова дизайнера й тексти агента (шматки одного повідомлення — разом). `carried` — те, що цей хід
-        і так несе: ці рядки зі слів дизайнера прибрано, щоб агент не читав їх двічі."""
-        going = {line for x in carried for line in agent_policy.clean_text(x, agent_batch.USER_TEXT_MAX).split('\n')}
+        і так несе: такі повідомлення дизайнера прибрано цілими, щоб агент не читав їх двічі; окремих рядків не викидаємо."""
+        going = {agent_policy.clean_text(x, agent_batch.USER_TEXT_MAX) for x in carried}
         out, last = [], None
         for ev in self.journal.replay(e.id):
             kind, text = ev.get('type'), ev.get('text')
@@ -897,7 +897,8 @@ class Hub:
                 out[-1] = ('agent', out[-1][1] + text)
                 continue
             if kind == 'user':
-                text = '\n'.join(line for line in text.split('\n') if line not in going)
+                parts = ev.get('parts') or [text]
+                text = '\n'.join(p for p in parts if agent_policy.clean_text(p, agent_batch.USER_TEXT_MAX) not in going)
                 if not text.strip():
                     continue
             out.append(('designer' if kind == 'user' else 'agent', text))
@@ -1209,8 +1210,9 @@ class Hub:
         if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
             new = agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
             said['card'] = turn['card']
-            lines = new + [agent_policy.clean_text('\n'.join(e.typed or ()), agent_batch.USER_TEXT_MAX)]
-            said['text'] = '\n'.join(t for t in lines if t)
+            lines = new + [agent_policy.clean_text(t, agent_batch.USER_TEXT_MAX) for t in e.typed or ()]
+            said['parts'] = [t for t in lines if t]                 # межі повідомлень: переказ прибирає лише ціле
+            said['text'] = '\n'.join(said['parts'])
         if turn.get('context'):
             said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
         if turn.get('command'):

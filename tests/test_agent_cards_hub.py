@@ -1951,11 +1951,25 @@ class RecapWithoutRepeats(Base):
         said = [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user'][-1]
         self.assertEqual([said.count(w) for w in ('NOTEWORD', 'LOSTWORD', 'REPLYWORD', 'second line')], [1, 1, 1, 1], said)
 
-    def test_only_the_carried_lines_go(self):
-        hub = self.hub_with_pins()
-        said = [('user', 'ok\nkeep me', 't-1'), ('text', 'ok', None), ('text', ' ', None), ('user', 'ok', 't-2')]
-        with mock.patch.object(hub.journal, 'replay', return_value=[dict(type=k, text=x, turn=t, id=str(i)) for i, (k, x, t) in enumerate(said)]):
-            self.assertEqual(hub._said(mock.Mock(id='c'), 't-9', ['ok']), [('designer', 'keep me'), ('agent', 'ok')])
+    def said(self, carried, *events):
+        hub = self.hub
+        rows = [dict(ev, id=str(i)) for i, ev in enumerate(events)]
+        with mock.patch.object(hub.journal, 'replay', return_value=rows):
+            return hub._said(mock.Mock(id='c'), 't-9', carried)
+
+    def test_a_carried_message_goes_whole_and_no_single_lines(self):
+        self.hub_with_pins()
+        old = 'Do not touch:\nthe header'
+        mine = {'type': 'user', 'turn': 't-1', 'text': old + '\nkeep me', 'parts': [old, 'keep me']}
+        for carried, left in ((['Make wider:\nthe header'], old + '\nkeep me'), (['the header'], old + '\nkeep me'),
+                              ([old], 'keep me'), ([old, 'keep me'], None)):
+            self.assertEqual(self.said(carried, mine), [('designer', left)] if left else [], carried)
+
+    def test_an_event_without_parts_is_one_message_and_agent_words_stay(self):
+        self.hub_with_pins()
+        events = ({'type': 'user', 'turn': 't-1', 'text': 'ok\nmore'}, {'type': 'text', 'text': 'ok'}, {'type': 'text', 'text': ' '},
+                  {'type': 'user', 'turn': 't-2', 'text': 'ok'})
+        self.assertEqual(self.said(['ok'], *events), [('designer', 'ok\nmore'), ('agent', 'ok')])
 
 
 class ChatInTheList(Base):
