@@ -5,6 +5,7 @@ Hub не знає про HTTP і про serve.py: усе, що йому потр
 (`agent_runner.Chat`); події чату нормалізуються в `agent_events`, пишуться в кільце й у журнал (`agent_journal`).
 """
 import collections
+import contextlib
 import hashlib
 import itertools
 import json
@@ -706,14 +707,25 @@ class Hub:
 
     @staticmethod
     def _add_picture(card, row, mark, task_dir):
-        """Пара на картці, доки обидва файли є; інакше — чому її не буде (`pictureOff`), а коли ще може прийти чи вікно не змогло — ні того, ні того."""
-        pair = row.get('picture')
-        if pair and all(os.path.isfile(agent_pictures.path(task_dir, pair[k]) or '') for k in ('before', 'after')):
+        """Пара на картці, доки обидва файли є й її хід — остання зміна піна; інакше — чому її не буде (`pictureOff`), а коли ще може прийти чи вікно не
+        змогло — ні того, ні того."""
+        pair, said = row.get('picture'), row.get('pictureOff')
+        stale = said in ('chat', 'outside')            # після пари пін міняли з чату чи зовнішній агент
+        if pair and not stale and all(os.path.isfile(agent_pictures.path(task_dir, pair[k]) or '') for k in ('before', 'after')):
             card['picture'] = pair
             return
-        off = 'outside' if mark else 'chat' if card.get('via') == 'chat' else row.get('pictureOff')
+        off = 'outside' if mark else 'chat' if not stale and card.get('via') == 'chat' else said
         if off:
             card['pictureOff'] = off
+
+    def _card_pair(self, chat_id, turn, said):
+        """Пара з події `picture` — на картку, коли її хід ще той, чия пара там стане, і її там ще нема. → чи записано."""
+        with self._lock:                  # нова віддача йде під тим самим замком: пізнє «стало» старого ходу не вернеться на картку
+            row = self.index.get(chat_id) or {}
+            if row.get('shot') != turn or 'picture' in row:
+                return False
+            self.index.update(chat_id, picture={k: said.get(k) for k in ('turn', 'before', 'after', 'it', 'page', 'box', 'selector', 'state', 'hash')})
+            return True
 
     def turn_stamps(self, space, task, chat_id, turn):
         """Відбитки ходу з журналу розмови: вікно знає, коли хід почався й скінчився, навіть коли ця розмова не на екрані.
@@ -768,28 +780,28 @@ class Hub:
                 raise HubError('no-chat')
             with self._pictures:
                 saved = self.journal.replay(e.id)
-                # Один рядок `picture` на хід: відповідь, що загубилась дорогою, другої картки не дає.
-                if any(ev.get('type') == 'picture' and ev.get('turn') == turn for ev in saved):
-                    raise HubError('stale')
-                said = {ev.get('phase'): ev.get('stamps') or {} for ev in saved if ev.get('type') == 'turn' and ev.get('id') == turn}
-                start, end = said.get('start', {}).get(got['it']), said.get('end', {}).get(got['it'])
-                held = agent_pictures.path(task_dir, before)
-                if held is None or not os.path.isfile(held):
-                    raise HubError('not-found')
-                if start is None or end is None or start == end or got['before'] != start or got['after'] != end:
-                    raise HubError('stale')
-                after = f'chg-{turn}-a0.jpg'
-                agent_pictures.save(task_dir, after, raw)
-                self._replay(e)                               # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
-                # Скільки пінів у ходу, знає сервер, а не вікно: злити в один хід могли з двох вікон.
-                e.put({'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
-                       'pins': got['pins'], 'total': len(row.get('pins') or []), 'box': got['box'], 'selector': got['selector'], 'state': got['state'],
-                       'hash': got['hash']})
-            if row.get('card'):
-                with self._lock:                  # нова віддача йде під тим самим замком: пізнє «стало» старого ходу не вернеться на картку
-                    if (self.index.get(e.id) or {}).get('shot') == turn:
-                        self.index.update(e.id, picture={'turn': turn, 'before': before, 'after': after,
-                                                         **{k: got[k] for k in ('it', 'page', 'box', 'selector', 'state', 'hash')}})
+                done = next((ev for ev in saved if ev.get('type') == 'picture' and ev.get('turn') == turn), None)
+                if done is None:
+                    said = {ev.get('phase'): ev.get('stamps') or {} for ev in saved if ev.get('type') == 'turn' and ev.get('id') == turn}
+                    start, end = said.get('start', {}).get(got['it']), said.get('end', {}).get(got['it'])
+                    held = agent_pictures.path(task_dir, before)
+                    if held is None or not os.path.isfile(held):
+                        raise HubError('not-found')
+                    if start is None or end is None or start == end or got['before'] != start or got['after'] != end:
+                        raise HubError('stale')
+                    after = f'chg-{turn}-a0.jpg'
+                    agent_pictures.save(task_dir, after, raw)
+                    self._replay(e)                               # порожнє кільце: спершу історія, інакше цей рядок лишив би чат без неї
+                    # Скільки пінів у ходу, знає сервер, а не вікно: злити в один хід могли з двох вікон.
+                    said = {'type': 'picture', 'task': task, 'turn': turn, 'it': got['it'], 'page': got['page'], 'before': before, 'after': after,
+                            'pins': got['pins'], 'total': len(row.get('pins') or []), 'box': got['box'], 'selector': got['selector'],
+                            'state': got['state'], 'hash': got['hash']}
+                    e.put(said)
+            # Один рядок `picture` на хід: відповідь, що загубилась дорогою, другої картки не дає. Але пара, яку тоді не вдалося записати в рядок
+            # розмови картки, повтором туди лягає — з того, що вже записано в розмові.
+            placed = bool(row.get('card')) and self._card_pair(e.id, turn, done or said)
+            if done is not None and not placed:
+                raise HubError('stale')
             with self._lock:
                 while turn in self._awaiting:
                     self._awaiting.remove(turn)
@@ -894,8 +906,9 @@ class Hub:
         return {key: (row['id'], row['note']) for key, row in self.index.cards(space, task).items() if row.get('note')}
 
     def _clear_notes(self, noted, keys):
-        """Картки віддано наново: причина, з якою їх колись прибрали з черги, більше не про них."""
-        self.index.clear_notes(dict(noted[k] for k in keys if k in noted))
+        """Картки віддано наново: причина, з якою їх колись прибрали з черги, більше не про них. Віддача вже відбулась: незаписане прибирання її не валить."""
+        with contextlib.suppress(OSError):
+            self.index.clear_notes(dict(noted[k] for k in keys if k in noted))
 
     def _forget_session(self, e):
         """`claude` розмови картки вже не має: наступний хід починає нову розмову, а не падає так само щоразу."""
@@ -1013,14 +1026,25 @@ class Hub:
             self._same_way(space, stored)
             self._room_for_note(space, task, cards, note)      # ще раз під замком: поки картки готували, друге вікно могло дописати
             free = self._starts_now((space, task))             # до черги: після неї в задачі вже є хід
-            turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
-            for i, t in enumerate(turns):
-                t['picture'] = free and not i and not self._entries[t['chat']].leaving
-            self.index.handed_cards({t['chat']: (t['id'], None if t['picture'] else 'queued') for t in turns})
+            undo = []
+
+            def rows_first(turns):
+                """Рядки розмов — ДО черги: збій `chats.json` не лишає в файлі пачки хід, про який не знає жодна черга."""
+                for i, t in enumerate(turns):
+                    t['picture'] = free and not i and not self._entries[t['chat']].leaving
+                undo.append(self.index.handed_cards({t['chat']: (t['id'], None if t['picture'] else 'queued') for t in turns}))
+                if note:                    # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
+                    for t in turns:
+                        self.index.add_typed(t['chat'], note)
+
+            try:
+                turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins, first=rows_first)
+            except Exception:
+                for step in undo:
+                    with contextlib.suppress(OSError):
+                        step()
+                raise
             self._options.update({t['id']: dict(options, chat=t['chat']) for t in turns})
-            if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
-                for t in turns:
-                    self.index.add_typed(t['chat'], note)
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
         self._clear_notes(noted, [t['card'] for t in turns])
         self._pump()
@@ -1221,6 +1245,8 @@ class Hub:
         if turn.get('card'):               # лічильник міг посунути зовнішній агент, повз цей чат
             e.row['seen'] = (self.index.get(e.id) or {}).get('seen') or 0
         e.gone_ticks = 0                   # промах минулого ходу в цьому не рахується
+        if not turn.get('card'):           # з чату цей пін міняють уже після пари: на картці її більше нема
+            self.index.outdated(e.space, e.task, {f'local:{i}' for i in turn['pins']}, 'chat')
         if turn.get('card'):
             e.chat.lend(self._task_always(e.space, e.task, list(pins.values())))
         if turn.get('card') and sent:

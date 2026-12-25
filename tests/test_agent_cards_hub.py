@@ -2280,6 +2280,101 @@ class CardPictures(Base):
         self.assertTrue(self.all_over())
         self.assertEqual(self.card()['pictureOff'], 'chat')
 
+    def shown(self, key=A):
+        card = self.card(key)
+        return 'picture' in card, card.get('pictureOff')
+
+    def test_a_turn_from_the_chat_takes_the_pair_off_the_card(self):
+        hub, said = self.stamped()
+        turn = self.pair(hub, said)
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'change it again')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.shown(), (False, 'chat'))
+        self.assertEqual(self.rows()[A]['picture']['turn'], turn['id'], 'пара лишається в рядку: її файли рахує ліміт пар')
+        self.assertEqual(hub._card_pairs('s', 't'), {turn['id']})
+
+    def test_a_late_after_under_a_chat_turn_is_not_shown(self):
+        hub, said = self.stamped()
+        turn, = self.hand(hub, said, A)
+        self.assertTrue(self.all_over())
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'change it again')
+        self.assertTrue(self.all_over())
+        self.shoot(hub, turn)
+        self.assertEqual(self.shown(), (False, 'chat'))
+
+    def test_an_outside_agent_that_took_the_open_pin_takes_the_pair_off(self):
+        hub, said = self.stamped()
+        self.pair(hub, said)
+        self.store().add(['c-1'])
+        hub.send('s', 't', 'go on')                             # останнім у пачці — хід із чату, а сказане про агента пізніше
+        self.assertTrue(self.all_over())
+        self.store().take(['c-1'], {'who': 'x', 'pid': os.getpid(), 'pstart': agent_batch.own_stamp()[1]}, self.host.pins)
+        hub.index.took('s', 't', {A: 0})                        # так їх кличе маршрут `agent-handed`
+        self.assertEqual(self.shown(), (False, 'outside'))
+        self.store().take_back(A)                                # позначки нема, а сказане лишається
+        self.assertEqual(self.shown(), (False, 'outside'))
+
+    def failing(self, name, **how):
+        real = getattr(agent_store.ChatIndex, name)
+
+        def once(index, *a, **k):
+            if how.pop('left', True):
+                raise OSError('disk full')
+            return real(index, *a, **k)
+        how['left'] = True
+        return mock.patch.object(agent_store.ChatIndex, name, once)
+
+    def test_a_hand_over_that_cannot_write_the_row_queues_nothing(self):
+        for name in ('handed_cards', 'add_typed'):
+            with self.subTest(name):
+                hub, said = self.stamped()
+                self.pair(hub, said)
+                before, row = self.states(), self.rows()[A]
+                with self.failing(name), self.assertRaises(OSError):
+                    hub.send_cards('s', 't', [A], note='again')
+                self.assertEqual((self.states(), hub._queue), (before, []))
+                self.assertEqual({k: self.rows()[A].get(k) for k in ('shot', 'picture', 'pictureOff', 'typed')},
+                                 {k: row.get(k) for k in ('shot', 'picture', 'pictureOff', 'typed')})
+                self.assertEqual(self.shown(), (True, None))
+
+    def test_a_batch_file_that_does_not_save_leaves_the_row_as_it_was(self):
+        hub, said = self.stamped()
+        self.pair(hub, said)
+        row = self.rows()[A]
+        with mock.patch.object(agent_batch.BatchStore, '_save', side_effect=OSError('disk full')), self.assertRaises(OSError):
+            hub.send_cards('s', 't', [A], note='again')
+        self.assertEqual({k: self.rows()[A].get(k) for k in ('shot', 'picture', 'pictureOff', 'typed')},
+                         {k: row.get(k) for k in ('shot', 'picture', 'pictureOff', 'typed')})
+
+    def test_a_row_that_cannot_be_restored_keeps_the_first_error(self):
+        hub, said = self.stamped()
+        self.pair(hub, said)
+        with mock.patch.object(agent_batch.BatchStore, '_save', side_effect=OSError('batch')), \
+                mock.patch.object(agent_store.ChatIndex, 'update', side_effect=OSError('index')), self.assertRaises(OSError) as c:
+            hub.send_cards('s', 't', [A])
+        self.assertEqual(str(c.exception), 'batch')
+
+    def test_a_note_that_cannot_be_cleared_does_not_fail_the_hand_over(self):
+        hub, said = self.stamped()
+        with self.failing('clear_notes'):
+            self.assertEqual(len(self.hand(hub, said, A)), 1)
+        self.assertTrue(self.all_over())
+
+    def test_a_repeated_after_sets_the_row_that_was_not_written(self):
+        hub, said = self.stamped()
+        turn, = self.hand(hub, said, A)
+        self.assertTrue(self.all_over())
+        hub.picture('s', 't', turn['chat'], turn['id'], 'before', self.URL)
+        with mock.patch.object(hub.index, 'update', side_effect=OSError('disk full')), self.assertRaises(OSError):
+            hub.picture('s', 't', turn['chat'], turn['id'], 'after', self.URL, dict(self.META))
+        again = lambda: hub.picture('s', 't', turn['chat'], turn['id'], 'after', self.URL, dict(self.META, selector='other'))
+        self.assertEqual(again(), {'stored': True})
+        self.assertEqual(self.card()['picture']['selector'], self.META['selector'], 'рядок — з того, що вже записано в розмові')
+        self.refused(again, 'stale')
+        self.assertEqual(len([ev for ev in hub.journal.replay(turn['chat']) if ev.get('type') == 'picture']), 1)
+
     def test_the_pairs_of_cards_are_outside_the_limits_of_the_chat(self):
         hub, said = self.stamped()
         first = self.pair(hub, said)
