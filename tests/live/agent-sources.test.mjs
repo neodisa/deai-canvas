@@ -75,7 +75,8 @@ test("1: пін, поставлений у «Макеті» (G — приціл)
   const c = await waitComment(page, /Кнопка мала/);
   assert.equal(c._aud ?? "local", "local", "канал фікстури локальний: пін агента");
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1);
-  assert.equal((await page.locator(`${PILL} .ds-island__tally`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
+  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "1", null, { timeout: 15000 });   // пін лічить торець ще до відкриття панелі
+  assert.equal(await page.locator(`${PILL} .ds-island__tally`).count(), 0, "число — лише в одному місці");
   await pillClick(page);                                                  // 0.42: панель відкриває пілюля
   const card = page.locator('#agent-panel .ag-it[data-src="pin"]');
   assert.equal(await card.count(), 1);

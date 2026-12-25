@@ -174,31 +174,31 @@ test("середовище перестало бути готовим, поки 
 });
 
 /* ── Задача 6: торець ── */
-test("торець: шле лише пачку (`noText`), порожній торець у черзі — скасувати чергу (текст, що вернувся, відкриває композер), агент не готовий — відкрити, а не слати; стан читається на кліку; замок 500 мс", () => {
+test("торець: віддає всі картки з «↑»; агент не готовий чи віддача не пішла — відкрити агента; стан читається на кліку; замок 500 мс", () => {
   const a = act("agentcap");
-  assert.match(a, /agentcap: async \(\) => \{\n    if \(capLock\.held\(\)\) return;\n    const m = agmCapModel\(\);/, "замок — до читання стану");
-  assert.match(a, /if \(!m \|\| !m\.show \|\| !agm\) return;\n    capLock\.hold\(\);/, "замок ставиться лише на справжню дію");
-  assert.match(a, /m\.action === 'queue-cancel'\) \{\n      const had = agm\.state\.text;\n      await agm\.act\('queue-cancel'\);/);
-  assert.match(a, /agm\.state\.text !== had && agm\.state\.text\.trim\(\)\) openAgentAtPlace\(\);/, "текст, що вернувся, мусить бути видно");
-  assert.match(a, /m\.action === 'open'\) \{ if \(!composerVisible\(\)\) openAgentAtPlace\(\); \}/);
-  assert.match(a, /m\.action === 'send'\) agm\.act\('send', \{ noText: true \}\)/);
-  assert.doesNotMatch(a, /setText|\.value\b/, "текст полем не читається й не пишеться (лише порівняння того, що вернулося)");
+  assert.match(a, /agentcap: async \(\) => \{\n    if \(capLock\.held\(\)\) return;\n    const cards = agmIslandCards\(\), m = agmCapModel\(cards\);/, "замок — до читання стану");
+  assert.match(a, /if \(!m\) return;\n    capLock\.hold\(\);/, "замок ставиться лише на справжню дію");
+  assert.match(a, /if \(m\.action === 'send'\) \{ await agm\.act\('card-send', \{ keys: cards\.sendKeys \}\); if \(!agm\?\.state\.sendError\) return; \}\n    openAgentAtPlace\(\);/);
+  assert.doesNotMatch(a, /setText|\.value\b|state\.text|batch-/, "чернетку й чипи торець не чіпає");
   assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; [^\n]*toggleAgent\(\); \},/, "пілюля теж чекає замка");
   assert.match(src, /const capLock = createClickLock\(\);/);
 });
 
-test("модель торця: лише «Тут» і лише коли композера не видно (ні над острівцем, ні в панелі під «Чат»); чернетку модель не бачить", () => {
+test("модель торця: картки ітерації без пошуку й скоупу; нема, поки відкрита панель чи видно композер; «Зовні» теж", () => {
   const m = fn("agmCapModel");
-  assert.match(m, /if \(!agm \|\| !agmAllowed\(\) \|\| agm\.way\(\) !== 'inside' \|\| composerVisible\(\)\) return null;/);
+  assert.match(m, /if \(!cards \|\| agentOpen \|\| composerVisible\(\)\) return null;/);
+  assert.match(m, /n: cards\.sendKeys\.length, ready: agm\.way\(\) !== 'inside' \|\| agm\.canCompose\(\)/);
   assert.doesNotMatch(m, /draft|state\.text/);
-  assert.match(m, /pending: agm\.pendingCount\(\)/); assert.match(m, /queued: q/);
-  assert.match(m, /const q = agm\.queuedTurn\(\);/, "хід у черзі береться з контролера");
+  const c = fn("agmIslandCards");
+  assert.match(c, /!agentUi\.query && !agentUi\.scope \? agentModel\(\) : panelModel\(/);
 });
 
-test("торець у капсулі: `send` з моделі, число пілюлі лише без нього; кадр капсули не міняється без змін моделі", () => {
+test("торець у капсулі: `send` з моделі, число пілюлі — картки, що чекають, і запити чатів; кадр капсули не міняється без змін моделі", () => {
   const p = fn("paintIslandAgent");
-  assert.match(p, /const cap = capOf\(agmCapModel\(\)\);/);
-  assert.match(p, /send: cap, count: out\.count/, "B3a: число пілюлі дає `outsideModel`, а не вираз у проводці");
+  assert.match(p, /const cap = capOf\(agmCapModel\(islCards\)\);/);
+  assert.match(p, /g\.id === 'waiting'[^]*agm\.askingChats\(\)/);
+  assert.match(p, /const busy = [^\n]*turns\.some\(\(x\) => x\.state === 'running'\)/, "хід картки іншої ітерації — теж «Працює»");
+  assert.match(p, /send: cap, count: out\.count/, "B3a: число пілюлі дає модель, а не вираз у проводці");
   assert.match(p, /if \(key !== islandAgentKey\) \{\n    islandAgentKey = key;\n    updateIsland\(islandEl, agent, islandEnv\);\n  \}/);
 });
 

@@ -117,7 +117,7 @@ import { islandMenuModel, islandToolsHTML } from './island.js';
 import { createCmtMenu } from './island-cmt-menu.js';
 import { CMT_ENTRY, clickPlan } from './cmt-entry.js';
 import { browserEnv } from './motion.js';
-import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandSendModel, islandStateOf } from './island-agent.js';
+import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandCardsCap, islandStateOf } from './island-agent.js';
 import { mountIsland, updateIsland, watchIsland } from './island-host.js';
 import { setIslandTop } from './ds-island.js';
 import { PLACES, isPlaceEvent, placeOf, readPlace, writePlace } from './agent-place.js';
@@ -1718,7 +1718,10 @@ function paintIslandAgent() {
   const cards = paintIslandCards();
   const state0 = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
   const waits = cards.show || !!agm?.asking?.();        // чекає будь-яка розмова задачі на екрані, не лише та, чиї картки над острівцем
-  const state = waits && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
+  const islCards = agmIslandCards();
+  /* Хід картки іншої ітерації не видно в переліку, але агент усе одно працює. */
+  const busy = !!islCards && agm.batch().turns.some((x) => x.state === 'running') && (state0 === 'idle' || state0 === 'done');
+  const state = waits && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
   const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
   if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
@@ -1729,9 +1732,14 @@ function paintIslandAgent() {
   islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
-  /* Число — в одному місці (правило 2): «Тут» — торець «↑ N» над пачкою (`agmCapModel`), інакше нейтральне число в пілюлі (відкриті елементи агента, ті, що чекають відповіді, — першими). */
-  const cap = capOf(agmCapModel());
+  /* Число — в одному місці (правило 2): торець «↑ N» — картки, які можна віддати (`agmCapModel`); віддавати нічого — нейтральне число в пілюлі: картки, що чекають на дизайнера, і запити чатів. */
+  const cap = capOf(agmCapModel(islCards));
   const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
+  if (islCards) {
+    const waiting = islCards.groups.find((g) => g.id === 'waiting')?.rows ?? [];
+    out.count = agentOpen || islandCmpOpen ? 0 : waiting.length + [...agm.askingChats()].filter((c) => !waiting.some((r) => r.askChat === c)).length;
+    out.key = 'islCountWaiting';
+  }
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agentPlaceNow(),
     send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits, chips });
   const key = JSON.stringify(agent);
@@ -3757,7 +3765,18 @@ function agmSchedule(parts) {
     agmSyncCap();
   });
 }
+/** Хід почався чи закінчився — агент міг закрити пін чи відповісти в нитці: коментатор перечитує локальні піни зараз, а не коли вікно знову візьме фокус. */
+let agmTurnSig = '';
+function agmSyncPins() {
+  const b = agm?.batch();
+  if (!b) return;
+  const sig = JSON.stringify([b.turns.map((x) => x.id), b.last?.id ?? null, b.last?.state ?? null]);
+  if (sig === agmTurnSig) return;
+  agmTurnSig = sig;
+  cmtRefreshLocal();
+}
 function agmPaintParts(ps) {
+  agmSyncPins();
   if (!agm) return;
   agmPress.settle();   // читання (чати, середовище чи його збій) могло щойно сказати, де відкривати агента
   ctxView.sync();
@@ -4015,6 +4034,7 @@ function agmPinIds() {
 function agmReconcile() {
   if (!agm) return;
   agm.reconcile();
+  paintIslandAgent();   // номер на торці — з цього знімка
   if (agm.way() === 'inside') agmSchedule(['composer']);   // номер і текст чипа — з цього знімка; після перезавантаження він приходить пізніше за пачку, і чип лишався б «…»
 }
 /** Чужий агент (вікно дизайнера) працює в цій задачі — композер попереджає: прапорець дає сервер (`external` у пачці), опит іде на тому ж таймері, що й острівець. */
@@ -4258,12 +4278,16 @@ function paintIslandTop() {
   const wantOut = islandCmpOpen && !homeOpen && !cleanView && outWay();                                // «Зовні»: у секції картка, а не композер
   setIslandTop(isl, want ? composerEl : wantOut ? outEl : null, islandEnv);
 }
-/** Модель торця капсули (задача 6): «Тут», композер закритий чи в панелі — інакше торця нема (відкритий острівцевий композер має власну кругу відправку). */
-function agmCapModel() {
-  if (!agm || !agmAllowed() || agm.way() !== 'inside' || composerVisible()) return null;   // одна відправка за раз, в обох місцях: відкритий композер має свою круглу «↑», що бере чернетку й піни
-  const q = agm.queuedTurn();
-  return islandSendModel({ where: 'cap', inside: agm.way() === 'inside' && agm.loaded(), ready: agm.canCompose(), running: agm.running(), pending: agm.pendingCount(),
-    queued: q, external: agm.state.batch.external === true, t });
+/** Картки ітерації для острівця: ті самі, що в панелі, але без пошуку й скоупу; `null` — режиму агента тут нема. */
+function agmIslandCards() {
+  if (!agm || !agmAllowed() || !agm.loaded()) return null;
+  const model = !agentUi.query && !agentUi.scope ? agentModel() : panelModel({ sources: agentSources(), checks: [], flowId, lookup: agentLookup, me: myName(), t });
+  return cardsModel({ sections: model.sections, batch: agm.batch(), asking: agm.askingChats() });
+}
+/** Торець капсули: «Віддати всі» з острівця. Відкрита панель має свою кнопку під переліком, відкритий композер — свою «↑»: тоді торця нема. */
+function agmCapModel(cards = agmIslandCards()) {
+  if (!cards || agentOpen || composerVisible()) return null;
+  return islandCardsCap({ n: cards.sendKeys.length, ready: agm.way() !== 'inside' || agm.canCompose(), external: agm.way() === 'inside' && agm.state.batch.external === true, t });
 }
 function openIslandComposer() {
   if (homeOpen || cleanView || islandCmpOpen) return;
@@ -5333,20 +5357,17 @@ const BAR_ACTIONS = {
   export: (kind) => { if (kind) flowExportRun(kind); else flowExportMenu(); },
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
-  agent: () => { if (capLock.held()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); toggleAgent(); },
-  /* Торець капсули «↑ N» (B2a): шле ЛИШЕ пачку (`noText` — чернетку, якої дизайнер не бачить, не відправляємо, C7); порожній торець у черзі — скасувати чергу; агент не готовий — відкрити
-     його, де видно причину. Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер (`sending`). */
+  /* Чекає запит повідомлення з чату — пілюля відкриває «Чат», де він стоїть (`openChat` сам туди веде); запит ходу картки видно й на «Картках». */
+  agent: () => { if (capLock.held()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); else if (ask && !agm.batch().turns.some((x) => x.card && x.chat === ask.chat)) agm.act('tab', { value: 'chat' }); toggleAgent(); },
+  /* Торець капсули «↑ N»: віддає всі картки з «↑», не відкриваючи панелі; чернетку й чипи не чіпає. Агент не готовий чи віддача не пішла — відкрити агента, де видно причину.
+     Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер. */
   agentcap: async () => {
     if (capLock.held()) return;
-    const m = agmCapModel();
-    if (!m || !m.show || !agm) return;
+    const cards = agmIslandCards(), m = agmCapModel(cards);
+    if (!m) return;
     capLock.hold();
-    if (m.action === 'queue-cancel') {
-      const had = agm.state.text;
-      await agm.act('queue-cancel');
-      if (agm && agm.state.text !== had && agm.state.text.trim()) openAgentAtPlace();   // скасування повернуло текст у поле, якого не видно: відкриваємо композер там, де він відкривається, щоб текст було видно (I4)
-    } else if (m.action === 'open') { if (!composerVisible()) openAgentAtPlace(); }
-    else if (m.action === 'send') agm.act('send', { noText: true });
+    if (m.action === 'send') { await agm.act('card-send', { keys: cards.sendKeys }); if (!agm?.state.sendError) return; }
+    openAgentAtPlace();
   },
   /* Хвиля 4: чип «Змінені сторінки» в острівці (`data-act="page"`) — та сама дія, що в рядка панелі (`PANEL_ACTIONS.page`; делегація `#hud` знає лише `BAR_ACTIONS`). */
   page: (val, el, ev) => { PANEL_ACTIONS.page(val, el, ev); },

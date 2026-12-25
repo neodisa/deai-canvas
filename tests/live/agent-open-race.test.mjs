@@ -124,7 +124,7 @@ test("читання впало: відкривається панель із р
   assert.equal(await page.locator(TOP).count(), 0);
   fail = false;
   await page.waitForFunction(() => window.__dcAgm?.()?.way === "inside", null, { timeout: 30000 });   // повтор читання вдався
-  await page.waitForSelector(`${P}:not([hidden]) ${FIELD}`, { timeout: 20000 });
+  await page.waitForSelector(`${P}:not([hidden]) [data-agm="tabs"]`, { timeout: 20000 });   // панель відкривається на «Картках»
   assert.equal(await page.locator(TOP).count(), 0, "агент лишився там, де відкрився");
 });
 
@@ -140,7 +140,7 @@ test("читання довше за 1 с: відкривається панел
   await page.waitForSelector(`${P}:not([hidden])`, { timeout: 5000 });
   assert.ok(Date.now() - t0 >= 900, "панель — не раніше за секунду");
   gate.release();
-  await page.waitForSelector(`${P}:not([hidden]) ${FIELD}`, { timeout: 20000 });
+  await page.waitForSelector(`${P}:not([hidden]) [data-agm="tabs"]`, { timeout: 20000 });
   assert.equal(await page.locator(TOP).count(), 0);
   assert.equal(await panelShown(page), true);
   assert.deepEqual(page.__errors, []);

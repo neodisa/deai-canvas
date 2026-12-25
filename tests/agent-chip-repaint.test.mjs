@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const SRC = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const fn = (name) => { const i = SRC.indexOf(`function ${name}(`); assert.ok(i >= 0, name); return SRC.slice(i, SRC.indexOf("\n}\n", i) + 3); };
-const run = (agm) => { const painted = []; new Function("agm", "agmSchedule", `${fn("agmReconcile")}\nagmReconcile();`)(agm, (parts) => painted.push(parts)); return painted; };
+const run = (agm) => { const painted = []; new Function("agm", "agmSchedule", "paintIslandAgent", `${fn("agmReconcile")}\nagmReconcile();`)(agm, (parts) => painted.push(parts), () => {}); return painted; };
 
 test("новий знімок коментарів домальовує композер: чипи беруть із нього номер і текст", () => {
   let reconciled = 0;

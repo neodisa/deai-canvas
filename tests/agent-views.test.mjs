@@ -205,7 +205,7 @@ test("композер під час ходу: «Стоп» ПОРУЧ із «В
   assert.match(h, /data-agm-act="cancel"/); assert.doesNotMatch(h, DISABLED_SEND); assert.match(h, /data-agm-act="send"/);
   assert.doesNotMatch(composerHTML({ ready: true, running: false, text: "x" }), /data-agm-act="cancel"/);
   assert.match(composerHTML({ ready: true, text: "x", externalWorking: true }), /data-tip="Send\. An agent is already working in your own window/);
-  assert.match(composerHTML({ ready: true, text: "x", pins: [{ id: "p", n: 1 }], externalWorking: true }), /data-tip="An agent is already working in your own window/);
+  assert.match(composerHTML({ ready: true, text: "x", pins: [{ id: "p", n: 1 }], externalWorking: true }), /data-tip="Send\. An agent is already working in your own window/);
   assert.doesNotMatch(composerHTML({ ready: true, text: "x" }), /already working/);
 });
 
@@ -526,11 +526,11 @@ test("текст ліміту й оплати радить дочекатись 
   }
 });
 
-test("«Відправити» несе число пачки всередині («↑ N»), а не лише підпис; без пачки — кругла кнопка зі стрілкою", () => {
+test("«↑» композера — кругла без числа: піни, покладені в поле, видні чипами", () => {
   const n = composerHTML({ ready: true, pins: [{ id: "a", n: 1 }, { id: "b", n: 2 }, { id: "c", n: 3 }] });
-  assert.match(n, /data-agm-act="send" aria-label="Send: 3"/); assert.match(n, /#i-up"\/>[\s\S]*<span class="ds-btn__label">3<\/span>/);
+  assert.match(n, /ds-btn--icon[^>]*aria-label="Send"/); assert.doesNotMatch(n, /<span class="ds-btn__label">\d/);
   const none = composerHTML({ ready: true, text: "x" });
-  assert.match(none, /ds-btn--icon[^>]*aria-label="Send"/); assert.doesNotMatch(none, /<span class="ds-btn__label">\d/);
+  assert.match(none, /ds-btn--icon[^>]*aria-label="Send"/);
 });
 
 test("блок черги над композером: заголовок «Наступна пачка · N» з ×, рядки пінів (номер і текст), причина без пінів", () => {
@@ -600,9 +600,9 @@ test("композер: шапка з кнопками місця є й БЕЗ �
   assert.match(composerHTML({ ready: true, canIsland: true }), /data-place="island"/);
 });
 
-test("відправка композера — та сама модель, що й торець: з пачкою «Send: N», без пачки без тексту вимкнена, хід у черзі сам по собі її не вмикає", () => {
+test("відправка композера: чип дозволяє, без чипів і тексту вимкнена, хід у черзі сам по собі її не вмикає", () => {
   const c = (o) => composerHTML({ ready: true, ...o });
-  assert.match(c({ pins: [{ id: "a", n: 1, text: "x" }] }), /data-agm-act="send" aria-label="Send: 1"/);
+  assert.doesNotMatch(c({ pins: [{ id: "a", n: 1, text: "x" }] }), DISABLED_SEND);
   assert.match(c({}), DISABLED_SEND);
   assert.match(c({ queued: { state: "queued", pins: [] } }), DISABLED_SEND, "хід у черзі сам по собі: нічого нового слати");
   assert.doesNotMatch(c({ queued: { state: "queued", pins: [] }, text: "hi" }), DISABLED_SEND, "з текстом — жива");

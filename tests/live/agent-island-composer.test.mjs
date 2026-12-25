@@ -180,36 +180,29 @@ test("5: інша задача — композер закривається, ч
   assert.equal(await page.locator(`${TOP} ${FIELD}`).inputValue(), "draft of t1", "чернетка не втрачена");
 });
 
-test("6: торець «↑ N» шле ЛИШЕ пачку (запит без тексту), чернетка лишається в полі; подвійний клік — один запит", async (t) => {
+test("6: торець «↑ N» віддає картки (`cards/send` без тексту), чернетка лишається в полі; подвійний клік — один запит", async (t) => {
   const { page } = await boot(t, CAP_PORT_BASE, "turn_text");
   await chooseInside(page);
   await addPin(page, "Перша правка", 120);
-  await persisted(page, "Перша правка");                          // чип з'являється раніше, ніж пін лежить у файлі задачі: відправка до цього скасувала б хід («deleted»)
+  await persisted(page, "Перша правка");                          // віддача до запису в файл задачі не знайшла б картки
   await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "1", null, { timeout: 20000 });
-  assert.equal(await page.locator(`${CAP} .ds-island__send-n`).textContent(), "1");
   assert.equal(await page.locator("#hud .ds-island__tally").count(), 0, "число лише в торці, не в пілюлі");
-  /* Чернетка в закритому композері: торець її не бачить і не шле (C7). */
   await openTop(page);
   await page.locator(`${TOP} ${FIELD}`).fill("secret draft");
   await page.locator('[data-agm-act="collapse"]').click();
   await page.waitForSelector(TOP, { state: "detached" });
   const sends = [];
-  await page.route("**/api/agent/send", async (route) => { sends.push(JSON.parse(route.request().postData() || "{}")); await route.continue(); });
+  await page.route("**/api/agent/cards/send", async (route) => { sends.push(JSON.parse(route.request().postData() || "{}")); await route.continue(); });
   await page.locator(CAP).dblclick();
   await page.waitForTimeout(800);
   assert.equal(sends.length, 1, "подвійний клік — один запит");
-  assert.equal(sends[0].text, "", "торець не шле чернетку, якої дизайнер не бачить");
-  let turns = [];
-  for (let i = 0; i < 40 && !turns.length; i += 1) {                // хід закінчується не миттєво: чекаємо, поки він з'явиться в пачці як останній
-    await page.waitForTimeout(250);
-    turns = await page.evaluate(async () => { const j = await (await fetch("/t/t1/api/agent/batch", { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "" } })).json(); return [...j.turns, j.last].filter(Boolean).map((x) => x.pins.length); });
-  }
-  assert.deepEqual(turns, [1], "пін пішов у хід (сценарій «turn_text» його не закриває: після ходу він знову в пачці, тож порожньої пачки не чекаємо)");
+  assert.equal(sends[0].cards.length, 1);
+  assert.equal("text" in sends[0], false, "торець не шле чернетку, якої дизайнер не бачить");
   await openTop(page);
   assert.equal(await page.locator(`${TOP} ${FIELD}`).inputValue(), "secret draft", "чернетка лишилась у полі");
 });
 
-test("7: чернетка без пачки — торця нема (текст «непомітно» не йде); хід у черзі — порожній торець із годинником, клік скасовує чергу й піни вертаються в пачку", async (t) => {
+test("7: чернетка без карток — торця нема; віддана картка з торця зникає: і та, що в роботі, і та, що в черзі", async (t) => {
   const { page } = await boot(t, QUEUE_PORT_BASE, "long");
   await chooseInside(page);
   await openTop(page);
@@ -217,23 +210,17 @@ test("7: чернетка без пачки — торця нема (текст 
   await page.locator('[data-agm-act="collapse"]').click();
   await page.waitForSelector(TOP, { state: "detached" });
   assert.equal(await page.locator(CAP).count(), 0, "є лише чернетка: торця нема");
-  await addPin(page, "Перша", 120);
-  await persisted(page, "Перша");                          // чип з'являється раніше, ніж пін лежить у файлі задачі: відправка до цього скасувала б хід («deleted»)
-  await page.waitForSelector(CAP, { timeout: 20000 });
-  await page.locator(CAP).click();                                 // хід іде («long» чекає)
-  await page.waitForFunction(() => !document.querySelector('#hud [data-island="send"]'), null, { timeout: 20000 });
-  await addPin(page, "Друга", 200);
-  await persisted(page, "Друга");                          // чип з'являється раніше, ніж пін лежить у файлі задачі: відправка до цього скасувала б хід («deleted»)
-  await page.waitForSelector(CAP, { timeout: 20000 });
-  await page.waitForTimeout(700);                                  // замок кліку торця (500 мс) минув: інакше другий клік гасне
-  await page.locator(CAP).click();                                 // другий хід стає в чергу
-  await page.waitForSelector(`${CAP}[aria-pressed="true"]`, { timeout: 20000 });
-  assert.equal(await page.locator(`${CAP} .ds-island__send-n`).textContent(), "1", "порожній торець лічить піни ходу в черзі");
-  await page.waitForTimeout(700);                                  // замок кліку торця
-  await page.locator(CAP).click();                                 // скасувати чергу
-  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"]')?.getAttribute("aria-pressed") !== "true", null, { timeout: 20000 });
-  assert.equal(await page.locator(`${CAP} .ds-island__send-n`).textContent(), "1", "пін повернувся в пачку: заповнений торець «↑ 1»");
-  assert.equal(await page.locator(`${CAP} .ds-island__send-n`).count(), 1);
+  const gone = () => page.waitForFunction(() => !document.querySelector('#hud [data-island="send"]'), null, { timeout: 20000 });
+  for (const [text, y] of [["Перша", 120], ["Друга", 200]]) {       // перша йде в хід («long» чекає), друга стає в чергу
+    await addPin(page, text, y);
+    await persisted(page, text);
+    await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "1", null, { timeout: 20000 });
+    await page.waitForTimeout(700);                                  // замок кліку торця (500 мс)
+    await page.locator(CAP).click();
+    await gone();
+  }
+  const states = await page.evaluate(async () => (await (await fetch("/t/t1/api/agent/batch", { headers: { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "" } })).json()).turns.map((x) => [x.state, typeof x.card]));
+  assert.deepEqual(states, [["running", "string"], ["queued", "string"]]);
   assert.deepEqual(page.__errors, []);
 });
 
@@ -282,8 +269,11 @@ test("10: торець — лише коли композера не видно:
   await page.waitForSelector(CAP, { timeout: 20000 });
   await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel"));
   await page.locator(COUNTER).click();
-  await page.waitForSelector(`${P}:not([hidden]) ${FIELD}`, { timeout: 20000 });
-  assert.equal(await page.locator(CAP).count(), 0, "композер у панелі видно — торця нема, відправляє кругла «↑» композера");
+  await page.waitForSelector(`${P}:not([hidden]) [data-card-all]`, { timeout: 20000 });
+  assert.equal(await page.locator(CAP).count(), 0, "відкрита панель має «Віддати всі» під переліком — торця нема");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await page.waitForSelector(`${P} ${FIELD}`, { timeout: 20000 });
+  assert.equal(await page.locator(CAP).count(), 0, "композер у панелі видно — відправляє його кругла «↑»");
   await page.locator(COUNTER).click();
   await page.waitForSelector(P, { state: "hidden" });
   await page.waitForSelector(CAP, { timeout: 10000 });
@@ -307,42 +297,30 @@ test("11: збій відправки — у примітці композера
   await addPin(page, "Перша правка", 120);
   await persisted(page, "Перша правка");                          // чип з'являється раніше, ніж пін лежить у файлі задачі: відправка до цього скасувала б хід («deleted»)
   await page.waitForSelector(CAP, { timeout: 20000 });
+  await page.route("**/api/agent/cards/send", (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, error: "busy" }) }));
   await page.locator(CAP).click();
   await page.waitForSelector("#cv-toast.show", { timeout: 10000 });
   assert.match(await page.locator("#cv-toast").innerText(), /already working|уже працює/);
+  await page.waitForSelector(`${TOP} .ds-composer__note[role="alert"]`, { timeout: 10000 });   // агента відкрито там, де видно причину
   assert.deepEqual(page.__errors, []);
 });
 
-test("12: замок 500 мс: подвійний клік, поки хід іде, лишає чергу й `aria-pressed`; подвійний клік, що стартує хід одразу, не відкриває ні панель, ні композер", async (t) => {
+test("12: замок 500 мс: подвійний клік по торцю — один запит, не відкриває ні панель, ні композер, і коли картка стає в чергу", async (t) => {
   const { page } = await boot(t, QUEUE_PORT_BASE, "long");
   await chooseInside(page);
-  await addPin(page, "Перша", 120);
-  await persisted(page, "Перша");                          // чип з'являється раніше, ніж пін лежить у файлі задачі: відправка до цього скасувала б хід («deleted»)
-  await page.waitForSelector(CAP, { timeout: 20000 });
   const sends = [];
-  await page.route("**/api/agent/send", async (route) => { sends.push(1); await route.continue(); });
-  await page.locator(CAP).dblclick();                              // хід стартує одразу: другий клік пробив би по пілюлі/торцю, що змінились
-  await page.waitForTimeout(700);
-  assert.equal(sends.length, 1, "подвійний клік — один запит відправки");
-  assert.equal(await panelShown(page), false, "панель не відкрилась від другого кліку");
-  assert.equal(await page.locator(TOP).count(), 0, "композер над острівцем не відкрився");
-  await addPin(page, "Друга", 200);
-  await persisted(page, "Друга");                          // чип з'являється раніше, ніж пін лежить у файлі задачі: відправка до цього скасувала б хід («deleted»)
-  await page.waitForSelector(CAP, { timeout: 20000 });
-  await page.waitForTimeout(700);                                  // замок кліку торця (500 мс) минув: інакше другий клік гасне
-  await page.locator(CAP).click();                                 // другий хід стає в чергу
-  await page.waitForSelector(`${CAP}[aria-pressed="true"]`, { timeout: 20000 });
-  await page.waitForTimeout(700);                                  // замок минув
-  await page.evaluate(async () => {                                // перший клік по порожньому торцю скасовує чергу, другий — одразу, коли торець уже заповнений, УСЕРЕДИНІ замка (обидва в одній сторінці: повільна машина не виводить його за 500 мс); без замка другий відправив би пачку знову
-    const cap = () => document.querySelector('#hud [data-island="send"]');
-    cap().click();
-    for (let i = 0; i < 40 && cap()?.getAttribute("aria-pressed") === "true"; i += 1) await new Promise((r) => setTimeout(r, 10));
-    cap()?.click();
-  });
-  await page.waitForTimeout(700);
-  assert.equal(sends.length, 2, "скасування не відправило пачку знову: запитів лише два (перший хід і другий, що ставав у чергу)");
-  assert.notEqual(await page.locator(CAP).getAttribute("aria-pressed"), "true", "чергу скасовано");
-  assert.equal(await page.locator(`${CAP} .ds-island__send-n`).textContent(), "1", "піни повернулись у пачку й НЕ пішли знову другим кліком");
+  await page.route("**/api/agent/cards/send", async (route) => { sends.push(1); await route.continue(); });
+  for (const [n, [text, y]] of [["Перша", 120], ["Друга", 200]].entries()) {
+    await addPin(page, text, y);
+    await persisted(page, text);
+    await page.waitForSelector(CAP, { timeout: 20000 });
+    await page.waitForTimeout(700);                                  // замок кліку торця (500 мс) минув
+    await page.locator(CAP).dblclick();                              // другий клік пробив би по пілюлі чи торцю, що змінились
+    await page.waitForTimeout(700);
+    assert.equal(sends.length, n + 1, "подвійний клік — один запит віддачі");
+    assert.equal(await panelShown(page), false, "панель не відкрилась від другого кліку");
+    assert.equal(await page.locator(TOP).count(), 0, "композер над острівцем не відкрився");
+  }
   assert.deepEqual(page.__errors, []);
 });
 

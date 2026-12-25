@@ -8,6 +8,8 @@
  *   6 агент відповів у нитці: картка чекає з полем; репліка, що не лягла, нічого не віддає й лишає набране; прийнята — спершу в нитку, потім «↑»
  *   7 «↑» з клавіатури: фокус лишається на тій самій кнопці, що тепер «зупинити»
  *   8 картки й «Віддати всі» — лише ітерації на екрані; хід картки з іншої ітерації видно в чаті
+ *   9 торець острівця: панель закрита — «Надіслати · N» віддає всі картки; панель відкрита — торця нема
+ *   10 «Зовні»: торець так само віддає картку, і повторно віддавати вже нічого
  */
 import assert from "node:assert/strict";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
@@ -232,3 +234,42 @@ test("8: лише картки ітерації на екрані; хід з і�
 });
 
 guardRealDeai();
+
+const CAP = '#hud [data-island="send"]';
+const posts = (page) => { const got = []; page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/send$/.test(new URL(r.url()).pathname)) got.push(JSON.parse(r.postData() || "{}")); }); return got; };
+const closePanel = async (page) => { await page.locator(`${P} [data-ag="close"]`).click(); await page.waitForSelector(P, { state: "hidden" }); };
+const capGone = (page) => page.waitForFunction(() => !document.querySelector('#hud [data-island="send"]'), null, { timeout: 20000 });
+
+test("9: торець «Надіслати · N» віддає всі картки, коли панель закрита", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 800, "long");
+  await openCards(page);
+  await pins(page, "Альфа", "Омега");
+  assert.equal(await page.locator(CAP).count(), 0, "панель відкрита: «Віддати всі» — під переліком");
+  await closePanel(page);
+  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "2", null, { timeout: 20000 });
+  assert.equal(await page.getAttribute(CAP, "aria-label"), "Надіслати · 2");
+  const sent = posts(page);
+  await page.locator(CAP).click();
+  await capGone(page);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].cards.length, 2);
+  assert.equal(await page.locator(`${P}:not([hidden])`).count(), 0, "віддача панелі не відкриває");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("10: «Зовні» — торець віддає картку, вдруге віддавати нічого", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 900, "long");
+  await openInsideRaw(page);
+  await page.locator(`${P} [data-agm="tabs"]`).waitFor({ timeout: 20000 });
+  await page.locator(`${P} [data-agm="ways"] [data-value="outside"]`).click();
+  await closePanel(page);
+  await pins(page, "Альфа");
+  await page.waitForSelector(CAP, { timeout: 20000 });
+  const sent = posts(page);
+  await page.locator(CAP).click();
+  await capGone(page);
+  assert.equal(sent.length, 1);
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator(CAP).count(), 0, "віддана картка назад на торець не повертається");
+  assert.deepEqual(page.__errors, []);
+});

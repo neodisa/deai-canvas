@@ -53,7 +53,7 @@ test("відправка з композера несе елементи й пр
   assert.deepEqual(contexts.get("s|t1"), []);
 });
 
-test("відмова лишає чипи; торець капсули їх не бере; команда їх не бере й не прибирає", async () => {
+test("відмова лишає чипи; команда їх не бере й не прибирає", async () => {
   const bad = await boot({ fail: "context-total" });
   bad.ctl.addContext(item(1));
   bad.ctl.setText("x");
@@ -61,12 +61,9 @@ test("відмова лишає чипи; торець капсули їх не 
   assert.equal(bad.contexts.get("s|t1").length, 1);
   const { ctl, contexts, sent } = await boot({ pending: ["p1"] });
   ctl.addContext(item(1));
-  await ctl.act("send", { noText: true });
-  assert.equal("context" in sends(sent)[0], false);
-  assert.equal(contexts.get("s|t1").length, 1);
   ctl.setText("/compact");
   await ctl.act("send", {});
-  assert.equal("context" in sends(sent)[1], false);
+  assert.equal("context" in sends(sent)[0], false);
   assert.equal(contexts.get("s|t1").length, 1);
 });
 

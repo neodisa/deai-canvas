@@ -264,17 +264,15 @@ test("9: пін, залишений у «Тут», сам у поле чату �
   await addToChat(page, "Друга правка");
   assert.equal((await batchOf(page)).length, 2, "сервер тримає обидва піни в пачці");
   assert.match((await chips.first().getAttribute("aria-label")), /Перша правка/);   // B2a: × — окрема кнопка чипа (номер-бульбашка, початок тексту й ×), текст чипа в її назві
-  assert.match((await page.locator(`${P} [data-agm-act="send"]`).getAttribute("aria-label")), /2$/, "число пачки всередині кнопки");
-  assert.equal((await page.locator(`${P} [data-agm-act="send"] .ds-btn__label`).textContent()).trim(), "2");
-  /* B2a: у «Тут» число пачки — торець «↑ N» капсули, але лише коли композера не видно; поки видно (панель, вкладка «Чат») число в кнопці композера, торця й числа пілюлі нема. */
-  const counter = (want, timeout = 10000) => page.waitForFunction(([sel, w]) => document.querySelector(sel)?.textContent.trim() === w, ['#hud [data-island="send"] .ds-island__send-n', want], { timeout });
-  assert.equal(await page.locator('#hud [data-island="send"]').count(), 0, "композер у панелі видно: торця нема, число в його кнопці");
+  assert.equal(await page.locator(`${P} [data-agm-act="send"]`).getAttribute("aria-label"), "Відправити", "числа на «↑» нема: піни видно чипами");
+  assert.equal(await page.locator(`${P} [data-agm-act="send"] .ds-btn__label`).count(), 0);
+  assert.equal(await page.locator('#hud [data-island="send"]').count(), 0, "панель відкрита — торця нема");
   await chips.first().click();                                   // × на першому чипі
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 1);
   assert.equal((await batchOf(page)).length, 1);
   await page.click(`${P} [data-agm="tabs"] [data-value="cards"]`);
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel .ag-it[data-src="pin"]').length === 2);
-  await counter("1");                                            // пін знято з пачки: торець лічить те, що лишилось у пачці
+  assert.match(await page.locator(`${P} [data-card-all]`).textContent(), /2/, "знятий чип лишається карткою з «↑»: віддати можна обидві");
   await page.waitForTimeout(1500);
   assert.equal((await batchOf(page)).length, 1, "× не відміняється наступним знімком коментарів");
   await persisted(page, "Друга правка");

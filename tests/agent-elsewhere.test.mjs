@@ -278,7 +278,7 @@ test("кожна дія, що міняє вкладку, перелік чи р�
   await act("history");
   await act("chat-new");
   await act("history");
-  await act("send", { noText: true });
+  await act("send");
   await act("history");
   await act("way", { value: "outside" });
   await c.act("tab", { value: "chat" });
