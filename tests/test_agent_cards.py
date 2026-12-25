@@ -111,6 +111,17 @@ class State(unittest.TestCase):
         self.assertEqual(self.of(replies=['a'], ended=stopped, mark=self.mark(0)), {'state': 'waiting', 'on': 'reply', 'who': None}, 'відтоді віддано назовні')
         self.assertEqual(self.of(ended=stopped, note={'reason': 'limit', 'resetsAt': None, 'at': 10}), {'state': 'open', 'reason': 'limit'})
 
+    def test_words_without_a_closed_pin_wait_for_the_designer(self):
+        ended = {'result': 'back', 'reason': 'no-answer', 'at': 9, 'words': 'two options'}
+        self.assertEqual(self.of(ended=ended), {'state': 'waiting', 'on': 'words'})
+        self.assertEqual(self.of(ended=dict(ended, over=True)), {'state': 'open'})
+        self.assertEqual(self.of(ended=dict(ended, words='')), {'state': 'returned', 'reason': 'no-answer'})
+        for reason in ('stopped', 'failed', 'edited', 'unreadable'):
+            self.assertEqual(self.of(ended=dict(ended, reason=reason)), {'state': 'returned', 'reason': reason}, reason)
+        self.assertEqual(self.of('resolved', ended=ended), {'state': 'done'})
+        self.assertEqual(self.of(replies=['a'], ended=ended), {'state': 'waiting', 'on': 'reply'})
+        self.assertEqual(self.of(ended=ended, note={'reason': 'limit', 'resetsAt': None, 'at': 10}), {'state': 'open', 'reason': 'limit'})
+
     def test_a_live_turn_wins_over_everything(self):
         ask = {'on': 'question', 'request': 'r1'}
         self.assertEqual(self.of('resolved', live={'state': 'queued', 'place': 2, 'wait': 'task'}), {'state': 'queued', 'place': 2, 'wait': 'task'})

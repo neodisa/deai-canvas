@@ -1533,6 +1533,8 @@ class Hub:
         pin = next((p for p in pins or () if isinstance(p, dict) and p.get('id') == pid), None)
         last = {'turn': turn['id'], 'result': result, 'reason': turn.get('reason'),
                 'words': self._words(e, pin, result), 'at': int(time.time()), **({'model': e.answered} if e.answered else {})}
+        if turn.get('hashes', {}).get(pid):           # з яким текстом коментаря хід стартував: змінений потім коментар знімає очікування
+            last['hash'] = turn['hashes'][pid]
         e.row['last'], e.row['turns'] = last, (e.row.get('turns') or 0) + 1
         self.index.update(e.id, last=last, turns=e.row['turns'])
 
@@ -1945,8 +1947,11 @@ class Hub:
         for t in turns:
             for pid in t['pins']:
                 if t['state'] not in agent_batch.LIVE:
-                    ended[pid] = {'result': t['results'].get(pid), 'at': t.get('ended') or t['at'], 'ended': t.get('ended'), 'via': 'card' if t.get('card') else 'chat',
+                    prev = ended.get(pid)
+                    ended[pid] = {'turn': t['id'], 'result': t['results'].get(pid), 'at': t.get('ended') or t['at'], 'ended': t.get('ended'), 'via': 'card' if t.get('card') else 'chat',
                                   'model': t.get('model'), 'reason': t.get('reason') or {'failed': 'failed', 'cancelled': 'stopped'}.get(t['state']) or 'no-answer'}
+                    if not t.get('card') and t['results'].get(pid) == 'back':     # пін був лише контекстом: стан картки — з того, що було до цього ходу
+                        ended[pid]['own'] = prev.get('own', prev) if prev else None
                     continue
                 if pid in live and t['id'] != running:       # пін у двох живих ходах: показуємо той, що йде
                     continue
@@ -1977,13 +1982,18 @@ class Hub:
             return None
         row, mark, now = rows.get(key) or {}, marks.get(key), live.get(p['id'])
         before = ended.get(p['id'])
-        if before is None and row.get('last'):               # пачка хід уже забула: підсумок із розмови картки
-            before = dict(row['last'], ended=row['last']['at'], via='card')
+        last = row.get('last')
+        kept = dict(last, ended=last['at'], via='card') if last else None
+        before = before or kept                              # пачка хід уже забула: підсумок із розмови картки
+        own = (before.get('own', before) or kept) if before else None      # що каже про стан: хід чату, що не закрив пін, не каже нічого
+        if own and own.get('via') == 'card' and last and last['turn'] == own.get('turn'):     # слова ходу — лише в рядку розмови картки
+            own = dict(own, words=last['words'], over=len(agent_batch.designer_replies(p)) > (row.get('seen') or 0)
+                       or last.get('hash') not in (None, agent_batch.text_hash(p.get('text'))))
         card = {'card': key, 'n': self._pin_n(p), 'turns': row.get('turns') or 0, 
                 'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
                 'model': agent_models.answered(self._card_model(row, mark, now, before)),
-                **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=before, note=row.get('note'))}
+                **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=own, note=row.get('note'))}
         if card['state'] == 'working':
             card['step'] = (now or {}).get('step')
         if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):

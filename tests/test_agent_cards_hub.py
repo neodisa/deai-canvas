@@ -912,7 +912,7 @@ class StateList(Base):
         self.hub.send_cards('s', 't', [A])
         self.assertTrue(self.all_over())
         card = self.cards()[A]
-        self.assertEqual((card['state'], card['reason'], card['turns'], card['chat']), ('returned', 'no-answer', 1, self.rows()[A]['id']))
+        self.assertEqual((card['state'], card['on'], card['turns'], card['chat']), ('waiting', 'words', 1, self.rows()[A]['id']))
         self.assertTrue(card['words'])
         kept = self.hub.index.get(card['chat'])['last']
         store = self.store()
@@ -920,7 +920,57 @@ class StateList(Base):
             d = store._load()
             d['turns'] = []
             store._save(d)
-        self.assertEqual((self.cards()[A]['state'], self.cards()[A]['words']), ('returned', kept['words']))
+        self.assertEqual((self.cards()[A]['state'], self.cards()[A].get('on'), self.cards()[A]['words']), ('waiting', 'words', kept['words']))
+
+    def shown(self, key=A):
+        card = self.cards()[key]
+        return card['state'], card.get('on') or card.get('reason'), card.get('unheard', False)
+
+    def ran(self, scenario='turn_text'):
+        self.hub_with_pins(scenario)
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        return self.hub
+
+    def test_the_next_act_of_the_designer_ends_the_waiting_on_words(self):
+        for name, act, then in (('an answer in the thread', lambda p: p['replies'].append({'text': 'the left one'}), ('open', None, True)),
+                                ('a changed comment', lambda p: p.update(text='other'), ('open', None, False)),
+                                ('closed', lambda p: p.update(status='resolved'), ('done', None, False))):
+            with self.subTest(name):
+                self.ran()
+                self.assertEqual(self.shown(), ('waiting', 'words', False))
+                act(self.host.pins[0])
+                self.assertEqual(self.shown(), then)
+
+    def test_a_turn_without_any_words_is_still_returned(self):
+        self.ran('mute')
+        self.assertEqual(self.shown(), ('returned', 'no-answer', False))
+
+    def chat_turn(self):
+        self.store().add(['c-1'])
+        self.hub.send('s', 't', 'look around')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.turns()[-1]['results'], {'c-1': 'back'})
+
+    def test_a_chat_turn_that_had_the_pin_only_as_context_says_nothing_about_the_card(self):
+        for name, scenario in (('ended', 'turn_text'), ('failed', 'crash')):
+            with self.subTest(name):
+                self.hub_with_pins(scenario)
+                self.chat_turn()
+                self.assertEqual(self.shown(), ('open', None, False))
+
+    def test_the_card_keeps_what_its_own_turn_left_after_a_chat_turn(self):
+        self.ran()
+        self.chat_turn()
+        self.assertEqual(self.shown(), ('waiting', 'words', False))
+
+    def test_a_failed_turn_of_the_card_outlives_a_chat_turn(self):
+        self.ran('crash')
+        self.assertEqual(self.shown(), ('returned', 'failed', False))
+        self.runtime.sc = scenarios.write_scenario(self.home, 'turn_text')
+        self.chat_turn()
+        self.chat_turn()
+        self.assertEqual((self.shown(), self.cards()[A]['via']), (('returned', 'failed', False), 'chat'))
 
     def test_an_unchanged_list_is_a_few_bytes(self):
         self.hub_with_pins()
@@ -2498,7 +2548,7 @@ class KeptWords(Base):
         gate.set()
         self.over(2)
         self.assertEqual(['alpha' in p for p in self.prompts()], [False, True])
-        self.assertEqual((set(self.modes()), self.rows()[A]['mode']), ({'plan'}, 'plan'))
+        self.assertEqual((self.modes()[-1], self.rows()[A]['mode']), ('plan', 'plan'))      # перший процес міг устигнути записати свій старт
 
     def test_a_mode_chosen_after_the_words_wins(self):
         hub = self.hub_with_pins('hold_release', log=True)
