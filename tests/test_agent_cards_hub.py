@@ -972,6 +972,44 @@ class StateList(Base):
         self.chat_turn()
         self.assertEqual((self.shown(), self.cards()[A]['via']), (('returned', 'failed', False), 'chat'))
 
+    def test_a_reopened_pin_that_a_chat_turn_closed_starts_clean(self):
+        self.hub_with_pins('turn_text', log=True)
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        self.runtime.sc = scenarios.write_scenario(self.home, 'hold_release')
+        self.store().add(['c-1'])
+        self.hub.send('s', 't', 'finish it')
+        self.assertTrue(wait_for(lambda: sum(m['kind'] == 'user' for m in self.log_lines()) == 2))
+        self.host.pins[0]['status'] = 'resolved'
+        with open(self.log + '.release', 'w', encoding='utf-8'):
+            pass
+        self.assertTrue(self.all_over())
+        self.host.pins[0]['status'] = 'open'
+        self.assertEqual(self.shown(), ('open', None, False))
+
+    def test_the_words_stay_after_the_store_forgot_the_turn_and_a_chat_turn_ran(self):
+        self.ran()
+        store = self.store()
+        with store._lock:
+            d = store._load()
+            d['turns'] = []
+            store._save(d)
+        self.chat_turn()
+        self.assertEqual(self.shown(), ('waiting', 'words', False))
+
+    def test_the_words_of_an_older_turn_are_not_given_to_a_newer_one(self):
+        self.ran()
+        store = self.store()
+        with store._lock:                        # новіший хід картки, чий підсумок у рядок розмови не ліг
+            d = store._load()
+            d['turns'][-1]['id'] = 't-newer'
+            store._save(d)
+        self.assertEqual(self.shown(), ('returned', 'no-answer', False))
+
+    def test_the_row_takes_a_last_turn_with_or_without_the_hash_of_the_comment(self):
+        last = {'turn': 't-1', 'result': 'back', 'reason': 'no-answer', 'words': 'w', 'at': 1}
+        self.assertEqual([agent_store._last_ok(v) for v in (last, dict(last, hash='abc'), dict(last, hash=5), dict(last, hash='x' * 41))], [True, True, False, False])
+
     def test_an_unchanged_list_is_a_few_bytes(self):
         self.hub_with_pins()
         first = self.view()
