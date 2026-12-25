@@ -1440,7 +1440,6 @@ class HeardOutside(Base):
     def test_an_answer_that_did_not_reach_the_agent_gives_the_count_back(self):
         hub = self.ran()
         hub.index.took('s', 't', {A: 1})
-        hub.index.took('s', 't', {A: 1})             # той самий запит ще раз: що було «до», не губиться
         hub.index.gave_back('s', 't', A)
         self.assertEqual(self.rows()[A]['seen'], 0)
         hub.index.took('s', 't', {A: 1})
@@ -1448,6 +1447,14 @@ class HeardOutside(Base):
         hub.index.gave_back('s', 't', A)
         hub.index.gave_back('s', 't', B)
         self.assertEqual((self.rows()[A]['seen'], 'was' in self.rows()[A]), (0, False))
+
+    def test_a_lost_answer_of_a_later_take_keeps_what_turns_here_heard(self):
+        hub = self.ran()
+        hub.index.took('s', 't', {A: 1})
+        hub.index.update(self.rows()[A]['id'], seen=4)            # ходи «Тут» відтоді почули ще три
+        hub.index.took('s', 't', {A: 4})
+        hub.index.gave_back('s', 't', A)
+        self.assertEqual(self.rows()[A]['seen'], 4)
 
     def test_a_take_never_lowers_the_count(self):
         hub = self.ran()

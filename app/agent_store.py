@@ -200,13 +200,14 @@ class ChatIndex:
 
     def took(self, space, task, heard):
         """Зовнішній агент узяв картки й читає їхні треди: `heard` — `{ключ: скільки в треді відповідей дизайнера}`. Лічильник лише росте; що було
-        до цього, лишається в `was`, доки відповідь агентові не дійшла напевно."""
+        до КОЖНОГО взяття, лишається в `was`: саме туди повертає `gave_back`, коли відповідь цього взяття агентові не дійшла."""
         with self._lock:
             rows = self.cards(space, task)
             for card, n in heard.items():
                 row = rows.get(card)
-                if row and n > (row.get('seen') or 0):
-                    self.update(row['id'], was=row.get('seen') or 0, seen=n)
+                if row:
+                    seen = row.get('seen') or 0
+                    self.update(row['id'], was=seen, seen=max(seen, n))
 
     def gave_back(self, space, task, card):
         """Відповідь із карткою до агента не дійшла: відповіді треду знову нечуті."""
