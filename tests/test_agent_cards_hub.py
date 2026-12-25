@@ -1951,6 +1951,18 @@ class RecapWithoutRepeats(Base):
         said = [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user'][-1]
         self.assertEqual([said.count(w) for w in ('NOTEWORD', 'LOSTWORD', 'REPLYWORD', 'second line')], [1, 1, 1, 1], said)
 
+    def test_each_typed_message_is_a_part_of_its_own(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        cid = self.rows()[A]['id']
+        for words in ('first words', 'second words'):          # двоє, що чекали: переказ прибиратиме кожне окремо
+            hub.index.add_typed(cid, words)
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        said = [ev for ev in hub.journal.replay(cid) if ev['type'] == 'user'][-1]
+        self.assertEqual((said['parts'], said['text']), (['first words', 'second words'], 'first words\nsecond words'))
+
     def said(self, carried, *events):
         hub = self.hub
         rows = [dict(ev, id=str(i)) for i, ev in enumerate(events)]
