@@ -890,6 +890,8 @@ class StateList(Base):
 
     def test_an_unchanged_list_is_a_few_bytes(self):
         self.hub_with_pins()
+        self.view()
+        self.assertTrue(wait_for(lambda: not self.hub.team.busy('s', 't')))        # перший опит лише питає сховище команди
         first = self.view()
         self.assertEqual(self.view(first['rev']), {'rev': first['rev'], 'same': True})
         self.host.pins[0]['status'] = 'resolved'
@@ -2227,6 +2229,136 @@ class TeamKeys(Base):
         hub = self.hub_with_pins()
         self.team_row(always=['Write'])
         self.assertEqual(hub._task_always('s', 't'), set())
+
+
+def team_pin(i='t-1', **over):
+    return dict({'id': i, 'text': 'team words', 'status': 'open', 'author': 'Person Name', 'meta': {'seq': 7}}, **over)
+
+
+class TeamList(Base):
+    """Командні коментарі в переліку: копія на задачу, читання — у фоні."""
+
+    def team_hub(self, *pins, complete=True):
+        hub = self.hub_with_pins()
+        self.reads, self.gate, self.answer = [], threading.Event(), (list(pins), complete)
+        self.gate.set()
+
+        def read(space, task):
+            self.reads.append((space, task))
+            self.gate.wait(10)
+            return self.answer
+        self.host.read_team = read
+        self.now = 1000.0
+        hub.team._clock = lambda: self.now
+        return hub
+
+    def view(self, rev=''):
+        return self.hub.cards_view('s', 't', rev)
+
+    def ready(self, state='ok'):
+        """Опитувати, доки фонове читання не ляже."""
+        self.view()
+        self.assertTrue(wait_for(lambda: not self.hub.team.busy('s', 't')))
+        out = self.view()
+        self.assertEqual(out['team']['state'], state)
+        return out
+
+    def team_cards(self, out):
+        return [c for c in out['cards'] if c['card'].startswith('team:')]
+
+    def test_the_list_never_waits_for_the_store(self):
+        self.team_hub(team_pin())
+        self.gate.clear()
+        first = self.view()
+        self.assertEqual((first['team'], self.team_cards(first)), ({'state': 'unchecked', 'at': None}, []))
+        self.view()
+        self.view()
+        self.assertEqual(len(self.reads), 1, 'одне читання на задачу за раз')
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: not self.hub.team.busy('s', 't')))
+        out = self.view()
+        card, = self.team_cards(out)
+        self.assertEqual((card['card'], card['n'], card['state'], card['turns'], card['chat']), ('team:t-1', 7, 'open', 0, None))
+        self.assertEqual(out['team'], {'state': 'ok', 'at': None})
+        self.assertNotIn('Person Name', json.dumps(out))
+        self.assertNotIn('team words', json.dumps(out))
+
+    def test_a_space_without_team_comments_says_off(self):
+        self.hub_with_pins()
+        self.hub.team._clock = lambda: 0.0
+        out = self.ready('off')
+        self.assertEqual(self.team_cards(out), [])
+
+    def test_the_copy_is_read_again_after_a_minute_and_only_when_polled(self):
+        hub = self.team_hub(team_pin())
+        self.ready()
+        self.now += 59
+        hub.tick()
+        self.view()
+        self.assertEqual(len(self.reads), 1)
+        self.now += 2
+        hub.tick()
+        self.assertEqual(len(self.reads), 1, 'без опиту переліку ніхто не читає')
+        self.ready()
+        self.assertEqual(len(self.reads), 2)
+
+    def test_a_failed_read_keeps_the_last_copy_and_waits_longer(self):
+        self.team_hub(team_pin())
+        with mock.patch('time.time', return_value=5000.0):
+            self.ready()
+        self.answer = None
+        waits = []
+        for _ in range(6):
+            n = len(self.reads)
+            waited = 0
+            while len(self.reads) == n:
+                self.now += 10
+                waited += 10
+                self.view()
+                self.assertTrue(wait_for(lambda: not self.hub.team.busy('s', 't')))
+            waits.append(waited)
+        self.assertEqual(waits, [60, 120, 240, 480, 600, 600])
+        out = self.view()
+        self.assertEqual(out['team'], {'state': 'unavailable', 'at': 5000})
+        self.assertEqual(len(self.team_cards(out)), 1)
+        self.answer = ([team_pin()], True)
+        self.now += 601
+        self.ready()
+        self.answer = None
+        self.now += 61
+        self.ready('unavailable')
+        n = len(self.reads)
+        self.now += 121
+        self.ready('unavailable')
+        self.assertEqual(len(self.reads), n + 1, 'після успіху лічба збоїв іде спочатку')
+
+    def test_a_read_that_raises_is_a_failed_read(self):
+        hub = self.team_hub()
+
+        def boom(space, task):
+            raise OSError('net')
+        self.host.read_team = boom
+        self.ready('unavailable')
+        self.assertFalse(hub.team.busy('s', 't'))
+
+    def test_a_closed_comment_is_a_card_only_with_a_conversation(self):
+        hub = self.team_hub(team_pin(status='resolved'), team_pin('t-2', status='resolved'))
+        row = hub.index.card_row('s', 't', 'team:t-2', 'claude', **hub.new_chat_options())
+        self.assertEqual(self.team_cards(self.ready()), [], 'рядок без жодного ходу — ще не розмова')
+        hub.index.update(row['id'], turns=1)
+        self.assertEqual([(c['card'], c['state']) for c in self.team_cards(self.view())], [('team:t-2', 'done')])
+
+    def test_a_change_of_a_team_comment_changes_the_stamp_of_the_list(self):
+        self.team_hub(team_pin())
+        rev = self.ready()['rev']
+        self.assertEqual(self.view(rev), {'rev': rev, 'same': True})
+        self.answer = ([team_pin(text='other words')], True)
+        self.now += 61
+        self.assertNotEqual(self.ready()['rev'], rev)
+
+    def test_an_id_that_makes_no_key_is_no_card(self):
+        self.team_hub(team_pin('a:b'), team_pin('x' * 65), team_pin())
+        self.assertEqual([c['card'] for c in self.team_cards(self.ready())], ['team:t-1'])
 
 
 class CardPictures(Base):

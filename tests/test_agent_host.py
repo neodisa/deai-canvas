@@ -183,5 +183,11 @@ class TurnEndSync(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+class TeamComments(unittest.TestCase):
+    def test_the_host_passes_the_read_on_and_without_one_there_are_none(self):
+        self.assertEqual(host({}).read_team('s', 't'), 'off')
+        self.assertEqual(host({}, team=lambda space, task: ([space, task], True)).read_team('s', 't'), (['s', 't'], True))
+
+
 if __name__ == '__main__':
     unittest.main()

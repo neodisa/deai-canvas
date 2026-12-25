@@ -92,6 +92,9 @@ class Host:
     def pins_there(self, space, task):
         return not self.nofile
 
+    def read_team(self, space, task):
+        return 'off'
+
     def mcp_servers(self, space):
         return []
 

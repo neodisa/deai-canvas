@@ -26,6 +26,7 @@ import agent_policy
 import agent_runner
 import agent_store
 import agent_stream
+import agent_team
 
 MAX_LIVE = 3
 IDLE_CLOSE_S = 15 * 60
@@ -117,6 +118,7 @@ class Hub:
                  canvas_port=lambda: 0, interrupt_wait_s=None, bridge_script=None, settle_s=SETTLE_S, drain_s=DRAIN_S):
         self.home, self.runtime, self.host, self.index, self.defaults = home, runtime, host, index, defaults
         self.version, self._clock = version, clock
+        self.team = agent_team.Copies(lambda space, task: self.host.read_team(space, task))
         self.max_live, self.idle_close_s, self.silent_s, self.beat_s = max_live, idle_close_s, silent_s, beat_s
         self.snapshot_s, self.grace_s, self.settle_s, self.drain_s = snapshot_s, grace_s, settle_s, drain_s
         self.journal = journal or agent_journal.Journal(home)
@@ -1748,7 +1750,7 @@ class Hub:
         return {'state': 'busy', 'who': agent_batch.one(name, 60) if isinstance(name, str) and name else None}
 
     def cards_view(self, space, task, rev=''):
-        """Перелік карток задачі — `{rev, cards, listener, way, limit, defaults, pins}`; `rev` — відбиток решти відповіді, тож незмінений перелік — це `{rev, same}`,
+        """Перелік карток задачі — `{rev, cards, team, listener, way, limit, defaults, pins}`; `rev` — відбиток решти відповіді, тож незмінений перелік — це `{rev, same}`,
         і його можна питати часто. Картки — за номером піна."""
         task_dir = self._task_dir(space, task)
         store = self.store(task_dir)
@@ -1760,15 +1762,17 @@ class Hub:
         marks = {h['card']: h for h in store.handed(polled=True)}
         turns, queued, running, reasons, on_air = self._turns_now(space, task, store)
         live, ended = self._by_pin(turns, queued, running, reasons, on_air)
+        team, state, read_at = self.team.look(space, task)
         out = []
-        for p in sorted((p for p in pins if isinstance(p, dict) and isinstance(p.get('id'), str)), key=lambda p: (self._pin_n(p) or 0, p['id'])):
-            card = self._card_of(p, rows, marks, live, ended)
+        for kind, p in sorted(((kind, p) for kind, found in (('local', pins), ('team', team)) for p in found if isinstance(p, dict) and isinstance(p.get('id'), str)),
+                              key=lambda x: (self._pin_n(x[1]) or 0, x[0], x[1]['id'])):
+            card = self._card_of(kind, p, rows, marks, live, ended)
             if card:
                 self._add_picture(card, rows.get(card['card']) or {}, marks.get(card['card']), task_dir)
                 out.append(card)
-        view = {'cards': out, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
+        view = {'cards': out, 'team': {'state': state, 'at': read_at}, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
                 'defaults': self.new_chat_options(),
-                'pins': hashlib.sha1(json.dumps(pins, sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
+                'pins': hashlib.sha1(json.dumps([pins, team], sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
         always = agent_policy.always_summary(self._task_always(space, task, pins))
         if always['tools'] or always['commands']:     # лише коли є що забрати
             view['always'] = always
@@ -1816,10 +1820,12 @@ class Hub:
                                    'request': dict(found or {'request': ask[0], 'type': ask[1]['type']}, chat=e.id)}
         return item
 
-    def _card_of(self, p, rows, marks, live, ended):
-        """Картка одного піна; id не годиться в ключ — `None`."""
-        key = f'local:{p["id"]}'
+    def _card_of(self, kind, p, rows, marks, live, ended):
+        """Картка одного піна; id не годиться в ключ — `None`. Закритий командний коментар — картка лише з розмовою: чужих закритих сотні."""
+        key = f'{kind}:{p["id"]}'
         if not agent_cards.pin_of(key):
+            return None
+        if kind == 'team' and agent_batch.is_resolved(p) and not (rows.get(key) or {}).get('turns'):
             return None
         row, mark, now = rows.get(key) or {}, marks.get(key), live.get(key)
         before = ended.get(key)

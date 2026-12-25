@@ -6407,6 +6407,20 @@ def _team_waiting(sid, tid):
         return None
 
 
+def _agent_team(sid, tid):
+    """Командні коментарі задачі для вузла агента: `(піни, чи повні)`, `'off'` — у просторі їх нема, `None` — не прочитано. Мережа: кличе лише
+    вузол, поза своїм замком."""
+    try:
+        with spaces.request_space(sid):
+            _tid, task = task_for(load_tasks(), tid)
+            pins = ProjectComments(spaces.active_space()).pins(task, tid)
+        return list(pins), not (pins.skipped or pins.truncated)
+    except spaces.RoleOff:
+        return 'off'
+    except Exception:  # noqa: BLE001 — модуль коментарів мовчить чи впав
+        return None
+
+
 #: Командні піни для рядка 2 стану: ≤ 1 раз на 60 с на задачу, у фоновому потоці.
 TEAM = agent_state.TeamCache(
     _team_waiting, lambda fn: threading.Thread(target=_in_space(fn), name='agent-team-pins', daemon=True).start())
@@ -6755,7 +6769,8 @@ def _agent(port=None):
             port = port or int(os.environ.get('PORT', 8765))
             runtime = _runtime_seam(agent_runtime.Runtime(busy=_agent_busy))
             host = agent_host.CanvasHost(port=port, deai=ROOT, ignore=ensure_task_gitignore, home_env=os.environ.get('DEAI_HOME') or None, beat=record_beat, sync=_autosync_task,
-                                         guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl, stamps=_iteration_stamps)
+                                         guide=_agent_guide_text, beats=lambda: dict(CLAUDE_BEATS), ttl=_beat_ttl, stamps=_iteration_stamps,
+                                         team=_agent_team)
             _AGENT = agent_hub.Hub(home=home, runtime=runtime, host=host, index=agent_store.ChatIndex(home), defaults=agent_store.Defaults(home),
                                    version=updater.current_version(UPDATER_ROOT), canvas_port=lambda: port)
         return _AGENT

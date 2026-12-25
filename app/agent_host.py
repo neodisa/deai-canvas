@@ -31,13 +31,14 @@ SYSTEM_PROMPT = (
 class CanvasHost:
     def __init__(self, *, port, deai, home_env=None, beat, sync, guide=lambda space: '', beats=lambda: {}, ttl=lambda b: 180, tasks_of=agent_state._tasks_of,
                  user_home=lambda: os.path.expanduser('~'), ignore=lambda task_dir: None,
-                 stamps=lambda task_dir: {}):
+                 stamps=lambda task_dir: {}, team=lambda space, task: 'off'):
         """`beat(task, phase, status, note, sess, source=, space=)` — `record_beat`; `sync(task_id, task_row, space)` — крок «коміт AI + пуш» на кінець
         ходу (`serve._autosync_task`); `guide(space)` — текст живого гайда простору."""
         self.port, self.deai, self.home_env = port, deai, home_env
         self._beats, self._ttl, self._guide = beats, ttl, guide
         self._beat, self._sync, self._tasks_of = beat, sync, tasks_of
         self._stamps = stamps                  # відбитки ітерацій задачі (`serve._iteration_stamps`)
+        self._team = team                      # командні коментарі (`serve._agent_team`)
         self._ignore = ignore                  # дописати правила `.gitignore` теки задачі (`serve.ensure_task_gitignore`, лише додає)
         self._user_home = user_home            # домівка дизайнера: той самий `expanduser('~')`, що в решті serve.py; ізольований прогін бачить тимчасову
 
@@ -73,6 +74,10 @@ class CanvasHost:
         """Піни задачі чи `None`, коли їх не прочитати (задачі нема, файл зіпсований)."""
         t = self.task(space, task)
         return agent_counts.read_local_checked(t) if t else None
+
+    def read_team(self, space, task):
+        """Командні коментарі задачі: `(піни, чи повні)`, `'off'` — у просторі їх нема, `None` — не прочитано. Мережа: не кликати під замком."""
+        return self._team(space, task)
 
     def pins_there(self, space, task):
         """Чи є файл пінів задачі: перелік без піна й відсутній файл — різне (перший каже, що піна нема, другий — нічого)."""
