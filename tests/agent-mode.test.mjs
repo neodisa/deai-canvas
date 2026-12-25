@@ -1734,7 +1734,7 @@ test("картка відкривається своєю розмовою з в�
   await c.act("card-open", { key: "local:p1" });
   assert.deepEqual([c.openedCard(), c.state.chatId, c.tab(), c.state.text, posts(f, "chat")], ["local:p1", "cc", "chat", "", [{ action: "open", chat: "cc" }]]);
   assert.match(c.statusBarHTML(), /data-agm-act="card-close"[^]*заголовок/);
-  assert.match(c.bodyHTML(), /agc-thread[^]*питання\?/);
+  assert.match(c.bodyHTML(), /agc-user">заголовок<[^]*agc-msg--agent">питання\?/);
   assert.equal(c.headHTML(), "", "історії розмов у картці нема");
   c.setText("для картки");
   await c.act("card-close");
@@ -1860,4 +1860,24 @@ test("рядки під карткою: причина з часом, слова
   assert.doesNotMatch(h, /has not read/);
   assert.match(cardNotesHTML({ unread: true }), /has not read/);
   assert.equal(cardNotesHTML({ reason: "constructor" }), "");
+});
+
+test("«Чат» чекає, поки робиться картка: рядок «Зараз: картка #n» із «Відкрити»; у «Картках» — ходи чату", async () => {
+  const f = withCards(fake({ batch: cardBatch({ turns: [{ id: "t1", state: "running", card: "local:p1", pins: ["p1"], chat: "cc" }, { id: "t2", state: "queued", chat: "c1", text: "потім це", pins: [] }] }) }), { cards: [{ card: "local:p1", n: 7, state: "working" }] });
+  const c = mk(f, { pinInfo: (ids) => ids.map((id) => ({ id, n: 7, text: "шапка" })) });
+  await c.init();
+  assert.match(c.bodyHTML(), /Now: card #7 “шапка”[^]*data-agm-act="card-open" data-key="local:p1"/);
+  assert.deepEqual(c.chatJobs(), [{ state: "queued", text: "потім це" }]);
+  c.dispose();
+});
+
+test("відповідь із рядка на слова агента йде карткою (`cards/send` із `note`), пропущена — `false`", async () => {
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "waiting", on: "words", words: "чи так?" }] });
+  const c = mk(f);
+  await c.init();
+  assert.equal(await c.act("card-note", { key: "local:p1", text: "так" }), true);
+  f.replies["cards/send"] = { skipped: { "local:p1": "taken" } };
+  assert.equal(await c.act("card-note", { key: "local:p1", text: "ще" }), false);
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], note: "так" }, { cards: ["local:p1"], note: "ще" }]);
+  c.dispose();
 });

@@ -9,7 +9,7 @@
 .insp.ag[data-agc-tab="chat"] .ag-cards{flex:none}
 .insp.ag[data-agc-tab="chat"] .ag-cards .ag-body{display:none}
 .insp.ag[data-agc-tab="chat"] .agc-host{flex:1}
-.agc-statusbar{flex:none;padding:0 var(--ds-g-4) var(--ds-g-3)}
+.agc-statusbar{flex:none;padding:0 var(--ds-g-5) var(--ds-g-4)}
 /* Чотири вкладки з лічильниками не вміщуються в панель зі штатними відступами пунктів (на одній цифрі сегмент ~335 при 283): тісніші пункти — підписи й лічильники цілі */
 .agc-statusbar .ds-seg__item{padding:0 var(--ds-g-2);gap:var(--ds-g-2)}
 .agc-chat{flex:1;min-height:0;overflow:auto;padding:var(--ds-g-3) 0}
@@ -25,6 +25,7 @@
 .agc-rt__acts{display:flex;flex-wrap:wrap;gap:var(--ds-g-2)}
 
 .agc-host .agc-cwrap{border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
+.agc-host .ds-composer{padding:var(--ds-g-5) var(--ds-g-5) var(--ds-g-4)}
 /* У ПАНЕЛІ кнопка місця стоїть своїм рядком над чипами: чипи дістають усю ширину й стають по два в ряд. Над острівцем — як у ДС. */
 .agc-host .ds-composer__head:has(>:not(:empty)){flex-direction:column-reverse;align-items:stretch}
 .agc-host .ds-composer__lead{flex:none}
@@ -220,22 +221,43 @@ h3.ag-sec,.ag-foldh{margin:0;font-weight:inherit}
 .ag-list>.ag-it:first-child{border-top-color:transparent}
 button.ag-t{width:100%;padding:0;border:0;background:none;font-family:inherit;font-weight:inherit;text-align:left;cursor:pointer}
 button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
-/* Відкрита картка: голова на місці вкладок, далі нитка піна й розмова. */
-.agc-cardhead{display:flex;align-items:center;gap:var(--ds-g-3);min-width:0}
+/* Відкрита картка: голова — темна смуга на місці вкладок, далі коментар і розмова. */
+.agc-statusbar:has(.agc-cardhead){padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4) var(--ds-g-3);background:var(--ds-bg-panel);border-bottom:1px solid var(--ds-line-1)}
+.agc-cardhead{display:flex;align-items:center;gap:var(--ds-g-4);min-width:0}
+.agc-cardhead .ds-bubble{flex:none}
 .agc-cardhead__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ds-fg-1);font-size:var(--ds-fs-3);font-weight:var(--ds-fw-2)}
-.agc-thread{display:grid;gap:var(--ds-g-3);padding:var(--ds-g-4) var(--ds-g-5);border-bottom:1px solid var(--ds-line-1)}
-.agc-cardempty{padding:var(--ds-g-8) var(--ds-g-5);text-align:center;color:var(--ds-fg-3);overflow-wrap:anywhere}
-.agc-cardempty__t{color:var(--ds-fg-1)}
-/* Картка запиту в переліку займає всю ширину рядка (під значком і під колонкою дій): у вузькій панелі три кнопки інакше не вміщуються. */
-.ag-it .agc-card{margin:var(--ds-g-3) calc(-1 * var(--ds-h-3)) 0 calc(-1 * var(--ds-h-2));padding:var(--ds-g-4)}
-.ag-it .agc-card--perm .agc-card__acts{gap:var(--ds-g-2)}
+.agc-cardempty{padding:var(--ds-g-8) var(--ds-g-5);text-align:center;color:var(--ds-fg-3)}
+/* Перелік карток за прототипом v6: один відступ з обох боків; усе під заголовком — на всю ширину рядка. */
+.ag-grp>h3.ag-sec{padding:var(--ds-g-6) var(--ds-g-5) var(--ds-g-3)}
+.ag-list>.ag-it:not(.ag-editing){flex-wrap:wrap;padding:var(--ds-g-5)}
+.ag-list>.ag-it:not(.ag-editing)>.ag-m{display:contents}
+.ag-list>.ag-it:not(.ag-editing) .ag-hd{flex:1 1 0;min-width:0;min-height:var(--ds-h-3)}
+.ag-list>.ag-it.ag-has-go .ag-hd{padding-right:calc(var(--ds-h-2) + var(--ds-g-4))}
+.ag-extra{flex-basis:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ds-g-4)}
+.ag-extra:empty{display:none}
+.ag-extra>*{margin:0}
+.ag-extra .agc-card{padding:var(--ds-g-4)}
+.ag-extra .agc-work{padding:0;display:flex;flex-wrap:wrap;gap:var(--ds-g-2)}
+.ag-list>.ag-it>.ag-go{right:var(--ds-g-5);top:var(--ds-g-5)}
+.ag-go .ds-btn{border-radius:var(--ds-r-full)}
+.ag-go .ag-go__up:is(:hover,:focus-visible){background:var(--ds-accent);color:var(--ds-on-accent)}
+.ag-body .ag-list>.ag-it.ag-has-go.ag-has-go .ag-act{right:calc(var(--ds-g-5) + var(--ds-h-2));top:0}
+/* Запит агента: три кнопки в один ряд і в переліку, і в розмові. */
+.agc-card--perm .agc-card__acts{flex-wrap:nowrap;gap:var(--ds-g-2)}
+.agc-card--perm .agc-card__acts .ds-btn{padding-inline:min(var(--ds-g-4),3%);justify-content:center}   /* на 280 три кнопки стають в ряд за рахунок власних полів */
 .agc-why{margin-top:var(--ds-g-2);color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-kept{display:flex;align-items:center;gap:var(--ds-g-3);margin-top:var(--ds-g-2);padding:var(--ds-g-2) var(--ds-g-3) var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-kept__t{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .agc-kept b{font-weight:var(--ds-fw-2)}
-.agc-wait{display:flex;align-items:center;gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5);padding:var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
+.agc-wait>.ico{flex:none}
+.agc-wait>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agc-wait>.ds-btn{flex:none}
+.agc-wait{display:flex;align-items:center;gap:var(--ds-g-3);min-height:var(--ds-h-2);margin:0 var(--ds-g-5) var(--ds-g-3);padding:var(--ds-g-2) var(--ds-g-4);border-radius:var(--ds-r-2);background:var(--ds-bg-sunken);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-always{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-3);padding:var(--ds-g-3) var(--ds-g-5);color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
 .agc-host .agc-chat>:is(.agc-why,.agc-kept){margin-inline:var(--ds-g-5)}
-.ag-all{flex:none;display:flex;padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4);border-top:1px solid var(--ds-line-1)}
+/* «Віддати всі» — верх темного низу панелі: один блок із рядком режиму й моделі. */
+.ag-all{flex:none;display:flex;padding:var(--ds-g-5) var(--ds-g-5) var(--ds-g-4);border-top:1px solid var(--ds-line-1);background:var(--ds-bg-panel)}
+.insp.ag[data-agc-tab="cards"]:has(.ag-all) .ag-all{padding-bottom:0}
+.insp.ag[data-agc-tab="cards"]:has(.ag-all) .agc-host .agc-cwrap{border-top:0}
 .ag-all__b{flex:1;justify-content:center}
 .ag-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

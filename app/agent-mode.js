@@ -13,7 +13,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML, cardNotesHTML, cardQueuedHTML, alwaysHTML, alwaysCount } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -285,6 +285,38 @@ export function createAgentMode({
     st.tab = tab;
     switchTo(back);
     ensureStream();
+    return true;
+  }
+  /* ---------- що йде перед чим ---------- */
+  const running = () => st.batch.turns.find((t) => t.state === "running") || null;
+  const cardNumber = (key) => arr(st.cards?.cards).find((c) => c.card === key)?.n ?? pinInfo([String(key).slice("local:".length)])[0]?.n ?? "";
+  const jobText = (turn) => turn.text || pinInfo(turn.pins || [])[0]?.text || "";
+  /** «Чат» чекає, поки агент робить картку (хоч би з якої ітерації): яку саме, і кнопка в неї. */
+  function nowCardHTML() {
+    const run = running();
+    if (!run?.card || !chatTurns().length) return "";
+    const text = pinInfo(run.pins || [])[0]?.text || "";
+    return waitRowHTML("clock", tr("agkNowCard", cardNumber(run.card), text), `<button type="button" class="ds-btn ds-btn--ghost ds-btn--xs" data-agm-act="card-open" data-key="${esc(run.card)}"><span class="ds-btn__label">${esc(tr("agkOpenCard"))}</span></button>`);
+  }
+  /** Чим зайнято, поки картка в черзі. */
+  function queuedBehind(c) {
+    const run = running();
+    if (run?.card && run.card !== st.card?.key) return tr("agkQueuedCard", cardNumber(run.card));
+    if (run && !run.card) return tr("agkQueuedByChat");
+    return tr(c.wait === "slot" ? "agkQueuedSlot" : c.wait === "task" ? "agkQueuedTask" : "agkQueuedLine");
+  }
+  /** Відповідь із рядка переліку, коли агент сказав і не закрив: слова йдуть розмові картки. `false` — не пішли, поле вертає їх. */
+  async function cardNote({ key, text }) {
+    if (disposed || dead || !String(text).trim()) return false;
+    try {
+      const r = await client.taskPost(task, "cards/send", { cards: [key], note: text });
+      if (r?.skipped?.[key]) { onSendError("card-busy"); return false; }
+    } catch (e) {
+      if (e?.code === "ui-token") swallow(e); else { try { onSendError(e?.code || "error"); } catch { /* не валить */ } }
+      return false;
+    }
+    await loadBatch().catch(swallow);
+    changed();
     return true;
   }
   /** «↑» поля відкритої картки: слова йдуть разом із карткою (`cards/send` із `note`), у тред піна не пишуться; картку в черзі чи в роботі сервер тримає їх сам
@@ -637,7 +669,8 @@ export function createAgentMode({
       if (st.way !== "inside") return "";
       if (!st.card) return statusHTML({ tab: st.tab, counts: st.counts });
       const pin = pinInfo([st.card.key.slice("local:".length)])[0] || {};
-      return cardHeadHTML({ n: pin.n, text: pin.text });
+      const c = arr(st.cards?.cards).find((x) => x.card === st.card.key) || {};
+      return cardHeadHTML({ n: pin.n ?? c.n, text: pin.text, tone: c.state === "waiting" ? "ask" : "ink", live: c.state === "working" });
     },
     /** Картка запиту для рядка переліку (`ask` — `request` картки з `GET cards`): коротке «Завжди», свої імена радіо. */
     askCardFor(ask) {
@@ -647,6 +680,8 @@ export function createAgentMode({
     },
     /** Ключ відкритої картки чи `null`. */
     openedCard: () => st.card?.key ?? null,
+    /** Ходи чату для «Карток»: що йде й що чекає. */
+    chatJobs: () => st.batch.turns.filter((t) => !t.card && (t.state === "running" || t.state === "queued")).map((t) => ({ state: t.state, text: jobText(t) })),
     /** Кнопка історії в шапці панелі (між пошуком і «Закрити»): лише «Тут» з готовим середовищем. */
     headHTML: () => (st.way === "inside" && usable() && !st.card ? `<button class="ag-ib" type="button" data-agm-act="history" aria-pressed="${st.history}" title="${esc(tr("agmHistory"))}" aria-label="${esc(tr("agmHistory"))}">${ico("clock", 16)}</button>` : ""),
     historyOpen: () => st.history && st.way === "inside",
@@ -659,13 +694,12 @@ export function createAgentMode({
       if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;
       if (st.history) return historyHTML({ rows: st.chats, current: st.chatId, confirm: st.histConfirm, shown: st.histShown, now: now() }) + line;
       if (st.card) {
-        const id = st.card.key.slice("local:".length);
-        const c = cardOf(st.card.key) || {};
-        return threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false }) : cardEmptyHTML(st.chatId ? "" : pinInfo([id])[0]?.text)) + line
-          + (c.state === "queued" ? cardQueuedHTML(c.wait) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
+        const id = st.card.key.slice("local:".length), c = cardOf(st.card.key) || {};
+        return ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
+          + (c.state === "queued" ? waitRowHTML("clock", queuedBehind(c)) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }
-      return chatHTML(st.chat, { edited: st.batch.edited, conversation: st.chatId }) + line + alwaysHTML(alwaysCount(rowOf()?.always), 'data-agm-act="forget-chat"');
+      return chatHTML(st.chat, { edited: st.batch.edited, conversation: st.chatId }) + nowCardHTML() + line + alwaysHTML(alwaysCount(rowOf()?.always), 'data-agm-act="forget-chat"');
     },
     /** `place` — де композер зараз (`island`|`panel`), `canIsland` — чи є куди з панелі піти (кнопки місця в шапці). Перша побудова; далі — `composerParts`. */
     composerHTML(o) { const x = composerOptsOf(o); return x ? composerHTML(x) : ""; },
@@ -676,10 +710,11 @@ export function createAgentMode({
     async act(name, data = {}) {
       if (name === "menu-open") return controller.perform(name, data);      // без домальовування: перемальовка закрила б меню, що відкривається
       const before = view();
-      try { await controller.perform(name, data); } finally { repaint(before); }
+      try { return await controller.perform(name, data); } finally { repaint(before); }
     },
     /** Сама дія. Кличе її лише `act`. */
     async perform(name, data) {
+      if (name === "card-note") return cardNote(data);
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
       if (name === "forget-always") { await takeBack(() => client.taskPost(task, "cards/forget-always", {})); return; }

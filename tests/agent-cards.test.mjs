@@ -89,3 +89,8 @@ test("закрита картка з недонесеними словами —
   assert.deepEqual([group(m, "waiting"), row(m, "a").state, row(m, "a").send, m.sendKeys, m.done.length], [["a"], "missed", true, ["local:a"], 0]);
   assert.equal(row(m, "b").next, "і ще");
 });
+
+test("агент сказав і не закрив (`on: \"words\"`) — «Чекають на вас» без «↑», зі словами; це не картка запиту", () => {
+  const m = run([pin("a")], { cards: [card("a", "waiting", { on: "words", words: "чи так?" })] });
+  assert.deepEqual([group(m, "waiting"), row(m, "a").state, row(m, "a").send, row(m, "a").ask, row(m, "a").words], [["a"], "said", false, null, "чи так?"]);
+});
