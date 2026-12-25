@@ -322,7 +322,7 @@ test("малювання картки: попередній слухач «Ск�
   let way = true, hook = "ok", n = 0;
   const paint = new Function("deps", `const { outEl, agentEl, outWay, agentAt, ownCardHTML, ownCardModel, hookSt, agentModel, agm, agmIslandCards, attachPrompt, outFocusKey, outFocusNow, outFocusDrop, refreshHookState, document } = deps;
     let outHtml = "", outPrompt = null, outShown = false, outFocusSel = null, outBusy = false;\n${fn("paintOutCard")}\nreturn paintOutCard;`)({
-    outEl, agentEl: { append() {} }, outWay: () => way, agentAt: () => "island", ownCardHTML: () => `<i>${hook}</i>`, ownCardModel: () => ({}), hookSt: {}, agentModel: () => ({ sections: { queue: [] } }), agm: { batch: () => ({ listener: "nobody" }) }, agmIslandCards: () => null,
+    outEl, agentEl: { append() {} }, outWay: () => way, agentAt: () => "island", ownCardHTML: () => `<i>${hook}</i>`, ownCardModel: () => ({}), hookSt: {}, agentModel: () => ({ sections: { queue: [] } }), agm: { batch: () => ({ listener: "nobody" }), cards: () => null }, agmIslandCards: () => null,
     attachPrompt: () => { const id = ++n; return { destroy: () => log.push(`destroy:${id}`) }; }, outFocusKey: () => null, outFocusNow() {}, outFocusDrop() {}, refreshHookState() {}, document: {} });
   paint(); hook = "x"; paint();
   assert.deepEqual(log, ["destroy:1"]);

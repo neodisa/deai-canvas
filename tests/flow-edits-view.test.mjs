@@ -927,10 +927,10 @@ test("слоти «Тут»: lead стоїть у шапці перед пошу
 const pinItem = (id, state = "new", extra = {}) => ({ key: "pin:" + id, source: "pin", id, n: 3, at: 1, type: "pin", state, title: id, where: "#3", flow: "", nodes: [], edge: null, diff: null,
   thread: [], last: "", askFirst: false, canUndo: false, canHistory: false, canEdit: state !== "done", canClose: state !== "done", canReopen: state === "done", canTakeBack: false, canReset: false,
   overridden: false, edit: null, page: "", haystack: id, ...extra });
-const cardsOf = (items, { batch = {}, asking = null, recent = null } = {}, ui = {}) => {
+const cardsOf = (items, { cards = [], pending = [], recent = null } = {}, ui = {}) => {
   const model = panelModel({ sources: [{ source: "pin", items }], checks: [], lookup: L, me: "Я" });
   const state = Object.assign(newUiState(), { cardsWay: "inside", tab: "cards" }, ui);
-  state.cards = cardsModel({ sections: model.sections, batch, asking, recent });
+  state.cards = cardsModel({ sections: model.sections, cards, pending, recent });
   return HT(model, state);
 };
 const rowOfHtml = (html, id) => html.slice(html.indexOf(`data-it="${id}"`)).split(/<div class="(?:ag-it|ag-sec|ag-all)|<button class="ag-fold/)[0];
@@ -948,15 +948,15 @@ test("картки: групи з заголовками, «↑» лише у в
 });
 
 test("картки: хід картки — × і «зупинити», чатовий — без кнопки; запит — кнопка в чат; «Додати в чат» лише в «Тут»", () => {
-  const turn = (id, state, extra = {}) => ({ id: "t" + id, pins: [id], state, chat: "c1", ...extra });
-  const h = cardsOf([pinItem("q"), pinItem("r"), pinItem("c"), pinItem("k")], { batch: { turns: [turn("q", "queued", { card: "local:q" }), turn("r", "running", { card: "local:r" }), turn("c", "running"), turn("k", "running", { card: "local:k", chat: "c7" })] }, asking: new Set(["c7"]) });
+  const card = (id, state, extra = {}) => ({ card: `local:${id}`, state, ...extra });
+  const h = cardsOf([pinItem("q"), pinItem("r"), pinItem("c"), pinItem("k")], { cards: [card("q", "queued"), card("r", "working"), card("c", "working", { via: "chat" }), card("k", "waiting", { on: "permission", request: { request: "r1", type: "permission", chat: "c7" } })] });
   assert.match(rowOfHtml(h, "q"), /data-card-cancel="local:q"[^>]*aria-label="Прибрати з черги: коментар 3"/);
   assert.match(rowOfHtml(h, "q"), /#3 · у черзі/);
   assert.match(rowOfHtml(h, "r"), /aria-label="Зупинити: коментар 3"/);
   assert.doesNotMatch(rowOfHtml(h, "c"), /data-card-cancel|data-card-send/);
   assert.match(rowOfHtml(h, "k"), /data-card-chat="c7"/);
   assert.match(cardsOf([pinItem("a")]), /data-card-tochat="a"(?![^>]*disabled)/);
-  assert.match(cardsOf([pinItem("a")], { batch: { pending: ["a"] } }), /data-card-tochat="a" disabled title="Уже в чаті"/);
+  assert.match(cardsOf([pinItem("a")], { pending: ["a"] }), /data-card-tochat="a" disabled title="Уже в чаті"/);
   assert.doesNotMatch(cardsOf([pinItem("a")], {}, { cardsWay: "outside" }), /data-card-tochat/);
 });
 

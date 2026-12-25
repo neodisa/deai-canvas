@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setLang } from "../app/i18n.js";
 import { errorLineHTML } from "../app/agent-views.js";
 import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
-import { createAgentMode, isStale, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
+import { createAgentMode, isStale, BATCH_EVERY, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
 
 setLang("en");
 
@@ -519,7 +519,7 @@ test("перше читання: середовище, чати й пачка й
   await c.init();
   assert.equal(c.loaded(), true, "`loaded` не чекає проби середовища (A-I3)");
   await new Promise((r) => setTimeout(r, 40));                  // проба закінчується вже ПІСЛЯ init
-  assert.deepEqual(order.slice(0, 3), ["rt-start", "chats-start", "batch-start"], "всі три читання стартують разом, не по черзі");
+  assert.deepEqual(order.slice(0, 4), ["rt-start", "cards?rev=-start", "chats-start", "batch-start"], "усі читання стартують разом, не по черзі");
   assert.ok(order.indexOf("chats-start") < order.indexOf("rt-end") && order.indexOf("batch-start") < order.indexOf("rt-end"), "чати й пачка не чекають кінця читання середовища (I4: Promise.all)");
   assert.ok(order.indexOf("batch-start") < order.indexOf("chats-end"), "чати й пачка теж читаються разом, не по черзі");
   assert.equal(c.loaded(), true); assert.equal(c.pendingCount(), 1); assert.equal(c.way(), "inside");
@@ -1141,7 +1141,6 @@ test("F7: після `stale` контролер нічого не просить
   const n0 = f.calls.length;
   ids = ["x", "y"];
   await c.poll();
-  await c.reconcile();
   f.emit({ type: "turn", phase: "end", state: "done" });
   await tick(); await tick();
   c.setText("hi");
@@ -1228,7 +1227,6 @@ test("G2: `ui-token` на читанні пачки робить контрол�
   const n0 = f.calls.length;
   ids = ["x", "y"];
   await c.poll();
-  await c.reconcile();
   c.setText("hi");
   await c.act("send");
   assert.deepEqual(f.calls.slice(n0), []);
@@ -1628,21 +1626,14 @@ test("×: cards/cancel за карткою; черга з ходом картк�
   assert.equal(posts(f, "queue").length, 0);
 });
 
-test("новий пін сам у поле чату не лягає; видалений, чия картка чекає чи в роботі, знімається — з другого знімка без нього", async () => {
+test("новий пін сам у поле чату не лягає; видалений коментар вікно саме не знімає — хід спиняє сервер", async () => {
   const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }] }) });
-  let ids = ["p1", "p2"];
-  const c = mk(f, { pinIds: () => ids });
+  let ids = ["p1", "p2"], t = 0;
+  const c = mk(f, { pinIds: () => ids, now: () => (t += 10000) });
   await c.init();
-  await c.reconcile();
-  ids = ["p1", "p2", "p3"];
-  await c.reconcile();
-  assert.equal(posts(f, "batch").length, 0);
-  ids = ["p3"];                                                    // p1 (у черзі) і p2 (без картки) зникли
-  await c.reconcile();
-  assert.equal(posts(f, "cards/cancel").length, 0, "один знімок без піна ще не видалення");
-  ids = null; await c.reconcile();
-  ids = ["p3"]; await c.reconcile();
-  assert.deepEqual(posts(f, "cards/cancel"), [{ card: "local:p1" }]);
+  ids = ["p3"];
+  await c.poll(); await c.poll();
+  assert.deepEqual([posts(f, "batch").length, posts(f, "cards/cancel").length, typeof c.reconcile], [0, 0, "undefined"]);
 });
 
 test("«↑» на картці, в нитці якої зовнішній агент уже відповів: позначка ще у `handed`, але віддати можна — запит іде", async () => {
@@ -1686,4 +1677,43 @@ test("`listener` приймається рядком і `{state, who}`: у па�
     assert.deepEqual([c.batch().listener, c.batch().listenerWho], want);
     c.dispose();
   }
+});
+
+test("опит: перелік карток щоразу з `rev`; незмінений — пачка лише раз на BATCH_EVERY; змінений — пачка й перемальовка", async () => {
+  const f = fake();
+  let answer = { rev: "r1", cards: [], listener: { state: "nobody", who: null }, pins: "a" }, clock = 0;
+  const get = f.client.taskGet.bind(f.client), asked = [];
+  f.client.taskGet = async (task, route) => { if (!route.startsWith("cards?")) return get(task, route); asked.push(route); return route === `cards?rev=${answer.rev}` ? { rev: answer.rev, same: true } : answer; };
+  const parts = [];
+  const c = mk(f, { now: () => clock, onChange: (p) => parts.push(p.join("+")) });
+  await c.init();
+  assert.deepEqual([asked, c.cards().pins], [["cards?rev="], "a"]);
+  parts.length = 0;
+  const gets = () => f.count("get", "batch");
+  const g0 = gets();
+  for (let i = 0; i < BATCH_EVERY; i += 1) { clock += POLL_MIN_MS; assert.equal(await c.poll(), true); }
+  assert.deepEqual([asked.at(-1), gets() - g0, parts], ["cards?rev=r1", 1, []]);
+  answer = { ...answer, rev: "r2", pins: "b" };
+  clock += POLL_MIN_MS; await c.poll();
+  assert.deepEqual([c.cards().pins, gets() - g0, parts], ["b", 2, ["head+chat+composer"]]);
+  c.dispose();
+});
+
+test("застаріла відповідь переліку новішу не перетирає", async () => {
+  const f = fake();
+  const held = [];
+  const get = f.client.taskGet.bind(f.client);
+  let hold = false;
+  f.client.taskGet = (task, route) => (!route.startsWith("cards?") ? get(task, route) : hold ? new Promise((done) => held.push(done)) : Promise.resolve({ rev: "r0", cards: [], pins: "0" }));
+  let clock = 0;
+  const c = mk(f, { now: () => clock });
+  await c.init();
+  hold = true;
+  clock += POLL_MIN_MS; const a = c.poll();
+  await tick();
+  clock += POLL_MIN_MS; const b = c.poll();
+  await tick();
+  held[1]({ rev: "r2", cards: [], pins: "2" }); await b;
+  held[0]({ rev: "r1", cards: [], pins: "1" }); await a;
+  assert.equal(c.cards().pins, "2");
 });

@@ -1725,7 +1725,7 @@ function paintIslandAgent() {
   const islCards = agmIslandCards();
   /* Хід картки іншої ітерації не видно в переліку, але агент усе одно працює. */
   const asked = new Set((islCards?.groups.find((g) => g.id === 'waiting')?.rows ?? []).map((r) => r.key));
-  const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || agm.batch().handed.some((h) => h.taken && !h.gone && !asked.has(h.card)));
+  const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || (agm.cards()?.cards ?? []).some((c) => c.state === 'working' && !c.gone && !asked.has(c.card)));
   const busy = atWork && (state0 === 'idle' || state0 === 'done');
   const state = waits && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
@@ -2912,7 +2912,7 @@ function cmtPinNewsRefresh() {
   return cmtPinNewsOf(news.filter((c) => isNew(c, seen, myName())), all);
 }
 function cmtNewsUpdate() {
-  agmReconcile();   // «Тут»: новий пін агента після перемикання лягає в пачку
+  agmPinsMoved();   // «Тут»: новий пін агента після перемикання лягає в пачку
   if (cmtNewsTask !== currentTaskId) { cmtNewsTask = currentTaskId; cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); cmtReplyReset(); }
   const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
   if (!all || !currentTaskId) { pinNews = new Set(); cmtNewsN = 0; cmtNewsPages = {}; cmtNewsTree(); return; }
@@ -3770,14 +3770,12 @@ function agmSchedule(parts) {
     agmSyncCap();
   });
 }
-/** Хід почався чи закінчився, віддану картку взяли чи зняли — агент міг закрити пін чи відповісти в нитці: коментатор перечитує локальні піни зараз, а не коли вікно знову візьме фокус. */
-let agmTurnSig = '';
+/** Сервер бачить інший файл пінів (агент закрив пін чи відповів у нитці): коментатор перечитує локальні піни зараз, а не коли вікно знову візьме фокус. */
+let agmPinsSeen = '';
 function agmSyncPins() {
-  const b = agm?.batch();
-  if (!b) return;
-  const sig = JSON.stringify([b.turns.map((x) => x.id), b.last?.id ?? null, b.last?.state ?? null, b.handed.map((h) => [h.card, !!h.taken, !!h.gone])]);
-  if (sig === agmTurnSig) return;
-  agmTurnSig = sig;
+  const sig = agm?.cards()?.pins;
+  if (!sig || sig === agmPinsSeen) return;
+  agmPinsSeen = sig;
   cmtRefreshLocal();
 }
 function agmPaintParts(ps) {
@@ -3797,14 +3795,16 @@ function agmPaintParts(ps) {
   if (ps.has('composer')) agmPaintComposer();
   agmTakeFocus();
 }
+/** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
+const agmCardsData = (model) => ({ sections: model.sections, cards: agm.cards()?.cards, pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener });
 /** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
 function agmCardList(model) {
   if (!agm || !agm.loaded()) return null;
   const done = model.sections.done.map((i) => i.key);
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
-  return cardsModel({ sections: model.sections, batch: agm.batch(), asking: agm.askingChats(), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
+  return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
 }
-const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since])]), agentUi.cards.done.map((r) => [r.item.key, r.recent])]) : '');
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.words, r.ask?.request])]), agentUi.cards.done.map((r) => [r.item.key, r.recent])]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
 let agmSaid = null;
 function agmAnnounce() {
@@ -4033,10 +4033,9 @@ function agmPinIds() {
   if (!cmtSnap || !frameCmtReady || cmtSurface() !== 'frame' || !Array.isArray(cmtSnap.comments)) return null;
   return cmtSnap.comments.map((c) => c?.id).filter((id) => typeof id === 'string');
 }
-/** Кожну зміну знімка розбирає сам контролер (видалені піни з карткою в роботі). Коментатор живе в рамці без токена UI, тож запит іде ЗВІДСИ, з оболонки. */
-function agmReconcile() {
+/** Знімок коментарів змінився: номери на торці й у чипах чату — з нього. Видалений коментар зникає з переліку одразу (піна нема), а його хід спиняє сервер. */
+function agmPinsMoved() {
   if (!agm) return;
-  agm.reconcile();
   paintIslandAgent();   // номер на торці — з цього знімка
   if (agm.way() === 'inside') agmSchedule(['composer']);   // номер і текст чипа — з цього знімка; після перезавантаження він приходить пізніше за пачку, і чип лишався б «…»
 }
@@ -4047,11 +4046,7 @@ function agmExternalSync() {
 /** Пачка задачі за таймером (§1 дизайну карток): події є не для всього («Зовні», чужий агент, друге вікно), тому перелік читається й із закритою панеллю. */
 const agmPoller = createPoller({
   active: () => document.visibilityState === 'visible' && !!agm && !homeOpen,
-  run: async () => {
-    const own = agm, ok = await own.poll();
-    if (own === agm && own.batch().handed.some((h) => h.taken && !h.gone)) cmtRefreshLocal();   // репліка зовнішнього агента лежить у файлі пінів
-    return ok;
-  },
+  run: () => agm.poll(),
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') agmPoller.kick(); });
 window.__dcAgm = () => (agm ? { key: agm.key, task: currentTaskId, way: agm.way() } : null);   // живі тести: контролер якої задачі тримає панель
@@ -4224,7 +4219,7 @@ function paintOutCard() {
   const at = agentAt();
   if (!at) { outShown = false; outFocusDrop(); return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
   if (!outShown) { outShown = true; refreshHookState(); }      // відкрито: хук перечитати. Фокус тут НЕ беремо: його просить лише той, хто відкрив картку (`openIslandComposer`, `openAgent`)
-  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, cards: agmIslandCards(), listener: { state: agm.batch().listener, who: agm.batch().listenerWho }, place: at, canIsland: true, busy: outBusy }));
+  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, cards: agmIslandCards(), listener: agm.cards()?.listener ?? agm.batch().listener, place: at, canIsland: true, busy: outBusy }));
   if (html !== outHtml) {
     outHtml = html;
     outPrompt?.destroy(); outPrompt = null;
@@ -4295,7 +4290,7 @@ function paintIslandTop() {
 function agmIslandCards() {
   if (!agm || !agmAllowed() || !agm.loaded()) return null;
   const model = !agentUi.query && !agentUi.scope ? agentModel() : panelModel({ sources: agentSources(), checks: [], flowId, lookup: agentLookup, me: myName(), t });
-  return cardsModel({ sections: model.sections, batch: agm.batch(), asking: agm.askingChats() });
+  return cardsModel(agmCardsData(model));
 }
 /** Торець капсули: «Віддати всі» з острівця. Відкрита панель має свою кнопку під переліком, відкритий композер — свою «↑»: тоді торця нема. */
 function agmCapModel(cards = agmIslandCards()) {

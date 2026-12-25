@@ -19,6 +19,7 @@ export const INIT_TRIES = 3;                                      // перше 
 export const INIT_RETRY_MS = 2000;
 const SEAM_WARNED = new Set();                                    // шов `DEAI_AGENT_CLAUDE_CMD` попереджає один раз на завантаження сторінки (спільна множина модуля; тести дають свою)
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const BATCH_EVERY = 5;
 export const POLL_MIN_MS = 1000;                                // `poll()` ходить на сервер не частіше, хто б його не кликав (ритм задає `agent-poll.js`)
 const HIST_ACTS = new Set(["history", "history-back", "chat-new", "chat-open", "hist-del", "hist-del-no", "hist-del-yes", "hist-more"]);
 const RELOAD_BATCH = new Set(["turn", "reset", "history"]);      // після них пачка на сервері могла змінитись (хід закінчився, повернулись піни)
@@ -47,8 +48,8 @@ export function createAgentMode({
   tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
-    runtime: null, way: "outside", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
-    tab, counts: {}, cardsBusy: new Set(), seenPins: new Set(), lostPins: new Set(), asks: [], wanted: null, ownOff: false, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, polledAt: -Infinity,
+    runtime: null, way: "outside", cards: null, rev: "", chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
+    tab, counts: {}, cardsBusy: new Set(), asks: [], wanted: null, ownOff: false, history: false, histConfirm: null, histShown: HISTORY_PAGE, focus: null, switching: false, sending: false, waying: false, opening: false, loaded: false, loadFailed: false, loading: false, shown: false, polledAt: -Infinity,
   };
   let disposed = false;
   /** B3a: порожній перелік команд чату береться з відповіді `chats`. Подія `commands` від справжнього `init` (без позначки `opening`) його замінює, і відтоді цей чат більше не засівається, навіть коли перетин порожній (`realCmds`, за id чату). */
@@ -259,8 +260,20 @@ export function createAgentMode({
     seed();
   }
 
-  let batchSeq = 0;
+  let cardsSeq = 0;
+  /** Перелік карток (`GET cards`): `true` — змінився, `false` — той самий чи відповідь застаріла. Незмінений сервер називає `{rev, same}`. */
+  async function loadCards() {
+    const my = ++cardsSeq;
+    const v = await client.taskGet(task, `cards?rev=${encodeURIComponent(st.rev)}`);
+    if (disposed || my !== cardsSeq || !v || v.same === true || !Array.isArray(v.cards)) return false;
+    st.cards = v; st.rev = String(v.rev || "");
+    return true;
+  }
+  let batchSeq = 0, polls = 0;
   async function loadBatch() {
+    await Promise.all([readBatch(), loadCards().catch(swallow)]);
+  }
+  async function readBatch() {
     const my = ++batchSeq;                                         // читання пачки йдуть паралельно (опит, відправка, реконсиляція): береться лише найновіша відповідь
     const b = await client.taskGet(task, "batch");
     if (!disposed && my === batchSeq) st.batch = batchFrom(b);
@@ -321,6 +334,7 @@ export function createAgentMode({
   }
   async function load(withRuntime = true) {
     if (withRuntime) startRuntime();
+    const cardsRead = loadCards().catch(swallow);
     const [chats, batch] = await Promise.allSettled([client.taskGet(task, "chats"), client.taskGet(task, "batch")]);
     if (disposed) return false;
     for (const r of [chats, batch]) if (r.status === "rejected") swallow(r.reason);
@@ -332,6 +346,8 @@ export function createAgentMode({
     st.ownOff = c.ownCompactOff === true;
     st.chats = arr(c.chats);
     st.batch = batchFrom(b);
+    await cardsRead;                                          // перший показ — одразу зі станами карток
+    if (disposed) return false;
     st.openCmds = arr(c.commands);                            // B3a: перелік команд для меню «/» — із відповіді `chats`: нового чату, потоку й `init` до першого ходу ще нема
     seedOpening();
     st.loaded = true;
@@ -465,36 +481,27 @@ export function createAgentMode({
     /** Панель видима? Закрита панель не відкриває закриті чати (їх дивляться, а не фонові). */
     setShown(on) { const v = !!on; if (st.shown === v) return; st.shown = v; reopenIfClosed(); },
     tab: () => st.tab,
+    /** Остання відповідь `GET cards`; `null` — ще не читали. */
+    cards: () => st.cards,
     ready,
     loaded: () => st.loaded,
     external: () => st.batch.external,
 
     /** Опит «чужий агент у вікні дизайнера й пачка з іншого вікна»: перечитує пачку, перемальовує лише коли щось змінилось. */
+    /** Опит: перелік карток щоразу; пачка — коли перелік змінився, і раз на `BATCH_EVERY` опитів (чужий агент і друге вікно переліку не міняють). */
     async poll() {
       if (disposed || dead || !st.loaded || now() - st.polledAt < POLL_MIN_MS) return true;
       st.polledAt = now();
       if (st.history) await refreshHistory();
       const before = sigOf(st.batch), ext = st.batch.external;
-      try { await loadBatch(); } catch (e) { swallow(e); return false; }
-      if (sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
+      let moved = false;
+      try {
+        moved = await loadCards();
+        if (moved || !st.cards || ++polls % BATCH_EVERY === 0) await readBatch();
+      } catch (e) { swallow(e); return false; }
+      if (moved || sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
       else if (st.batch.external !== ext) changed(["head", "composer"]);   // чужий агент з'явився чи зник: підказка торця капсули (рядок голови) і композера міняються разом
       return true;
-    },
-    /**
-     * Комментар, видалений, поки його картка чекала чи була в роботі: хід знімаємо самі (сервер ще не знає, що піна нема). Віримо знімкові лише з другого
-     * разу — пін, якого не було один знімок, міг просто ще не довантажитись. `pinIds()` — id УСІХ пінів зі знімка (усіх ітерацій), `null` — знімок не живий.
-     */
-    async reconcile() {
-      if (dead || disposed || !st.loaded) return;
-      const ids = liveIds();
-      if (!Array.isArray(ids)) return;
-      const here = new Set(ids), held = new Set([...st.batch.turns.map((t) => t.card), ...st.batch.handed.map((h) => h.card)].filter((c) => typeof c === "string"));
-      const lost = new Set();
-      for (const id of st.seenPins) if (!here.has(id) && held.has(`local:${id}`)) lost.add(id);
-      const gone = [...lost].filter((id) => st.lostPins.has(id));
-      st.lostPins = lost;
-      for (const id of here) st.seenPins.add(id);
-      for (const id of gone) { st.seenPins.delete(id); await controller.act("card-cancel", { key: `local:${id}` }); }
     },
 
     /** Шапка: вкладки способу (йдуть у шапку панелі) і смуга статусів (лише для «Тут»). */
