@@ -14,6 +14,7 @@ from test_agent_hub import pin, wait_for  # noqa: E402
 import agent_batch  # noqa: E402
 import agent_cards  # noqa: E402
 import agent_hub  # noqa: E402
+import agent_store  # noqa: E402
 
 A, B, C = 'local:c-1', 'local:c-2', 'local:c-3'
 
@@ -1050,7 +1051,7 @@ class CardWords(Base):
         self.assertIn('wrote to you on this card', json.dumps(self.prompts(), ensure_ascii=False))
         self.assertIn('make it wider', json.dumps(self.prompts(), ensure_ascii=False))
         self.assertEqual(self.host.pins[0].get('replies'), [])
-        self.assertEqual(hub._notes, {})
+        self.assertNotIn('typed', self.rows()[A])
 
     def test_words_are_for_one_card_here(self):
         hub = self.hub_with_pins()
@@ -1122,6 +1123,62 @@ class OneConversation(Base):
         self.assertEqual(hub.card_chat('s', 't', A)['id'], cid)
         hub.delete_chat('s', 't', cid, card_too=True)
         self.assertIsNone(hub.card_chat('s', 't', A))
+
+
+
+
+class TypedWordsStay(Base):
+    def prompts(self):
+        return [json.dumps(m['msg']) for m in self.log_lines() if m['kind'] == 'user']
+
+    def send(self, **kw):
+        self.hub.send_cards('s', 't', [B], **kw)
+        self.assertTrue(self.all_over())
+
+    def queued_behind_a_card(self):
+        hub = self.hub_with_pins('long_perm', log=True)
+        self.working(A)
+        hub.send_cards('s', 't', [B], note='SECRET words')
+        return hub
+
+    def test_words_of_a_card_taken_from_the_queue_go_with_the_next_hand_over(self):
+        hub = self.queued_behind_a_card()
+        hub.cancel_card('s', 't', B)
+        self.assertEqual(self.rows()[B]['typed'], 'SECRET words')
+        hub.cancel_card('s', 't')
+        self.assertTrue(self.all_over())
+        hub.send_cards('s', 't', [B], note='and more')
+        self.assertTrue(wait_for(lambda: any('SECRET words' in p and 'and more' in p for p in self.prompts())))
+        hub.cancel_card('s', 't')
+
+    def test_they_survive_the_switch_to_outside_and_a_restart(self):
+        hub = self.queued_behind_a_card()
+        hub.set_way('s', 'outside')
+        hub.cancel_card('s', 't')
+        self.assertTrue(self.all_over())
+        hub._entries.clear()
+        self.assertEqual(agent_store.ChatIndex(hub.home).cards('s', 't')[B]['typed'], 'SECRET words')
+
+    def test_a_failed_and_a_stopped_turn_keep_the_words_and_the_replies(self):
+        for scenario in ('auth_error', 'long_perm'):
+            with self.subTest(scenario):
+                hub = self.hub_with_pins(scenario)
+                self.host.pins[1]['replies'] = [{'text': 'make it BLUE'}]
+                hub.send_cards('s', 't', [B], note='SECRET words')
+                if scenario == 'long_perm':
+                    self.assertTrue(wait_for(lambda: hub.asks()))
+                    hub.cancel_card('s', 't', B)
+                self.assertTrue(self.all_over())
+                row = self.rows()[B]
+                self.assertEqual((row['typed'], row.get('seen') or 0), ('SECRET words', 0))
+
+    def test_a_turn_that_worked_drops_them(self):
+        hub = self.hub_with_pins(log=True)
+        self.send(note='SECRET words')
+        self.assertNotIn('typed', self.rows()[B])
+        self.send()
+        self.assertNotIn('SECRET', self.prompts()[-1])
+        self.assertEqual(hub.journal.replay(self.rows()[B]['id'])[0]['text'], 'SECRET words')
 
 
 

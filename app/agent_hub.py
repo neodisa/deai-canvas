@@ -62,6 +62,7 @@ class Entry:
         self.cancel_flag = False
         self.heard = None                             # хід картки: скільки відповідей дизайнера він несе
         self.said_before = 0                          # хід картки: скільки відповідей агента було в треді на старті
+        self.typed = None                             # набране на картці, що пішло з цим ходом
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
         self.last_event = time.monotonic()
@@ -113,7 +114,6 @@ class Hub:
         self._entries = {}              # chat id → Entry
         self._current = {}              # (space, task) → chat id
         self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що вдався, його знімає
-        self._notes = {}                # хід картки → слова, набрані на картці: лише в памʼяті, як і вибір моделі
         self._options = {}              # хід картки → `{mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
@@ -894,8 +894,10 @@ class Hub:
             turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins)
             self._clear_notes(space, task, [t['card'] for t in turns])
             self._options.update({t['id']: options for t in turns})
-            if note:
-                self._notes.update({t['id']: note for t in turns})
+            if note:                        # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
+                for t in turns:
+                    had = (self.index.get(t['chat']) or {}).get('typed')
+                    self.index.update(t['chat'], typed=((had + '\n' + note) if had else note)[-agent_store.TYPED_MAX:])
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
         self._pump()
         return {'turns': turns, 'handed': [], 'skipped': skipped}
@@ -941,7 +943,6 @@ class Hub:
             self._queue.remove(q)
             self._reason.pop(q['turn'], None)
             self._options.pop(q['turn'], None)
-            self._notes.pop(q['turn'], None)
 
     def _sealed(self, space, task, chat_id):
         """Запечатані для чату `chat_id` ходи задачі: хід у черзі, написаний в іншій розмові (текст лишається там, де його набрали), і хід, що вже
@@ -1024,7 +1025,6 @@ class Hub:
         """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, слот вільний, черга рухається далі. Піни ходу чату вертаються в пачку;
         картка просто знову відкрита."""
         self._options.pop(item['turn'], None)
-        self._notes.pop(item['turn'], None)
         try:
             store = self.store(self._task_dir(item['space'], item['task']))
             store.finish(item['turn'], self._pins_at_end(store, item['turn'], item['space'], item['task']), 'failed')
@@ -1048,7 +1048,7 @@ class Hub:
             return
         e.turn_id = item['turn']
         e.last_error = None
-        e.heard = None
+        e.heard = e.typed = None
         e.step = e.step_shown = None
         try:
             self._follow_task(e)               # задачу могли перейменувати чи перенести: тека, сховище пачки й cwd процесу — нові
@@ -1080,7 +1080,7 @@ class Hub:
             if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
                 new = agent_batch.designer_replies(sent[0])[e.row.get('seen') or 0:][-agent_batch.REPLIES_SENT:]
                 said['card'] = turn['card']
-                said['text'] = '\n'.join(agent_policy.clean_text(t, agent_batch.PIN_TEXT_MAX) for t in new + [self._notes.get(turn['id']) or ''] if t)
+                said['text'] = '\n'.join(agent_policy.clean_text(t, agent_batch.PIN_TEXT_MAX) for t in new + [e.typed or ''] if t)
             if turn.get('context'):
                 said['context'] = agent_context.public(turn['context'])     # у чат і журнал — без знімків сторінки
             if turn.get('command'):
@@ -1141,9 +1141,9 @@ class Hub:
         if turn.get('card') and sent:
             blocks.append(agent_batch.card_note(sent[0], e.row.get('seen') or 0))
             e.heard = len(agent_batch.designer_replies(sent[0]))       # запамʼятається, коли хід не збійний
-            note = self._notes.get(turn['id'])
-            if note:
-                blocks.append(agent_batch.designer_note(note))
+            e.typed = (self.index.get(e.id) or {}).get('typed')
+            if e.typed:
+                blocks.append(agent_batch.designer_note(e.typed))
         return blocks
 
     def _settle(self, e, chat):
@@ -1183,9 +1183,11 @@ class Hub:
             self._limit = None
         if payload.get('error') == 'gone' and e.row.get('card'):
             self._forget_session(e)
-        elif e.row.get('card') and e.heard is not None and outcome != 'failed':
-            e.row['seen'] = e.heard                  # збійний хід не рахується: ті самі слова піде ще раз
+        elif e.row.get('card') and e.heard is not None and outcome == 'done':
+            e.row['seen'] = e.heard                  # збійний і спинений ходи не рахуються: ті самі слова підуть ще раз
             self.index.update(e.id, seen=e.heard)
+            if e.typed and (self.index.get(e.id) or {}).get('typed') == e.typed:
+                self.index.update(e.id, typed=None)
         self._beat(e, 'blocked' if outcome == 'failed' else 'done')
         # відбитки — ПІСЛЯ синку: те, що він дотягнув, вікно теж побачить на сторінці
         return dict(payload, id=turn.get('id'), state=turn.get('state'), results=turn.get('results') or {}, stamps=self._stamps(e))
@@ -1252,7 +1254,6 @@ class Hub:
         закінчився: слот і ознаки чату знімаються лише за ним (новіший хід, якого `_pump` встиг призначити, не зачіпається), і ВСЕ під одним замком."""
         with self._lock:
             self._options.pop(finished_turn, None)
-            self._notes.pop(finished_turn, None)
             if finished_turn is None or self._running.get((space, task)) == finished_turn:
                 self._running.pop((space, task), None)
             if e is not None and e.turn_id == finished_turn:

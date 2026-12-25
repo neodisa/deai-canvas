@@ -66,7 +66,10 @@ def _note_ok(v):
             and (v['resetsAt'] is None or _count(v['resetsAt'])) and _count(v['at']))
 
 
-_CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok}
+TYPED_MAX = 20000                  # слова, набрані на картці, що ще не дійшли до агента
+
+_CARD_FIELDS = {'seen': _count, 'turns': _count, 'last': _last_ok, 'note': _note_ok,
+                'typed': lambda v: isinstance(v, str) and 0 < len(v) <= TYPED_MAX}
 
 
 def _card_fields(r):
