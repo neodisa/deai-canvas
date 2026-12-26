@@ -292,11 +292,13 @@ test("G: інструменти поруч із капсулою на місці
 });
 
 test("H: правки Флоу — рядки таблиці 8.1: чекають → waiting (сильніше за сесію), в роботі → editing (слабше за сесію)", async () => {
+  /* Число «чекають на вас» — з карток, а вони є лише з шаром просторів (так і працюють дизайнери): свій сервер над тією самою текою задачі. */
+  const srv = await startServer(null, { portBase: PORT_BASE + 400, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { t1: { dir: path.dirname(path.dirname(it1)), title: "Задача" } } }] });
   try {
     for (const lang of ["uk", "en"]) {
       Object.assign(ctl, { view: null, hook: "ok", recent: [] });
       flowFiles([edit("fe_aaaaaa", 1, { status: "working", replies: QUESTION })]);
-      let page = await open({ lang }); await openFlow(page);
+      let page = await open({ lang, base: srv.url }); await openFlow(page);
       await stateIs(page, "waiting");
       /* Крок 6: «Тут» у «Флоу» рахує за прототипом v6 (острівець: картки, що чекають на дизайнера); правка з питанням стоїть у «Чекають на вас». */
       assert.equal((await page.locator('#hud [data-island="agent"] .ds-island__tally').textContent()).trim(), "1", "правка з питанням чекає власника");
@@ -309,7 +311,7 @@ test("H: правки Флоу — рядки таблиці 8.1: чекають
 
       ctl.view = null;
       flowFiles([edit("fe_bbbbbb", 1, { status: "working" })]);
-      page = await open({ lang }); await openFlow(page);
+      page = await open({ lang, base: srv.url }); await openFlow(page);
       await stateIs(page, "editing");
       await introOver(page);
       const s = await read(page);
@@ -318,7 +320,7 @@ test("H: правки Флоу — рядки таблиці 8.1: чекають
       ctl.view = sess("working", "checks"); await poll(page); await stateIs(page, "checking");
       await page.close();
     }
-  } finally { flowClean(); }
+  } finally { flowClean(); srv.child.kill(); }
 });
 
 test("Мова: перемикання UK→EN через ⌘K перебудовує статичні частини капсули (резерв ширини, підказка пілюлі, підписи); ширина стала в станах EN", async () => {
