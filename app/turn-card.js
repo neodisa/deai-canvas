@@ -41,6 +41,24 @@ export function pictureHTML(row, tr) {
     + `<div class="agc-shot__a">${buttonHTML({ label: tr('agmShotShow'), icon: 'eye', kind: 'line', size: 'sm', attrs: `data-agm-act="shot-show" data-turn="${turn}" aria-label="${esc(`${tr('agmShotShow')} · ${where}`)}"` })}</div></section>`;
 }
 
+/** Мініатюра «стало» в рядку готової картки: та сама пара, що в картці «Що змінилось», натиск відкриває картку (веде рядок). `task` — задача вікна. */
+export function pictureThumbHTML(pic, task, n, tr) {
+  const after = pic ? pictureUrl(task, pic.after) : '';
+  if (!after || gone.has(pic.turn)) return '';
+  const label = esc(tr('agkMini', n));
+  return `<button type="button" class="ag-mini" data-fk="mini:${esc(pic.turn)}" aria-label="${label}" data-tip="${label}"><img src="${after}" alt="" loading="lazy"></button>`;
+}
+/** Мініатюра, що не завантажилась, зникає разом із кнопкою; 404 — памʼятаємо. Помилка картинки не спливає, тож слухаємо на захопленні. */
+export function watchThumbs(root, absent = missing) {
+  root.addEventListener('error', (e) => {
+    const button = e.target?.closest?.('.ag-mini');
+    if (!button) return;
+    button.hidden = true;
+    const turn = String(button.dataset.fk || '').slice('mini:'.length);
+    absent(e.target.getAttribute('src')).then((yes) => { if (yes) gone.add(turn); });
+  }, true);
+}
+
 /** Те, що залежить від відкритого зараз: `open` — сторінка на екрані `{it, page}` чи `null`, `zoom` — чи є кому показати картинку на весь екран
  *  (нема — картинка не кнопка). Кличеться після малювання й тіком: перехід на іншу сторінку чат не перемальовує. */
 export function markPictures(root, { open = null, zoom = false } = {}) {

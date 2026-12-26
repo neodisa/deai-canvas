@@ -261,11 +261,13 @@ const ICON_OF = { edit: "flowedit", revert: "revert", check: "warn", team: "comm
 /** Іконка рядка піна агента (спека пінів 2.1, 4) — міні-пін: силует логотипа з номером піна, того ж тону, що пін на сторінці:
  *  «чекає» — бурштин (крапка `ag-dot` зайва), у роботі й нове — чорнило, готово — пласка. Номера нема — логотип із вікном. */
 const PIN_TONE = { awaiting: "ask", working: "ink", new: "ink", done: "done", withdrawn: "done" };
-const pinIcon = (it) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ n: Number.isInteger(it.n) && it.n >= 1 ? it.n : null,
-  tone: PIN_TONE[it.state] ?? "ink", agent: true })}</div>`;
+/* Картка, що чекає на дизайнера (дозвіл, питання, відповідь), — бурштинова в обох способах; у роботі — із живою крапкою. */
+const ASKS = new Set(["ask", "waiting", "said"]), AT_WORK = new Set(["working", "taken"]);
+const pinIcon = (it, r = null) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML({ n: Number.isInteger(it.n) && it.n >= 1 ? it.n : null,
+  tone: ASKS.has(r?.state) ? "ask" : PIN_TONE[it.state] ?? "ink", agent: true, live: AT_WORK.has(r?.state) })}</div>`;
 
 /** Слово стану картки в рядку «де»: лише те, чого не видно з групи. */
-const WORD_OF = { queued: "agkQueued", working: "agkWorking", unheard: "agkUnheard", gone: "agkGone" };
+const WORD_OF = { queued: "agkQueued", working: "agkWorking", ask: "agkAsks", waiting: "agkAsks", said: "agkAsks", unheard: "agkUnheard", gone: "agkGone" };
 /** Година, з якої зовнішній агент тримає картку (`at` — секунди від епохи), місцевим часом «ГГ:ХХ»; нема позначки — порожньо. */
 const clock = (at) => (at > 0 ? new Date(at * 1000).toTimeString().slice(0, 5) : "");
 const rowWord = (r, t) => (!r || !r.key ? "" : r.state === "taken" ? t("agkTaken", r.who, clock(r.since)) : WORD_OF[r.state] ? t(WORD_OF[r.state]) : "");
@@ -274,7 +276,7 @@ const rowWord = (r, t) => (!r || !r.key ? "" : r.state === "taken" ? t("agkTaken
 function goHTML(it, r, t) {
   if (!r || !r.key) return "";
   const n = it.n ?? "";
-  const b = (fk, attr, value, label, icon) => `<button class="ag-ib ag-go__b" type="button" data-fk="${fk}:${esc(it.key)}" ${attr}="${esc(value)}" title="${esc(label)}" aria-label="${esc(label)}">${ico(icon, 14)}</button>`;
+  const b = (fk, attr, value, label, icon) => `<button class="ds-btn ds-btn--line ds-btn--sm ds-btn--icon ag-go__b${icon === "up" ? " ag-go__up" : ""}" type="button" data-fk="${fk}:${esc(it.key)}" ${attr}="${esc(value)}" title="${esc(label)}" aria-label="${esc(label)}">${ico(icon, 16)}</button>`;
   const run = r.state === "working" || r.state === "ask";
   const stop = r.cancel ? b("go", "data-card-cancel", r.key, t(run ? "agkStop" : r.state === "queued" ? "agkCancel" : "agkTakeBack", n), run ? "stop" : "x") : "";
   const send = r.send ? b(stop ? "send" : "go", "data-card-send", r.key, t("agkSend", n), "up") : "";
@@ -287,7 +289,7 @@ function cardHTML(it, t, ui, r = null) {
   const draft = str(ui.drafts[it.key]);
   const editing = ui.editing === it.key;                       // поле правки живе, поки його не закрили, — навіть якщо картка вже не редагована (агент узяв): відмова збереже чернетку
   const cls = ["ag-it", open || editing ? "on" : "", editing ? "ag-editing" : "", it.canEdit && !editing ? "ag-two" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
-  const icon = it.type === "pin" ? pinIcon(r && r.state === "working" ? { ...it, state: "working" } : it)
+  const icon = it.type === "pin" ? pinIcon(it, r)
     : it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
     : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
   const other = isOther(it.source);
@@ -312,13 +314,13 @@ function cardHTML(it, t, ui, r = null) {
     ? `<div class="ag-tun">${it.details.map((d) => `<div class="ag-tr"><span>${esc(d.el)}</span><code>${esc(`${d.prop} ${d.from} → ${d.to}`)}</code></div>`).join("")}</div>` : "";
   const note = open && it.note ? `<div class="ag-note">${esc(it.note)}</div>` : "";
   /* Слова агента з останнього ходу — там, де в нитці піна їх нема. */
-  const said = !open && it.last !== "" ? it.last : r && r.words && !it.thread.length && r.state !== "working" && r.state !== "queued" ? r.words : "";
+  const said = r?.state === "said" ? r.words : !open && it.last !== "" ? it.last : r && r.words && !it.thread.length && r.state !== "working" && r.state !== "queued" ? r.words : "";
   const say = said ? `<div class="ag-say">${esc(said)}</div>` : "";
   const step = r && r.state === "working" && r.step && ui.stepHTML ? ui.stepHTML(r.step) : "";
   const notes = r && r.key && ui.notesHTML ? ui.notesHTML(r) : "";
   const ask = r && r.state === "ask" && r.ask && ui.askHTML ? ui.askHTML(r.ask) : "";   // запит агента відповідається прямо в картці
   /* Набрана відповідь не ховається, хоч би куди перейшла картка (агент міг закрити коментар, поки дизайнер писав). */
-  const field = (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "")
+  const field = (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said"
     ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
     : "";
   if (editing) {
@@ -329,10 +331,14 @@ function cardHTML(it, t, ui, r = null) {
   }
   const where = [it.where, rowWord(r, t)].filter((x) => x !== "").join(" · ");
   const go = goHTML(it, r, t);
+  /* Картинка «стало» готової картки — поруч зі словами агента. */
+  const thumb = r && r.state === "done" && r.picture && ui.thumbHTML ? ui.thumbHTML(r) : "";
+  const under = `${thumb ? `<div class="ag-done">${say}${thumb}</div>` : say}${step}${diff}${tun}${note}${thread}${ask}${notes}${field}`;
+  const extra = r ? `<div class="ag-extra">${under}</div>` : under;   // у переліку карток усе під заголовком — на всю ширину рядка, під значком і кнопками
   /* У переліку карток (`r`) картка — пункт списку, а заголовок — кнопка (дизайн §7): фокус і клавіатура живуть на ній. */
   const title = r ? `<button type="button" class="ag-t" data-fk="title:${esc(it.key)}">${esc(it.title)}</button>` : `<div class="ag-t">${esc(it.title)}</div>`;
   return `<div class="${cls}${go ? " ag-has-go" : ""}" data-it="${esc(it.id)}" data-key="${esc(it.key)}"${other ? ` data-src="${esc(it.source)}"` : ""}${r ? ' role="listitem"' : ' tabindex="0"'}>${icon}<div class="ag-m"><div class="ag-hd">${title}`
-    + `<div class="ag-w">${esc(where)}</div></div>${say}${step}${diff}${tun}${note}${thread}${ask}${notes}${field}</div>${go}<div class="ag-act">${acts}</div></div>`;
+    + `<div class="ag-w">${esc(where)}</div></div>${extra}</div>${go}<div class="ag-act">${acts}</div></div>`;
 }
 
 const GROUP_LABEL = { waiting: "agkWaiting", work: "agkWork", open: "agkOpen", flow: "agkFlow", team: "agkTeam" };
@@ -341,8 +347,11 @@ function cardsBodyHTML(model, t, ui) {
   const c = ui.cards, parts = [];
   if (!c.groups.length && !c.done.length) parts.push(`<div class="ag-empty" data-key="empty">${agentMarkSlot("idle", 26, "agent-empty")}<span>${esc(t(model.empty === "clean" ? "agEmpty" : "agNone"))}</span></div>`);
   const list = (id, rows) => `<div class="ag-list" role="list" data-key="list:${id}">${rows.map((r) => cardHTML(r.item, t, ui, r)).join("")}</div>`;
-  for (const g of c.groups) {
-    parts.push(`<section class="ag-grp" data-key="grp:${g.id}" aria-labelledby="ag-g-${g.id}"><h3 class="ag-sec" data-key="sec:${g.id}" id="ag-g-${g.id}">${esc(t(GROUP_LABEL[g.id]))}</h3>${list(g.id, g.rows)}</section>`);
+  const groups = [...c.groups];
+  if (ui.jobsHTML && !groups.some((g) => g.id === "work")) groups.splice(groups[0]?.id === "waiting" ? 1 : 0, 0, { id: "work", rows: [] });   // хід чату — теж «В роботі»
+  for (const g of groups) {
+    const jobs = g.id === "work" && ui.jobsHTML ? `<div data-key="jobs">${ui.jobsHTML}</div>` : "";
+    parts.push(`<section class="ag-grp" data-key="grp:${g.id}" aria-labelledby="ag-g-${g.id}"><h3 class="ag-sec" data-key="sec:${g.id}" id="ag-g-${g.id}">${esc(t(GROUP_LABEL[g.id]))}</h3>${jobs}${list(g.id, g.rows)}</section>`);
   }
   const s = model.sections;
   if (s.checks.length) {
@@ -617,8 +626,8 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       emit(replyEventFor(item, text));
       clearReply(field);
     },
-    onCancel: (key) => { ui.drafts[key] = ""; },
-    onDraft: (key, text) => { ui.drafts[key] = text; },
+    onCancel: (key) => { ui.drafts[key] = ""; ui.onDraft?.(key, ""); },
+    onDraft: (key, text) => { ui.drafts[key] = text; ui.onDraft?.(key, text); },
   });
   /* Правка тексту власного завдання (✎ / подвійний клік / F2): поле з чернеткою `ui.editDraft`; збереження — подія `fe-text`, відмова повертає поле (routePanelEvent). */
   const editTa = () => el.querySelector(".ag-edit");

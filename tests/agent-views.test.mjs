@@ -260,8 +260,9 @@ test("картка дозволу: лише запропоновані кноп�
   const all = permissionCardHTML(PERM);
   clean(all);
   for (const k of ["allow_once", "allow_always", "reject_once"]) assert.match(all, new RegExp(`data-option="${k}"`));
-  for (const w of [">Allow<", ">Always this exact command<", ">Reject<"]) assert.ok(all.includes(w), w);
-  assert.match(permissionCardHTML({ ...PERM, what: "edit" }), />Always for this</);
+  for (const w of [">Allow<", ">Always<", ">Reject<"]) assert.ok(all.includes(w), w);
+  assert.match(all, /data-tip="Always this exact command" aria-label="Always this exact command"/);
+  assert.match(permissionCardHTML({ ...PERM, what: "edit" }), /aria-label="Always for this"/);
   assert.doesNotMatch(all, /tool_x/);
   assert.doesNotMatch(all, /agc-card__hint|folder|path/i, "«Завжди» не обіцяє шляху чи теки й підпису не має");
   const some = permissionCardHTML({ ...PERM, options: ["allow_once", "bypass"] });
@@ -632,4 +633,10 @@ test("H-4: поле свого тексту на картці питання н�
   setLang("en");
   const h = askCardHTML({ request: "q", questions: [{ key: "k", label: "L", options: [], multi: false, custom: true }], answered: null });
   assert.match(h, /<input class="agc-custom" type="text" maxlength="500" placeholder="Your own answer" aria-label="Your own answer">/);
+});
+
+test("крок картки: що зроблено з яким файлом чи командою — без назви інструмента; довгий шлях — імʼя файла, весь — у підказці", () => {
+  assert.match(workingHTML({ kind: "edit", title: "Edit src/components/header/styles.css", where: "src/components/header/styles.css" }), /data-tip="src\/components\/header\/styles\.css">Editing: styles\.css</);
+  assert.match(workingHTML({ kind: "read", title: "Read a.css", where: "a.css" }), />Reading: a\.css</);
+  assert.match(workingHTML({ kind: "search", title: "Grep --ds-g" }), />Searching: --ds-g</);
 });
