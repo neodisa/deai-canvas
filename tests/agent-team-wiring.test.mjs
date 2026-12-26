@@ -11,8 +11,8 @@ function fn(name) {
 }
 
 test("коментар команди — лише не місцевий; запит «команді» бачить обидва списки окремо", () => {
-  assert.match(app, /const agmTeamComment = \(id\) => cmtSnap\?\.comments\?\.find\(\(c\) => c && c\.id === id && audOf\(c\) !== 'local'\) \?\? null;/);
-  assert.match(app, /setTeamComments\(\(\) => \(\{ local: \(cmtSnap\?\.comments \?\? \[\]\)\.filter\(\(c\) => c && audOf\(c\) === 'local'\), team: \(cmtSnap\?\.comments \?\? \[\]\)\.filter\(\(c\) => c && audOf\(c\) !== 'local'\) \}\)\);/);
+  assert.match(app, /const agmTeamComment = \(id\) => cmtHeld\(\)\?\.comments\?\.find\(\(c\) => c && c\.id === id && audOf\(c\) !== 'local'\) \?\? null;/);
+  assert.match(app, /setTeamComments\(\(\) => \{ const s = cmtHeld\(\), all = s\?\.comments \?\? \[\]; return \{ local: all\.filter\(\(c\) => c && audOf\(c\) === 'local'\), team: all\.filter\(\(c\) => c && audOf\(c\) !== 'local'\), read: !!s \}; \}\);/);
   assert.match(fn("agmPinInfo"), /if \(team\) \{ const c = agmTeamComment\(id\);/);
 });
 

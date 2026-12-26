@@ -316,3 +316,31 @@ test("картка запиту над острівцем: яку розмову
   assert.match(SRC, /new ResizeObserver\(\(\) => agmIslandSync\(\)\)\.observe\(islCards\);/);
   assert.match(cut("function paintIslandCards() {"), /islCardsOn = model\.show;\n  agmIslandSync\(\);/);
 });
+
+test("знімок коментарів для агента: поки новий шар не прочитав — останній відомий цієї самої задачі й ітерації; чужого не беремо", () => {
+  const env = { task: "t1", it: "a" }, L1 = {}, L2 = {};
+  const h = run({ env }, `let currentTaskId, picked, cmtSnap = null;\n${/^const cmtOwner = .*\nlet cmtKept = .*$/m.exec(SRC)[0]}\n${cut("function cmtKeep(")}${cut("function cmtHeld() {")}
+    return { put(L, snap) { currentTaskId = env.task; picked = env.it; cmtSnap = snap; cmtKeep(L); }, drop() { currentTaskId = env.task; picked = env.it; cmtSnap = null; return cmtHeld(); } };`);
+  assert.equal(h.drop(), null, "ще нічого не читали");
+  h.put(L1, "S1");
+  assert.equal(h.drop(), "S1");
+  env.it = "b";
+  assert.equal(h.drop(), null, "інша ітерація");
+  h.put(L1, "пізній знімок старого шару");                       // шар памʼятає, чий він
+  assert.equal(h.drop(), null);
+  h.put(L2, "S2");
+  assert.equal(h.drop(), "S2");
+  env.task = "t2";
+  assert.equal(h.drop(), null, "інша задача");
+  h.put(null, null);
+  assert.equal(h.drop(), null);
+});
+
+test("кожен знімок шару запамʼятовується, а агент читає його через `cmtHeld`", () => {
+  assert.equal((SRC.match(/cmtSnap = [^;\n]*\.snapshot\(\)[^;\n]*;(\n\s*| )cmtKeep\(/g) ?? []).length, 4, "зміна виду (три) і `ready`");
+  assert.match(SRC, /cmtSnap = m\.snapshot; cmtKeep\(cmtLayer\(\)\);/);
+  assert.match(SRC, /commentItems\(cmtHeld\(\), \{/);
+  assert.match(SRC, /k\.push\(cmtHeld\(\)\);/);
+  assert.match(SRC, /const agmTeamComment = \(id\) => cmtHeld\(\)\?\./);
+  assert.match(SRC, /setTeamComments\(\(\) => \{ const s = cmtHeld\(\)[^\n]*read: !!s/);
+});

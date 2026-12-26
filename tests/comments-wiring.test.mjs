@@ -516,12 +516,12 @@ test("onCommentsEvent: подія НЕ поточної поверхні ігн�
     const calls = [];
     const st = { cmtSnap: "old", cmtOpen: false };
     const mkRun = new Function("st", "cmtSurface", "surfaceOfSrc", "frameCmtReady", "cmtLayer", "readTeamDown", "cmtNewsUpdate", "paintComments", "cmtPendingApply", "flowCmtApply",
-      "setCommentsOpen", "closeAgent", "closeHistory", "cmtReplyReset", "aimReqOnReady", "aimReqSet",
+      "setCommentsOpen", "closeAgent", "closeHistory", "cmtReplyReset", "aimReqOnReady", "aimReqSet", "cmtKeep",
       `let cmtSnap = st.cmtSnap, cmtOpen = st.cmtOpen, cmtSel = null, cmtEditing = null, cmtDraft = null, cmtDelAsk = null, cmtTeamDown = null, aimReq = null;
        function onCommentsEvent(src, m) ${body}
        return (s, mm) => { onCommentsEvent(s, mm); return { cmtSnap, cmtSel }; };`);
     const f = mkRun(st, () => surface, surfaceOfSrc, true, () => null, () => null, () => calls.push("news"), () => calls.push("paint"), () => calls.push("apply"), () => calls.push("flowApply"),
-      () => calls.push("open"), () => {}, () => {}, () => {}, () => {}, () => {});
+      () => calls.push("open"), () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
     return { ...f(srcName, m), calls };
   };
   const snap = { comments: [] };

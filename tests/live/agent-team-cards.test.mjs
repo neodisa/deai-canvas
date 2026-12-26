@@ -728,3 +728,28 @@ test("20: доручений коментар без картки сервера
 });
 
 guardRealDeai();
+
+test("19: поки новий шар виду ще читає, перелік тримає коментарі задачі: місцеві картки на місці, команді не кажуть «Коментаря нема»", { timeout: 240000 }, async (t) => {
+  const { page } = await boot(t, PORT_BASE + 570, "turn_text", [row("team-one", 1, "Шапка стрибає при прокрутці")]);
+  await item(page, "Шапка стрибає").waitFor({ timeout: 40000 });
+  await addPin(page, "Альфа", 80);
+  await persisted(page, "Альфа");
+  await item(page, "Альфа").waitFor({ timeout: 20000 });
+  if (await page.locator(P).isHidden()) await page.locator(`#hud [data-island="agent"][data-act="agent"]`).click();
+  /* Перше читання кожного нового шару — повільне: і місцевий файл, і команда. */
+  const slow = async (route) => { await new Promise((r) => setTimeout(r, 2500)); return route.fallback().catch(() => {}); };
+  await page.context().route("**/api/local-comments*", slow);
+  await page.context().route(`**/${LIGA_SB_HOST}/**`, slow);
+  const bad = [];
+  for (const view of ["overview", "layout", "flow", "layout", "overview", "flow", "overview", "layout"]) {
+    await page.locator(MODE(view)).click();
+    for (let i = 0; i < 30; i += 1) {
+      const got = await page.evaluate(() => { const x = document.querySelector("#agent-panel .ag-body")?.textContent ?? ""; return [x.includes("Альфа"), x.includes("Шапка стрибає"), x.includes("Коментаря нема")]; });
+      if (!got[0] || !got[1] || got[2]) bad.push(`${view} +${i * 100}: ${got.join()}`);
+      await page.waitForTimeout(100);
+    }
+    await page.waitForTimeout(1500);
+  }
+  assert.deepEqual(bad.slice(0, 8), [], `кадрів із порожнім переліком: ${bad.length}`);
+  assert.deepEqual(page.__errors, []);
+});

@@ -3633,8 +3633,9 @@ function agentSources() {
   const me = myName();
   const tn = tuneNow();
   const k = [editsRaw, flowRaw, flowParsedNow, flowId, mode3(), cmtSnap, tn, panelPages, picked, me, t('agTitle'), agm ? agm.batchSig() : ''];
+  k.push(cmtHeld());
   if (agentSrcMemo && sameKey(agentSrcMemo.k, k)) return agentSrcMemo.v;
-  const ci = commentItems(cmtSnap, { t, lookup: agentLookup, me, inBatch: agm ? (id) => agm.inBatch(id) : null });
+  const ci = commentItems(cmtHeld(), { t, lookup: agentLookup, me, inBatch: agm ? (id) => agm.inBatch(id) : null });
   const ti = tn ? tunerItems(packageJSON(tn), { t, lookup: agentLookup }) : [];
   const v = [{ source: 'flow', edits: editsRaw, raw: flowRaw }, { source: 'pin', items: ci.pin }, { source: 'team', items: ci.team }, { source: 'tuner', items: ti }];
   agentSrcMemo = { k, v };
@@ -3707,7 +3708,7 @@ function agmPinInfo(ids, team = false) {
   /* Коментар іншої ітерації в панелі не стоїть — його слова є в знімку коментарів. */
   return ids.map((id) => {
     if (team) { const c = agmTeamComment(id); return { id, n: c?.n ?? null, text: c?.text || '' }; }   // картка команди: місцевий пін із тим самим id — не вона
-    const p = pins.find((x) => x.id === id), c = p ? null : cmtSnap?.comments?.find((x) => x?.id === id); return { id, n: p ? p.n : null, text: p ? p.title : c?.text || '' }; });
+    const p = pins.find((x) => x.id === id), c = p ? null : cmtHeld()?.comments?.find((x) => x?.id === id); return { id, n: p ? p.n : null, text: p ? p.title : c?.text || '' }; });
 }
 /** Контролер поточної задачі й простору. Інша задача чи інший простір — `resetPerTaskState` → `agentResetState` → `agmDrop`. Але `resetPerTaskState` міняє `currentTaskId` ЛИШЕ після своїх
  *  читань (`await loadTune()`), а `agmDrop` стоїть ДО них: перемальовка в цій щілині бачить `agm === null` і СТАРУ задачу, створила б контролер старої задачі — і без ключа тримала б його
@@ -3831,8 +3832,8 @@ const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections
 const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
 /** Коментар команди за id — зі знімка, який вікно вже має (місцевий пін із тим самим id — не він). */
-const agmTeamComment = (id) => cmtSnap?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
-setTeamComments(() => ({ local: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) === 'local'), team: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) !== 'local') }));
+const agmTeamComment = (id) => cmtHeld()?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
+setTeamComments(() => { const s = cmtHeld(), all = s?.comments ?? []; return { local: all.filter((c) => c && audOf(c) === 'local'), team: all.filter((c) => c && audOf(c) !== 'local'), read: !!s }; });
 /** Ціль запиту, якої у вікні нема: одне читання сховищем шару, що на екрані, повз знімок вкладки; `null` — шару нема. Межа часу — щоб «Шукаю» не лишилось назавжди. */
 const agmTeamFresh = () => {
   try {
@@ -4965,6 +4966,19 @@ modEl.addEventListener('click', (ev) => {
   BAR_ACTIONS[el.dataset.act]?.(el.dataset.val, el, ev);
 });
 
+/* Шар нового виду спершу читає, і на цей час знімка нема. Агент (перелік карток, картки команди, острівець) бере останній відомий — ЦІЄЇ задачі
+   й ітерації, ніколи чужий; кнопки коментатора беруть лише живий `cmtSnap`. Шар памʼятає, чий він: пізня подія старого не стане знімком нової ітерації. */
+const cmtOwner = new WeakMap();
+let cmtKept = null;
+function cmtKeep(L) {
+  if (!L || !cmtSnap) return;
+  let own = cmtOwner.get(L);
+  if (!own) cmtOwner.set(L, own = `${currentTaskId}|${picked}`);
+  cmtKept = { own, snap: cmtSnap };
+}
+function cmtHeld() {
+  return cmtSnap ?? (cmtKept?.own === `${currentTaskId}|${picked}` ? cmtKept.snap : null);
+}
 /** Вид (Макет ↔ Огляд) змінився: панель показує коментатора НОВОГО виду — знімок, вибране, редагування й чернетка старого
  *  не про нього (дії йшли б у чужий шар із чужими id). Коментатор рамки на «Огляді» мовчить (режим вимкнено), а на
  *  поверненні перезвімкнеться, якщо панель відкрита. Той самий вид (повторний `render`) — нічого не скидає. */
@@ -4981,15 +4995,18 @@ function cmtViewSwitch() {
   if (surface === 'overview') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
+    cmtKeep(ovc.layer);
     cmtTeamDown = readTeamDown(ovc.layer);
   } else if (surface === 'flow') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     const L = cmtLayer();   // `flc.layer` (знімок лише ЇЇ шару: `ovc` у «Флоу» мовчить); шару ще нема — його `onReady` дасть знімок
     cmtSnap = L ? L.snapshot() : null;
+    cmtKeep(L);
     cmtTeamDown = readTeamDown(L);
   } else {
     const L = cmtLayer();
     cmtSnap = L ? L.snapshot() : null;
+    cmtKeep(L);
     cmtTeamDown = readTeamDown(L);
   }
   cmtNewsUpdate();
@@ -5033,13 +5050,13 @@ function onCommentsEvent(src, m) {
   if (m.ev === 'ready') {
     if (src === 'frame') { frameCmtReady = true; try { frame.contentWindow.addEventListener('pagehide', frameCmtGone); } catch (e) { /* чужий документ */ } }
     const L = cmtLayer();
-    if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
+    if (L) { cmtSnap = L.snapshot(); cmtKeep(L); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
     aimReqOnReady();   // M-1: запит, що прийшов раніше за шар, виконується тепер (після того, як стан прицілу прочитано з шару)
     cmtNewsUpdate();
     paintComments();
     if (src === 'frame') cmtPendingApply(); else flowCmtApply();   // шар «Флоу» запізнився за `render`: відкладений показ чекав саме його
   } else if (m.ev === 'change') {
-    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
+    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtKeep(cmtLayer()); cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
     paintPinStates();   // пін агента відкриває «Агента», не панель — вибір на піні ставимо тут
