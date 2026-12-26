@@ -1673,9 +1673,24 @@ function paintIslandCards() {
     } else if (focusLeft) islandEl.querySelector('[data-island="agent"][data-act="agent"]')?.focus({ preventScroll: true });
   }
   islCardsOn = model.show;
+  agmIslandSync();
   islCardsAnnounce(model);
   return model;
 }
+/** Розмова, чий запит стоїть карткою над острівцем і справді видимий; `null` — такої картки нема (чи вона схована). */
+function agmIslandChat() {
+  const chat = agm?.state.chatId;
+  return chat && islCardsOn && islCardsScope === scopeOf({ task: currentTaskId, chat }) && islCards.getClientRects().length ? chat : null;
+}
+/** Картка над острівцем зʼявилась чи зникла — рядок про запит у панелі йде слідом. */
+let agmIslandShown = null;
+function agmIslandSync() {
+  const chat = agmIslandChat();
+  if (chat === agmIslandShown) return;
+  agmIslandShown = chat;
+  agmSchedule(['head', 'composer']);
+}
+new ResizeObserver(() => agmIslandSync()).observe(islCards);
 /** Сказати читачу екрана: спершу область порожніє, текст стає через мить, тож ТОЙ САМИЙ рядок двічі поспіль теж промовляється (нова картка з тим самим словом після відповіді); застарілий таймер не пише. */
 let islCardsLiveSeq = 0;
 function islCardsSay(text) {
@@ -3713,7 +3728,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), settled: () => cmtLayer()?.store?.settled?.(), author: () => myName(), onSaid: () => cmtRefreshLocal(), takeRowDraft: (k) => agmTakeRowDraft(k), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => agmTeamReply(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap, screen: agmScreen,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onIsland: () => agmIslandChat(), onReopen: (id) => agmPinReopen(id), settled: () => cmtLayer()?.store?.settled?.(), author: () => myName(), onSaid: () => cmtRefreshLocal(), takeRowDraft: (k) => agmTakeRowDraft(k), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => agmTeamReply(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap, screen: agmScreen,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code, always) => agmSendFailed(own, code, always),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу

@@ -49,7 +49,7 @@ const OPEN_TRIES = 3;
 
 export function createAgentMode({
   client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, settled = async () => {}, settleMs = 3000, author = () => "", onSaid = () => {}, newId = () => crypto.randomUUID(), takeRowDraft = () => "", snapMark = null, now = () => Date.now(),
-  tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), screen = () => null, warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
+  onIsland = () => null, tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), screen = () => null, warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
     runtime: null, way: "outside", cards: null, rev: "", card: null, answering: new Set(), chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
@@ -84,6 +84,12 @@ export function createAgentMode({
   const answered = new Set();
   const askKey = (a) => `${a && a.chat}/${a && a.request}`;
   const titleOf = (chatId) => String(st.chats.find((c) => c && c.id === chatId)?.title || "");
+  /** Щойно почата розмова в переліку ще без назви: називаємо першими словами її першого повідомлення — з розмови на екрані чи з її живого ходу. */
+  const firstWords = (chatId) => {
+    const said = chatId === st.chatId ? st.chat.rows.find((r) => r.kind === "user" && !r.command) : null;
+    const turn = said || st.batch.turns.find((t) => t.chat === chatId && !t.card && !t.command);
+    return turn ? turn.text || arr(turn.pins).map((p) => (typeof p === "string" ? pinInfo([p])[0]?.text : p.text))[0] || "" : "";
+  };
   /** Відкриті запити ЦІЄЇ задачі (чужі задачі й простори ведуть тост і бейдж оболонки). */
   const taskAsks = () => st.asks.filter((x) => x && x.space === space && x.task === task && typeof x.chat === "string");
   /** Перший (найдавніший) запит задачі, якого самого на екрані нема: `shown` — розмови, чиї запити видно. */
@@ -91,7 +97,7 @@ export function createAgentMode({
     const a = taskAsks().find((x) => !shown.has(x.chat));
     if (!a) return null;
     const card = a.card || cardOfChat(a.chat);                                     // розмова картки називається її коментарем
-    return card ? { chat: a.chat, card: true, title: keyPin(card)?.text || (cardNumber(card) ? `#${cardNumber(card)}` : "") } : { chat: a.chat, title: titleOf(a.chat) };
+    return card ? { chat: a.chat, card: true, title: keyPin(card)?.text || (cardNumber(card) ? `#${cardNumber(card)}` : "") } : { chat: a.chat, title: titleOf(a.chat) || firstWords(a.chat) };
   };
   /** «Стиснути зараз»: назва команди — лише з переліку сервера (за ключем підказки); чи можна й чому ні. */
   const shrinkCommand = () => st.openCmds.find((c) => c && c.hint === "shrink") || null;
@@ -104,7 +110,7 @@ export function createAgentMode({
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   /** Свої повідомлення «Чату», що чекають за карткою в роботі: вони стоять у розмові, а не рядком над полем. */
   /** Розмови, чиї запити видно в композерному виді: розмова на екрані; під переліком розмов — жодна. */
-  const onScreen = () => new Set(st.history ? [] : [st.chatId]);
+  const onScreen = () => new Set([...(st.history ? [] : [st.chatId]), onIsland()]);
   const behindCard = () => (!st.card && running()?.card ? chatTurns().filter(ofScreen) : []);
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
@@ -753,7 +759,7 @@ export function createAgentMode({
       return a ? { chat: a.chat, here: false } : null;
     },
     /** «Картки»: рядок про запит, якого нема під жодним показаним рядком переліку (`shown` — розмови показаних запитів). */
-    askLine: (shown) => (st.way === "inside" ? elsewhereHTML(elsewhere(new Set(shown))) : ""),
+    askLine: (shown) => (st.way === "inside" ? elsewhereHTML(elsewhere(new Set([...shown, onIsland()]))) : ""),
     /** «Відкрити» з того рядка: та розмова чи картка, і фокус у її поле. */
     openAsk(id) { if (id === st.chatId && !st.card) st.focus = FIELD; controller.openChat(id); },
     /** Відкрити названу розмову (тост «Відкрити», клік пілюлі): до першого читання — запамʼятати, потім виконати. */

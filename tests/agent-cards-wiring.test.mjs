@@ -293,3 +293,17 @@ test("клік «Відкрити» в рядку панелі веде в ро�
   for (const inHost of [false, true]) listen({ target: { closest: () => ({ inHost, dataset: { chat: "c7" } }) } });
   assert.deepEqual(did, ["c7"]);
 });
+
+test("картка запиту над острівцем: яку розмову вона показує, і перемальовка панелі, коли вона зʼявляється чи зникає", () => {
+  const env = { on: true, scope: "t|c1", rects: 1, painted: [], open: true };
+  const sync = run({ env, agm: { state: { chatId: "c1" } }, currentTaskId: "t", scopeOf: ({ task, chat }) => `${task}|${chat}`, islCards: { getClientRects: () => ({ length: env.rects }) }, agmSchedule: (p) => env.painted.push(p.join()) },
+    `let islCardsOn = true, islCardsScope = "t|c1", agmIslandShown = null;\n${cut("function agmIslandChat() {")}${cut("function agmIslandSync() {")}return { chat: agmIslandChat, sync: agmIslandSync };`);
+  sync.sync(); sync.sync();
+  assert.deepEqual([sync.chat(), env.painted], ["c1", ["head,composer"]], "зʼявилась — раз");
+  env.rects = 0;                                                  // не вміщається чи схована
+  sync.sync();
+  assert.deepEqual([sync.chat(), env.painted.length], [null, 2]);
+  assert.match(SRC, /onIsland: \(\) => agmIslandChat\(\),/);
+  assert.match(SRC, /new ResizeObserver\(\(\) => agmIslandSync\(\)\)\.observe\(islCards\);/);
+  assert.match(cut("function paintIslandCards() {"), /islCardsOn = model\.show;\n  agmIslandSync\(\);/);
+});

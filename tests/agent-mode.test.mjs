@@ -2729,3 +2729,43 @@ test("вибір режиму й моделі, зроблений до того,
   assert.equal(env.posts.filter(([p]) => p === "config").length, 2, "раз");
   c.dispose();
 });
+
+test("запит, чия картка стоїть над острівцем, рядком не дублюється; картки нема — рядок є", async () => {
+  let above = null;
+  const f = withCards(fake({ chats: [{ id: "c1", title: "Моя" }] }), { cards: [] });
+  const c = mk(f, { key: "S|a", onIsland: () => above });
+  await c.init();
+  setLang("uk");
+  c.setAsks([ASK("c1")]);
+  await c.act("tab", { value: "cards" });
+  above = "c1";
+  assert.equal(c.askLine([]), "");
+  await c.act("history");
+  assert.equal(c.composerParts({}).queue.includes("agc-elsewhere"), false, "і під переліком розмов");
+  above = "інша";
+  assert.ok(lineOf(c.composerParts({}).queue));
+  await c.act("history-back");
+  above = null;
+  assert.equal(lineOf(c.askLine([]))?.[1], "c1");
+  setLang("en");
+  c.dispose();
+});
+
+test("розмова без назви називається першими словами першого повідомлення; нема й їх — «Без назви»", async () => {
+  const turns = [{ id: "t1", state: "running", chat: "n1", pins: [], text: "зроби кнопку більшою, а заголовок прибери зовсім, будь ласка" }, { id: "t2", state: "queued", chat: "n1", pins: [], text: "потім" },
+    { id: "t3", state: "running", chat: "n3", pins: ["p9"], text: "" }];
+  const f = fake({ chats: [{ id: "c1", title: "" }], batch: { pending: [], turns } });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "слова піна" })) });
+  await c.init();
+  setLang("uk");
+  await c.act("tab", { value: "cards" });
+  const name = (chat) => { c.setAsks([ASK(chat)]); return lineOf(c.askLine([]))[0]; };
+  assert.equal(name("n1"), "Розмова «зроби кнопку більшою, а заголовок прибе…» чекає на вашу відповідь");
+  assert.equal(name("n3"), "Розмова «слова піна» чекає на вашу відповідь");
+  assert.equal(name("n2"), "Розмова «Без назви» чекає на вашу відповідь");
+  f.emit({ type: "user", text: "перше повідомлення", turn: "u1" });
+  f.emit({ type: "user", text: "друге", turn: "u2" });
+  assert.equal(name("c1"), "Розмова «перше повідомлення» чекає на вашу відповідь");
+  setLang("en");
+  c.dispose();
+});
