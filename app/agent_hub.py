@@ -1918,8 +1918,8 @@ class Hub:
         if config_id == 'model':
             if not self._model_ok(value, row.get('model')):
                 raise HubError('bad-config')
-            if value != row.get('model') and row.get('effort'):
-                self.index.update(e.id, effort=None)       # рівень вибирали з іншою моделлю: знову типовий
+            if row.get('effort') and not self.level(value, row['effort']):
+                self.index.update(e.id, effort=None)       # нова модель такого рівня не має: знову типовий
         try:
             held = chat.set_config(config_id, value)['held']
         except ValueError:

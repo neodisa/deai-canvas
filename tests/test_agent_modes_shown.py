@@ -230,7 +230,7 @@ class Effort(Base):
         self.assertEqual(self.card_row(A)['effort'], None)
         self.assertEqual(hub.open_chat('s', 't', self.chat_id(A))['effort'], None)
         hub.config('s', 't', self.chat_id(A), 'model', 'sonnet')
-        self.assertEqual(self.card_row(A)['effort'], None, 'інша модель: рівень типовий для неї')
+        self.assertEqual(self.card_row(A)['effort'], 'high', 'модель, яка його має: вибране знову діє')
 
     def test_a_held_effort_the_model_has_not_is_not_shown(self):
         hub = self.hub_with_pins('long_perm')

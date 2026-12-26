@@ -369,12 +369,17 @@ class Effort(Shown):
         hub.send_cards('s', 't', [A], model='opus', effort='low')
         self.assertEqual(self.ran(), ('opus', 'low'))
 
-    def test_a_new_chat_that_is_given_another_model_loses_the_copied_effort(self):
-        hub = self.defaults_of_sonnet()
+    def test_a_model_chosen_in_the_menu_takes_only_the_level_it_has_not(self):
+        hub = self.hub_with_pins('two_turns')
+        hub.models = Models()                                  # `haiku` рівнів не має
         cid = hub.new_chat('s', 't')['id']
-        hub.config('s', 't', cid, 'model', 'opus')
-        hub.send('s', 't', 'one', cid)
-        self.assertEqual(self.ran(), ('opus', None))
+        hub.config('s', 't', cid, 'model', 'sonnet')
+        hub.config('s', 't', cid, 'effort', 'high')
+        seen = []
+        for model in ('opus', 'haiku', 'opus'):
+            hub.config('s', 't', cid, 'model', model)
+            seen.append(hub.index.get(cid)['effort'])
+        self.assertEqual(seen, ['high', None, None])           # забраний рівень сам не вертається
 
     def test_the_same_model_chosen_again_keeps_the_effort(self):
         hub = self.defaults_of_sonnet()
@@ -636,7 +641,8 @@ class World:
             key = rng.choice(['mode', 'mode', 'model', 'effort'])
             value = rng.choice({'mode': ['manual', 'acceptEdits', 'plan'], 'model': ['sonnet', 'opus', 'haiku'], 'effort': ['low', 'high']}[key])
             self.trace[-1] += ' %s %s=%s' % (cid[-4:], key, value)
-            dropped = key == 'model' and value != self.chose[cid]['model']
+            stored = self.chose[cid]['effort']
+            dropped = key == 'model' and stored and not hub.level(value, stored)
             before = dict(self.chose[cid])
             self.chose[cid][key] = value                        # до виклику: простий процес зупиняється всередині нього
             if dropped:
