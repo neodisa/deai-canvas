@@ -105,25 +105,24 @@ test("вкладки способу: «Тут» обирається завжд�
   assert.match(waysHTML({ way: "inside" }), /aria-checked="true"[^>]*data-value="inside"/);
 });
 
-test("смуга статусів: Чат · Відкриті · В роботі · Готові; число — бейджем ДС, лише коли не нуль", () => {
-  const h = statusHTML({ tab: "open", counts: { open: 3, work: 0, done: 12 } });
-  for (const w of ["Chat", "<span>Open</span>", "<span>In progress</span>", "<span>Done</span>"]) assert.ok(h.includes(w), w);
-  assert.match(h, /<span>Open<\/span><span class="ds-badge ds-badge--sm">3<\/span>/);
-  assert.match(h, /<span>Done<\/span><span class="ds-badge ds-badge--sm">12<\/span>/);
-  assert.equal((h.match(/class="ds-badge /g) || []).length, 2, "лише два бейджі: «В роботі» й «Чат» нуля не малюють");
-  assert.doesNotMatch(h, /In progress<\/span><span class="ds-badge/);
-  assert.match(h, /aria-checked="true"[^>]*data-value="open"/);
+test("дві вкладки: «Картки · N» і «Чат»; число — бейджем ДС, лише коли не нуль", () => {
+  const h = statusHTML({ tab: "cards", counts: { count: 3 } });
+  assert.match(h, /<span>Cards<\/span><span class="ds-badge ds-badge--sm">3<\/span>/);
+  assert.match(h, /<span>Chat<\/span>/);
+  assert.equal((h.match(/role="radio"/g) || []).length, 2);
+  assert.match(h, /aria-checked="true"[^>]*data-value="cards"/);
+  assert.doesNotMatch(statusHTML({ tab: "chat" }), /ds-badge/);
 });
 
-test("таблиця моделей лежить у Deai (не береться з потоку): імена зі спеки, значення — псевдоніми `--model`; зусилля — значення `--effort` без «default», якого маршрут не прийме", () => {
-  assert.deepEqual(MODELS.map((m) => m.id), ["opus", "fable", "sonnet", "haiku"]);
-  assert.deepEqual(MODELS.map((m) => m.name), ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]);
+test("без переліку від `claude` — чотири псевдоніми `--model` без жодної версії; зусилля — значення `--effort` без «default», якого маршрут не прийме", () => {
+  assert.deepEqual(MODELS.map((m) => m.value), ["opus", "fable", "sonnet", "haiku"]);
+  assert.deepEqual(MODELS.map((m) => m.name), ["Opus", "Fable", "Sonnet", "Haiku"]);
   assert.deepEqual([...EFFORTS], ["low", "medium", "high", "xhigh", "max"]);
 });
 
 test("меню моделі: на кнопці коротке імʼя поточної моделі; усередині секції «Модель» і «Зусилля»; галочки з `config`; швидкого режиму нема", () => {
   const h = modelMenuHTML(CONFIG);
-  assert.match(h, /<span class="ds-btn__label">Opus 5\.5<\/span>/);
+  assert.match(h, /<span class="ds-btn__label">Opus<\/span>/);
   assert.match(h, /Model<\/div>/); assert.match(h, /Effort<\/div>/);
   assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="opus"/);
   assert.match(h, /aria-checked="true"[^>]*data-config="effort" data-value="high"/);
@@ -133,16 +132,83 @@ test("меню моделі: на кнопці коротке імʼя пото�
   assert.match(h, />Extra high</);
   assert.doesNotMatch(h, /Fast|fast|ultracode/i, "швидкого режиму в потоці A2 нема: жодного сліду (рядка, пункту, секції)");
   assert.doesNotMatch(h, /data-value="default"/, "«default» не можна поставити через маршрут");
+  assert.doesNotMatch(h, />[^<]*\d\.\d[^<]*</, "жодної версії, написаної в коді");
 });
 
-test("меню моделі: повне id моделі з потоку (`claude-sonnet-5-5`) показується назвою з таблиці; зовсім чужа модель — коротким рядком, без галочки; порожня — «Model»", () => {
-  const full = modelMenuHTML(cfg({ model: "claude-sonnet-5-5" }));
-  assert.match(full, /<span class="ds-btn__label">Sonnet 5\.5<\/span>/);
-  assert.match(full, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
-  const odd = modelMenuHTML(cfg({ model: "weird-x" + EVIL }));
-  clean(odd); assert.match(odd, /weird-x/); assert.doesNotMatch(odd, /aria-checked="true"[^>]*data-config="model"/);
-  assert.match(modelMenuHTML(cfg({ model: null })), /<span class="ds-btn__label">Model<\/span>/);
+const LIST = Object.freeze({ state: "ready", list: [
+  { value: "default", id: "claude-sonnet-5-6", name: "Sonnet 5.6", about: "The usual choice", efforts: ["low", "medium", "high"] },
+  { value: "opus[1m]", id: "claude-opus-5-6[1m]", name: "Opus 5.6 · 1M", about: "", efforts: null },
+  { value: "haiku", id: null, name: "Haiku", about: "Quick", efforts: [] },
+] });
+const itemsOf = (h, config) => [...h.matchAll(new RegExp(`<button[^>]*data-config="${config}" data-value="([^"]*)"[^>]*>`, "g"))].map((m) => m[1]);
+const itemOf = (h, value) => [...h.matchAll(/<button[^>]*>.*?<\/button>/g)].map((m) => m[0]).find((b) => b.includes(`data-value="${value}"`));
+
+test("меню моделі з переліком: назви й другий рядок — як дав `claude`, надсилається `value`; вибране впізнається за `value`, далі за `id`", () => {
+  const h = modelMenuHTML(cfg({ model: "default", effort: null }), { models: LIST });
+  assert.deepEqual(itemsOf(h, "model"), ["default", "opus[1m]", "haiku"]);
+  assert.match(itemOf(h, "default"), /aria-checked="true"/);
+  assert.match(itemOf(h, "default"), /<span class="ds-menu__label">Sonnet 5\.6<\/span>/, "у рядку лише назва");
+  assert.match(itemOf(h, "default"), /data-tip="The usual choice"/, "англійське речення `claude` — у підказці рядка");
+  assert.doesNotMatch(h, /ds-menu__why/);
+  assert.doesNotMatch(itemOf(h, "opus[1m]"), /data-tip/);
+  assert.match(h, /<span class="ds-btn__label">Sonnet 5\.6<\/span>/);
+  const byId = modelMenuHTML(cfg({ model: "claude-opus-5-6[1m]" }), { models: LIST });
+  assert.match(itemOf(byId, "opus[1m]"), /aria-checked="true"/);
+  assert.equal(itemsOf(byId, "model").length, 3, "той самий вибір другим пунктом не показується");
+});
+
+test("вибране, якого в переліку нема, — ще один позначений пункт під своєю назвою; порожній чи чужий перелік — псевдоніми", () => {
+  const alias = modelMenuHTML(cfg({ model: "opus" }), { models: LIST });
+  assert.deepEqual(itemsOf(alias, "model"), ["default", "opus[1m]", "haiku", "opus"]);
+  assert.match(itemOf(alias, "opus"), /aria-checked="true".*>Opus</);
+  const full = modelMenuHTML(cfg({ model: "claude-sonnet-4-5" }));
+  assert.deepEqual(itemsOf(full, "model"), ["opus", "fable", "sonnet", "haiku", "claude-sonnet-4-5"]);
+  assert.match(full, /<span class="ds-btn__label">claude-sonnet-4-5<\/span>/, "версії не вигадуємо: пишемо те, що вибрано");
+  const named = modelMenuHTML(cfg({ model: "claude-sonnet-4-5" }), { answered: { id: "claude-sonnet-4-5", name: "Sonnet 4.5" } });
+  assert.match(named, /<span class="ds-btn__label">Sonnet 4\.5<\/span>/, "назву того самого id вже сказала відповідь");
+  for (const models of [null, { state: "pending", list: [] }, { state: "unavailable" }, { list: "junk" }, { list: [null, { value: 5 }, {}] }]) {
+    assert.deepEqual(itemsOf(modelMenuHTML(CONFIG, { models }), "model"), ["opus", "fable", "sonnet", "haiku"], JSON.stringify(models));
+  }
+  assert.match(modelMenuHTML(cfg({ model: null }), { models: LIST }), /<span class="ds-btn__label">Model<\/span>/);
   assert.equal(modelMenuHTML(null), "");
+});
+
+test("чуже з переліку екранується всюди: назва, другий рядок, значення, відповідь", () => {
+  const bad = { list: [{ value: "x" + EVIL, id: null, name: "n" + EVIL, about: "a" + EVIL, efforts: null }] };
+  const h = modelMenuHTML(cfg({ model: "x" + EVIL }), { models: bad, answered: { id: "y", name: "z" + EVIL } });
+  clean(h); assert.match(h, /&lt;img/);
+  clean(modelMenuHTML(cfg({ model: "weird" + EVIL }), { models: bad }));
+});
+
+test("рівні — лише ті, що має вибрана модель; збережений, якого вона не має, у меню нема — він уже типовий", () => {
+  const offered = (h) => itemsOf(h, "effort");
+  assert.deepEqual(offered(modelMenuHTML(cfg({ model: "default", effort: "high" }), { models: LIST })), ["low", "medium", "high"]);
+  const stored = modelMenuHTML(cfg({ model: "default", effort: "max" }), { models: LIST });
+  assert.deepEqual(offered(stored), ["low", "medium", "high"]);
+  assert.doesNotMatch(stored, /data-config="effort" data-value="[a-z]+"[^>]*aria-checked="true"/);
+  assert.equal(offered(modelMenuHTML(cfg({ model: "opus[1m]" }), { models: LIST })).length, 5, "`efforts: null` — не сказано: усі");
+  const none = modelMenuHTML(cfg({ model: "haiku", effort: null }), { models: LIST });
+  assert.deepEqual(offered(none), []); assert.doesNotMatch(none, /Effort<\/div>/);
+});
+
+test("хто відповів — лише в підказці й назві кнопки; кнопка каже те, що вибрано", () => {
+  const answered = { id: "claude-opus-5-6", name: "Opus 5.6" };
+  const trigger = (h) => h.match(/<button[^>]*data-agm-menu="model"[^>]*>.*?<\/button>/)[0];
+  const h = trigger(modelMenuHTML(cfg({ model: "opus" }), { answered }));
+  assert.match(h, /<span class="ds-btn__label">Opus<\/span>/);
+  assert.match(h, /data-tip="Answered: Opus 5\.6"/);
+  assert.match(h, /aria-label="Opus\. Answered: Opus 5\.6"/);
+  assert.match(trigger(modelMenuHTML(cfg({ held: { model: "sonnet" } }), { answered })), /data-tip="Sonnet · from the next turn\. Answered: Opus 5\.6"/);
+  assert.doesNotMatch(trigger(modelMenuHTML(CONFIG)), /data-tip/);
+  const long = trigger(modelMenuHTML(cfg({ model: "m" }), { models: { list: [{ value: "m", name: "A very long model name that will not fit anywhere", about: "", efforts: null }] } }));
+  assert.match(long, /data-tip="A very long model name that will not fit anywhere"/, "обрізана назва — ціла в підказці");
+  assert.match(long, /<span class="ds-btn__label">A very long model name ?…<\/span>/);
+});
+
+test("композер передає перелік і відповідь у меню моделі", () => {
+  const p = composerParts({ config: CONFIG, models: LIST, answered: { id: "a", name: "Sonnet 5.6" } });
+  assert.match(p.left, /data-value="opus\[1m\]"/);
+  assert.match(p.left, /Answered: Sonnet 5\.6/);
 });
 
 test("меню режиму: наші підписи, без bypass і без значень поза UI_MODES, поточний — з `config.mode`", () => {
@@ -165,20 +231,23 @@ test("режим «Авто»: постійна тиха позначка на �
   assert.match(h, /data-agm-menu="mode"[^>]*data-agm-mode="auto"/); assert.match(h, /aria-label="Mode: Auto"/);
   assert.match(modeMenuHTML(CONFIG), /data-agm-mode="plan"/); assert.match(modeMenuHTML(CONFIG), /aria-label="Mode: Plan"/);
   assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /data-agm-mode="auto"/, "показаний режим (з наступного ходу) теж позначений");
+  assert.match(modeMenuHTML(CONFIG), /data-tip="Plan"/, "назва є в підказці: у вузькій панелі під час ходу на кнопці лише значок");
+  assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /data-tip="Auto · from the next turn"/);
+  assert.doesNotMatch(modeMenuHTML(cfg({ mode: null })), /<button[^>]*data-agm-menu="mode"[^>]*data-tip/, "без значка слово на кнопці лишається, підказка зайва");
 });
 
 test("позначка «з наступного ходу» — лише для зміненого ПІД ЧАС ходу (`held`); вибране в спокої (`pending`) просто показано: наступний хід і так перший", () => {
   for (const patch of [{ held: { model: "sonnet" } }, { pending: { model: "sonnet" } }]) {
     const h = modelMenuHTML(cfg(patch));
-    assert.match(h, /Sonnet 5\.5/);
-    assert.equal(/Sonnet 5\.5 · from the next turn/.test(h), !!patch.held, JSON.stringify(patch));
+    assert.match(h, /Sonnet/);
+    assert.equal(/Sonnet · from the next turn/.test(h), !!patch.held, JSON.stringify(patch));
     assert.match(h, /aria-checked="true"[^>]*data-config="model" data-value="sonnet"/);
     assert.match(h, /aria-checked="false"[^>]*data-config="model" data-value="opus"/);
   }
   assert.doesNotMatch(modelMenuHTML(cfg({ pending: { model: "opus" } })), /from the next turn/);
   assert.doesNotMatch(modelMenuHTML(cfg({ model: null, pending: { model: "opus", effort: "max" } })), /from the next turn/, "розмову відкрито знову, нічого не працює: позначка лише розтягувала б кнопку");
   assert.doesNotMatch(modeMenuHTML(cfg({ pending: { mode: "auto" } })), /from the next turn/);
-  assert.match(modelMenuHTML(cfg({ held: { effort: "max" } })), /Opus 5\.5 · from the next turn/, "відкладене зусилля теж позначає кнопку моделі (меню одне)");
+  assert.match(modelMenuHTML(cfg({ held: { effort: "max" } })), /Opus · from the next turn/, "відкладене зусилля теж позначає кнопку моделі (меню одне)");
   assert.match(modeMenuHTML(cfg({ held: { mode: "auto" } })), /Auto · from the next turn/);
 });
 
@@ -186,7 +255,7 @@ test("композер: поле ДС без плейсхолдера (лише 
   const h = composerHTML({ config: CONFIG, pins: [{ id: "p1", n: 3, text: "Make it " + EVIL }], text: "go", ready: true });
   clean(h);
   assert.match(h, /class="ds-reply[^"]*"/); assert.match(h, /data-agm="field"/);
-  assert.match(h, /aria-label="Message to the agent"/); assert.doesNotMatch(h, /placeholder=/);
+  assert.match(h, /aria-label="Message to the agent"/); assert.match(h, /placeholder="Write to the agent"/);
   assert.match(h, /data-agm-act="batch-remove" data-pin="p1"/); assert.match(h, /#3 Make it/);
   assert.match(h, /data-agm-menu="model"/); assert.match(h, /data-agm-menu="mode"/);
   assert.doesNotMatch(h, DISABLED_SEND);
@@ -203,7 +272,7 @@ test("композер під час ходу: «Стоп» ПОРУЧ із «В
   assert.match(h, /data-agm-act="cancel"/); assert.doesNotMatch(h, DISABLED_SEND); assert.match(h, /data-agm-act="send"/);
   assert.doesNotMatch(composerHTML({ ready: true, running: false, text: "x" }), /data-agm-act="cancel"/);
   assert.match(composerHTML({ ready: true, text: "x", externalWorking: true }), /data-tip="Send\. An agent is already working in your own window/);
-  assert.match(composerHTML({ ready: true, text: "x", pins: [{ id: "p", n: 1 }], externalWorking: true }), /data-tip="An agent is already working in your own window/);
+  assert.match(composerHTML({ ready: true, text: "x", pins: [{ id: "p", n: 1 }], externalWorking: true }), /data-tip="Send\. An agent is already working in your own window/);
   assert.doesNotMatch(composerHTML({ ready: true, text: "x" }), /already working/);
 });
 
@@ -242,11 +311,11 @@ test("рядок черги за задачею називає чат, чий х
   assert.doesNotMatch(queueRowHTML({ state: "queued", reason: "slot", pins: [], waitingFor: { chat: "a-1", title: "X" } }), /“X”/);
 });
 
-test("рядок черги: «Наступна пачка · N», причина, зняття; не в черзі — порожньо", () => {
+test("рядок черги: «У черзі · N», причина, зняття; не в черзі — порожньо", () => {
   const q = queueRowHTML({ state: "queued", reason: "task", pins: ["a", "b"] });
-  assert.match(q, /Next batch · 2/); assert.match(q, /still working/); assert.match(q, /queue-cancel/);
+  assert.match(q, /Queued · 2/); assert.match(q, /still working/); assert.match(q, /queue-cancel/);
   assert.match(queueRowHTML({ state: "queued", reason: "slot", pins: [] }), /free slot/);
-  assert.doesNotMatch(queueRowHTML({ state: "queued", reason: "slot", pins: [] }), /Next batch/);
+  assert.doesNotMatch(queueRowHTML({ state: "queued", reason: "slot", pins: [] }), /Queued ·/);
   assert.equal(queueRowHTML({ state: "running" }), "");
   assert.equal(queueRowHTML(null), "");
 });
@@ -258,9 +327,11 @@ test("картка дозволу: лише запропоновані кноп�
   const all = permissionCardHTML(PERM);
   clean(all);
   for (const k of ["allow_once", "allow_always", "reject_once"]) assert.match(all, new RegExp(`data-option="${k}"`));
-  for (const w of [">Allow<", ">Always for this<", ">Reject<"]) assert.ok(all.includes(w), w);
+  for (const w of [">Allow<", ">Always<", ">Reject<"]) assert.ok(all.includes(w), w);
+  assert.match(all, /data-tip="Always this exact command" aria-label="Always this exact command"/);
+  assert.match(permissionCardHTML({ ...PERM, what: "edit" }), /aria-label="Always for this"/);
   assert.doesNotMatch(all, /tool_x/);
-  assert.doesNotMatch(all, /agc-card__hint|folder|path/i, "«Завжди» — кожен виклик цього інструмента, без обіцянки про шлях і без підпису");
+  assert.doesNotMatch(all, /agc-card__hint|folder|path/i, "«Завжди» не обіцяє шляху чи теки й підпису не має");
   const some = permissionCardHTML({ ...PERM, options: ["allow_once", "bypass"] });
   assert.match(some, /allow_once/); assert.doesNotMatch(some, /allow_always|reject_once|bypass/);
   assert.match(permissionCardHTML({ ...PERM, answered: "reject_once" }), /Rejected/);
@@ -340,8 +411,24 @@ test("«Працює…»: підпис, дія й місце; без дії —
   clean(w);
   assert.match(w, /Working…/); assert.match(w, /Editing/); assert.match(w, /index\.html/);
   assert.doesNotMatch(workingHTML(null), /agc-work__what/);
-  assert.match(workingHTML({ kind: "weird" }), />Working</);
-  for (const k of ["constructor", "__proto__", "toString"]) { assert.doesNotThrow(() => workingHTML({ kind: k }), k); assert.match(workingHTML({ kind: k }), />Working</); }
+  assert.doesNotMatch(workingHTML({ kind: "weird" }), /agc-work__what/, "інструмент без свого імені другого «Працює» не дає");
+  for (const k of ["constructor", "__proto__", "toString"]) { assert.doesNotThrow(() => workingHTML({ kind: k }), k); assert.doesNotMatch(workingHTML({ kind: k }), /agc-work__what/); }
+});
+
+test("поки запит чи питання без відповіді, рядка «Працює…» нема: агент не працює, а чекає; відповіли — повертається", () => {
+  const ask = { type: "ask", request: "q1", questions: [{ key: "k", label: "L", options: [{ value: "a", label: "A" }], multi: false }] };
+  const perm = { type: "permission", request: "p1", tool: "Bash", what: "run", target: "ls", options: ["allow_once", "reject_once"] };
+  for (const [req, done] of [[perm, { type: "permission.done", request: "p1", outcome: "allow_once" }], [ask, { type: "ask.done", request: "q1", outcome: "accept" }]]) {
+    const c = newChat();
+    const running = { type: "tool", id: "t1", kind: "other", title: "mcp__x__y", status: "in_progress", locations: [] };
+    for (const ev of [{ type: "user", text: "go", pins: [] }, { type: "turn", phase: "start" }, running, req]) applyEvent(c, ev);
+    assert.doesNotMatch(chatHTML(c), /agc-work/, req.type);
+    applyEvent(c, { ...running, id: "t2" });                     // паралельний інструмент: відповіді все ще чекають
+    assert.doesNotMatch(chatHTML(c), /agc-work/, req.type + " + tool");
+    applyEvent(c, done);
+    assert.match(chatHTML(c), /agc-work__t">Working…/, req.type + " answered");
+    assert.doesNotMatch(chatHTML(c), /agc-work__what/);
+  }
 });
 
 test("«Працює…»: внутрішня назва інструмента (`mcp__…`, `сервер.дія`) не друкується — лише слово дії та місце", () => {
@@ -524,19 +611,19 @@ test("текст ліміту й оплати радить дочекатись 
   }
 });
 
-test("«Відправити» несе число пачки всередині («↑ N»), а не лише підпис; без пачки — кругла кнопка зі стрілкою", () => {
+test("«↑» композера — кругла без числа: піни, покладені в поле, видні чипами", () => {
   const n = composerHTML({ ready: true, pins: [{ id: "a", n: 1 }, { id: "b", n: 2 }, { id: "c", n: 3 }] });
-  assert.match(n, /data-agm-act="send" aria-label="Send: 3"/); assert.match(n, /#i-up"\/>[\s\S]*<span class="ds-btn__label">3<\/span>/);
+  assert.match(n, /ds-btn--icon[^>]*aria-label="Send"/); assert.doesNotMatch(n, /<span class="ds-btn__label">\d/);
   const none = composerHTML({ ready: true, text: "x" });
-  assert.match(none, /ds-btn--icon[^>]*aria-label="Send"/); assert.doesNotMatch(none, /<span class="ds-btn__label">\d/);
+  assert.match(none, /ds-btn--icon[^>]*aria-label="Send"/);
 });
 
-test("блок черги над композером: заголовок «Наступна пачка · N» з ×, рядки пінів (номер і текст), причина без пінів", () => {
+test("блок черги над композером: заголовок «У черзі · N» з ×, рядки пінів (номер і текст), причина без пінів", () => {
   const q = { state: "queued", reason: "task", pins: ["a", "b"] };
   const h = composerHTML({ ready: true, queued: q, queuedPins: [{ id: "a", n: 1, text: "One " + EVIL }, { id: "b", n: 2, text: "Two" }] });
   clean(h);
   assert.ok(h.indexOf("agc-queue") < h.indexOf('data-agm="composer"'), "блок черги стоїть над полем");
-  assert.match(h, /<span class="agc-queue__n">Next batch · 2<\/span>/); assert.match(h, /data-agm-act="queue-cancel"/);
+  assert.match(h, /<span class="agc-queue__n">Queued · 2<\/span>/); assert.match(h, /data-agm-act="queue-cancel"/);
   assert.equal((h.match(/class="agc-q-row"/g) || []).length, 2); assert.match(h, /agc-q-row__t">One &lt;img/);
   assert.doesNotMatch(composerHTML({ ready: true, queued: null }), /agc-queue"/, "слот черги порожній, самого блоку нема");
   assert.doesNotMatch(composerHTML({ ready: true, queued: { state: "running" } }), /agc-queue"/);
@@ -593,14 +680,14 @@ test("кнопки місця в шапці композера: над остр�
 
 test("композер: шапка з кнопками місця є й БЕЗ чипів; без них і без пачки — композер як був (жодної шапки)", () => {
   const withBtn = composerHTML({ ready: true, place: "island", pins: [] });
-  assert.match(withBtn, /data-cp="top"><button/); assert.doesNotMatch(withBtn, /ds-composer__chips/, "порожня група чипів не оголошується читачеві");
-  assert.match(composerHTML({ ready: true }), /data-cp="top"><\/div>/, "панель без острівця: слот кнопок порожній (у CSS шапка тоді прихована)");
+  assert.match(withBtn, /data-cp="right"><button[^>]*data-agm-act="place"/, "кнопки місця — у смузі під полем"); assert.doesNotMatch(withBtn, /ds-composer__chips/, "порожня група чипів не оголошується читачеві");
+  assert.match(composerHTML({ ready: true }), /data-cp="top"><\/div>/, "шапка без чипів порожня (у CSS тоді прихована)");
   assert.match(composerHTML({ ready: true, canIsland: true }), /data-place="island"/);
 });
 
-test("відправка композера — та сама модель, що й торець: з пачкою «Send: N», без пачки без тексту вимкнена, хід у черзі сам по собі її не вмикає", () => {
+test("відправка композера: чип дозволяє, без чипів і тексту вимкнена, хід у черзі сам по собі її не вмикає", () => {
   const c = (o) => composerHTML({ ready: true, ...o });
-  assert.match(c({ pins: [{ id: "a", n: 1, text: "x" }] }), /data-agm-act="send" aria-label="Send: 1"/);
+  assert.doesNotMatch(c({ pins: [{ id: "a", n: 1, text: "x" }] }), DISABLED_SEND);
   assert.match(c({}), DISABLED_SEND);
   assert.match(c({ queued: { state: "queued", pins: [] } }), DISABLED_SEND, "хід у черзі сам по собі: нічого нового слати");
   assert.doesNotMatch(c({ queued: { state: "queued", pins: [] }, text: "hi" }), DISABLED_SEND, "з текстом — жива");
@@ -629,4 +716,17 @@ test("H-4: поле свого тексту на картці питання н�
   setLang("en");
   const h = askCardHTML({ request: "q", questions: [{ key: "k", label: "L", options: [], multi: false, custom: true }], answered: null });
   assert.match(h, /<input class="agc-custom" type="text" maxlength="500" placeholder="Your own answer" aria-label="Your own answer">/);
+});
+
+test("крок картки: що зроблено з яким файлом чи командою — без назви інструмента; довгий шлях — імʼя файла, весь — у підказці", () => {
+  assert.match(workingHTML({ kind: "edit", title: "Edit src/components/header/styles.css", where: "src/components/header/styles.css" }), /data-tip="src\/components\/header\/styles\.css">Editing: styles\.css</);
+  assert.match(workingHTML({ kind: "read", title: "Read a.css", where: "a.css" }), />Reading: a\.css</);
+  assert.match(workingHTML({ kind: "search", title: "Grep --ds-g" }), />Searching: --ds-g</);
+});
+
+test("меню моделі: модель не вибрана, а в переліку є `default` — рівні лише цього рядка; галочка моделі не з’являється", () => {
+  const h = modelMenuHTML(cfg({ model: "", effort: null }), { models: LIST });
+  assert.deepEqual(itemsOf(h, "effort"), ["low", "medium", "high"]);
+  assert.doesNotMatch(h, /aria-checked="true"[^>]*data-config="model"/);
+  assert.deepEqual(itemsOf(modelMenuHTML(cfg({ model: "claude-sonnet-4-5", effort: null }), { models: LIST }), "effort"), [...EFFORTS], "вибрана модель поза переліком рівнів `default` не бере");
 });

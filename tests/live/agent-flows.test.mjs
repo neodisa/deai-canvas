@@ -26,7 +26,7 @@ import { chromium } from "playwright";
 import { DICT } from "../../app/i18n.js";
 import { LOGIN_CMD } from "../../app/agent-views.js";
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, FAKE, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
+import { addToChat, toChat, COUNTER, FAKE, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
 
 const RESULTS_PORT_BASE = 42000;
 const STOP_PORT_BASE = 42100;
@@ -80,7 +80,7 @@ const working = (page) => page.locator(`${P} .agc-work`);
 const toastText = (page) => page.locator(".ds-toast .ds-toast__text");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Pid-и нащадків підробного `claude` цього сервера (рядки `kids`). */
-const pidsOf = (server) => kids(server).map((l) => l.trim().split(/\s+/)[0]);
+const pidsOf = (server) => kids(server).filter((l) => !l.includes("--no-session-persistence")).map((l) => l.trim().split(/\s+/)[0]);
 /** Підробний `claude` із відомим журналом: `cmd` — значення `DEAI_AGENT_CLAUDE_CMD` (його дають `boot` з `scenario` `null` і `env`), `rows(kind)` — рядки журналу підробного (`argv` кожного запуску, `user`, `pid`),
  *  `release()` створює файл `<журнал>.release`, якого чекає дія `hold` сценарію `hold_release`. */
 function fakeWithLog(scenario) {
@@ -108,10 +108,9 @@ test("1: пачка з двох пінів → відправка → резул
   const { server, page } = await boot(t, RESULTS_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake.cmd });
   await openInside(page);
   await addPin(page, "Перша правка", 60);
-  await page.locator(`${P} [data-agm-act="batch-remove"]`).first().waitFor({ timeout: 15000 });
   await addPin(page, "Друга правка", 160);
-  await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 2, null, { timeout: 15000 });
   await persisted(page, "Перша правка"); await persisted(page, "Друга правка");
+  await addToChat(page, "Перша правка"); await addToChat(page, "Друга правка");
   assert.equal((await batchOf(page)).length, 2);
   await send(page).click();
   await working(page).waitFor({ timeout: 20000 });
@@ -277,7 +276,7 @@ test("7: кілька свіжих запитів — ОДИН тост із ч�
   assert.deepEqual(page.__errors, []);
 });
 
-test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає лише поки її картка перед очима (панель відкрита, «Тут», цей чат)", async (t) => {
+test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає, лише поки панель відкрита на «Тут»: цієї розмови — карткою, іншої — рядком", async (t) => {
   const { page } = await boot(t, ASKS_PORT_BASE, "turn_text", ["t1"]);
   const shown = (await api(page, "t1", "POST", "chat", { action: "new" })).chat.id;                // чат, який покаже панель: його запити — «картка перед очима»
   await page.evaluate(() => {                                                                      // вкладка ЧУЖОГО простору з id, що збігається з id задачі цього простору: її назву для запиту тут не беремо
@@ -329,15 +328,22 @@ test("8: приховане вікно рахує бейдж, але не пок
   await toastIs(UK.agmAskPerm("Задача t1"));
   await closeToast();
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
+  await toChat(page);                                                                              // картка дозволу — в «Чаті»
   await field(page).waitFor({ timeout: 10000 });
   asksNow = [askStub("studio", "t1", "r3", "permission", shown)];
   await poll(page);
   await page.waitForTimeout(1500);
   assert.equal(await toast.count(), 0, "знову «Тут»: картка видна, тосту нема");
-  asksNow = [askStub("studio", "t1", "r6", "permission", "other-chat")];                           // запит ІНШОГО чату тієї ж задачі: його картки перед очима нема, тост є
+  asksNow = [askStub("studio", "t1", "r6", "permission", "other-chat")];                           // запит ІНШОГО чату тієї ж задачі: відкрита панель «Тут» називає його рядком, тосту нема
   await poll(page);
-  await toastIs(UK.agmAskPerm("Задача t1"));
-  await closeToast();
+  const elsewhere = page.locator(`${P} .agc-elsewhere:visible`);
+  await elsewhere.waitFor({ timeout: 15000 });
+  assert.match(await elsewhere.innerText(), /чекає на вашу відповідь[\s\S]*Відкрити/);
+  await page.waitForTimeout(1500);
+  assert.equal(await toast.count(), 0, "панель сама називає запит: тосту нема");
+  asksNow = [];
+  await poll(page);
+  await elsewhere.waitFor({ state: "detached", timeout: 15000 });                                  // запиту нема — нема й рядка
   await page.locator(COUNTER).click();                                                             // панель закрито, а спосіб лишився «Тут»: картка перед очима нема, тост є
   await page.locator(P).waitFor({ state: "hidden", timeout: 10000 });
   asksNow = [askStub("studio", "t1", "r5", "permission", shown)];
@@ -392,7 +398,7 @@ test("10: агент у вікні дизайнера (удар MCP) — біл�
   assert.deepEqual(page.__errors, []);
 });
 
-test("11: «Зовні» під час ходу не зупиняє його; повернення в «Тут» показує працюючий чат", async (t) => {
+test("11: «Зовні» під час ходу не зупиняє його; повернення в «Тут» вертає ту вкладку, що була («Чат» чи «Картки»), і працюючий хід", async (t) => {
   const { page } = await boot(t, MIDWAY_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
@@ -402,6 +408,14 @@ test("11: «Зовні» під час ходу не зупиняє його; п
   const view = await api(page, "t1", "GET", "batch");
   assert.ok(view.turns.some((x) => x.state === "running"), "сервер тримає хід живим");
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="chat"][aria-checked="true"]`);      // пішли з «Чату» — вернулись у «Чат»
+  await working(page).waitFor({ timeout: 20000 });
+  await page.click(`${P} [data-agm="tabs"] [data-value="cards"]`);
+  await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);
+  await page.waitForSelector(`${P} [data-agm="tabs"]`, { state: "detached" }).catch(() => {});
+  await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"][aria-checked="true"]`);     // пішли з «Карток» — вернулись у «Картки»
+  await toChat(page);
   await working(page).waitFor({ timeout: 20000 });
   await page.locator(`${P} [data-agm-act="cancel"]`).click();
   await page.waitForSelector(`${P} .agc-turn`, { timeout: 20000 });
@@ -637,8 +651,8 @@ test("19: піни пачки позначені `inBatch` для зовнішн
   await openInside(page);
   await addPin(page, "Перша правка", 60);
   await persisted(page, "Перша правка");
-  await page.locator(`${P} [data-agm-act="batch-remove"]`).first().waitFor({ timeout: 15000 });
-  const inBatch = () => mcpCall(server, "comments", {}).structuredContent?.comments ?? JSON.parse(mcpCall(server, "comments", {}).content[0].text).comments;
+  await addToChat(page, "Перша правка");
+  const inBatch = () => mcpCall(server, "comments", { open: true }).structuredContent?.comments ?? JSON.parse(mcpCall(server, "comments", { open: true }).content[0].text).comments;   // `open`: невіддані картки перелік без прохання не показує
   const line2 = async () => {
     const res = await fetch(`${server.url}/api/agent-state/claude/prompt/studio`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: "s-live", prompt: "x" }) });
     return (await res.json()).hookSpecificOutput.additionalContext.split("\n")[1] ?? "";
@@ -743,6 +757,8 @@ test("23: «Зупинити» і відразу нова відправка —
   await openInside(page);
   await typeAndSend(page, "перший");
   await working(page).waitFor({ timeout: 20000 });
+  /* «Працює…» стоїть раніше, ніж `claude` стартував: «Зупинити» тут убило б процес до першого слова. Чекаємо самих слів ходу. */
+  await page.waitForFunction(() => /start/.test(document.querySelector("#agent-panel .agc-chat")?.textContent ?? ""), null, { timeout: 30000 });
   assert.equal(pidsOf(server).length, 1, "`claude` працює");
   const old = pidsOf(server)[0];
   await page.locator(`${P} [data-agm-act="cancel"]`).click();
@@ -754,6 +770,8 @@ test("23: «Зупинити» і відразу нова відправка —
   assert.equal(pidsOf(server).includes(old), false, "процес зупиненого ходу пішов");
   await typeAndSend(page, "другий");                                                               // та сама розмова: новий процес
   await working(page).waitFor({ timeout: 20000 });
+  /* «Працює…» і процес видно раніше, ніж підробний `claude` допише свій перший рядок (Python ще стартує): журналу чекаємо, а не читаємо одразу. */
+  for (const by = Date.now() + 20000; fake.rows("argv").length < 2 && Date.now() < by;) await sleep(100);
   const now = pidsOf(server);
   assert.equal(now.length, 1);
   assert.notEqual(now[0], old, "це новий процес, не старий");

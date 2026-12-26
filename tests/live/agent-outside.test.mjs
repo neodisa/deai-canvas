@@ -18,7 +18,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { COUNTER, MODE, P, boot as bootKit } from "./_agent-kit.mjs";
+import { COUNTER, MODE, P, toChat, boot as bootKit } from "./_agent-kit.mjs";
 
 const CARD_PORT_BASE = 49100;
 const CONNECT_PORT_BASE = 49200;
@@ -60,6 +60,7 @@ async function chooseInsideTop(page) {
   await page.locator(COUNTER).click();
   await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
   await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).click();
+  await toChat(page);                                                  // типова вкладка — «Картки»: поле — в «Чаті»
   await page.waitForSelector(`${P} ${FIELD}`, { timeout: 20000 });
   await page.locator('[data-agm-act="place"][data-place="island"]').click();
   await page.waitForSelector(`${TOP} ${FIELD}`, { timeout: 10000 });
@@ -100,7 +101,7 @@ test("2: «Підключити» — «Підключено» і фраза; «
   await page.locator(`${CARD_TOP} [data-th="ag"][data-v="agent"][data-agent="claude"]`).click();
   await page.waitForSelector(`${CARD_TOP}[data-own="connected"]`, { timeout: 15000 });
   assert.match(await page.locator(`${CARD_TOP} .agc-own__status`).innerText(), /Claude Code/);
-  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.");
+  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми віддані коментарі з Deai Canvas, відпрацюй їх і далі стеж за новими.");
   await page.locator(`${CARD_TOP} [data-prompt-copy]`).click();
   await page.waitForFunction(() => /Скопійовано/.test(document.querySelector(".agc-own [data-prompt-copy]")?.textContent || ""), null, { timeout: 5000 })
     .catch(async () => assert.ok(await page.evaluate(() => String(getSelection()).length > 0), "буфера нема: текст виділено, без діалогів"));
@@ -118,7 +119,7 @@ test("2а: «Підключити» Codex — картка стає «Підкл
   await page.locator(`${CARD_TOP} [data-th="ag"][data-v="agent"][data-agent="codex"]`).click();
   await page.waitForSelector(`${CARD_TOP}[data-own="connected"]`, { timeout: 15000 });
   assert.match(await page.locator(`${CARD_TOP} .agc-own__status`).innerText(), /Підключено · Codex/);
-  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми відкриті коментарі з Deai Canvas і відпрацюй їх.");
+  assert.equal(await page.locator(`${CARD_TOP} .ds-prompt__text`).innerText(), "Візьми віддані коментарі з Deai Canvas, відпрацюй їх і далі стеж за новими.");
   assert.equal(await page.locator(`${CARD_TOP} [data-th="ag"]`).count(), 0, "підключено — рядків нема");
   await page.waitForFunction(() => document.activeElement?.matches?.(".agc-own [data-prompt-copy]"), null, { timeout: 5000 });
 });
@@ -300,7 +301,7 @@ test("7: самоперевірка сторожа відправок: одне 
   assert.ok(sends.length >= 1, "сторож, що не бачить справжньої відправки, не доводить нічого в тестах 1, 2, 6");
 });
 
-test("8: «Зовні» з місцем «над острівцем» і види: «Флоу» й «Огляд» секцію закривають і відкривають панель, збережене місце не чіпають; ⌘K «Панель агента» в «Макеті» відкриває картку над острівцем", async (t) => {
+test("8: «Зовні» з місцем «над острівцем» і види: «Флоу» й «Огляд» лишають ту саму картку над острівцем (крок 6), місце не чіпають; ⌘K «Панель агента» в «Макеті» відкриває картку над острівцем", async (t) => {
   const { page } = await boot(t, VIEWS_PORT_BASE, "handshake");
   const sends = watchSends(page);
   await chooseOutside(page);
@@ -312,32 +313,21 @@ test("8: «Зовні» з місцем «над острівцем» і вид�
     place: localStorage.getItem("dc-agent-place"),
   }));
   const closed = { top: false, panel: false, pressed: "false", place: "island" };
+  const open = { top: true, panel: false, pressed: "true", place: "island" };
+  const to = async (view) => { await page.locator(MODE(view)).click(); await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`); await page.waitForTimeout(400); };
   await page.locator(COUNTER).click();
   await page.waitForSelector(CARD_TOP);
-  for (const view of ["flow", "overview", "layout"]) {   // коло без жодного кліку по пілюлі: панель тут не ховає забутий прапорець відкритої секції
-    await page.locator(MODE(view)).click();
-    await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`);
-    if (view !== "layout") await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
+  for (const view of ["flow", "overview", "layout"]) {
+    await to(view);
+    await page.waitForSelector(CARD_TOP);
+    assert.deepEqual(await state(), open, `${view}: та сама картка над острівцем`);
   }
-  await page.waitForTimeout(600);   // секція, що повернулась би сама, встигає намалюватись
-  assert.deepEqual(await state(), closed, "коло видів: картка сама не повертається");
   await page.locator(COUNTER).click();
-  await page.waitForSelector(CARD_TOP);
-  for (const view of ["flow", "overview"]) {
-    await page.locator(MODE(view)).click();
-    await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`);   // перехід видів асинхронний: без цього наступна дія йде ще в попередньому виді
-    await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
-    assert.deepEqual(await state(), closed, `${view}: секція закрилась, панель сама не відкрилась, місце те саме`);
-    await page.locator(COUNTER).click();
-    await page.waitForSelector(`${P}:not([hidden])`);
-    assert.equal(await page.locator(".agc-own").count(), 0, `${view}: картки нема, лише панель (C9)`);
-    assert.deepEqual(await state(), { top: false, panel: true, pressed: "true", place: "island" }, `${view}: пілюля відкриває панель, місце не переписане`);
-    await page.locator(COUNTER).click();
-    await page.waitForSelector(P, { state: "hidden" });
+  await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
+  for (const view of ["flow", "overview", "layout"]) {
+    await to(view);
+    assert.deepEqual(await state(), closed, `${view}: закрита картка сама не повертається`);
   }
-  await page.locator(MODE("layout")).click();
-  await page.waitForSelector(`${MODE("layout")}[aria-pressed="true"]`);
-  assert.deepEqual(await state(), closed, "назад у «Макеті»: секція сама не повертається");
   await page.keyboard.press("Control+k");
   await page.locator("#palq").waitFor({ state: "visible" });
   await page.fill("#palq", "Панель агента");

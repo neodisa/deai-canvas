@@ -566,3 +566,28 @@ test("друге повідомлення в той самий хід друго
   assert.equal(left(w), 1);
   await again;
 });
+
+test("картка з піном на відкритій сторінці — те саме, що `sending([id])`, і «було» лягає в розмову картки", async () => {
+  const w = world(), plain = world();
+  await w.shot.sendingCard("c-1").sent({ id: TURN }, "a-card");
+  await plain.shot.sending(["c-1"]).sent({ id: TURN }, "a-card");
+  assert.deepEqual([w.loaded, w.shots, w.posted], [plain.loaded, plain.shots, plain.posted]);
+  assert.deepEqual(w.posted.map((p) => [p.side, p.chat, p.turn]), [["before", "a-card", TURN]]);
+});
+
+test("піна на сторінці нема, чи самої сторінки нема, — жодного кадру, а `sent` однаково відповідає", async () => {
+  const none = world(), elsewhere = world(), gone = world();
+  gone.visible.CommentLayer.comments[0]._el.isConnected = false;
+  none.visible = null;
+  for (const [w, id] of [[none, "c-1"], [elsewhere, "c-9"], [gone, "c-1"]]) {
+    await w.shot.sendingCard(id).sent({ id: TURN }, "a-card");
+    assert.deepEqual([w.loaded, w.posted, w.pairsLeft], [[], [], 0]);
+  }
+});
+
+test("`sent(null)` після віддачі картки пари не лишає", async () => {
+  const w = world();
+  await w.shot.sendingCard("c-1").sent(null);
+  await w.shot.tick();
+  assert.deepEqual([w.loaded, w.posted, w.pairsLeft], [[], [], 0]);
+});

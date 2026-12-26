@@ -39,29 +39,33 @@ import { applyBadge, badgeFor } from './claude-status.js';
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
-import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, tabCounts, tabOfKey, tabForSearch, OWNER_AUTHOR } from './flow-edits-view.js';
+import { inScope, matchesQuery, newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
+import { cardsModel, cardChanges, waitingCount } from './agent-cards.js';
+import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown } from './agent-team-cards.js';
+import { createPoller } from './agent-poll.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { createClient as createAgentClient } from './agent-client.js';
 import { createAgentMode, isStale } from './agent-mode.js';
-import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
-import { LOGIN_CMD, composerLabels, errorLineHTML, errorText, ownCardHTML, slashMenuHTML } from './agent-views.js';
+import { readAnswers, snapshotCard, fillCard } from './agent-answers.js';
+import { LOGIN_CMD, composerLabels, errorLineHTML, errorText, ownCardHTML, slashMenuHTML, workingHTML, cardNotesHTML, alwaysHTML, alwaysCount, waitRowHTML } from './agent-views.js';
 import { attachPrompt } from './ds-prompt.js';
 import { slashMatches, slashStep, slashInsert, slashDescribed } from './slash-menu.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
-import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, printsOf, scopeOf, stampShown, young } from './island-cards.js';
 import { pinTones } from './pin-tones.js';
 import { createTurnShot } from './turn-shot.js';
 import { createShotFrames } from './turn-shot-frames.js';
-import { attachPictures, findAndFlash, flashElement, markPictures, pictureUrl } from './turn-card.js';
-import { attachMenu } from './ds-menu.js';
+import { attachPictures, findAndFlash, flashElement, markPictures, pictureThumbHTML, pictureUrl, watchThumbs } from './turn-card.js';
+import { attachMenu, patchMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
 import { bubbleHTML } from './ds-bubble.js';
 import { showToast, toastHostHTML } from './ds-toast.js';
 import { attachReplyField, growReply, replyFieldHTML } from './ds-reply.js';
+import { clearReply } from './ds-reply.js';
 import { cleanTitle, readHomeUi, relTime, retitle, taskKey } from './tasks-model.js';
 import { VIEW_TICK_MS, createViewReporter, makeTabId } from './view-report.js';
 import { SEC_KEY, readSec } from './settings-model.js';
@@ -96,6 +100,9 @@ import { contextItem } from './pick-snapshot.js';
 import { CORE_KEYS, actionItems, createBridgeHost, islandModTools, modKeyMap, modToolKey, paletteModTools } from './module-host.js';
 import { KIT_VARS } from './module-kit/kit-vars.js';
 import { connMenuHTML, connPageHTML, drawerHTML, modName, roleTitle, toolMenuHTML } from './connections-view.js';
+import { createContext } from './context-settings.js';
+import { placeEl } from './ds-place.js';
+import { createChipView } from './context-chip.js';
 import { toolCards } from './modules-grid.js';
 import { cardModel } from './modules-grid.js';
 import { catalogGroups, ownPrompt } from './catalog-model.js';
@@ -113,14 +120,14 @@ import { islandMenuModel, islandToolsHTML } from './island.js';
 import { createCmtMenu } from './island-cmt-menu.js';
 import { CMT_ENTRY, clickPlan } from './cmt-entry.js';
 import { browserEnv } from './motion.js';
-import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandSendModel, islandStateOf } from './island-agent.js';
+import { INTRO_MS, capOf, changedChips, doneSnapshot, freshRecent, islandAgentModel, islandCardsCap, islandStateOf } from './island-agent.js';
 import { mountIsland, updateIsland, watchIsland } from './island-host.js';
 import { setIslandTop } from './ds-island.js';
 import { PLACES, isPlaceEvent, placeOf, readPlace, writePlace } from './agent-place.js';
 import { outsideModel, ownCardModel } from './outside-model.js';
 import { createPressWait, placeKnown } from './press-wait.js';
 import { composerVisibleOf, isShellAct, moveInto } from './composer-host.js';
-import { paintComposerParts, relabelComposer, syncComposerValue } from './ds-composer.js';
+import { paintComposerParts, relabelComposer, syncComposerValue, syncSendButton } from './ds-composer.js';
 import { createDrafts } from './agent-drafts.js';
 import { createClickLock } from './click-lock.js';
 import { flowCtxItems } from './flow-ctx.js';
@@ -130,6 +137,7 @@ import { attachCommentRows } from './comments-rows.js';
 import { audOf, repliesOf, teamOpenCount } from './comments-model.js';
 import { commentTarget } from './comment-target.js';
 import { commentItems, panelForPin, panelForPins, tunerItems } from './agent-sources.js';
+import { teamItemOf } from './agent-sources.js';
 import { flowsShowing } from './flow-pins.js';
 import { cardsOfPin, pinTarget } from './overview-pins.js';
 import { arrived, baseline, countNew, isNew, markSeen, newsByPage, newsItems, readSeen, replySeenKey, seenKey, writeSeen } from './comment-news.js';
@@ -139,7 +147,7 @@ import { feedbackDialogHTML } from './feedback-view.js';
 import { introCardHTML } from './first-run.js';
 import { mountTooltip } from './tooltip.js';
 import { mountTooltips } from './ds-tooltip.js';
-import { mountPanelResize } from './panel-resize.js';
+import { mountAgentResize, mountPanelResize, relabelResizeHandles } from './panel-resize.js';
 import { bootFollowsServer, createNav, findKeyOf, isMacPlatform, keyHint, navKeyDir, undoKeyOf } from './nav.js';
 import { createFindBar } from './find-bar.js';
 import { EMPTY_LOC, classifyTask, hasPlace, parseLocation } from './location-model.js';
@@ -227,12 +235,21 @@ const agentUi = newUiState();
 /* Панель «Агент» — колонка з двох ПОСТІЙНИХ дітей (створені в `index.html`, їх ніхто не перебудовує): `.ag-cards` — єдина ціль `renderAgentPanel`,
    `bindAgentPanel` і `disposeAgentPanel` (вони переписують `innerHTML`); `.agc-host` — чат і композер режиму «Тут». */
 const agentCards = agentEl.querySelector('.ag-cards');
+/* Область оголошень стоїть від початку: створену разом із першим словом читач екрана це слово губить. */
+const agLive = document.createElement('div');
+agLive.className = 'ag-live'; agLive.setAttribute('aria-live', 'polite'); agentEl.append(agLive);
 const agentHost = agentEl.querySelector('.agc-host');
 /** ОДИН вузол композера на весь час життя сторінки (B2a): стоїть у панелі під чатом або в секції над острівцем і переїжджає між ними (`moveInto`), а не копіюється —
  *  чернетка, виділення, IME, відкриті меню й фокус живуть у ньому самому. Усередині — те, що малює `agm.composerHTML()`. */
 const composerEl = document.createElement('div');
 composerEl.className = 'agc-cmp';
 composerEl.dataset.agm = 'composer-slot';
+/* Чип «Контекст» (D2): свій рядок одразу під шапкою панелі; поповер — поза панеллю, щоб перемальовка шапки його не стирала. Тут, а не нижче: скидання контролера його закриває. */
+const ctxView = createChipView({
+  get: (task, path) => agmClient.taskGet(task, path), agm: () => agm, task: () => currentTaskId, open: () => agentOpen,
+  doc: document, pop: document.getElementById('ag-ctxpop'), panel: agentEl, cards: agentCards, place: placeEl, repaint: () => paintAgent(),
+  onSetup: () => { setConnSec('ctx'); navigating(() => enterConnections()); },
+});
 let islandCmpOpen = false;   // композер над острівцем відкрито (стан цієї вкладки; запамʼятовується лише МІСЦЕ, не відкритість)
 const agmPress = createPressWait({ known: () => agmPlaceKnown(), open: () => agmOpenNow(), repaint: () => agmPressPaint() });   // натискання «Агента», поки місце ще невідоме
 const agmMenuBound = new WeakSet();
@@ -258,6 +275,8 @@ let agm = null, agmHeadSig = '', agmFrame = 0, agmComposing = false;
 let composerPick = null;   // B3b: вибір елемента кнопкою композера (створюється нижче; до того перемальовки його просто не бачать)
 let composerPickCan = null;   // чи кнопка вибору намальована живою
 const agmParts = new Set();
+/* «↑» за тим, що в полі й у пачці зараз. */
+function agmSyncSend() { if (agm) syncSendButton(composerEl.querySelector('[data-agm-act="send"]'), agm.canSendNow()); }
 const agmSegs = [];            // живі сегменти шапки (способи, статуси): знімаються перед кожною перемальовкою карток (`ResizeObserver` на кожну перемальовку не копиться)
 /** Чернетки композера (S5): ОДИН власник — цей модуль, який кличе контролер (не малювальник): памʼять сторінки + `sessionStorage` вкладки (запис відкладено на 300 мс, `pagehide` дописує). Збій сховища мовчки. */
 const agmContextStore = createContextStore({ storage: (() => { try { return sessionStorage; } catch (e) { return null; } })() });   // B3b: вибрані елементи — на задачу, як чернетка
@@ -428,11 +447,23 @@ const agentsSt = { spaceId: null, data: null, busy: false, seq: 0 };
 const agmRt = { data: null, failed: false, seq: 0 };
 /* «Хуки» і «Скіли» простору в «Режимі агента» (A5): відповідь `GET /api/agent/behaviour`, пошук, прапорець запису й ручки сегмента. Оголошено ТУТ: `paintHome` читає його з першого виклику. */
 const agb = { space: null, data: null, failed: false, seq: 0, epoch: 0, q: '', busy: false, want: null, segs: [] };
+/* «Контекст» простору (D1): стан і запити — у `context-settings.js`; сховище недоступне — незбережене живе лише в полі. */
+const ctxSt = createContext({
+  api: (url) => api(url), post: (url, body) => post(url, body),
+  root: () => homeNode(), spaceId: () => connState.spaceId, shown: () => connOpen() && connSec === 'ctx',
+  paint: () => { if (connOpen()) paintHome(); }, keep: (redo) => keepFocus(homeNode(), redo),
+  focus: (selector) => homeNode()?.querySelector(selector)?.focus({ preventScroll: true }),
+  place: (menu, anchor) => placeEl(menu, anchor, { side: 'above' }),
+  selection: () => getSelection(),
+  openSec: (sec) => { setConnSec(sec); paintHome(); if (sec === 'agents') loadAgents(); },
+  storage: { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v), removeItem: (k) => localStorage.removeItem(k) },
+});
 let agmUiStale = false;
 const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; if (agmAsksTotal) { agmAsksTotal = 0; paintBadge(); } return true; } return false; };
 /* Запити агентів, що чекають дизайнера (всі задачі всіх просторів): `agmAsksTotal` — число для бейджа Dock (його єдиний письменник — `paintBadge`), `agmAskSeen` — запити, про які вже був тост,
    `agmAsksSeq` — номер останнього опиту (відповідь, що спізнилась, відкидається), `agmAsksFirst` — перший опит уже пішов (`agmAsksFirstPoll`). */
 let agmAskSeen = new Set(), agmAsksSeq = 0, agmAsksTotal = 0, agmAsksFirst = false;
+let agmAskToast = null, agmAsksOpen = new Set();   // тост про запит на екрані й усі відкриті запити з останнього опиту
 /* «Перший запуск» (0.33.0): відповідь `GET /api/setup` — шлях SETUP.md для промпта привітання й стан знімків «Огляду».
    `data: null` — ще не питали чи сервер не відповів: тоді нічого не блокуємо. `asked` — питали в цій сесії (повтор лише `fresh`).
    Оголошено ТУТ з тієї ж причини, що й `agentsSt`: `paintHome` читає його з першого виклику. */
@@ -1456,7 +1487,7 @@ islCards.id = 'isl-cards'; islCards.className = 'isl-cards';
 const islCardsLive = document.createElement('div');
 islCardsLive.id = 'isl-cards-live'; islCardsLive.className = 'ds-island__live'; islCardsLive.setAttribute('role', 'status');
 islandEl.append(islCardsLive);
-let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsPrints = new Map(), islCardsKept = null, islCardsScope = '', islCardsSaid = new Set();
+let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsPrints = new Map(), islCardsScope = '', islCardsSaid = new Set();
 watchIsland(islandEl, { cards: islCards, onShift: () => { islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS); } });   // B2b, Task 5: `data-narrow`, `--island-lift`, `--island-top-h` — за справжніми розмірами острівця й карток
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 const cmtMenu = createCmtMenu({ doc: document, mount: (el) => islTools.after(el),
@@ -1611,7 +1642,7 @@ function paintIslandCards() {
   const inside = !!agm && !homeOpen && agmAllowed() && agm.way() === 'inside';
   const scope = inside ? scopeOf({ task: currentTaskId, chat: agm.state.chatId }) : '';
   const scopeChanged = scope !== islCardsScope;   // F-5: форма й фокус старих карток в нові не переходять (id `r1` є в кожному чаті)
-  if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); islCardsKept = null; }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
+  if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
   const chatVisible = agentOpen && agm?.tab() === 'chat' && !agm.historyOpen();
   islCardsSeenChat = chatVisible;   // картки в чаті, коли чат на екрані (як `composerVisibleOf`): на інших вкладках панелі їх над острівцем видно
   const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], chatVisible, allowed: inside, scope, prev: islCardsIds });
@@ -1620,21 +1651,15 @@ function paintIslandCards() {
   islCardsGuardUntil = holdAfter({ prev: islCardsIds, ids: model.ids, at: now, until: islCardsGuardUntil, changed });   // будь-яка зміна набору — утримання для всіх карток
   islCardsAt = stampShown(islCardsAt, model.ids, now, changed);
   islCardsIds = model.ids;
-  const prevPrints = islCardsPrints;
   islCardsPrints = printsOf(model.rows);
   const html = cardsHTML(model, t('islCardsLabel'), agm?.state.chatId);
   if (html !== islCardsHtml) {
     islCardsHtml = html;
-    const here = scopeChanged ? {} : snapshotAsks(islCards);          // недообрана форма питання переживає перемальовку (як у чаті); у новій області старої нема
-    const had = Object.keys(here).length > 0;
-    if (!html && had && !scopeChanged && inside && openAsks(agm.state.chat).length) islCardsKept = { picked: here, prints: prevPrints };   // F-7: картки сховались (панель, вкладка), запити ще відкриті — форма лежить до їх повернення
-    const picked = html && !had && islCardsKept ? pickedStillValid({ picked: islCardsKept.picked, prints: islCardsKept.prints, now: islCardsPrints }) : here;
-    if (html) islCardsKept = null;
     const fk = scopeChanged ? null : cardFocusKey(document.activeElement, islCards);      // фокус на кнопці, полі чи радіо картки не має впасти на body; зі старої області — на пілюлю
     const focusLeft = scopeChanged && islCards.contains(document.activeElement);
     islCards.innerHTML = html;
     if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);
-    restoreAsks(islCards, picked);
+    agmFillAnswers();
     if (fk) {
       const same = cardRefocus(islCards, fk);
       (same ?? islandEl.querySelector('[data-island="agent"][data-act="agent"]'))?.focus({ preventScroll: true });   // той самий елемент, інакше пілюля: ніколи не кнопка дії іншої картки (випадковий Enter відповів би на запит, якого людина не бачила)
@@ -1642,9 +1667,24 @@ function paintIslandCards() {
     } else if (focusLeft) islandEl.querySelector('[data-island="agent"][data-act="agent"]')?.focus({ preventScroll: true });
   }
   islCardsOn = model.show;
+  agmIslandSync();
   islCardsAnnounce(model);
   return model;
 }
+/** Розмова, чий запит стоїть карткою над острівцем і справді видимий; `null` — такої картки нема (чи вона схована). */
+function agmIslandChat() {
+  const chat = agm?.state.chatId;
+  return chat && islCardsOn && islCardsScope === scopeOf({ task: currentTaskId, chat }) && islCards.getClientRects().length ? chat : null;
+}
+/** Картка над острівцем зʼявилась чи зникла — рядок про запит у панелі йде слідом. */
+let agmIslandShown = null;
+function agmIslandSync() {
+  const chat = agmIslandChat();
+  if (chat === agmIslandShown) return;
+  agmIslandShown = chat;
+  agmSchedule(['head', 'composer']);
+}
+new ResizeObserver(() => agmIslandSync()).observe(islCards);
 /** Сказати читачу екрана: спершу область порожніє, текст стає через мить, тож ТОЙ САМИЙ рядок двічі поспіль теж промовляється (нова картка з тим самим словом після відповіді); застарілий таймер не пише. */
 let islCardsLiveSeq = 0;
 function islCardsSay(text) {
@@ -1675,7 +1715,7 @@ islCards.addEventListener('click', (e) => {
   const kind = el.dataset.agmAct === 'perm' ? 'permission' : 'ask';
   const row = agm.state.chat.byId.get(`${kind}:${request}`);
   const g = clickGuard({ act: el.dataset.agmAct, request, onCard: list?.dataset.scope, now: scopeOf({ task: currentTaskId, chat: agm.state.chatId }),
-    row, at: Date.now(), shownAt: islCardsAt.get(`${kind}:${request}`), until: islCardsGuardUntil, shown: islCardsPrints.get(`${kind}:${request}`) ?? '' });
+    row, at: Date.now(), since: Number(el.dataset.since), shownAt: islCardsAt.get(`${kind}:${request}`), until: islCardsGuardUntil, shown: islCardsPrints.get(`${kind}:${request}`) ?? '' });
   if (!g.ok) return;
   const gate = answerGate({ act: el.dataset.agmAct, row, answers: readAnswers(card) });
   if (!gate.ok) {   // «Відповісти» без вибору: нічого не йде й утримання не починається; ті самі слова, що в панелі, всередині картки
@@ -1695,7 +1735,12 @@ function paintIslandAgent() {
   const cards = paintIslandCards();
   const state0 = islandStateOf({ view: claudeView, flowAwaiting: sum.awaiting > 0, flowWorking: sum.markState === 'work', setupMissing: agentSetupMissing() });
   const waits = cards.show || !!agm?.asking?.();        // чекає будь-яка розмова задачі на екрані, не лише та, чиї картки над острівцем
-  const state = waits && state0 !== 'stopped' ? 'waiting' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
+  const islCards = agmIslandCards();
+  /* Хід картки іншої ітерації не видно в переліку, але агент усе одно працює. */
+  const asked = new Set((islCards?.groups.find((g) => g.id === 'waiting')?.rows ?? []).map((r) => r.key));
+  const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || (agm.cards()?.cards ?? []).some((c) => c.state === 'working' && !c.gone && !asked.has(c.card)));
+  const busy = atWork && (state0 === 'idle' || state0 === 'done');
+  const state = waits && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
   const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
   if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
@@ -1706,10 +1751,16 @@ function paintIslandAgent() {
   islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
-  /* Число — в одному місці (правило 2): «Тут» — торець «↑ N» над пачкою (`agmCapModel`), інакше нейтральне число в пілюлі (відкриті елементи агента, ті, що чекають відповіді, — першими). */
-  const cap = capOf(agmCapModel());
+  /* Число — в одному місці (правило 2): торець «↑ N» — картки, які можна віддати (`agmCapModel`); віддавати нічого — нейтральне число в пілюлі: картки, що чекають на дизайнера, і запити чатів. */
+  const cap = capOf(agmCapModel(islCards));
   const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
-  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agentPlaceNow(),
+  if (islCards) {
+    /* «Флоу» й «Огляд»: коли ніхто не чекає, число — нові правки флоу, як було там доти (у них нема «↑», тож торець «Віддати всі» про них не скаже). */
+    const flowNew = mode3() === 'layout' ? 0 : summaryOfSources([agentSources()[0]], [], flowId, agentLookup, t).fresh;
+    out.count = agentOpen || islandCmpOpen ? 0 : waitingCount(islCards, agm.askingChats()) || flowNew;
+    out.key = 'islCountWaiting';
+  }
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agmListWaits(islCards) ? 'panel' : agentPlaceNow(),
     send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
@@ -2185,6 +2236,7 @@ async function resetPerTaskState() {
 async function resetSpaceState({ reload = true } = {}) {
   homeQueued = null;                     // вибір на «Задачах» іншого простору
   await resetPerTaskState();
+  cmtKept = null;                        // збережений знімок коментарів — попереднього простору
   closeModTool();   // інструмент модуля належить простору, якого вже нема
   curTask = null; curTaskList = null; homeData = null; currentTaskId = null;
   taskSwitchGen += 1; homeSeq += 1;
@@ -2876,7 +2928,7 @@ function cmtPinNewsRefresh() {
   return cmtPinNewsOf(news.filter((c) => isNew(c, seen, myName())), all);
 }
 function cmtNewsUpdate() {
-  agmReconcile();   // «Тут»: новий пін агента після перемикання лягає в пачку
+  agmPinsMoved();   // «Тут»: новий пін агента після перемикання лягає в пачку
   if (cmtNewsTask !== currentTaskId) { cmtNewsTask = currentTaskId; cmtFresh.clear(); cmtPrevIds = null; dropNotice('cmt-news'); cmtReplyReset(); }
   const all = cmtSnap && Array.isArray(cmtSnap.comments) ? cmtSnap.comments : null;
   if (!all || !currentTaskId) { pinNews = new Set(); cmtNewsN = 0; cmtNewsPages = {}; cmtNewsTree(); return; }
@@ -2913,7 +2965,7 @@ function paintPinStates() {
   const fresh = new Set([...pinNews].filter((id) => pinOf.has(id)));   // як `cmtFresh`: id чужого виду чи видаленого коментаря не світить нічого
   for (const id of cmtFresh) if (pinOf.has(id)) fresh.add(pinOf.get(id));
   const ask = all.filter((c) => c.status === 'open' && repliesOf(c).at(-1)?.agent === true).map((c) => c.id);
-  const tones = agm && agm.way() === 'inside' ? pinTones({ pending: agm.state.batch.pending, turns: agm.state.batch.turns, last: agm.state.batch.last }) : { batch: [], work: [], done: [] };   // B2b: тони «Тут»; без агента списки порожні — піни такі, як були
+  const tones = agm && agm.way() === 'inside' ? pinTones({ pending: agm.state.batch.pending, turns: agm.state.batch.turns, last: agm.state.batch.last, local: all.filter((c) => audOf(c) === 'local').map((c) => c.id) }) : { batch: [], work: [], done: [] };   // B2b: тони «Тут»; без агента списки порожні — піни такі, як були
   try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel, ...tones }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 }
 /** Число «нових» у дереві сторінок — перемальовуємо дерево лише коли воно справді змінилось. */
@@ -3528,9 +3580,10 @@ function flowEditWhy(state, parsed) {
   return '';
 }
 
-/** Назви для моделі панелі: з розібраного `flow.json` останнього `buildFlow`; чого нема — сам id (картка не лишається порожньою). */
+/** Назви для моделі панелі: з розібраного `flow.json` останнього `buildFlow`, а доки «Флоу» не відкривали — із сирого файла (панель та сама в усіх видах);
+ *  чого нема — сам id (картка не лишається порожньою). */
 const agentLookup = {
-  flowTitle: (id) => (typeof id === 'string' ? (flowParsedNow?.flows.find((f) => f.id === id)?.title ?? id) : ''),
+  flowTitle: (id) => (typeof id === 'string' ? ((flowParsedNow?.flows.find((f) => f.id === id) ?? (Array.isArray(flowRaw?.flows) ? flowRaw.flows.find((f) => f?.id === id) : null))?.title || id) : ''),
   nodeLabel: (fid, nid) => {
     const n = flowParsedNow?.flows.find((f) => f.id === fid)?.nodes.find((x) => x.id === nid);
     return n?.label || (typeof nid === 'string' ? nid : '');
@@ -3567,6 +3620,7 @@ function agentEnsureUi() {
 /** Задача/простір змінились: журнал і стан панелі — про попередню (`resetPerTaskState`). */
 function agentResetState() {
   agmDrop();   // «Тут»: контролер, потік і піни пачки — про попередню задачу
+  cmtWaitDrop();
   editsRaw = []; editsRev = ''; editsError = null; editsGen += 1;
   editCtlBox = null; agentUiKey = '';
   agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null; agentSrcMemo = null;
@@ -3581,8 +3635,9 @@ function agentSources() {
   const me = myName();
   const tn = tuneNow();
   const k = [editsRaw, flowRaw, flowParsedNow, flowId, mode3(), cmtSnap, tn, panelPages, picked, me, t('agTitle'), agm ? agm.batchSig() : ''];
+  k.push(cmtHeld());
   if (agentSrcMemo && sameKey(agentSrcMemo.k, k)) return agentSrcMemo.v;
-  const ci = commentItems(cmtSnap, { t, lookup: agentLookup, me, inBatch: agm ? (id) => agm.inBatch(id) : null });
+  const ci = commentItems(cmtHeld(), { t, lookup: agentLookup, me, inBatch: agm ? (id) => agm.inBatch(id) : null });
   const ti = tn ? tunerItems(packageJSON(tn), { t, lookup: agentLookup }) : [];
   const v = [{ source: 'flow', edits: editsRaw, raw: flowRaw }, { source: 'pin', items: ci.pin }, { source: 'team', items: ci.team }, { source: 'tuner', items: ti }];
   agentSrcMemo = { k, v };
@@ -3614,48 +3669,65 @@ function paintAgent(force = false) {
   agmEnsure();   // ДО раннього виходу: після перемикання задачі контролер мусить бути від НОВОЇ, навіть коли панель закрита (лічильники острівця)
   if (agm) agm.setShown(agentOpen || islandCmpOpen);
   if (!agentOpen) return;
+  agmAskToastDrop();                                  // панель на екрані: тост про запит цієї задачі вже зайвий
   agentEl.setAttribute('aria-label', t('agTitle'));
   const model = agentModel();
   agmHead(model);
-  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}`;
+  if (agm) agmAdoptDrafts();
+  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}|${agentUi.ctxHTML}|${agentUi.elsewhereHTML}|${agmCardSig()}|${JSON.stringify(agmScreen())}`;
   if (!force && agentPainted === model && agmHeadSig === sig) return;
   agentPainted = model;
   agmHeadSig = sig;
   const fk = agmFocusKey();
   agmDestroySegs();
-  renderAgentPanel(agentCards, model, t, agentUi);
+  agmRedrawList(model);
+  if (agm) agmSyncFields();
   agmAttachHead();
+  agmAnnounce();
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }
   agmRefocus(fk);
   agentSeenOpen();
 }
 
 /* ═══ Режим агента «Тут» (A3) ═══ */
-/** «Тут» пропонуємо лише в просторі з текою на звичайній сторінці задачі: не в неявному просторі (шар просторів вимкнено → `spaceNow()` дає `null`; запис без `path`
- *  теж не годиться), не в «Огляді» й не у «Флоу». Публічні превʼю цей `app.js` не вантажать. Поза цими умовами вкладок способу нема, а панель працює як працювала. */
+/** «Тут» пропонуємо на задачі в просторі з текою, однаково в «Макеті», «Флоу» й «Огляді» (крок 6: одна панель, ті самі картки й чат): не в неявному просторі
+ *  (шар просторів вимкнено → `spaceNow()` дає `null`; запис без `path` теж не годиться). Публічні превʼю цей `app.js` не вантажать. Поза цими умовами вкладок способу
+ *  нема, а панель працює як працювала. Відкритої сторінки потребують лише вибір елемента й пара «було/стало» — вони питають `mode3()` самі. */
 function agmAllowed() {
   const sp = spaceNow();
-  return !!currentTaskId && !!sp && !!sp.path && mode3() === 'layout';
+  return !!currentTaskId && !!sp && !!sp.path;
+}
+/** Що дизайнер має на екрані (`screen` повідомлення й чип у полі): у «Макеті» — відкрита сторінка з назвою, в інших видах — сам вид. Нема чого назвати — `null`. */
+function agmScreen() {
+  const view = mode3();
+  if (view !== 'layout') return { view };
+  const pg = picked && pickedPage ? flattenPages(panelPages).find((f) => f.page.id === pickedPage)?.page : null;
+  return pg ? { view, it: picked, id: pg.id, page: pg.name || pg.id } : null;
 }
 /** Піни пачки для чипів композера: номер і текст беремо з джерела панелі (`agentSources`). */
-function agmPinInfo(ids) {
+function agmPinInfo(ids, team = false) {
   const pins = agentSources()[1].items;
-  return ids.map((id) => { const p = pins.find((x) => x.id === id); return { id, n: p ? p.n : null, text: p ? p.title : '' }; });
+  /* Коментар іншої ітерації в панелі не стоїть — його слова є в знімку коментарів. */
+  return ids.map((id) => {
+    if (team) { const c = agmTeamComment(id); return { id, n: c?.n ?? null, text: c?.text || '' }; }   // картка команди: місцевий пін із тим самим id — не вона
+    const p = pins.find((x) => x.id === id), c = p ? null : cmtHeld()?.comments?.find((x) => x?.id === id); return { id, n: p ? p.n : null, text: p ? p.title : c?.text || '' }; });
 }
 /** Контролер поточної задачі й простору. Інша задача чи інший простір — `resetPerTaskState` → `agentResetState` → `agmDrop`. Але `resetPerTaskState` міняє `currentTaskId` ЛИШЕ після своїх
  *  читань (`await loadTune()`), а `agmDrop` стоїть ДО них: перемальовка в цій щілині бачить `agm === null` і СТАРУ задачу, створила б контролер старої задачі — і без ключа тримала б його
  *  вічно (відправка йшла б у попередню задачу). Ключ `простір|задача` розрізняє: контролер, чий ключ уже не збігається, знімається тут. */
 /** Розмова, яку просили відкрити з тоста, поки контролера її задачі ще нема: `{key, chat}`. */
 let agmWant = null;
+/** Вкладка «Картки»/«Чат» кожної задачі, поки жива сторінка: контролер знімають з іншою задачею, а дизайнер повертається туди, де був. */
+const agmTabs = new Map();
 function agmEnsure() {
   if (!agmAllowed()) { if (agm) agmDrop(); return null; }
   const key = `${spaceNow().id}|${currentTaskId}`;
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, openPins: agmOpenPins, snapMark: () => cmtSnap,
-    openedChats: agmOpened, onChange: (parts) => agmSchedule(parts),
-    onSendError: (code) => agmSendFailed(own, code),
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onIsland: () => agmIslandChat(), onReopen: (id) => agmPinReopen(id), settled: () => cmtLayer()?.store?.settled?.(), author: () => myName(), onSaid: () => cmtRefreshLocal(), takeRowDraft: (k) => agmTakeRowDraft(k), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => agmTeamReply(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap, screen: agmScreen,
+    openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
+    onSendError: (code, always) => agmSendFailed(own, code, always),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
     turnShot,
     contexts: agmContextStore,
@@ -3669,8 +3741,8 @@ function agmEnsure() {
 }
 /** Збій відправки видно в примітці композера, а коли композера на екрані нема — тим самим реченням у тості. Контролер, якого вже змінив інший (задачу чи простір перемкнули під відправкою),
  *  своєї примітки не намалює, а композер на екрані — чужий: тоді тост завжди. */
-function agmSendFailed(ctl, code) {
-  if (agm !== ctl || !composerVisible()) toast(errorText(code));
+function agmSendFailed(ctl, code, always = false) {
+  if (always || agm !== ctl || !composerVisible()) toast(errorText(code));
 }
 /* Тексти черги, що не пішли («Зупинити й оновити»), чекають у сховищі (`BACK_KEY`, ключ — як у контролера, `простір|задача`) до відкриття СВОЄЇ задачі. */
 const agmBackRead = () => { try { return localStorage.getItem(BACK_KEY); } catch (e) { return null; } };
@@ -3694,13 +3766,14 @@ function agmDrop() {
   if (agm) agmPress.cancel();   // інша задача, простір чи вид: натискання, що чекало цього контролера, більше нічого не відкриває
   /* Чернетку ведуть правки й відправка (контролер), тож тут нічого не зберігаємо: `dispose` лише дописує відкладені записи. Текст, що відправляється, давно зник із чернетки (`sendStart`). */
   agmComposing = false;
-  if (agm) agm.dispose();
+  if (agm) { agmTabs.set(agm.key, agm.keptTab()); agm.dispose(); }
   agm = null; agmHeadSig = '';
+  ctxView.leave();   // поповер — про простір і задачу, яких уже нема на екрані
   agmParts.clear();
   if (agmFrame) { cancelAnimationFrame(agmFrame); agmFrame = 0; }
   agmDestroySegs();
-  agentUi.lead = ''; agentUi.statusHTML = ''; agentUi.tab = undefined;
-  delete agentEl.dataset.agcTab; delete agentEl.dataset.agcFail;
+  agentUi.lead = ''; agentUi.statusHTML = ''; agentUi.ctxHTML = ''; agentUi.tab = undefined; agentUi.cards = null; agentUi.seenDone = null; agmSaid = null;
+  delete agentEl.dataset.agcTab; delete agentEl.dataset.agcFail; delete agentEl.dataset.agcRt;
   agentHost.replaceChildren();
   composerEl.replaceChildren(); composerEl.remove();   // інша задача чи простір: композер над острівцем закривається (чернетка вже збережена контролером), вузол чистий
   if (islandCmpOpen) { islandCmpOpen = false; paintIslandTop(); }
@@ -3709,16 +3782,14 @@ function agmDrop() {
 function agmStale() {
   showToast(dsToastHost(), { text: t('agmErrToken'), action: t('agmReload'), closeLabel: t('agShowClose'), onAction: () => location.reload(), ms: AGM_STALE_TOAST_MS });
 }
-/** «Тут»: картки лежать під вкладками смуги статусів, а фокус з піна й скоуп з бейджа мусять бути видимі, тож смуга перемикається на вкладку картки (відкриті, в роботі, готові; скоуп — відкриті). */
+/** «Тут»: фокус з піна чи скоуп з бейджа мусять бути видимі — перемикаємо на «Картки». */
 function agmFocusTab(focus, scope) {
-  if (!agm) return;
-  const tab = typeof focus === 'string' && focus !== '' ? tabOfKey(agentModel(), focus) : scope ? 'open' : null;
-  if (tab) agm.act('tab', { value: tab });
+  if (agm && (scope || (typeof focus === 'string' && focus !== ''))) agm.act('tab', { value: 'cards' });
 }
-/** «Тут», вкладка «Чат»: картки лежать під вкладками статусів, тож пошук там нічого не показав би — непорожній запит переносить на першу вкладку зі збігами (`tabForSearch`). Очищення запиту назад не повертає. */
+/** Пошук із «Чату» переносить на «Картки»: у чаті він нічого не фільтрує. Очищення запиту назад не повертає. */
 function agmSearchTab(query) {
   if (!agm || agm.way() !== 'inside' || agm.tab() !== 'chat' || String(query ?? '').trim() === '') return;
-  agm.act('tab', { value: tabForSearch(agentModel()) });
+  agm.act('tab', { value: 'cards' });
 }
 /** Перемальовки зливаються в один кадр: SSE шле десятки подій за секунду. */
 function agmSchedule(parts) {
@@ -3732,9 +3803,20 @@ function agmSchedule(parts) {
     agmSyncCap();
   });
 }
+/** Сервер бачить інший файл пінів (агент закрив пін чи відповів у нитці): коментатор перечитує локальні піни зараз, а не коли вікно знову візьме фокус. */
+let agmPinsSeen = '';
+function agmSyncPins() {
+  const sig = agm?.cards()?.pins;
+  if (!sig || sig === agmPinsSeen) return;
+  agmPinsSeen = sig;
+  cmtRefreshLocal();
+}
 function agmPaintParts(ps) {
+  agmSyncPins();
   if (!agm) return;
   agmPress.settle();   // читання (чати, середовище чи його збій) могло щойно сказати, де відкривати агента
+  ctxView.sync();
+  if (ps.has('chat') && !ps.has('head')) paintAgent();   // відкритий запит у чаті міняє групу картки; без змін `paintAgent` нічого не малює
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
@@ -3746,14 +3828,100 @@ function agmPaintParts(ps) {
   if (ps.has('composer')) agmPaintComposer();
   agmTakeFocus();
 }
+/** Репліки піна з панелі — для відкритої картки. */
+const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections.awaiting, ...agentModel().sections.queue, ...agentModel().sections.done].find((i) => i.key === `pin:${id}`)?.thread) || [];
+/** Закрита картка, якій дизайнер щось дописав: пін відкривається знову тим самим шляхом, що й кнопка «Відкрити знову». */
+const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
+/** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
+/** Коментар команди за id — зі знімка, який вікно вже має (місцевий пін із тим самим id — не він). */
+const agmTeamComment = (id) => cmtHeld()?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
+setTeamComments(() => { const s = cmtHeld(), all = s?.comments ?? []; return { local: all.filter((c) => c && audOf(c) === 'local'), team: all.filter((c) => c && audOf(c) !== 'local'), read: !!s || cmtSearchedOut(!!s) }; });
+/* Сторінка без коментатора не прочитає ніколи, а пошук без кінця — неправда: за `CMT_SEARCH_MS` (стільки ж чекають перше читання команди) кажемо
+   «Коментаря нема в цьому вікні». Пізнє читання все одно замінює. */
+const CMT_SEARCH_MS = 8000;
+let cmtSearch = null;
+function cmtSearchedOut(read) {
+  const own = cmtKeyNow();
+  if (read || cmtSearch?.own !== own) { clearTimeout(cmtSearch?.timer); cmtSearch = null; }
+  if (read) return false;
+  if (!cmtSearch) {
+    const mine = cmtSearch = { own, over: false };
+    mine.timer = setTimeout(() => { mine.over = true; agmSearchRepaint(); }, CMT_SEARCH_MS);
+  }
+  return cmtSearch.over;
+}
+function agmSearchRepaint() {
+  agmSchedule(['head', 'chat']);
+  paintIslandAgent();
+  if (agentOpen) paintAgent(true);
+}
+/** Ціль запиту, якої у вікні нема: одне читання сховищем шару, що на екрані, повз знімок вкладки; `null` — шару нема. Межа часу — щоб «Шукаю» не лишилось назавжди. */
+const agmTeamFresh = () => {
+  try {
+    const st = cmtLayer()?.store; if (typeof st?.refresh !== 'function') return null;
+    return Promise.race([Promise.resolve(st.refresh(true)), new Promise((r) => setTimeout(r, 10000))]);
+  } catch (e) { return null; }
+};
+setTeamRefresh(agmTeamFresh, () => agmPinsMoved());
+/** «Відповісти» картки команди: наявна панель «Коментарі», рядок цього коментаря й відкрите поле відповіді. */
+function agmTeamReply(id) {
+  cmtQuery = ''; cmtSearching = false;
+  if (agmTeamComment(id)?.scope === 'earlier') cmtExpanded.earlier = true;
+  setCommentsOpen(true); cmtSel = id; cmtThreads.add(id); paintComments(); showComment(id);
+  BAR_ACTIONS.cmtreply(id);
+}
+function agmCardsData(model, every = false) {   // `every` — острівець: картки команди без пошуку й скоупу панелі, як і місцеві
+  const me = myName();
+  const teamItem = (id) => { const c = agmTeamComment(id); return c ? teamItemOf(c, { t, lookup: agentLookup, me }) : null; };
+  const q = agentUi.query.trim().toLowerCase();
+  /* Пошук і скоуп панелі діють і на картки команди: їх немає серед секцій, тож фільтр тут. Рядок «не прочитались» фільтри не ховають. */
+  const shown = (c) => every || !isTeamKey(c?.card) || teamShown(teamItem(idOfKey(c.card)), { query: q, scope: agentUi.scope, inScope, matches: matchesQuery });
+  return { sections: model.sections, cards: agm.cards()?.cards?.filter(shown), pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener,
+    team: agm.cards()?.team, way: agm.way(), teamItem };
+}
+/** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
+function agmCardList(model) {
+  if (!agm || !agm.loaded()) return null;
+  const done = model.sections.done.map((i) => i.key);
+  for (const i of [...model.sections.awaiting, ...model.sections.queue]) agentUi.seenDone?.delete(i.key);   // відкрили знову — наступне закриття свіже
+  if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
+  return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
+}
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agm ? agmAnswerRows().map((r) => agm.cardDraft(r.key)) : [], agentUi.cards.groups.map((g) => [g.id, g.down ? [g.down.at, !!g.down.reading] : null, g.rows.map((r) => [r.item.key, r.item.title, r.item.where, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent, r.picture?.turn]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
+/** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
+let agmSaid = null;
+function agmAnnounce() {
+  if (!agentUi.cards) { agmSaid = null; return; }
+  const { states, lines } = cardChanges(agmSaid, agentUi.cards, t);
+  agmSaid = states;
+  if (!lines.length) return;
+  agLive.textContent = lines.join('. ');
+}
+/** «Картки»: запит, якого нема під жодним показаним рядком (розмова «Чату», картка під пошуком), називає рядок над низом панелі. */
+function agmAskLine() {
+  const rows = (agentUi.cards?.groups ?? []).flatMap((g) => g.rows).filter((r) => r.state === 'ask' && r.ask && agm.askCardFor(r.ask));
+  return agm.askLine(rows.map((r) => r.askChat));
+}
 /** Шапка: вкладки способу — у шапку панелі (`ui.lead`), смуга статусів — під нею (`ui.statusHTML`), вкладка фільтрує картки (`ui.tab`). */
 function agmHead(model) {
   const inside = !!agm && agm.way() === 'inside';
-  if (agm) agm.setCounts(tabCounts(model));
+  agentUi.cards = agmCardList(model);
+  const listed = !!agm && agm.tab() !== 'chat';   // на «Чаті» й у відкритій картці перелік схований: другої копії тих самих кнопок у сторінці нема
+  agentUi.askHTML = listed ? (ask) => agm.askCardFor(ask) : null;
+  agentUi.stepHTML = (step) => workingHTML(step).replace(' role="status"', '');   // рядків у переліку кілька: кожен не озвучується, стани читає `agAnnounce`
+  agentUi.notesHTML = !listed ? null : (r) => cardNotesHTML(r, { drop: `data-card-drop="${esc(r.key)}"` });
+  agentUi.alwaysHTML = listed && agm.way() === 'inside' ? alwaysHTML(alwaysCount(agm.cards()?.always), 'data-ag="forget-always"') : '';
+  agentUi.jobsHTML = listed && agm.way() === 'inside' ? agm.chatJobs().map((j) => waitRowHTML(j.state === 'running' ? 'comment' : 'clock', t(j.state === 'running' ? 'agkNowChat' : 'agkQueuedChat', j.text))).join('') : '';
+  agentUi.elsewhereHTML = listed ? agmAskLine() : '';
+  agentUi.thumbHTML = (r) => pictureThumbHTML(r.picture, currentTaskId, r.item.n, t);
+  agentUi.cardsWay = agm ? agm.way() : undefined;
+  if (agm) agm.setCounts({ count: agentUi.cards?.count ?? 0 });
   agentUi.lead = agm ? agm.leadHTML() : '';
   agentUi.tail = agm ? agm.headHTML() : '';
   agentUi.statusHTML = inside ? agm.statusBarHTML() : '';
+  agentUi.ctxHTML = ctxView.html();
   agentUi.tab = inside ? agm.tab() : undefined;
+  if (agm && agm.loaded() && inside && !agm.ready()) agentEl.dataset.agcRt = '1'; else delete agentEl.dataset.agcRt;   // середовище не готове: його картка видна й на «Картках»
   if (inside) agentEl.dataset.agcTab = agm.tab(); else delete agentEl.dataset.agcTab;
   if (agm && !agm.loaded() && agm.hostWanted()) agentEl.dataset.agcFail = '1'; else delete agentEl.dataset.agcFail;   // перше читання не вдалось: хост з рядком помилки видно навіть у «Зовні»
 }
@@ -3805,33 +3973,46 @@ function agmStampCards(at) {
 }
 function agmCardOk(el, at) {
   const { agmAct: act, request } = el.dataset, key = `${act === 'perm' ? 'permission' : 'ask'}:${request}`, row = agm.state.chat.byId.get(key);
-  const g = clickGuard({ act, request, onCard: agmCards.scope, now: agmScope(), row, at, shownAt: 0, until: agmCards.until, shown: agmCards.prints.get(key) ?? '' });
+  const g = clickGuard({ act, request, onCard: agmCards.scope, now: agmScope(), row, at, since: Number(el.dataset.since), shownAt: 0, until: agmCards.until, shown: agmCards.prints.get(key) ?? '' });
   if (g.ok && answerGate({ act, row, answers: readAnswers(el.closest('.agc-card')) }).ok) agmCards.until = at + GUARD_MS;   // утримання лише тут, коли запит справді йде
   return g.ok;
 }
-/** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку.
+/** Набране в картках питань — одне на запит, у контролері: кожна картка сторінки (рядок переліку, чат, відкрита картка, над острівцем) показує саме його. */
+const agmAskedIn = (card) => card.dataset.conversation || agm.state.chatId;
+function agmFillAnswers() {
+  if (!agm) return;
+  for (const card of document.querySelectorAll('.agc-card--ask')) fillCard(card, agm.answersOf(agmAskedIn(card), card.dataset.request));
+}
+for (const type of ['input', 'change']) document.addEventListener(type, (e) => {
+  const card = e.target.closest?.('.agc-card--ask');
+  if (!card || !agm) return;
+  agm.keepAnswers(agmAskedIn(card), card.dataset.request, snapshotCard(card));
+  agmFillAnswers();
+});
+/** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) переживають перемальовку.
  *  Одне правило місця: інша розмова відкривається з кінця; та сама (перемальовка, інша вкладка, перелік і назад) — там, де читали: унизу лишається внизу, вище — на тому ж місці. */
 const agmSides = new Map();   // яку сторону картки «Що змінилось» вибрано (переживає перемальовку)
-let agmKeptAsks = null;      // вибране в картках питань, поки замість чату стоїть перелік розмов
 let agmPainted = null;       // розмова, намальована останньою (перелік — не розмова)
 let agmLeft = null;          // місце читача в чаті, поки замість нього стоїть перелік
-function agmPaintChat() {
+function agmPaintChat(force = false) {
   const el = agentHost.querySelector('[data-agm="chat"]');
   if (!el || !agm) return;
   if (agm.state.chat === agmPainted && agm.state.chat.gap && !agm.state.chat.rows.length && !agm.bodyHTML() && !el.querySelector('.agc-hist')) return;   // `reset`: аркуш чистий, повтор іде слідом; старе лишається, і місце читача теж
+  const html = agm.bodyHTML(), mark = `${agm.state.chatId}\n${html}`;
+  /* Та сама розмова тими самими словами (опит після зміни іншої картки): вузли не чіпаємо — фокус, виділене й набране в запиті агента лишаються. */
+  if (!force && el.agmMark === mark && el.firstChild) { agmFillAnswers(); markPictures(el, agmShotView()); if (!el.querySelector('.agc-hist')) agmPainted = agm.state.chat; return; }
+  el.agmMark = mark;
   const opened = [...el.querySelectorAll('details')].map((d) => d.open);
-  const picked = snapshotAsks(el);
   const wasHist = !!el.querySelector('.agc-hist');
   const place = wasHist ? agmLeft : { end: agmAtEnd(el), top: el.clientHeight ? el.scrollTop : Number(el.dataset.top || 0) };
   const fk = agmFocusKey();
-  el.innerHTML = agm.bodyHTML();
+  const caret = String(fk).endsWith('.agc-custom') ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  el.innerHTML = html;
   attachPictures(el, agmSides, agmShotView());
   const isHist = !!el.querySelector('.agc-hist');
-  if (isHist && !wasHist) { agmKeptAsks = { chat: agm.state.chatId, picked, prints: printsOf(openAsks(agm.state.chat)) }; agmLeft = place; }
+  if (isHist && !wasHist) agmLeft = place;
   el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
-  /* Лише в ту саму розмову й ті самі запити: id `r1` є в кожному чаті. */
-  const kept = !isHist && wasHist && agmKeptAsks && agmKeptAsks.chat === agm.state.chatId ? pickedStillValid({ picked: agmKeptAsks.picked, prints: agmKeptAsks.prints, now: printsOf(openAsks(agm.state.chat)) }) : null;
-  restoreAsks(el, kept ?? picked);
+  agmFillAnswers();
   if (isHist) {                                          // перелік відкривається згори й не тікає вниз на перемальовці
     if (!wasHist) el.scrollTop = 0;
     delete el.dataset.unseen;
@@ -3845,6 +4026,7 @@ function agmPaintChat() {
     agmStampCards(Date.now());
   }
   agmRefocus(fk);
+  if (caret) document.activeElement?.setSelectionRange?.(...caret);
 }
 /** Куди контролер просить поставити фокус (перелік розмов відкрився, рядок видалено, перелік закрито): знімається, щойно елемент намальовано. */
 function agmTakeFocus() {
@@ -3862,8 +4044,9 @@ function agmPaintComposer() {
   const slot = composerEl;
   if (!agm || !composerPlaced()) return;   // композер ніде не стоїть (панель закрита, острівцевого нема): малювати нікуди
   if (!agm.hostWanted()) return;
-  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: { on: !!composerPick?.active, can: !composerPickBlocked() } };
-  composerPickCan = opts.pick.can;
+  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: mode3() === 'layout' && !agm.openedCard() ? { on: !!composerPick?.active, can: !composerPickBlocked() } : null };   // вибирати елемент є на чому лише у «Макеті»; поле картки — слова лише їй
+  composerPickCan = opts.pick ? opts.pick.can : null;
+  if (!opts.pick) composerPick?.cancel();
   const parts = agm.composerParts(opts);
   if (!parts) composerPick?.cancel();          // композер ховається: вибирати нема куди
   if (!parts) { if (slot.firstElementChild) slot.hidden = true; return; }
@@ -3873,11 +4056,17 @@ function agmPaintComposer() {
     slot.innerHTML = agm.composerHTML(opts);
     paintComposerParts(slot, parts, { prime: true });   // перша побудова вже поклала шматки: лише запамʼятати їх, щоб наступне малювання не переписало те саме
   } else {
-    if (slot.querySelector('.ds-menu:popover-open')) { delete parts.right; agmParts.add('composer'); }   // відкрите меню: смугу домалюємо, коли воно закриється
+    const open = slot.querySelector('.ds-menu:popover-open');
+    if (open) {                                        // відкрите меню: смугу домалюємо, коли воно закриється
+      if (open.id === 'agc-menu-model') patchMenu(open, parts.left);   // а перелік моделей міг прийти саме зараз — його пункти міняємо на місці
+      delete parts.left; delete parts.right; agmParts.add('composer');
+    }
     paintComposerParts(slot, parts);
   }
   const ta = slot.querySelector('.ds-reply__ta');
+  if (ta && ta.placeholder !== parts.placeholder) ta.placeholder = parts.placeholder;
   const wrote = !!ta && syncComposerValue(slot, agm.state.text, { composing: agmComposing });
+  agmSyncSend();
   if (wrote) growReply(ta);
   else if (ta && agmComposing && ta.value !== agm.state.text) agmParts.add('composer');   // запис пропущено через IME: після `compositionend` шматок мусить бути в черзі (F-1)
   if (wrote || slashOpen()) slashSync();   // меню йде за полем і переліком: відправка, чернетка, текст із черги, інша розмова — `input` тут не стається
@@ -3932,6 +4121,10 @@ function agmFocusKey() {
   const menu = a.closest?.('.ds-menu');
   const trg = a.closest?.('[data-agm-menu]') || (menu && menu.id ? (composerEl.querySelector(`[popovertarget="${q(menu.id)}"]`) || agentHost.querySelector(`[popovertarget="${q(menu.id)}"]`)) : null);
   if (trg?.dataset.agmMenu) return `[data-agm-menu="${q(trg.dataset.agmMenu)}"]`;
+  if (a.matches?.('.agc-custom')) {                                // своя відповідь на питання агента: у тому самому запиті й питанні
+    agmFocusIn = agentEl;
+    return `.agc-card[data-request="${q(a.closest('.agc-card')?.dataset.request || '')}"] .agc-q[data-key="${q(a.closest('.agc-q')?.dataset.key || '')}"] .agc-custom`;
+  }
   const act = a.closest?.('[data-agm-act]');
   if (!act) return null;
   const req = act.dataset.request ?? act.closest('[data-request]')?.dataset.request;
@@ -3953,27 +4146,34 @@ function agmRefocus(key) {
     const el = boxes[0].querySelector(sel) || boxes[1].querySelector(sel);
     if (el) { el.focus({ preventScroll: true }); return; }
   }
+  /* У відкритій картці натиснута кнопка могла зникнути: фокус — у її поле, а без поля — на «Назад»; з body Esc картку не закриває. */
+  if (agm?.openedCard()) ((!composerEl.hidden && composerEl.querySelector('.ds-reply__ta')) || agentEl.querySelector('[data-agm-act="card-close"]'))?.focus({ preventScroll: true });
 }
 
-/** Id відкритих пінів агента зі знімка коментарів — для контролера (`null`, коли знімок не живий: рамка ще вантажиться чи знімок чужий). Закриті (`done`) не рахуємо. */
-function agmOpenPins() {
-  if (!cmtSnap || !frameCmtReady || cmtSurface() !== 'frame') return null;
-  return commentItems(cmtSnap, { t, lookup: agentLookup, me: myName() }).pin.filter((i) => i.state !== 'done').map((i) => i.id);
+/** Id УСІХ пінів зі знімка коментарів — для контролера (видалений коментар із карткою в черзі); `null`, коли знімок не живий: рамка ще вантажиться чи знімок чужий. */
+function agmPinIds() {
+  if (!cmtSnap || !frameCmtReady || cmtSurface() !== 'frame' || !Array.isArray(cmtSnap.comments)) return null;
+  return cmtSnap.comments.map((c) => c?.id).filter((id) => typeof id === 'string');
 }
-/** Новий пін агента після перемикання на «Тут» лягає в пачку (кожну зміну знімка розбирає сам контролер: один раз на пін, × не відміняється). Коментатор живе в рамці без
- *  токена UI, тож POST `batch` іде ЗВІДСИ, з оболонки: рамка лише оновлює знімок, а оболонка його вже слухає (`cmtNewsUpdate`). */
-function agmReconcile() {
+/** Знімок коментарів змінився: номери на торці й у чипах чату — з нього. Видалений коментар зникає з переліку одразу (піна нема), а його хід спиняє сервер. */
+function agmPinsMoved() {
   if (!agm) return;
-  agm.reconcile();
-  if (agm.way() === 'inside') agmSchedule(['composer']);   // номер і текст чипа — з цього знімка; після перезавантаження він приходить пізніше за пачку, і чип лишався б «…»
+  paintIslandAgent();   // номер на торці — з цього знімка
+  if (agm.way() === 'inside') agmSchedule(['composer', 'chat', 'head']);   // з цього знімка — чипи, відкрита картка й запит «команді» (кому піде); після перезавантаження він приходить пізніше за пачку
 }
-/** Чужий агент (вікно дизайнера) працює в цій задачі — композер попереджає: прапорець дає сервер (`external` у пачці), опит іде на тому ж таймері, що й острівець. */
+/** Чип контексту читає сам: смуга статусу Claude мінялась — панель могла постаріти. Пачку читає `agmPoller`. */
 function agmExternalSync() {
-  if (agm && agentOpen) agm.poll();
+  if (agm && agentOpen) ctxView.sync();
 }
+/** Пачка задачі за таймером (§1 дизайну карток): події є не для всього («Зовні», чужий агент, друге вікно), тому перелік читається й із закритою панеллю. */
+const agmPoller = createPoller({
+  active: () => document.visibilityState === 'visible' && !!agm && !homeOpen,
+  run: () => agm.poll(),
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') agmPoller.kick(); });
 window.__dcAgm = () => (agm ? { key: agm.key, task: currentTaskId, way: agm.way() } : null);   // живі тести: контролер якої задачі тримає панель
 window.__dcAgmPaint = () => paintAgent();
-window.__dcAgmChat = () => agmPaintChat();   // живі тести: перемальовка чату без події (недообрана відповідь мусить пережити її)
+window.__dcAgmChat = () => agmPaintChat(true);   // живі тести: перемальовка чату без події (недообрана відповідь мусить пережити її)
 /** Т-В21 (6б): розгорнута в «Агенті» картка піна (`pin:<id>`) — його відповіді людина бачила: гасимо «нове» (число в дереві, плашка «Агента») тим самим маркером, що й плашка та «Коментарі».
  *  Бейдж C рахує лише новини ПРО командні коментарі; відповіді на піни агента гаснуть тут, з картки «Агент».
  *  Кличе `paintAgent`, куди сходяться клік по картці, ↑/↓, `openAgent({focus})` і нова відповідь, що прийшла при вже розгорнутій картці. */
@@ -4032,6 +4232,7 @@ function openAgent({ scope, focus } = {}) {
   paintIslandAgent();                                     // картки запитів: панель відкрита — вони в чаті (одне місце за раз)
   agentBadges(true);
   paintBar();
+  ctxView.sync();   // панель щойно відкрили (зокрема повернулись із «Налаштувань»): чип читає одразу
   if (typeof focus === 'string' && focus !== '') [...agentEl.querySelectorAll('.ag-it.on')].find((c) => c.dataset.key === focus)?.scrollIntoView({ block: 'nearest' });
 }
 /** Права панель одна: коментарі й інспектор відступають перед «Агентом». */
@@ -4043,6 +4244,7 @@ function closeAgentRivals() {
 function closeAgent() {
   if (!agentOpen) return;
   agentOpen = false;
+  ctxView.leave();
   disposeAgentPanel(agentCards);
   agmDestroySegs();
   if (agm) agm.setShown(islandCmpOpen);
@@ -4075,15 +4277,20 @@ function agmPressPaint() {
   if (islandReady) paintIslandAgent();
   else islandEl.querySelector('[data-island="agent"]')?.setAttribute('aria-pressed', String(agmPress.waiting()));
 }
-function agmSavedPlace() { try { return readPlace(localStorage); } catch (e) { return null; } }
+/** Обране місце агента. Доки дизайнер його не обирав, «Флоу» й «Огляд» відкривають панель (там правки флоу, а над полотном — його інструменти), «Макет» — над острівцем (C11). */
+function agmSavedPlace() {
+  let stored = null;
+  try { stored = readPlace(localStorage); } catch (e) { /* без сховища — типове місце */ }
+  return stored ?? (mode3() === 'layout' ? null : 'panel');
+}
 function agmPlaceKnown() {
-  return placeKnown({ booting: curTask === null && !tasksErr && mode3() === 'layout', controller: !!agm, loaded: !!agm && agm.loaded(), failed: !!agm && agm.loadFailed(),
+  return placeKnown({ booting: curTask === null && !tasksErr, controller: !!agm, loaded: !!agm && agm.loaded(), failed: !!agm && agm.loadFailed(),
     way: agm ? agm.way() : undefined, runtimeSeen: !!agm && agm.state.runtime !== null });
 }
 const focusPill = () => islandEl.querySelector('[data-island="agent"]')?.focus({ preventScroll: true });
 
 /* ═══ «Зовні»: картка «агент у вашому вікні» (B3a, O5) ═══ */
-/** «Зовні» на сторінці задачі, читання чатів уже було: замість композера — картка. «Флоу», «Огляд», «Дім», простір без теки й спосіб «Тут» її не мають (C9). */
+/** «Зовні» на задачі, читання чатів уже було: замість композера — картка, у всіх трьох видах. «Дім», простір без теки й спосіб «Тут» її не мають (C9). */
 const outWay = () => !!agm && agmAllowed() && agm.state.loaded && agm.way() === 'outside';
 /** ОДИН вузол картки: над острівцем його несе `setIslandTop`, у панелі він останній у `#agent-panel`; вміст — з чистих `ownCardModel` / `ownCardHTML`, і переписується лише коли розмітка змінилась. */
 /** Стан хука читається ще раз щоразу, коли картка відкривається (він міг змінитись поза канвасом); поки відповіді нема, лишається останній відомий — картка не блимає «не підключено». Збій читання нічого не міняє. */
@@ -4139,7 +4346,7 @@ function paintOutCard() {
   const at = agentAt();
   if (!at) { outShown = false; outFocusDrop(); return; }   // закрито: вузол лишається як є (секція ще може згасати); невиконане прохання про фокус зникає разом із карткою
   if (!outShown) { outShown = true; refreshHookState(); }      // відкрито: хук перечитати. Фокус тут НЕ беремо: його просить лише той, хто відкрив картку (`openIslandComposer`, `openAgent`)
-  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, place: at, canIsland: true, busy: outBusy }));
+  const html = ownCardHTML(ownCardModel({ hook: hookSt.state, agents: hookSt.agents, queue: agentModel().sections.queue, cards: agmIslandCards(), listener: agm.cards()?.listener ?? agm.batch().listener, place: at, canIsland: true, busy: outBusy }));
   if (html !== outHtml) {
     outHtml = html;
     outPrompt?.destroy(); outPrompt = null;
@@ -4183,9 +4390,7 @@ outEl.addEventListener('click', async (ev) => {
 /** Де агент відкриється зараз: збережене місце (на машині), але панель — де «Тут» не пропонується (Флоу, Огляд, Дім, простір без теки, спосіб не «Тут») чи середовище не готове. Сховище не чіпає. */
 function agentPlaceNow() {
   const inside = !!agm && agmAllowed() && agm.way() === 'inside';
-  let stored = null;
-  try { stored = readPlace(localStorage); } catch (e) { /* без сховища — типове місце */ }
-  return placeOf({ stored, offered: inside || outWay(), usable: (inside && agm.canCompose()) || outWay() });   // B3a: «Зовні» теж пам'ятає місце — картка над острівцем чи внизу панелі
+  return placeOf({ stored: agmSavedPlace(), offered: inside || outWay(), usable: (inside && agm.canCompose()) || outWay() });   // B3a: «Зовні» теж пам'ятає місце — картка над острівцем чи внизу панелі
 }
 /** «В острівець» у шапці панелі: лише там, де острівцева секція можлива — композер «Тут» чи картка «Зовні». */
 const agmOffersIsland = () => (!!agm && agmAllowed() && agm.canCompose()) || outWay();
@@ -4206,12 +4411,50 @@ function paintIslandTop() {
   const wantOut = islandCmpOpen && !homeOpen && !cleanView && outWay();                                // «Зовні»: у секції картка, а не композер
   setIslandTop(isl, want ? composerEl : wantOut ? outEl : null, islandEnv);
 }
-/** Модель торця капсули (задача 6): «Тут», композер закритий чи в панелі — інакше торця нема (відкритий острівцевий композер має власну кругу відправку). */
-function agmCapModel() {
-  if (!agm || !agmAllowed() || agm.way() !== 'inside' || composerVisible()) return null;   // одна відправка за раз, в обох місцях: відкритий композер має свою круглу «↑», що бере чернетку й піни
-  const q = agm.queuedTurn();
-  return islandSendModel({ where: 'cap', inside: agm.way() === 'inside' && agm.loaded(), ready: agm.canCompose(), running: agm.running(), pending: agm.pendingCount(),
-    queued: q, external: agm.state.batch.external === true, t });
+/** Картки ітерації для острівця: ті самі, що в панелі, але без пошуку й скоупу; `null` — режиму агента тут нема. */
+function agmIslandCards() {
+  if (!agm || !agmAllowed() || !agm.loaded()) return null;
+  const model = !agentUi.query && !agentUi.scope ? agentModel() : panelModel({ sources: agentSources(), checks: [], flowId, lookup: agentLookup, me: myName(), t });
+  return cardsModel(agmCardsData(model, true));
+}
+/** Картка чекає на дизайнера, а пошук чи скоуп панелі її ховає: знімаємо їх і відкриваємо «Картки» — клік по «Чекає» не сміє привести в перелік без неї. `true` — зроблено. */
+function agmRevealWaiting() {
+  if (!agentUi.scope && !agentUi.query) return false;
+  const q = agentUi.query.trim().toLowerCase();
+  const waiting = agmIslandCards()?.groups.find((g) => g.id === 'waiting')?.rows ?? [];
+  if (!waiting.some((r) => r.state !== 'made' && !(matchesQuery(r.item, q) && inScope(r.item, agentUi.scope)))) return false;
+  agentUi.scope = null; agentUi.query = ''; agentUi.searching = false;
+  agm.act('tab', { value: 'cards' });
+  if (agentOpen) { paintAgent(true); agentBadges(true); paintIslandAgent(); } else openAgent();
+  agmFocusWaiting(agmWaitingRow());
+  return true;
+}
+/* «Чекає» в пігулці, а відповідь чекає в переліку (питання в піні, правка флоу) — хоч у «Зовні», хоч у «Флоу»: один клік веде просто до неї. Запит розмови
+   в «Тут» веде свій шлях (`BAR_ACTIONS.agent`). Відкритий агент клік, як і був, закриває. */
+const agmWaitingRow = (cards = agmIslandCards()) => cards?.groups.find((g) => g.id === 'waiting')?.rows.find((r) => r.state === 'waiting') ?? null;
+function agmListWaits(cards) {
+  if (agentAt() || islandPrevState !== 'waiting' || !agm || (agm.way() === 'inside' && agm.asking())) return null;
+  return agmWaitingRow(cards);
+}
+/** Картку, що чекає, — на екран, фокус — у її поле відповіді (нема поля — на заголовок). */
+function agmFocusWaiting(row) {
+  const el = row && [...agentCards.querySelectorAll('.ag-it')].find((n) => n.dataset.key === row.item.key);
+  if (!el) return;
+  el.scrollIntoView({ block: 'nearest' });
+  (el.querySelector('.ds-reply__ta') ?? el.querySelector('button.ag-t'))?.focus({ preventScroll: true });
+}
+function agmGoWaiting() {
+  const row = agmListWaits();
+  if (!row) return false;
+  agm.act('tab', { value: 'cards' });
+  openAgent();
+  agmFocusWaiting(row);
+  return true;
+}
+/** Торець капсули: «Віддати всі» з острівця. Відкрита панель має свою кнопку під переліком, відкритий композер — свою «↑»: тоді торця нема. */
+function agmCapModel(cards = agmIslandCards()) {
+  if (!cards || agentOpen || composerVisible()) return null;
+  return islandCardsCap({ n: cards.sendKeys.length, ready: agm.way() !== 'inside' || agm.canCompose(), external: agm.way() === 'inside' && agm.state.batch.external === true, t });
 }
 function openIslandComposer() {
   if (homeOpen || cleanView || islandCmpOpen) return;
@@ -4249,6 +4492,7 @@ function agmShellAct(name, data) {
   if (name !== 'place' || !PLACES.includes(place)) return;
   try { writePlace(localStorage, place); } catch (e) { /* без сховища місце просто не запамʼятається */ }
   if (place === 'panel') {
+    agm?.act('tab', { value: 'chat' });                                   // переносять поле: у панелі воно живе на вкладці «Чат»
     openAgent();                                                          // закриває секцію й ставить вузол під чат у панелі одразу
     composerEl.querySelector('.ds-reply__ta')?.focus({ preventScroll: true });
   } else if (agmOffersIsland()) {
@@ -4299,6 +4543,24 @@ const cmtAct = (id, fn) => {
   if (!cmtSnap?.comments?.some((x) => x && x.id === id)) return { ok: false, code: 'gone' };
   try { return fn(L) ? { ok: true } : { ok: false, code: 'unavailable' }; } catch (e) { return { ok: false, code: 'unavailable' }; }
 };
+/* ✓, «Відкрити знову», «Забрати», поки є лише збережена копія (`cmtHeld`): з копії з коментарем нічого не роблять. Клік чекає свіжого
+   читання й виконується на ньому; нема коментаря чи минуло `CMT_SEARCH_MS` — «вже нема». Знятий клік мовчить. */
+const CMT_DROPPED = { ok: false, reason: 'no-change' };
+function cmtWaitDrop() {
+  const w = cmtWait; if (!w) return;
+  cmtWait = null; clearTimeout(w.timer); w.done(CMT_DROPPED);
+}
+function cmtWaited() {
+  const w = cmtWait; if (!w) return;
+  cmtWait = null; clearTimeout(w.timer); w.done(w.own === cmtKeyNow() ? w.run() : CMT_DROPPED);
+}
+function cmtActFresh(id, fn) {
+  if (cmtSnap || !cmtHeld()?.comments?.some((x) => x && x.id === id)) return cmtAct(id, fn);
+  cmtWaitDrop();
+  return new Promise((done) => {
+    cmtWait = { own: cmtKeyNow(), done, run: () => (cmtSnap ? cmtAct(id, fn) : { ok: false, code: 'gone' }), timer: setTimeout(cmtWaited, CMT_SEARCH_MS) };
+  });
+}
 /** ✎ піна агента: закритий пін уже «взятий» (`taken`, чернетка лишається в полі); інакше той самий `editComment`, що й ✎ у «Коментарях». */
 function pinEdit(id, text) {
   const c = cmtSnap?.comments?.find((x) => x && x.id === id);
@@ -4309,9 +4571,9 @@ function pinEdit(id, text) {
  *  відповідає в ТОМУ САМОМУ коментарі, що й у «Коментарях». «Забрати» = очистити `meta.assignee` (DВ7); ✎ піна — `pinEdit`. */
 const cmtHandlers = (take) => ({
   reply: (id, text) => cmtAct(id, (L) => L.reply(id, text)),
-  resolve: (id) => cmtAct(id, (L) => { L.resolveComment(id); return true; }),
-  reopen: (id) => cmtAct(id, (L) => { L.reopenComment(id); return true; }),
-  ...(take ? { takeback: (id) => cmtAct(id, (L) => L.setMeta(id, { assignee: null })) } : { edit: pinEdit }),
+  resolve: (id) => cmtActFresh(id, (L) => { L.resolveComment(id); return true; }),
+  reopen: (id) => cmtActFresh(id, (L) => { L.reopenComment(id); return true; }),
+  ...(take ? { takeback: (id) => cmtActFresh(id, (L) => L.setMeta(id, { assignee: null })) } : { edit: pinEdit }),
 });
 /** «Показати» картки тюнера: «Макет» на сторінці першої правки (`<ітерація>/<сторінка>`); інспектор НЕ відкривається — він взаємовиключний з «Агентом» (DВ8). */
 async function tunerShow(item) {
@@ -4359,6 +4621,45 @@ const agentCtx = {
   ui: agentUi,
   rerender: () => paintAgent(true),
 };
+/* Рядок, чиє поле відповіді — відповідь КАРТЦІ: агент питає чи сказав, картка щойно готова, або в ній уже є набране. Набране таких полів — чернетка
+   картки в контролері: її ж показує відкрита картка. */
+const agmAnswerRows = () => [...(agentUi.cards?.groups ?? []).flatMap((g) => g.rows), ...(agentUi.cards?.done ?? [])]
+  .filter((r) => r.key && (['waiting', 'gone', 'said'].includes(r.state) || (r.state === 'done' && r.recent) || !!agm?.cardDraft?.(r.key)));
+const agmAnswerRow = (itemKey) => agmAnswerRows().find((r) => r.item.key === itemKey);
+agentUi.cardDraft = (itemKey) => { const r = agmAnswerRow(itemKey); return r && agm ? agm.cardDraft(r.key) : undefined; };
+agentUi.onDraft = (itemKey, text) => { const r = agm && agmAnswerRow(itemKey); if (r) agm.act('card-draft', { key: r.key, text }); return !!r; };
+/** Набране в рядку картки, яка ще не відповідь (контролер забирає його, відкриваючи картку). */
+function agmTakeRowDraft(cardKey) {
+  const r = [...(agentUi.cards?.groups ?? []).flatMap((g) => g.rows), ...(agentUi.cards?.done ?? [])].find((x) => x.key === cardKey);
+  const typed = (r && agentUi.drafts[r.item.key]) || '';
+  if (typed) delete agentUi.drafts[r.item.key];
+  return typed;
+}
+/** Набране в нитці до того, як рядок став відповіддю картці (агент саме спитав), переходить у її чернетку. */
+function agmAdoptDrafts() {
+  for (const r of agmAnswerRows()) {
+    const typed = agentUi.drafts[r.item.key];
+    if (!typed) continue;
+    delete agentUi.drafts[r.item.key];
+    if (!agm.cardDraft(r.key)) agm.act('card-draft', { key: r.key, text: typed });
+  }
+}
+/** Поле під фокусом латка переліку не переписує, а чернетка картки змінюється й не в ньому (пішла, набрана у відкритій картці). Рядок, чиї слова пішли,
+ *  уже може й не бути відповіддю картці, тому звіряємо поле КОЖНОГО рядка картки; відправлене поле спорожніє й закривається. */
+function agmSyncFields() {
+  for (const r of [...(agentUi.cards?.groups ?? []).flatMap((g) => g.rows), ...(agentUi.cards?.done ?? [])]) {
+    if (!r.key) continue;
+    const ta = [...agentCards.querySelectorAll('.ag-it')].find((n) => n.dataset.key === r.item.key)?.querySelector('.ds-reply__ta');
+    const draft = agm.cardDraft(r.key) || agentUi.drafts[r.item.key] || '';
+    if (!ta || ta.value === draft) continue;
+    const field = ta.closest('.ds-reply');
+    if (!draft) { clearReply(field); continue; }
+    ta.value = draft;
+    const send = field.querySelector('[data-reply-act="send"]');
+    if (send) send.disabled = !draft.trim();
+    growReply(ta);
+  }
+}
 /** Подія панелі: `fe-close` і `fe-search`/`fe-unscope` — справа оболонки, решта — у контролер запису. */
 async function onAgentEvent(ev) {
   if (ev?.type === 'fe-close') {
@@ -4368,8 +4669,27 @@ async function onAgentEvent(ev) {
   }
   if (ev?.type === 'fe-search') { agmSearchTab(ev.query); return null; }   // `ui` і перемальовку вже зробила сама панель
   if (ev?.type === 'fe-unscope') return null;
+  if (ev?.type === 'fe-card') { agmCardAct(ev); return null; }
   if (ev?.type === 'fe-undo') return cardUndo(ev);
+  /* Відповідь на картці, де агент чекає, — це й віддача: спершу репліка в нитку, потім картка йде агенту. Репліка не лягла — нічого не віддаємо. */
+  const answer = ev?.type === 'fe-reply' && (ev.source === 'pin' || ev.source === 'team') && agm ? agmAnswerRow(ev.key) : null;
+  if (answer) { await agm.act('card-say', { key: answer.key, text: ev.text }); return null; }   // репліка це чи `note`, вирішує сервер
+  if (ev?.type === 'fe-reply' && ev.source === 'team' && agentUi.cards) return null;   // картки: поле коментаря команди — лише слова КАРТЦІ, у нитку команди з нього не пишемо
   return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
+}
+/** Кнопки карток: «↑», × чи «зупинити», «Відкрити чат», «Додати в чат», «Віддати всі». */
+function agmCardAct({ act, value }) {
+  if (!agm) return;
+  if (act === 'send') agm.act('card-send', { keys: [value] });
+  else if (act === 'all') agm.act('card-send', { keys: agentUi.cards?.sendKeys ?? [] });
+  else if (act === 'cancel') agm.act('card-cancel', { key: value });
+  else if (act === 'chat') agm.act('card-chat', { chat: value });
+  else if (act === 'tochat') agm.act('batch-add', { ids: [value] });
+  else if (act === 'open') agm.act('card-open', { key: value });
+  else if (act === 'drop') agm.act('drop-note', { key: value });
+  else if (act === 'reply') agmTeamReply(value);
+  else if (act === 'team-retry') agm.act('cards-reload').then(() => agmTeamFresh())?.then(() => agmPinsMoved());   // сервер прочитав; вікно теж мусить побачити слова коментарів, а не чекати свого знімка
+  else if (act === 'forget') agm.act('forget-always');
 }
 bindAgentPanel(agentCards, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });
 agentEl.setAttribute('aria-label', t('agTitle'));
@@ -4426,6 +4746,54 @@ const agmOnClick = (host) => (e) => {
 agentHost.addEventListener('click', agmOnClick(agentHost));
 /* Кнопка історії живе в шапці панелі (`ui.tail`), поза хостом чату. Escape з переліку вертає в чат, з питання про видалення — лише знімає питання. */
 agentCards.addEventListener('click', (e) => { if (agm && e.target.closest?.('[data-agm-act="history"]')) agm.act('history'); });
+/** Перелік карток наново: недообрана відповідь картки запиту переживає перемальовку. */
+function agmRedrawList(model) {
+  renderAgentPanel(agentCards, model, t, agentUi);
+  agmFillAnswers();
+  agmStampList(Date.now());
+}
+/* Запит агента в картці переліку. Картки переїжджають самі (стан, нова картка), тож другий клік подвійного чи клік у щойно підставлену картку запиту не відповідає:
+   кожна зміна порядку карток чи набору запитів і кожна відповідь тримають усі запити переліку `GUARD_MS`. */
+let agmListAsks = { sig: '', until: 0 };
+function agmStampList(at) {
+  const sig = [...agentCards.querySelectorAll('.ag-it')].map((n) => `${n.dataset.key}:${n.querySelector('.agc-card')?.dataset.request ?? ''}`).join('|');
+  if (sig !== agmListAsks.sig) agmListAsks = { sig, until: at + GUARD_MS };
+}
+agentCards.addEventListener('click', (e) => {
+  const el = e.target.closest?.('.ag-it .agc-card [data-agm-act]');
+  if (!el || !agm || el.disabled || !CARD_ACTS.has(el.dataset.agmAct)) return;
+  const at = Date.now();
+  if (e.detail > 1 || at < agmListAsks.until || young(Number(el.dataset.since), at)) return;
+  agmListAsks.until = at + GUARD_MS;
+  const { agmAct: act, request, conversation, option } = el.dataset;
+  agm.act('card-answer', { act, request, conversation, option, ...(act === 'ask-accept' ? { answers: readAnswers(el.closest('.agc-card')) } : {}) });
+});
+/* Enter, утриманий з моменту, коли «Дозволити» команди ще було не тут чи не живе, нічого не дозволяє: повтор клавіші — не натиск. */
+document.addEventListener('keydown', (e) => {
+  if (e.repeat && e.key === 'Enter' && e.target.closest?.('.agc-card--team [data-option="allow_once"]')) e.preventDefault();
+}, true);
+/* «Відкрити» з рядка про запит під переліком карток (такий самий рядок композера веде `agmOnClick`). */
+agentCards.addEventListener('click', (e) => {
+  const b = e.target.closest?.('.agc-elsewhere [data-agm-act="chat-open"]');
+  if (b && agm && !agentHost.contains(b) && !composerEl.contains(b)) agm.openAsk(b.dataset.chat);
+});
+/* «Назад» з відкритої картки: фокус вертається на її заголовок у переліку. */
+function agmCloseCard() {
+  const k = agm?.openedCard();
+  if (!k) return;
+  agentUi.wantFocus = `card:${k.replace(/^local:/, 'pin:')}`;   // рядок переліку: `pin:<id>` чи `team:<id>`
+  agm.act('card-close');
+}
+agentCards.addEventListener('click', (e) => { if (e.target.closest?.('[data-agm-act="card-close"]')) agmCloseCard(); });
+watchThumbs(agentCards);
+agentEl.addEventListener('keydown', (e) => {
+  /* Своя відповідь із набраним — як інші поля відповіді: Esc лише знімає фокус. */
+  if (e.key === 'Escape' && !e.defaultPrevented && e.target.matches?.('.agc-custom') && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.blur(); return; }
+  if (e.key !== 'Escape' || e.defaultPrevented || !agm?.openedCard() || document.querySelector('.ds-menu:popover-open') || (e.target.matches?.('.ds-reply__ta') && e.target.value)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  agmCloseCard();
+}, true);
 agentEl.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !agm?.historyOpen() || composerEl.contains(e.target)) return;
   e.preventDefault();
@@ -4437,7 +4805,7 @@ composerEl.addEventListener('click', agmOnClick(composerEl));
 /* Поле композера — DS-поле відповіді: `attachReplyField` дає відкриття на фокус, ріст, Enter (без Shift), ⌘/Ctrl+Enter й Esc; чернетка йде в контролер, відправка — його `send`. */
 attachReplyField(composerEl, {
   enterSends: true,
-  onDraft: (_id, text) => { agm?.setText(text); const b = composerEl.querySelector('[data-agm-act="send"]'); if (b && agm) b.disabled = !agm.canSendNow(); },
+  onDraft: (_id, text) => { agm?.setText(text); agmSyncSend(); },
   onSend: () => { agm?.act('send'); },
 });
 /* Enter у ПОРОЖНЬОМУ полі з пачкою пінів: `attachReplyField` без тексту не відправляє, а пачка без тексту відправляється — тож це робить перехоплювач (фаза занурення). */
@@ -4456,7 +4824,7 @@ function slashClose() {
 /** Звіряє меню з полем: рахує збіги, малює список ПЕРЕД полем (у потоці, не поверх: секція над острівцем обрізала б накладене) й веде ARIA комбобокса на самому полі. */
 function slashSync() {
   const ta = slashField();
-  const items = ta && agm && agm.state?.chat && document.activeElement === ta ? slashMatches({ text: ta.value, caret: ta.selectionStart, commands: slashDescribed(agm.state.chat.commands, t) }) : [];
+  const items = ta && agm && !agm.openedCard() && agm.state?.chat && document.activeElement === ta ? slashMatches({ text: ta.value, caret: ta.selectionStart, commands: slashDescribed(agm.state.chat.commands, t) }) : [];
   if (!items.length) { if (slashOpen() || slashEl.isConnected) slashClose(); return; }
   if (!slashItems.length || items.map((i) => i.name).join() !== slashItems.map((i) => i.name).join()) slashAt = 0;
   slashItems = items;
@@ -4660,6 +5028,24 @@ modEl.addEventListener('click', (ev) => {
   BAR_ACTIONS[el.dataset.act]?.(el.dataset.val, el, ev);
 });
 
+/* Шар нового виду спершу читає, і на цей час знімка нема. Агент (перелік карток, картки команди, острівець) бере останній відомий — ЦІЄЇ задачі
+   й ітерації, ніколи чужий; кнопки коментатора беруть лише живий `cmtSnap`. Шар памʼятає, чий він: пізня подія старого не стане знімком нової ітерації. */
+function cmtKeyNow() {   // простір теж: id задач і ітерацій у різних просторах повторюються
+  return `${spaceNow()?.id ?? ''}|${currentTaskId}|${picked}`;
+}
+const cmtOwner = new WeakMap();
+let cmtKept = null;
+let cmtWait = null;   // дія з коментарем, що чекає свіжого читання (`cmtActFresh`); одна
+function cmtKeep(L) {
+  if (!L || !cmtSnap) return;
+  let own = cmtOwner.get(L);
+  if (!own) cmtOwner.set(L, own = cmtKeyNow());
+  cmtKept = { own, snap: cmtSnap };
+  if (cmtWait) queueMicrotask(() => { if (cmtSnap) cmtWaited(); });
+}
+function cmtHeld() {
+  return cmtSnap ?? (cmtKept?.own === cmtKeyNow() ? cmtKept.snap : null);
+}
 /** Вид (Макет ↔ Огляд) змінився: панель показує коментатора НОВОГО виду — знімок, вибране, редагування й чернетка старого
  *  не про нього (дії йшли б у чужий шар із чужими id). Коментатор рамки на «Огляді» мовчить (режим вимкнено), а на
  *  поверненні перезвімкнеться, якщо панель відкрита. Той самий вид (повторний `render`) — нічого не скидає. */
@@ -4676,15 +5062,18 @@ function cmtViewSwitch() {
   if (surface === 'overview') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
+    cmtKeep(ovc.layer);
     cmtTeamDown = readTeamDown(ovc.layer);
   } else if (surface === 'flow') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     const L = cmtLayer();   // `flc.layer` (знімок лише ЇЇ шару: `ovc` у «Флоу» мовчить); шару ще нема — його `onReady` дасть знімок
     cmtSnap = L ? L.snapshot() : null;
+    cmtKeep(L);
     cmtTeamDown = readTeamDown(L);
   } else {
     const L = cmtLayer();
     cmtSnap = L ? L.snapshot() : null;
+    cmtKeep(L);
     cmtTeamDown = readTeamDown(L);
   }
   cmtNewsUpdate();
@@ -4728,13 +5117,13 @@ function onCommentsEvent(src, m) {
   if (m.ev === 'ready') {
     if (src === 'frame') { frameCmtReady = true; try { frame.contentWindow.addEventListener('pagehide', frameCmtGone); } catch (e) { /* чужий документ */ } }
     const L = cmtLayer();
-    if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
+    if (L) { cmtSnap = L.snapshot(); cmtKeep(L); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
     aimReqOnReady();   // M-1: запит, що прийшов раніше за шар, виконується тепер (після того, як стан прицілу прочитано з шару)
     cmtNewsUpdate();
     paintComments();
     if (src === 'frame') cmtPendingApply(); else flowCmtApply();   // шар «Флоу» запізнився за `render`: відкладений показ чекав саме його
   } else if (m.ev === 'change') {
-    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
+    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtKeep(cmtLayer()); cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
     paintPinStates();   // пін агента відкриває «Агента», не панель — вибір на піні ставимо тут
@@ -5266,20 +5655,17 @@ const BAR_ACTIONS = {
   export: (kind) => { if (kind) flowExportRun(kind); else flowExportMenu(); },
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
-  agent: () => { if (capLock.held()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); toggleAgent(); },
-  /* Торець капсули «↑ N» (B2a): шле ЛИШЕ пачку (`noText` — чернетку, якої дизайнер не бачить, не відправляємо, C7); порожній торець у черзі — скасувати чергу; агент не готовий — відкрити
-     його, де видно причину. Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер (`sending`). */
+  /* Чекає запит повідомлення з чату — пілюля відкриває «Чат», де він стоїть (`openChat` сам туди веде); запит ходу картки видно й на «Картках». */
+  agent: () => { if (capLock.held() || agmRevealWaiting()) return; if (agmGoWaiting()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); else if (ask && !agm.batch().turns.some((x) => x.card && x.chat === ask.chat)) agm.act('tab', { value: 'chat' }); toggleAgent(); },
+  /* Торець капсули «↑ N»: віддає всі картки з «↑», не відкриваючи панелі; чернетку й чипи не чіпає. Агент не готовий чи віддача не пішла — відкрити агента, де видно причину.
+     Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер. */
   agentcap: async () => {
     if (capLock.held()) return;
-    const m = agmCapModel();
-    if (!m || !m.show || !agm) return;
+    const cards = agmIslandCards(), m = agmCapModel(cards);
+    if (!m) return;
     capLock.hold();
-    if (m.action === 'queue-cancel') {
-      const had = agm.state.text;
-      await agm.act('queue-cancel');
-      if (agm && agm.state.text !== had && agm.state.text.trim()) openAgentAtPlace();   // скасування повернуло текст у поле, якого не видно: відкриваємо композер там, де він відкривається, щоб текст було видно (I4)
-    } else if (m.action === 'open') { if (!composerVisible()) openAgentAtPlace(); }
-    else if (m.action === 'send') agm.act('send', { noText: true });
+    if (m.action === 'send') { await agm.act('card-send', { keys: cards.sendKeys }); if (!agm?.state.sendError) return; }
+    openAgentAtPlace();
   },
   /* Хвиля 4: чип «Змінені сторінки» в острівці (`data-act="page"`) — та сама дія, що в рядка панелі (`PANEL_ACTIONS.page`; делегація `#hud` знає лише `BAR_ACTIONS`). */
   page: (val, el, ev) => { PANEL_ACTIONS.page(val, el, ev); },
@@ -6705,6 +7091,8 @@ let homeSeq = 0;
 /* IME-композиція в полі пошуку: перемальовка під час неї знищила б поле і
    обірвала набір (клас пастки `panelComposing`). */
 let homeComposing = false;
+/* Набір через метод уведення в полі «Контексту»: каретку тоді не чіпаємо. */
+let ctxComposing = false;
 let homePaintPending = false;
 /* Задача відкривається (запит у дорозі): другий Enter/клік не запускає друге. */
 let homeOpening = false;
@@ -6752,6 +7140,7 @@ function keepFocus(root, redo) {
   const key = root.contains(a) && a !== root ? focusKey(a) : null;
   const nth = key ? [...root.querySelectorAll(key)].indexOf(a) : -1;
   const caret = key === '#th-q' || key === '#agb-q' ? [a.selectionStart, a.selectionEnd] : null;
+  const ctxCaret = key?.startsWith('#ctx-') ? [a.selectionStart, a.selectionEnd] : null;   // поля «Контексту»
   /* Зняття сфокусованого поля назви при `innerHTML` теж дає `focusout` — це перемальовка, а не втрата фокуса людиною. */
   homeRepainting = true;
   try { redo(); } finally { homeRepainting = false; }
@@ -6767,7 +7156,10 @@ function keepFocus(root, redo) {
     return;
   }
   n.focus({ preventScroll: true });
-  if (caret) { try { n.setSelectionRange(caret[0], caret[1]); } catch (e) {} }
+  const at = caret ?? ctxCaret;
+  if (at && !homeComposing && !ctxComposing && (n.selectionStart !== at[0] || n.selectionEnd !== at[1])) {
+    try { n.setSelectionRange(at[0], at[1]); } catch (e) {}
+  }
 }
 
 /** Жива форма «Нова задача» — у свій слот після перемальовки сітки: поля й набране переживають `innerHTML` сітки.
@@ -6798,16 +7190,20 @@ function paintHome() {
      простору — це «нема де», а не «нічого не знайдено». */
   keepFocus(el, () => {
     const held = heldInNewForm();
+    const putCtx = ctxSt.hold();   // поле «Інструкцій» і його стан — ті самі вузли й після перемальовки
     if (needsWelcome(spacesResp)) ensureSetup();
-    el.innerHTML = needsWelcome(spacesResp) ? welcomeHTML(welcomeView())
+    const markup = needsWelcome(spacesResp) ? welcomeHTML(welcomeView())
       : homePage === 'conn' ? connPageHTML(connView()) : homeHTML(homeView(), homeData);
+    if (!putCtx.into(el, markup)) el.innerHTML = markup;
     mountNewForm(held);
+    putCtx();
   });
   el.scrollTop = top;
   restoreRen(ren);
   restoreSpName(spn);
   refocusMore(menuFor);
   agbAttach();
+  ctxSt.attach();
 }
 /** Лише чіпи й сітка — поле пошуку лишається тим самим вузлом. */
 function paintHomeLower() {
@@ -7288,7 +7684,7 @@ function enterHome({ spaces = true, page } = {}) {
   /* Чистий перегляд ховає смугу, а екран під нею (`html.cv-clean #tasks-home`)
      теж — вхід із нього (⌘K) дав би порожній екран без дороги назад. */
   if (cleanView) toggleClean(false);
-  homeComposing = false; homePaintPending = false;
+  homeComposing = false; homePaintPending = false; ctxComposing = false;
   homeOpen = true;
   openDd = null;
   document.body.classList.add('home-open');
@@ -7514,6 +7910,8 @@ function wireHome(el) {
       /* Дія модуля з меню картки: ціль — ЦЯ задача, ітерації нема. */
       case 'modact': runModuleAction(v, 'task', b.dataset.id, null); break;
       case 'conn': setConnSec('mods'); enterConnections(); break;
+      /* Кнопки розділу «Контекст» (`context-view.js`). */
+      case 'ctx': ctxSt.act(v, b.dataset.id); break;
       /* Розділ «Налаштувань» (ліва навігація): перемальовка без перезапиту модулів. */
       case 'csec': if (readSec(v) !== connSec) { setConnSec(v); paintHome(); if (connSec === 'agents') loadAgents(); if (connSec === 'agent') { agmRtLoad(true); agbLoad(); } if (connSec === 'upd') pollUpdate(); } break;
       case 'ag': agentsAction(v, b); break;
@@ -7547,10 +7945,12 @@ function wireHome(el) {
   el.addEventListener('focusout', (ev) => {
     if (ev.target.id === 'th-ren' && homeEdit.ren && !homeRepainting) setTimeout(() => commitRenameCard(true));
     if (ev.target.id === 'set-sp-name' && !homeRepainting) commitSpaceName(ev.target);
+    if (ev.target.id === 'ctx-notes' && !homeRepainting) ctxSt.flush();
   });
   /* «Простір»: Enter у назві зберігає; стрілки в радіогрупі кольору ходять по колу й одразу вибирають (як у діалозі). */
   el.addEventListener('keydown', (ev) => {
     if (homePage !== 'conn') return;
+    if (ctxSt.key(ev)) { ev.preventDefault(); ev.stopPropagation(); return; }
     if (ev.target.id === 'set-sp-name' && ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); commitSpaceName(ev.target); return; }
     /* Мова — радіогрупа з двох: будь-яка стрілка переходить на іншу й одразу вибирає (як кольори нижче). */
     if (ev.target.closest?.('.seg[role="radiogroup"]') && ev.key.startsWith('Arrow')) {
@@ -7579,12 +7979,15 @@ function wireHome(el) {
   el.addEventListener('input', (ev) => {
     if (homePage === 'wiz') { wiz.input(ev); return; }
     if (ev.target.id === 'agb-q') { agbSearch(ev.target.value, ev.isComposing); return; }
+    if (homePage === 'conn' && ctxSt.input(ev.target)) return;
     if (ev.target.id !== 'th-q' || ev.isComposing) return;
     homeUi.q = ev.target.value;
     paintHomeLower();
   });
   el.addEventListener('compositionend', (ev) => { if (ev.target.id === 'agb-q') agbSearch(ev.target.value, false); });
   el.addEventListener('compositionstart', (ev) => { if (ev.target.id === 'th-q') homeComposing = true; });
+  el.addEventListener('compositionstart', (ev) => { if (ev.target.id?.startsWith('ctx-')) ctxComposing = true; });
+  el.addEventListener('compositionend', (ev) => { if (ev.target.id?.startsWith('ctx-')) ctxComposing = false; });
   el.addEventListener('compositionend', (ev) => {
     if (ev.target.id !== 'th-q') return;
     homeComposing = false;
@@ -7625,6 +8028,7 @@ const connSpace = () => (connState.spaceId == null
   ? currentSpace(spacesResp)
   : (Array.isArray(spacesResp?.spaces) ? spacesResp.spaces : []).find((x) => x.id === connState.spaceId) ?? null);
 const connView = () => ({ space: connSpace(), list: connState.list, tools: connState.tools, notes: connState.notes, failed: connState.failed, busy: connState.busy, sec: connSec, ask: connAsk, agents: agentsSt.data, agentsBusy: agentsSt.busy, runtime: agmRt.data, runtimeFailed: agmRt.failed, behaviour: agbView(),
+  context: ctxSt.view().space === connState.spaceId ? ctxSt.view() : undefined,
   general: { lang: getLang(), canInstall: pwa.canInstall(), standalone: pwa.isStandalone() }, update: updateInfo, updChecking: updateChecking });
 
 /* Перемальовка «Налаштувань», коли подія прийшла ззовні розділу (стан оновлення, подія встановлення): лише коли відкрито саме він. */
@@ -7709,6 +8113,7 @@ async function loadConn({ spaces = true } = {}) {
     paintHome();
   }
   loadAgents();
+  ctxSt.load();   // «Контекст»: читається на кожен вхід і повернення у вікно — крапка в навігації й чужі зміни
   /* «Режим агента»: середовище перечитується свіжо (запуск `claude`) лише коли показано саме цей розділ: вхід із памʼятним розділом тут, перемикання на нього — у `csec`; інші виклики `loadConn` (повтор, перевірка модуля, інший простір) `claude` не запускають. */
   if (connSec === 'agent') agmRtLoad(true);
   agbLoad();   // «Хуки» і «Скіли» цього простору: читає, лише коли показано розділ «Режим агента» (перевірка всередині), і щоразу, коли змінився простір
@@ -10473,7 +10878,7 @@ const ASK_TOAST_MS = 10 * 60 * 1000;
 const AGM_NOTE_MS = 20000;
 /** DS-тост із хрестиком: запит чи підсумок оновлення важливі, 4 с мало (як `pollAgentShow`, а не однорядковий `toast`). */
 function agmNote(text, action = null, onAction = () => {}, ms = AGM_NOTE_MS) {
-  showToast(dsToastHost(), { text, action, closeLabel: t('agShowClose'), ms, onAction });
+  return showToast(dsToastHost(), { text, action, closeLabel: t('agShowClose'), ms, onAction });
 }
 /** Назва задачі запиту: вкладка, список задач цього простору, картки «Задач»; чужий простір чи невідома задача — порожньо (сирий id не показуємо). */
 function agmAskTitle(a) {
@@ -10485,6 +10890,13 @@ function agmAskTitle(a) {
 }
 /** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі й лише для чату, який вона показує (`chat` у запиті до `askToasts`). Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
 function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
+/** Тост про запит стоїть, доки хоч один із його запитів відкритий (`agmAsksOpen`) і не на екрані: відповіли деінде, хід спинили чи агент тієї задачі зʼявився — зникає. */
+function agmAskToastDrop() {
+  if (!agmAskToast) return;
+  const here = agmCardVisible() && agentOpen ? `${spaceNow()?.id ?? ''}/${currentTaskId}/` : null;
+  if (agmAskToast.keys.some((k) => agmAsksOpen.has(k) && !(here && k.startsWith(here)))) return;
+  agmAskToast.handle?.dismiss(); agmAskToast = null;
+}
 async function pollAgentAsks() {
   if (spacesResp?.off || !spaceNow()) return;   // без шару просторів чи простору агентних чатів не буває (`agmAllowed()` потребує шляху простору): опит був би чистим шумом, а A3 живий тест 28 забороняє будь-який `/api/agent/`. `spacesResp` сам може бути порожнім на сторінці, відкритій прямо на задачі, тож шар «вимкнений» лише коли це відомо, а простір береться з `spaceNow()`
   if (agmUiStale) return;
@@ -10494,16 +10906,18 @@ async function pollAgentAsks() {
   if (seq !== agmAsksSeq) return;
   const asks = Array.isArray(r?.asks) ? r.asks : [];
   agm?.setAsks(asks);
+  agmAsksOpen = new Set(asks.map((a) => `${a?.space}/${a?.task}/${a?.request}`));
+  agmAskToastDrop();
   paintIslandAgent();                  // слово «Чекає» — з самого опиту
   const total = asksByTask(asks, null).total;
   if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }
   if (document.visibilityState !== 'visible') return;
   const sp = spaceNow()?.id ?? '';
-  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null, agmAskSeen);
+  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agentOpen ? null : agm.state.chatId || '' } : null, agmAskSeen);   // панель показує запити всіх розмов задачі, картки над острівцем — лише розмови «Чату»
   agmAskSeen = out.seen;
   const plan = askToastPlan(out.fresh, { here: sp, titleOf: agmAskTitle });
   const want = plan?.go ? out.fresh.find((a) => a.space === sp && a.task === plan.go)?.chat : null;
-  if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => agmGoToAsk(plan.go, want), ASK_TOAST_MS);
+  if (plan) agmAskToast = { keys: out.fresh.map((a) => a.key), handle: agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => agmGoToAsk(plan.go, want), ASK_TOAST_MS) };
 }
 /** «Відкрити» з тоста: задача, а в ній — та розмова, що питає (вона може бути не поточною). */
 function agmGoToAsk(task, chat) {
@@ -10573,6 +10987,7 @@ setInterval(pollAgentAsks, CLAUDE_EVERY_MS);
    прийшов), — інакше перший опит з «нічого» дорівнював би початковому `null`, і
    застарілий бейдж висів би, поки статус не зміниться. Потім — перший опит одразу. */
 paintClaude(true);
+agmPoller.kick();
 pollClaude();
 pollClaudeAll();
 pollAgentAsks();
@@ -13062,6 +13477,7 @@ function switchLang(v) {
   try { localStorage.setItem(LANG_KEY, v); } catch (e) {}
   toast(t('langDone'));
   paintBar(); paintClaude(); renderPanel(); paintInsp(); paintCanvasChrome();
+  relabelResizeHandles(document);
   relabelComposer(composerEl, composerLabels());   // композер будується раз: назви групи й поля міняємо на місці (вузол поля той самий), решту шматків домалює `agmSchedule`
   if (agm) agmSchedule(['head', 'chat', 'composer']);
   applyViewport();
@@ -13310,11 +13726,21 @@ mountTooltips(composerEl);   // B2a: композер агента (панель
 window.addEventListener('storage', (ev) => { if (isPlaceEvent(ev)) paintIslandAgent(); });
 
 /* Ручка ширини лівої панелі (0.40). `onResize`: подія `resize` вікна тут не приходить, тож «Огляд» вписуємо сам — лише коли камеру не рухали руками (`userMoved`); світ камери (`camWorld`) тут НЕ чіпаємо — його скидає тільки перемикач режиму (`setModeState`). */
+/* Ручка панелі «Агент» стає ПЕРЕД лівою: на зміну вікна спершу віддає вона. */
+const stageRefit = () => { if (mode === 'canvas' && canvasView !== 'flow' && !userMoved && !homeOpen) fitAll(); };
+mountAgentResize({
+  leftW: () => {
+    const c = document.body.classList;
+    if (!c.contains('with-panel') || homeOpen) return 0;
+    return parseFloat(getComputedStyle(document.body).getPropertyValue(c.contains('panel-collapsed') ? '--panel-rail-w' : '--panel-w')) || 0;
+  },
+  onResize: stageRefit,
+});
 mountPanelResize({
   rightW: () => (['with-insp', 'with-cmt', 'with-mod', 'with-hist', 'with-agent'].some((c) => document.body.classList.contains(c))
-    ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--insp-w')) || 308 : 0),
+    ? parseFloat(getComputedStyle(document.body).getPropertyValue('--insp-w')) || 308 : 0),
   overflows: () => [...document.querySelectorAll('#pages-panel .row-name')].map((n) => n.scrollWidth - n.clientWidth),
-  onResize: () => { if (mode === 'canvas' && canvasView !== 'flow' && !userMoved && !homeOpen) fitAll(); },
+  onResize: stageRefit,
 });
 
 // Ширина зі сховища мусить лягти у стиль ДО першого рендера: інакше макет

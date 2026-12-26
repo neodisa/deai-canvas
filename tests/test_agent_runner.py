@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,10 +17,12 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, 'app'))
 sys.path.insert(0, os.path.join(HERE, 'fixtures', 'claude'))
 import agent_bridge  # noqa: E402
+import agent_host  # noqa: E402
 import agent_policy  # noqa: E402
 import agent_runner as ar  # noqa: E402
 import agent_stream  # noqa: E402
 import scenarios  # noqa: E402
+import spaces  # noqa: E402
 
 SID = scenarios.SID
 
@@ -150,7 +153,8 @@ class Harness:
         return [r for r in rows if kind is None or r['kind'] == kind]
 
     def argvs(self):
-        return [r['msg'] for r in self.records('argv')]
+        """Прапори запусків БЕЗ сталого правила «спитай про відповідь і закриття»: воно є в кожній розмові, і його перевіряє `TeamConversation`."""
+        return [scenarios.without_standing_rule(r['msg']) for r in self.records('argv')]
 
     def flag(self, name, n=-1):
         a = self.argvs()[n]
@@ -754,6 +758,570 @@ def fake_bridge_answers(h):
     return {r['kind'].split(':', 1)[1]: r['msg'] for r in h.records() if r['kind'].startswith('bridge:')}
 
 
+class TeamConversation(unittest.TestCase):
+    """Процес розмови командної картки: прапорець, правила запуску, режим, «Завжди»."""
+
+    def spec(self, **kw):
+        return ar.ChatSpec(chat_id='a-00000000000a', space='s1', task='t1', task_dir='x', team=True, **kw)
+
+    def run_one(self, scenario='handshake', spec=None, **kw):
+        h = start_turn(self, scenario, spec=spec, **kw)
+        self.assertTrue(wait_for(lambda: h.argvs()))
+        return h
+
+    def cfg(self, h):
+        with open(h.flag('--mcp-config')) as f:
+            return json.load(f)['mcpServers']
+
+    def test_the_launch_carries_the_flag_the_four_deny_rules_and_asks_for_commands(self):
+        h = self.run_one(spec=self.spec())
+        said = json.loads(h.flag('--settings'))['permissions']
+        self.assertEqual(said, {'deny': list(agent_policy.TEAM_WRITES), 'ask': ['Bash', 'Monitor']})
+        self.assertEqual(self.cfg(h)['deai']['env'], {'DEAI_PORT': '1', 'DEAI_TEAM_READONLY': '1'})
+        self.assertNotIn('DEAI_TEAM_READONLY', self.cfg(h)['deai_perm']['env'])
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertIn('DEAI_TEAM_READONLY', h.records('env')[0]['msg'])
+        self.assertNotIn('--strict-mcp-config', h.argvs()[0])
+
+    def test_any_other_conversation_shuts_the_door_too_and_asks_about_the_two_team_tools(self):
+        h = self.run_one()
+        self.assertTrue(h.wait_kind('turn_end'))
+        argv = h.records('argv')[0]['msg']
+        said = json.loads(argv[argv.index('--settings') + 1])['permissions']
+        self.assertEqual(said, {'ask': ['mcp__deai__comment_reply', 'mcp__deai__comment_resolve']})     # власний дозвіл дизайнера не відповість за нього
+        self.assertEqual(self.cfg(h)['deai']['env'], {'DEAI_PORT': '1'})
+        keys = h.records('env')[0]['msg']
+        self.assertIn('DEAI_AGENT_RUNNER', keys, 'оболонка агента успадковує: `bin/inbox.py` з неї стає перед тими самими дверима')
+        self.assertNotIn('DEAI_TEAM_READONLY', keys)
+
+    def test_auto_mode_becomes_accept_edits(self):
+        h = self.run_one(spec=self.spec(mode='auto'))
+        self.assertEqual(h.flag('--permission-mode'), 'acceptEdits')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        h.chat.set_config('mode', 'auto')
+        time.sleep(0.2)
+        self.assertIsNotNone(h.chat._stream, 'той самий режим — без перезапуску')
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(h.flag('--permission-mode'), 'plan')
+
+    def test_a_command_is_asked_again_after_an_answer_of_always(self):
+        h = start_turn(self, 'long', spec=self.spec(always=('mcp__figma__get_file',)))
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        for n, ask in enumerate(({'tool_name': 'Bash', 'input': {'command': 'npm test'}}, {'tool_name': 'mcp__figma__get_file', 'input': {}})):
+            th, box = ask_async(h, secret, ask)
+            self.assertTrue(wait_for(lambda: h.chat.pending()))
+            self.assertEqual(h.chat.pending()[0]['options'], ['allow_once', 'reject_once'])
+            h.chat.answer_permission(h.chat.pending()[0]['request'], 'allow_always')
+            th.join(3)
+            self.assertEqual(box['r']['behavior'], 'allow')
+            self.assertEqual(h.of('permission.done')[n]['outcome'], 'allow_once')
+        self.assertEqual(h.chat.always(), ['mcp__figma__get_file'])
+        h.chat._fail('process')
+
+    def test_a_write_to_the_team_is_refused_at_the_bridge(self):
+        h = start_turn(self, 'long', spec=self.spec())
+        self.assertTrue(h.wait_kind('line', 2))
+        out = bounded_ask(h, h.chat._secret._value, {'tool_name': 'mcp__deai__comment_reply', 'input': {'id': 'c-1', 'task': 't1', 'text': 'x'}})
+        self.assertEqual(out, {'behavior': 'deny', 'message': agent_policy.TEAM_CARD_MESSAGE})
+        h.chat._fail('process')
+
+
+class SpaceContext(unittest.TestCase):
+    """Контекст простору на запуску процесу й між ходами (план D2)."""
+
+    def pack(self, *folders):
+        snap = {'folders': [{'path': p, 'state': 'ok', 'claudeMd': None} for p in folders], 'skills': [], 'pipeline': None}
+        rules = {'allow': [f'Read(/{p}/**)' for p in folders], 'deny': [f'Edit(/{p}/**)' for p in folders]}
+        return dict(rules, snap=snap, folders=list(folders), answered=list(folders), held=list(folders)) if folders else None
+
+    def make(self, box, scenario='two_turns', **kw):
+        h = Harness(self, scenario, **kw)
+        h.deps.context = lambda: box[0]
+        h.open()
+        return h
+
+    def turn(self, h, text='go'):
+        n = len(h.of('turn_end'))
+        h.go(text)
+        self.assertTrue(h.wait_kind('turn_end', n + 1))
+
+    def said(self, h, n=-1):
+        """Тексти блоків повідомлення, яке дістав процес."""
+        content = json.loads(h.records('user')[n]['msg'])['message']['content']          # рядок — лише текст, список — з блоками
+        return [content] if isinstance(content, str) else [b['text'] for b in content]
+
+    def test_a_launch_carries_two_rules_a_folder_and_the_block_after_the_rules_and_no_working_directory(self):
+        h = self.make([self.pack('/w/a b', '/w/r')])
+        self.turn(h)
+        argv = h.argvs()[0]
+        self.assertNotIn('--add-dir', argv)
+        self.assertEqual(json.loads(h.flag('--settings')), {'disableAllHooks': True, 'permissions': {
+            'allow': ['Read(//w/a b/**)', 'Read(//w/r/**)'], 'deny': ['Edit(//w/a b/**)', 'Edit(//w/r/**)']}})
+        prompt = h.flag('--append-system-prompt')
+        self.assertTrue(prompt.startswith('agent mode text\n\nSpace context:'), prompt[:60])
+        self.assertIn('"/w/a b"', prompt)
+        self.assertNotIn('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', h.records('env')[0]['msg'])
+        self.assertEqual(self.said(h), ['go'], 'свіжа розмова дістала блок системним промптом')
+        self.assertTrue(h.spec.ctx)
+
+    def test_without_a_context_the_process_gets_what_it_got_before(self):
+        plain = Harness(self, 'two_turns')
+        plain.open()
+        self.turn(plain)
+        h = self.make([None])
+        self.turn(h)
+        strip = lambda hh: [x for x in hh.argvs()[0] if not x.startswith(hh.home)]
+        self.assertEqual(strip(h), strip(plain))
+        self.assertEqual(h.records('env')[0]['msg'], plain.records('env')[0]['msg'])
+        self.assertEqual(self.said(h), ['go'])
+        self.assertEqual(h.spec.ctx, '')
+
+    def detailed(self, *paths, md=None, skills=()):
+        """Пакунок з подробицею в блоці: правила й вибір ті самі, інший лише текст."""
+        got = self.pack(*paths)
+        for f in got['snap']['folders']:
+            f['claudeMd'] = md
+        got['snap']['skills'] = list(skills)
+        return got
+
+    def now(self, note):
+        return note.startswith(ar.context_launch.NOTE_NOW + '\nSpace context:')
+
+    def detail_told_once(self, **kw):
+        box = [self.detailed('/w/a')]
+        h = self.make(box, **kw)
+        self.turn(h)
+        box[0] = self.detailed('/w/a', md='CLAUDE.md')
+        self.turn(h, 'two')
+        self.assertEqual(len(h.argvs()), 1, 'подробиця процес не перезапускає')
+        note, text = self.said(h)
+        self.assertTrue(self.now(note) and '(CLAUDE.md)' in note, note[:120])
+        self.assertEqual(text, 'two')
+        for n in ('three', 'four'):
+            self.turn(h, n)
+            self.assertEqual(self.said(h), [n])
+        self.assertEqual(len(h.argvs()), 1)
+
+    def test_a_detail_that_changed_reaches_a_live_fresh_conversation_with_its_next_message_once(self):
+        self.detail_told_once()
+
+    def test_a_detail_that_changed_reaches_a_live_resumed_conversation_with_its_next_message_once(self):
+        self.detail_told_once(session_id=SID)
+
+    def test_a_detail_counts_as_told_only_when_the_message_went_out(self):
+        box = [self.detailed('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        was = (h.spec.ctx, h.spec.items)
+        box[0] = self.detailed('/w/a', md='CLAUDE.md')
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, {'turns': [[{'op': 'crash'}]]}), h.log)
+        h.chat._stop_process()                       # наступний хід — новий процес
+        h.go('lost')
+        self.assertTrue(wait_for(lambda: len(h.of('turn_end')) == 2, 10))
+        self.assertEqual((h.spec.ctx, h.spec.items), was)
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.chat._stop_process()
+        h.chat.open()                                # після збою чат у помилці
+        self.turn(h, 'again')
+        self.assertTrue(self.now(self.said(h)[0]))
+        self.assertNotEqual(h.spec.items, was[1])
+
+    def test_what_is_not_known_now_sends_nothing_and_coming_back_as_it_was_sends_nothing(self):
+        skill = {'name': 'r', 'from': '/w/a', 'found': True, 'file': '/w/a/r/SKILL.md'}
+        box = [self.detailed('/w/a', skills=[skill])]
+        h = self.make(box)
+        self.turn(h)
+        told = h.spec.items
+        for found in (dict(skill, found=None, file=None), skill):
+            box[0] = self.detailed('/w/a', skills=[found])
+            self.turn(h, 'next')
+            self.assertEqual((self.said(h), h.spec.items), (['next'], told))
+
+    def mixed(self, a_md=None, b_state='timeout', b_md=None, extra=None):
+        """Тека `a` і тека `b`, яка з самого початку не відповідає (чи вже відповіла)."""
+        got = self.detailed('/w/a', md=a_md)
+        got['snap']['folders'].append({'path': '/w/b', 'state': b_state, 'claudeMd': b_md})
+        if extra:
+            got['snap']['skills'] = list(extra)
+        return got
+
+    def test_an_item_that_never_answered_does_not_block_the_news_about_the_others(self):
+        box = [self.mixed()]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.mixed(a_md='CLAUDE.md')
+        self.turn(h, 'two')
+        self.assertTrue(self.now(self.said(h)[0]))
+        self.turn(h, 'three')
+        self.assertEqual(self.said(h), ['three'])
+        box[0] = self.mixed(a_md='CLAUDE.md', b_state='ok')           # відповіла вперше — це новина, один раз
+        box[0]['snap']['folders'][1]['state'] = 'ok'
+        self.turn(h, 'four')
+        self.assertIn('"/w/b"', self.said(h)[0])
+        for state, n in (('timeout', 'five'), ('ok', 'six')):
+            box[0] = self.mixed(a_md='CLAUDE.md', b_state=state)
+            self.turn(h, n)
+            self.assertEqual(self.said(h), [n], 'тека, що мовкне й вертається такою самою, нічого не шле')
+        self.assertEqual(len(h.argvs()), 1)
+
+    def test_a_record_without_the_items_adopts_what_is_there_now_without_a_word(self):
+        box = [self.detailed('/w/a', md='CLAUDE.md')]
+        first = self.make(box)
+        self.turn(first)
+        spec = ar.ChatSpec(chat_id='a-00000000000d', space='s1', task='t1', task_dir='', session_id=SID, ctx=first.spec.ctx)
+        h = self.make(box, spec=spec)
+        self.turn(h)
+        self.assertEqual((self.said(h), h.spec.items), (['go'], first.spec.items))
+
+    def test_a_process_opened_before_its_first_turn_is_taken_to_have_heard_its_own_prompt(self):
+        box = [self.detailed('/w/a')]
+        h = self.make(box)
+        self.assertTrue(wait_for(lambda: h.argvs(), 10))
+        box[0] = self.detailed('/w/a', md='CLAUDE.md')
+        self.turn(h, 'one')
+        self.assertEqual(self.said(h), ['one'], 'процес ще без `init`: порівнювати нема з чим сказаним')
+        self.turn(h, 'two')
+        note, text = self.said(h)
+        self.assertTrue(self.now(note) and '(CLAUDE.md)' in note, note[:120])
+        self.assertEqual(len(h.argvs()), 1)
+
+    def test_a_fresh_process_that_had_no_init_is_sent_no_detail_note(self):
+        box = [self.detailed('/w/a')]
+        first = self.make(box)
+        self.turn(first)
+        stale = {k: '0' * 16 for k in first.spec.items}
+        spec = ar.ChatSpec(chat_id='a-00000000000e', space='s1', task='t1', task_dir='', ctx=first.spec.ctx, items=stale)
+        h = self.make(box, spec=spec)
+        self.turn(h)
+        self.assertEqual((self.said(h), h.spec.items), (['go'], first.spec.items))
+
+    def test_a_note_about_a_change_or_a_removal_records_what_it_told(self):
+        box = [self.detailed('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.detailed('/w/a', '/w/b', md='CLAUDE.md')
+        self.turn(h, 'two')
+        self.assertTrue(self.said(h)[0].startswith(ar.context_launch.NOTE_CHANGED))
+        self.assertEqual(h.spec.items, ar.context_launch.merge(h.chat._ctx['items'], None)[0])
+        self.assertEqual(len(h.spec.items), 2)
+        self.turn(h, 'three')
+        self.assertEqual(self.said(h), ['three'])
+        box[0] = None
+        self.turn(h, 'four')
+        self.assertEqual((self.said(h)[0], h.spec.items), (ar.context_launch.NOTE_GONE, {}))
+
+    def test_a_detail_is_told_only_to_a_conversation_that_holds_this_very_choice(self):
+        """Контекст прибрали, тоді взяли теку, якої нема: блок порожній, про скіли казати нічого."""
+        box = [{'snap': {'folders': [{'path': '/w/gone', 'state': 'missing', 'claudeMd': None}], 'skills': [], 'pipeline': None},
+                'folders': [], 'answered': [], 'held': ['/w/gone'], 'allow': [], 'deny': ['Edit(//w/gone/**)']}]
+        spec = ar.ChatSpec(chat_id='a-00000000000f', space='s1', task='t1', task_dir='', session_id=SID, ctx='', items={})
+        h = self.make(box, spec=spec)
+        self.turn(h)
+        self.assertEqual(self.said(h), ['go'])
+
+    def test_a_detail_that_leaves_nothing_to_name_is_said_without_calling_it_removed(self):
+        skill = {'name': 'r', 'from': 'user', 'found': True, 'file': '/u/r/SKILL.md'}
+        only = lambda row: {'snap': {'folders': [], 'skills': [row], 'pipeline': None}, 'folders': [], 'answered': [], 'held': [], 'allow': [], 'deny': []}
+        box = [only(skill)]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = only(dict(skill, found=False, file=None))
+        self.turn(h, 'two')
+        self.assertEqual(self.said(h), [ar.context_launch.NOTE_NONE, 'two'])
+        self.turn(h, 'three')
+        self.assertEqual(self.said(h), ['three'])
+
+    def test_a_change_between_turns_restarts_the_process_and_tells_the_conversation_once(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        first = h.spec.ctx
+        box[0] = self.pack('/w/a', '/w/new')
+        self.turn(h, 'more')
+        self.assertEqual(len(h.argvs()), 2)
+        self.assertEqual(h.flag('--resume'), SID)
+        self.assertIn('Read(//w/new/**)', h.flag('--settings', 1))
+        note, text = self.said(h)
+        self.assertTrue(note.startswith(ar.context_launch.NOTE_CHANGED + '\nSpace context:'), note[:90])
+        self.assertIn('"/w/new"', note)
+        self.assertEqual(text, 'more')
+        self.assertNotEqual(h.spec.ctx, first)
+        self.turn(h, 'again')
+        self.assertEqual((len(h.argvs()), self.said(h)), (2, ['again']))
+
+    def test_a_context_taken_away_is_said_and_the_folders_are_gone(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = None
+        self.turn(h)
+        self.assertNotIn('permissions', h.argvs()[1][h.argvs()[1].index('--settings') + 1])
+        self.assertEqual(self.said(h)[0], ar.context_launch.NOTE_GONE)
+        self.assertEqual(h.spec.ctx, '')
+
+    def test_nothing_restarts_in_the_middle_of_a_turn(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box, 'perm_write')
+        h.go()
+        c = card(h)
+        box[0] = self.pack('/w/b')
+        h.chat.set_config('mode', 'acceptEdits')                  # будь-яка перевірка «чи застарів процес» посеред ходу
+        self.assertEqual(len(h.argvs()), 1)
+        self.assertEqual(h.chat.context_state()['busy'], True)
+        h.chat.answer_permission(c['request'], 'allow_once')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(len(h.argvs()), 1)
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        self.turn(h, 'next')
+        self.assertIn('Read(//w/b/**)', h.argvs()[1][h.argvs()[1].index('--settings') + 1])
+
+    def test_a_resumed_conversation_is_told_only_what_it_was_not_told(self):
+        box = [self.pack('/w/a')]
+        told = self.make(box, session_id=SID)
+        self.turn(told)
+        self.assertEqual(len(self.said(told)), 2, 'розмові, старшій за контекст, про нього кажуть')
+        spec = ar.ChatSpec(chat_id='a-00000000000b', space='s1', task='t1', task_dir='', session_id=SID, ctx=told.spec.ctx)
+        again = self.make(box, spec=spec)
+        self.turn(again)
+        self.assertEqual(self.said(again), ['go'])
+
+    def test_a_command_turn_carries_no_note(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box, session_id=SID)
+        self.turn(h, '/compact')
+        self.assertEqual(json.loads(h.records('user')[-1]['msg'])['message']['content'], '/compact')
+        self.assertEqual(h.spec.ctx, '')
+
+    def test_what_was_told_is_known_before_the_conversation_is_named(self):
+        """Повідомлення, надіслане в ту саму мить, як зʼявилась відмітка `named`, не повинно повторити контекст."""
+        h = self.make([None])
+        seen = []
+
+        class Fresh:
+            resumed = False
+            named = property(lambda s: bool(seen), lambda s, v: seen.append(h.spec.ctx))
+        h.chat._used = {'mode': 'manual', 'ctx': 'abc'}
+        h.chat._on_init({'permissionMode': 'default'}, Fresh())
+        self.assertEqual(seen, ['abc'])
+
+    def test_the_room_for_the_block_is_what_the_rules_and_the_paths_leave(self):
+        h = self.make([self.pack('/w/a', '/w/б')], 'handshake')
+        with mock.patch.object(ar.context_launch, 'launch', side_effect=lambda found, room: room) as asked:
+            h.chat.launch_context()
+        rules = [f'{kind}(//w/{name}/**)' for kind in ('Read', 'Edit') for name in ('a', 'б')]
+        self.assertEqual(asked.call_args.args[1], agent_stream.APPEND_PROMPT_MAX - len('agent mode text') - 2 - sum(len(r.encode()) for r in rules))
+
+    def test_the_bridge_refuses_an_edit_in_the_folders_of_this_process(self):
+        h = self.make([None], 'perm_outside')
+        h.chat._ctx = {'folders': [], 'answered': [], 'held': [os.path.realpath('/etc')], 'allow': [], 'deny': [], 'block': ''}  # теки — справжні шляхи
+        h.go()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertEqual(h.of('permission'), [])
+        self.assertEqual(fake_bridge_answers(h)['toolu_1']['body'], {'behavior': 'deny', 'message': agent_policy.READONLY_MESSAGE})
+
+    def test_folders_that_stopped_answering_are_not_said_to_be_removed(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        silent = self.pack('/w/a')
+        silent.update(allow=[], folders=[], answered=[], snap={'folders': [], 'skills': [], 'pipeline': None})
+        box[0] = silent
+        self.turn(h, 't2')
+        self.assertEqual(self.said(h)[0], ar.context_launch.NOTE_UNREACHABLE)
+
+    def test_who_answered_is_taken_from_the_last_read_without_a_restart(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = dict(self.pack('/w/a'), answered=[])              # з тими самими правилами, але вже з памʼяті
+        self.turn(h, 't2')
+        self.assertEqual((len(h.argvs()), h.chat._ctx['answered']), (1, []))
+
+    def test_the_bridge_is_told_which_folders_answered(self):
+        h = self.make([None], 'perm_outside')
+        h.chat._ctx = {'folders': ['/w/a'], 'answered': ['/w/b'], 'held': ['/w/c'], 'allow': [], 'deny': [], 'block': ''}
+        with mock.patch.object(agent_policy, 'decide', wraps=agent_policy.decide) as asked:
+            h.go()
+            card(h)
+        got = asked.call_args.kwargs
+        self.assertEqual((got['readonly'], got['readable'], got['answered']), (('/w/c',), ('/w/a',), ('/w/b',)))
+
+    def boom(self):
+        raise OSError('SECRET /w/path')
+
+    def test_a_context_that_cannot_be_read_launches_without_one_and_says_nothing(self):
+        h = Harness(self, 'handshake')
+        h.deps.context = self.boom
+        h.open()
+        self.turn(h)
+        self.assertNotIn('permissions', h.flag('--settings'))
+        self.assertEqual((self.said(h), h.spec.ctx), (['go'], ''))
+        self.assertNotIn('SECRET', json.dumps(h.events, default=str))
+
+    def test_one_failed_read_keeps_the_process_and_tells_nothing(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box)
+        self.turn(h)
+        h.deps.context = self.boom
+        self.turn(h, 't2')
+        self.assertEqual((len(h.argvs()), self.said(h)), (1, ['t2']))
+        h.deps.context = lambda: box[0]
+        self.turn(h, 't3')
+        self.assertEqual(self.said(h), ['t3'])
+
+    def test_a_registry_broken_for_a_moment_changes_nothing_in_a_running_conversation(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        root = os.path.realpath(t.name)
+        env = mock.patch.dict(os.environ, HOME=root, DEAI_HOME=os.path.join(root, 'deai'))
+        env.start()
+        self.addCleanup(env.stop)
+        space, proj = os.path.join(root, 'space'), os.path.join(root, 'proj')
+        for d in (space, proj, os.environ['DEAI_HOME']):
+            os.makedirs(d)
+        entry = {'id': 'a', 'path': space, 'context': {'rev': 1, 'folders': [proj], 'skills': [], 'pipeline': None}}
+        with open(spaces.registry_path(), 'w') as f:
+            json.dump({'version': spaces.VERSION, 'current': 'a', 'spaces': [entry]}, f)
+        host = agent_host.CanvasHost(port=1, deai=root, beat=lambda *a, **k: None, sync=lambda *a: None)
+        h = Harness(self, 'two_turns')
+        h.deps.context = lambda: host.context('a')
+        h.open()
+        self.turn(h)
+        told = h.spec.ctx
+        with open(spaces.registry_path(), 'w') as f:
+            f.write('{ broken')
+        self.turn(h, 'second')
+        self.assertEqual((len(h.argvs()), self.said(h), h.spec.ctx), (1, ['second'], told))
+        self.assertIn(f'Edit(/{proj}/**)', h.flag('--settings'))
+
+    def test_a_folder_removed_after_a_start_that_failed_is_not_readable_for_one_more_turn(self):
+        box = [self.pack('/w/old')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.pack('/w/mid')
+        argv = h.deps.launch_argv
+        h.deps.launch_argv = lambda: None                         # перезапуск уже прочитав контекст, а старт не вдався
+        h.go('two')
+        self.assertTrue(wait_for(lambda: h.chat.state == 'error', 10))
+        box[0] = None
+        h.deps.launch_argv = argv
+        h.chat.open().join(10)
+        self.assertTrue(wait_for(lambda: len(h.argvs()) == 2, 10))
+        self.assertNotIn('permissions', h.flag('--settings', 1))
+        self.assertIsNone(h.chat._ctx)
+
+    def test_what_a_turn_read_for_its_restart_does_not_outlive_the_turn(self):
+        box = [self.pack('/w/old')]
+        h = self.make(box)
+        self.turn(h)
+        box[0] = self.pack('/w/mid')
+        with mock.patch.object(h.chat, '_ensure_stream', side_effect=ar.Superseded):
+            h.go('two')
+            self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertTrue(wait_for(lambda: h.chat._next_ctx is None, 5))
+
+    def test_a_start_that_does_not_know_the_context_takes_nothing_back(self):
+        """Канвас перезапустили, реєстр у цю мить не читається: розмова, яка чула контекст, не чує «прибрано»."""
+        spec = ar.ChatSpec(chat_id='a-00000000000c', space='s1', task='t1', task_dir='', session_id=SID, ctx='0123456789abcdef')
+        h = Harness(self, 'two_turns', spec=spec)
+        h.deps.context = self.boom
+        h.open()
+        self.turn(h)
+        self.assertEqual((self.said(h), h.spec.ctx), (['go'], '0123456789abcdef'))
+        self.assertIsNone(h.chat.context_state()['used'], 'з чим запущено — не відомо')
+
+    def test_output_of_a_process_the_turn_was_not_written_to_tells_nothing(self):
+        h = self.make([self.pack('/w/a')], 'handshake')
+        heard = {'type': 'assistant', 'message': {'model': 'm', 'content': []}}
+        for sent, want in ((object(), ''), (h.chat._stream, 'f' * 16)):
+            h.chat._turn = {'done': False, 'command': False, 'said': False, 'tell': ('f' * 16, 'e' * 16), 'sent': sent}
+            h.spec.ctx = ''
+            h.chat._on_line(h.chat._stream, heard)
+            self.assertEqual(h.spec.ctx, want)
+        h.chat._turn = None
+
+    def test_a_respawn_while_the_context_cannot_be_read_keeps_the_last_one(self):
+        h = self.make([self.pack('/w/a')])
+        self.turn(h)
+        h.deps.context = self.boom
+        h.chat.set_config('mode', 'manual')
+        self.turn(h, 't2')
+        self.assertEqual(len(h.argvs()), 2)
+        self.assertIn('Read(//w/a/**)', h.argvs()[1][h.argvs()[1].index('--settings') + 1])
+        self.assertEqual(self.said(h), ['t2'])
+
+    def test_one_read_of_the_disk_for_a_turn_that_restarts(self):
+        box, asked = [self.pack('/w/a')], []
+        h = self.make(box)
+        h.deps.context = lambda: asked.append(1) or box[0]
+        self.turn(h)
+        box[0] = self.pack('/w/b')
+        asked.clear()
+        self.turn(h, 'more')
+        self.assertEqual((len(h.argvs()), len(asked)), (2, 1))
+
+    def lost(self, scenario):
+        """Розмові, старшій за контекст, примітка йде ходом, який нічим не відповів: вона не вважається сказаною."""
+        h = self.make([self.pack('/w/a')], scenario, session_id=SID)
+        h.go('one')
+        self.assertTrue(wait_for(lambda: h.of('turn_end'), 10))
+        self.assertEqual(h.spec.ctx, '', scenario)
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.chat._stop_process()                       # наступний хід — новий процес із `--resume`
+        h.chat.open()
+        self.turn(h, 'two')
+        self.assertTrue(self.said(h)[0].startswith(ar.context_launch.NOTE_CHANGED), scenario)
+        self.assertTrue(h.spec.ctx, scenario)
+
+    def test_a_refused_resume_does_not_count_as_told(self):
+        self.lost('gone')
+
+    def test_a_crash_before_any_output_does_not_count_as_told(self):
+        self.lost({'turns': [[{'op': 'crash'}]]})
+
+    def test_a_login_failure_does_not_count_as_told(self):
+        self.lost('auth_error')
+
+    def test_a_limit_does_not_count_as_told(self):
+        self.lost('limit_error')
+
+    def test_a_first_turn_that_ended_before_any_output_still_leaves_the_folders_to_take_back(self):
+        box = [self.pack('/w/a')]
+        h = self.make(box, {'turns': [[{'op': 'crash'}]]})          # свіжа розмова: блок ніс системний промпт
+        h.go('one')
+        self.assertTrue(wait_for(lambda: h.of('turn_end'), 10))
+        self.assertTrue(h.spec.session_id)
+        box[0] = None
+        h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'handshake'), h.log)
+        h.chat._stop_process()
+        h.chat.open()
+        self.turn(h, 'two')
+        self.assertEqual(self.said(h), [ar.context_launch.NOTE_GONE, 'two'])
+
+    def test_a_stopped_turn_that_had_output_counts(self):
+        h = self.make([self.pack('/w/a')], 'long', session_id=SID)
+        h.go('one')
+        self.assertTrue(wait_for(lambda: h.spec.ctx, 10), 'перший вивід моделі')
+        h.chat.cancel()
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(h.spec.ctx)
+
+    def test_only_output_and_a_normal_result_prove_the_message_arrived(self):
+        heard = lambda obj: ar._heard(obj, None)
+        self.assertTrue(heard({'type': 'stream_event', 'event': {'type': 'content_block_delta'}}))
+        self.assertTrue(heard({'type': 'assistant', 'message': {'model': 'm'}}))
+        self.assertTrue(heard({'type': 'result', 'subtype': 'success', 'terminal_reason': 'completed'}))
+        for obj in ({'type': 'stream_event', 'event': {'type': 'message_start'}}, {'type': 'assistant', 'message': {'model': '<synthetic>'}},
+                    {'type': 'assistant', 'error': 'authentication_failed', 'message': {'model': 'm'}},
+                    {'type': 'result', 'terminal_reason': 'aborted_streaming'}, {'type': 'system', 'subtype': 'init'}, {'type': 'user'}):
+            self.assertFalse(heard(obj), obj)
+
+
 class Asks(unittest.TestCase):
     def test_a_write_in_the_task_reaches_the_designer_and_allow_once_reaches_the_agent(self):
         h = start_turn(self, 'perm_write')
@@ -792,15 +1360,25 @@ class Asks(unittest.TestCase):
         h.chat.answer_permission(c['request'], 'allow_always')
         self.assertTrue(h.wait_kind('turn_end'))
         body = fake_bridge_answers(h)['toolu_1']['body']
-        self.assertEqual(body['updatedPermissions'], [{'type': 'addRules', 'rules': [{'toolName': 'Write'}], 'behavior': 'allow', 'destination': 'session'}])
+        self.assertNotIn('updatedPermissions', body, '«Завжди» тримає Deai, а не сесія claude: інакше не забрати')
         self.assertEqual(len(h.of('permission')), 1, 'другий Write пішов за правилом сесії, не питаючи')
-        h.chat.set_config('mode', 'plan')                                   # перезапуск процесу: правило сесії Claude Code зникло, правило моста лишилось
+        h.chat.set_config('mode', 'auto')                                   # перезапуск процесу: правило моста лишилось
         self.assertTrue(wait_for(lambda: h.chat._stream is None))
         h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'perm_write'), h.log)
         h.go('again')
         self.assertTrue(h.wait_kind('turn_end', 2))
         self.assertEqual(len(h.of('permission')), 1, '«Завжди для цього» тримає міст у межах чату')
         self.assertEqual(fake_bridge_answers(h)['toolu_1']['body']['behavior'], 'allow')
+
+    def test_in_plan_mode_an_allowed_edit_asks_again(self):
+        h = start_turn(self, 'perm_write')
+        h.chat.answer_permission(card(h)['request'], 'allow_always')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.go('again')
+        self.assertTrue(wait_for(lambda: len(h.of('permission')) == 2))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'reject_once')
 
     def test_allow_always_does_not_cover_a_path_outside_the_task(self):
         h = start_turn(self, 'perm_write')
@@ -1961,7 +2539,24 @@ class ReviewFixes(unittest.TestCase):
         h.chat._bridge.answer = real
         h.chat.answer_permission(key, 'allow_always')
         th.join(3)
-        self.assertEqual(h.chat.always(), ['Fancy_Tool-1'])
+        self.assertRegex(' '.join(h.chat.always()), '^cmd:[0-9a-f]{64}$')       # інструмент невідомий: дозвіл — на рівно цей вхід
+
+    def test_always_on_a_command_holds_for_that_text_only_and_keeps_no_text(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        bash = lambda command: {'tool_name': 'Bash', 'input': {'command': command}}  # noqa: E731
+        th, box = ask_async(h, secret, bash('echo SECRET-TOKEN'))
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'allow_always')
+        th.join(3)
+        self.assertEqual(h.chat.always(), [agent_policy.always_key(dict(bash('echo SECRET-TOKEN'), tool_use_id=None))])
+        self.assertEqual(bounded_ask(h, secret, bash('echo SECRET-TOKEN'))['behavior'], 'allow')
+        th, box = ask_async(h, secret, bash('echo other'))
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'reject_once')
+        th.join(3)
+        self.assertEqual(box['r']['behavior'], 'deny')
 
     # ---------- 7. картка після власного .done ----------
 

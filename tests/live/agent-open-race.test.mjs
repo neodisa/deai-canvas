@@ -124,7 +124,7 @@ test("читання впало: відкривається панель із р
   assert.equal(await page.locator(TOP).count(), 0);
   fail = false;
   await page.waitForFunction(() => window.__dcAgm?.()?.way === "inside", null, { timeout: 30000 });   // повтор читання вдався
-  await page.waitForSelector(`${P}:not([hidden]) ${FIELD}`, { timeout: 20000 });
+  await page.waitForSelector(`${P}:not([hidden]) [data-agm="tabs"]`, { timeout: 20000 });   // панель відкривається на «Картках»
   assert.equal(await page.locator(TOP).count(), 0, "агент лишився там, де відкрився");
 });
 
@@ -140,7 +140,7 @@ test("читання довше за 1 с: відкривається панел
   await page.waitForSelector(`${P}:not([hidden])`, { timeout: 5000 });
   assert.ok(Date.now() - t0 >= 900, "панель — не раніше за секунду");
   gate.release();
-  await page.waitForSelector(`${P}:not([hidden]) ${FIELD}`, { timeout: 20000 });
+  await page.waitForSelector(`${P}:not([hidden]) [data-agm="tabs"]`, { timeout: 20000 });
   assert.equal(await page.locator(TOP).count(), 0);
   assert.equal(await panelShown(page), true);
   assert.deepEqual(page.__errors, []);
@@ -182,23 +182,21 @@ test("натискання ще до даних задачі (простір н�
   assert.deepEqual(page.__errors, []);
 });
 
-test("назад у «Макет» з «Флоу»: контролер створюється наново й читає чати ще раз; ⌘K «Панель агента» в цю мить — картка над острівцем, а не панель", async (t) => {
+test("крок 6: «Флоу» й назад — той самий контролер, чати вдруге не читаються; ⌘K «Панель агента» відкриває картку над острівцем одразу", async (t) => {
   const { page } = await boot(t, RETURN_PORT_BASE);
   await prepare(page, "outside");
+  let reads = 0;
+  page.on("request", (r) => { if (CHATS.test(r.url()) && r.method() === "GET") reads += 1; });
   await page.locator(MODE("flow")).click();
   await page.waitForSelector(`${MODE("flow")}[aria-pressed="true"]`);
-  await page.waitForFunction(() => window.__dcAgm?.() === null, null, { timeout: 10000 });   // у «Флоу» контролера нема
-  const gate = await hold(page, CHATS);
   await page.locator(MODE("layout")).click();
   await page.waitForSelector(`${MODE("layout")}[aria-pressed="true"]`);
-  await gate.hit;                                                                            // нове читання після повернення
+  await page.waitForTimeout(800);
+  assert.equal(reads, 0, "переходи між видами чатів не перечитують");
   await page.keyboard.press("Control+k");
   await page.locator("#palq").waitFor({ state: "visible" });
   await page.fill("#palq", "Панель агента");
   await page.keyboard.press("Enter");
-  assert.equal(await pressed(page), "true");
-  assert.deepEqual(await nothingOpen(page), { panel: false, top: 0 });
-  gate.release();
   await page.waitForSelector(`${TOP} .agc-own`, { timeout: 10000 });
   assert.equal(await panelShown(page), false);
   assert.deepEqual(page.__errors, []);

@@ -674,7 +674,7 @@ class _Stand(unittest.TestCase):
         out = {}
         for base, _dirs, files in os.walk(self.tmp):
             for f in files:
-                if f == '.lock':                      # замок міграції (`migrations/.lock`) — не стан: його створює будь-який запуск
+                if f in ('.lock', 'spaces.lock'):     # замки міграції й реєстру — не стан: їх створює будь-який запуск
                     continue
                 p = os.path.join(base, f)
                 with open(p, 'rb') as fh:

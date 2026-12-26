@@ -54,10 +54,21 @@ function claude(name, space = "studio") {
   return { log, env: { DEAI_AGENT_CLAUDE_CMD: cmd } };
 }
 const logRows = (log) => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** Рядки журналу підробного `claude`. */
 const logOf = (log, kind) => logRows(log).filter((r) => r.kind === kind).map((r) => r.msg);
 /** Тексти блоків `n`-го рядка користувача, який дістав `claude` (`null`, коли такого рядка ще нема). */
 const turnBlocks = (log, n = 0) => { const m = logOf(log, "user")[n]; return m ? JSON.parse(m).message.content.filter((x) => x.type === "text").map((x) => x.text) : null; };
 const flagOf = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : null);
+/** Прапори запуску без сталого правила «спитай про відповідь і закриття»: воно є в кожній розмові, і його перевіряють Python-тести. Лише рівно воно. */
+function withoutStandingRule(argv) {
+  const i = argv.indexOf("--settings") + 1;
+  if (!i) return argv;
+  const { permissions = {}, ...rest } = JSON.parse(argv[i]);
+  const { ask, ...rules } = permissions;
+  assert.deepEqual(ask, ["mcp__deai__comment_reply", "mcp__deai__comment_resolve"], "стале правило розмови");
+  const said = Object.keys(rules).length ? { ...rest, permissions: rules } : rest;
+  return Object.keys(said).length ? argv.map((x, n) => (n === i ? JSON.stringify(said) : x)) : argv.filter((_, n) => n !== i && n !== i - 1);
+}
 /** Чекає умову й ПАДАЄ з власним повідомленням, коли її нема за `ms`: тихого «проскоку» нема (крок опитування 100 мс — це частота перевірки, не очікування). */
 const waitFor = async (pred, what, ms = 20000) => {
   const until = Date.now() + ms;
@@ -159,7 +170,10 @@ test("1 розділ: «Хуки» і «Скіли», сегмент, «Усі»
   assert.deepEqual(page.__errors, []);
 });
 
-test("2 «Усі» й скіли: у прапорах нового чату нема `--settings`, рядок скілів — першим блоком ходу, не в системному промпті; зміна доходить до наступного ходу того ж процесу", async (t) => {
+/** Крок 6: після тексту дизайнера йде ще рядок екрана (вид і сторінка); тут мова про скіли, тож він відкладається. */
+const SCREEN = "The screen the designer had open when sending this";
+
+test("2 «Усі» й скіли: у прапорах нового чату нема вимкнення хуків, рядок скілів — першим блоком ходу, не в системному промпті; зміна доходить до наступного ходу того ж процесу", async (t) => {
   const a = claude("turn_text");
   const { server, page } = await boot(t, CHAT_PORT_BASE, null, a.env);
   seed(server);
@@ -175,11 +189,11 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   await field(page).fill("go");
   await send(page).click();
   await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the first turn");
-  const [argv] = logOf(a.log, "argv");
+  const [argv] = logOf(a.log, "argv").map(withoutStandingRule);
   assert.ok(argv, "процес `claude` стартував");
-  assert.equal(argv.includes("--settings"), false, "про хуки — ні слова");
+  assert.equal(argv.includes("--settings") ? flagOf(argv, "--settings") : null, null, "про хуки — ні слова");
   assert.doesNotMatch(argv.join(" "), /disableAllHooks/);
-  assert.deepEqual(turnBlocks(a.log), ["Use these skills for this work: beta, alpha.", "go"], "рядок скілів — перший блок ходу, у порядку вмикання");
+  assert.deepEqual(turnBlocks(a.log).filter((x) => !x.startsWith(SCREEN)), ["Use these skills for this work: beta, alpha.", "go"], "рядок скілів — перший блок ходу, у порядку вмикання");
   const system = flagOf(argv, "--append-system-prompt");
   assert.match(system, /Deai Canvas agent mode/);
   assert.doesNotMatch(system, /Use these skills/, "системний промпт записується раз на розмову: рядка скілів у ньому нема");
@@ -189,7 +203,7 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   await field(page).fill("again");
   await send(page).click();
   await waitFor(() => turnBlocks(a.log, 1), "the second turn reached the same fake claude");
-  assert.deepEqual(turnBlocks(a.log, 1), ["again"], "зміна дійшла до наступного ходу");
+  assert.deepEqual(turnBlocks(a.log, 1).filter((x) => !x.startsWith(SCREEN)), ["again"], "зміна дійшла до наступного ходу");
   assert.equal(logOf(a.log, "argv").length, 1, "процес не перезапускався");
   assert.deepEqual(page.__errors, []);
 });
@@ -202,10 +216,10 @@ test("3 типово: хуки вимкнено, рядка скілів нем�
   await field(page).fill("go");
   await send(page).click();
   await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the turn");
-  const [argv] = logOf(a.log, "argv");
+  const [argv] = logOf(a.log, "argv").map(withoutStandingRule);
   assert.ok(argv);
   assert.equal(flagOf(argv, "--settings"), '{"disableAllHooks":true}');
-  assert.deepEqual(turnBlocks(a.log), ["go"], "ні рядка скілів, ні чогось ще перед текстом дизайнера");
+  assert.deepEqual(turnBlocks(a.log).filter((x) => !x.startsWith(SCREEN)), ["go"], "ні рядка скілів, ні чогось ще перед текстом дизайнера");
   assert.doesNotMatch(flagOf(argv, "--append-system-prompt"), /Use these skills/);
   assert.deepEqual(page.__errors, []);
 });

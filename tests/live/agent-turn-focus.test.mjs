@@ -104,6 +104,8 @@ async function trial(t, kind, delay) {
   await b.run(`document.querySelector("${PANEL}")?.hidden !== false && document.querySelector('#hud [data-island="agent"][data-act="agent"]').click()`);
   await b.until(`document.querySelector('${PANEL}:not([hidden]) [data-agm="ways"] [data-value="inside"]')`, "панель «Агент» не відкрилась");
   await b.run(`document.querySelector('${PANEL} [data-agm="ways"] [data-value="inside"]').click()`);
+  await b.until(`document.querySelector('${PANEL} [data-agm="tabs"] [data-value="chat"]')`, "нема вкладок");
+  await b.run(`document.querySelector('${PANEL} [data-agm="tabs"] [data-value="chat"]').click()`);   // поле — на «Чаті»
   const area = `${PANEL} [data-agm="composer"] .ds-reply__ta`;
   await b.until(`document.querySelector('${area}')`, "нема поля відправки");
   await sleep(500);                                             // панель домальовується: кнопка відправки ще може переїхати

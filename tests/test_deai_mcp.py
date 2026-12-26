@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -52,7 +53,7 @@ class Process(unittest.TestCase):
             version = json.load(fh)['version']
         self.assertEqual(got[0]['result']['serverInfo'], {'name': 'deai', 'version': version})
         self.assertTrue(got[0]['result']['instructions'].startswith('Deai Canvas: '))
-        self.assertEqual(len(got[1]['result']['tools']), 16)
+        self.assertEqual(len(got[1]['result']['tools']), 18)
         self.assertTrue(got[2]['result']['isError'])
         self.assertIn('(canvas-down)', got[2]['result']['content'][0]['text'])
         self.assertEqual(got[3]['result']['supportedVersions'], ['2026-07-28'])
@@ -75,6 +76,45 @@ class Process(unittest.TestCase):
         plain = self.heartbeat()
         self.assertTrue(plain['isError'], 'без прапора удар іде в канвас, якого нема')
         self.assertIn('(canvas-down)', plain['content'][0]['text'])
+
+    def test_a_wait_does_not_hold_ping_and_is_silent_when_cancelled(self):
+        """Справжній процес: виклик, що чекає (канвас не запущено — відповідь-помилка приходить одразу), і `ping` за ним."""
+        r = self.run_server(lines(
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'comment_wait', 'arguments': {'task': 'x'}, '_meta': {'progressToken': 'p'}}},
+            {'jsonrpc': '2.0', 'id': 3, 'method': 'ping'}), '--space', 'p')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = {json.loads(x).get('id') for x in r.stdout.splitlines()}
+        self.assertIn(3, got)
+        self.assertLessEqual(got, {1, 2, 3})
+
+    def variant(self, **env):
+        """Інструкції й назви інструментів, які дістає клієнт від справжнього процесу."""
+        r = self.run_server(lines(
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}), '--space', 'p', **env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = [json.loads(x)['result'] for x in r.stdout.splitlines()]
+        return got[0]['instructions'], {t['name'] for t in got[1]['tools']}
+
+    def test_the_instructions_name_only_tools_the_client_has(self):
+        for env in ({}, {'DEAI_AGENT_RUNNER': '1'}):
+            text, tools = self.variant(**env)
+            named = set(re.findall(r'`([a-z_]+)`', text))
+            self.assertEqual(named - tools - {'task', 'open'}, set(), env)      # `task`, `open` — аргументи, не інструменти
+            self.assertNotIn('<!--', text, env)
+
+    def test_the_canvas_agent_is_told_nothing_to_take_and_the_outside_one_everything(self):
+        outside, _ = self.variant()
+        canvas, _ = self.variant(DEAI_AGENT_RUNNER='1')
+        for step in ('→ `comment_take` what was handed → edit', '; take it (`comment_take`) before you work on it.',
+                     ', then `comment_take` them the same way.', '`comment_wait` gives one, already yours'):
+            self.assertIn(step, outside)
+        self.assertNotIn('take it', canvas)
+        self.assertNotIn('wait for comments', canvas)
+        for kept in ('Then `comments` / `flow_edits` → edit the page files', '- Asked here for open comments: `comments` with `open`.\n',
+                     '- Take a flow edit (`flow_edit` take) before you build it', '- After you finish edits to an iteration'):
+            self.assertIn(kept, canvas)
 
     def test_help_and_empty_input(self):
         self.assertEqual(self.run_server('').returncode, 0)

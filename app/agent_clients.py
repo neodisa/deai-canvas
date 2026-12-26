@@ -577,8 +577,13 @@ def _rewrite(p, text):
         raise
 
 
+#: Мітка над кожним рядком exclude, який дописали ми: лише таку пару прибираємо, коли файл лишається.
+EXCLUDE_MARK = '# Deai: hidden while connected'
+
+
 def _exclude(space_dir, rel):
-    """Локально сховати створений нами файл від git; раз. Best-effort: збій тут не провалює «Підключити»."""
+    """Локально сховати від git файл із нашими даними; раз, із нашою міткою над рядком. Рядок, який уже є, лишається як є: його
+    міг написати дизайнер чи старша версія Deai. Best-effort: збій тут не провалює «Підключити»."""
     found = _exclude_file(space_dir)
     if found is None:
         return
@@ -594,13 +599,26 @@ def _exclude(space_dir, rel):
         if line in [ln.strip() for ln in old.splitlines()]:
             return
         with open(p, 'a', encoding='utf-8', errors='surrogateescape', newline='') as fh:
-            fh.write(('' if not old or old.endswith('\n') else '\n') + line + '\n')
+            fh.write(('' if not old or old.endswith('\n') else '\n') + EXCLUDE_MARK + '\n' + line + '\n')
     except OSError:
         pass
 
 
-def _unexclude(space_dir, rel):
-    """Прибрати рядок файла, якого вже нема; решта байт у байт. Best-effort."""
+def exposed(space_dir, rel):
+    """Чи може `git add -A` забрати файл: тека в репозиторії, а git його не ігнорує. Спитати не вдалося — `False`."""
+    if not _in_repo(space_dir):
+        return False
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        r = subprocess.run(['git', '-C', space_dir, 'check-ignore', '-q', '--', rel], capture_output=True, timeout=GIT_TIMEOUT, env=env, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 1
+
+
+def _unexclude(space_dir, rel, marked_only=False):
+    """Прибрати рядок файла, якого вже нема, разом із нашою міткою над ним; `marked_only` — файл лишається, тож іде лише позначена
+    пара. Решта байт у байт. Best-effort."""
     found = _exclude_file(space_dir)
     if found is None:
         return
@@ -609,11 +627,70 @@ def _unexclude(space_dir, rel):
     try:
         with open(p, encoding='utf-8', errors='surrogateescape', newline='') as fh:
             old = fh.read()
-        kept = [ln for ln in old.splitlines(keepends=True) if ln.strip() != line]
-        if len(kept) != len(old.splitlines(keepends=True)):
-            _rewrite(p, ''.join(kept))
+        rows = old.splitlines(keepends=True)
+        drop = set()
+        for i, ln in enumerate(rows):
+            if ln.strip() != line:
+                continue
+            if i and rows[i - 1].strip() == EXCLUDE_MARK:
+                drop.update((i - 1, i))
+            elif not marked_only:
+                drop.add(i)
+        if drop:
+            _rewrite(p, ''.join(ln for i, ln in enumerate(rows) if i not in drop))
     except OSError:
         pass
+
+
+def _holds_ours(space_dir, rel, rules):
+    """Чи лишилось у файлі щось наше: запис будь-якого агента чи правило теки проєкту з `rules`. Файл не прочитати — «так»:
+    у ньому можуть бути наші дані й чужі токени, тож ховаємо далі."""
+    try:
+        raw = _read_raw(space_dir, rel)
+        if raw is None:
+            return False
+        for a in AGENTS:
+            for f in a.files:
+                if f.kind == 'pointer' or _rel(space_dir, f) != rel:
+                    continue
+                if f.kind == 'json':
+                    doc = _parse_json(raw, rel)
+                    for r in f.records:
+                        r.check(doc)
+                    if any(r.found(doc) for r in f.records):
+                        return True
+                    perms = doc.get('permissions')
+                    if any(x in rules for v in (perms.values() if isinstance(perms, dict) else ()) if isinstance(v, list) for x in v):
+                        return True
+                elif f.kind == 'toml':
+                    if _toml_blocks(_toml_text(raw, rel), rel):
+                        return True
+                elif STATE_MARK.encode('utf-8') in raw:
+                    return True
+    except OSError:
+        return True
+    return False
+
+
+def release(space_dir, rel, rules=()):
+    """Наше з файла, що лишається, прибрано: коли в ньому нема вже нічого нашого, забрати свою позначену пару з exclude. `rules` —
+    правила тек, записані за нами; `None` — невідомо які, тоді нічого не чіпаємо."""
+    if rules is not None and not _holds_ours(space_dir, rel, rules):
+        _unexclude(space_dir, rel, marked_only=True)
+
+
+def _our_rules(space_id):
+    """Правила тек проєктів, записані за нами в реєстрі (`contextWritten`); реєстр не прочитати — `None`."""
+    if not spaces.layer_on():
+        return []
+    try:
+        sp = next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space_id), None)
+    except spaces.SpacesError:
+        return None
+    record = (sp or {}).get('contextWritten')
+    if not isinstance(record, dict):
+        return []
+    return [x for k in ('allow', 'deny') if isinstance(record.get(k), list) for x in record[k] if isinstance(x, str)]
 
 
 def _in_repo(space_dir):
@@ -827,7 +904,9 @@ def _connect_file(space_dir, f, rel, c):
             text = _toml_append(text, c)    # `_results` уже перевірив `tomllib`-ом і текст, і результат
         data = text.encode('utf-8')
     _write(space_dir, rel, data, raw, executable=f.executable)
-    if raw is None:
+    # Файл був і без нас, але тепер у ньому шлях установки Deai (домівка дизайнера): теж ховаємо, щоб `git add -A` його не забрав.
+    ours = (c.deai, json.dumps(c.deai, ensure_ascii=False)[1:-1])
+    if raw is None or any(x.encode('utf-8', 'surrogateescape') in data for x in ours):
         _exclude(space_dir, rel)
 
 
@@ -859,14 +938,17 @@ def _disconnect_plan(space_dir, f, rel):
         return None
 
 
-def _disconnect_file(space_dir, f, rel):
-    """Прибрати наше з одного файла; файл, що став порожнім (чи лише `base`), — видалити й прибрати його рядок з exclude."""
+def _disconnect_file(space_dir, f, rel, rules=()):
+    """Прибрати наше з одного файла; файл, що став порожнім (чи лише `base`), — видалити й прибрати його рядок з exclude. Файл,
+    що лишається без нашого, — прибрати лише свою позначену пару рядків (`release`)."""
     plan = _disconnect_plan(space_dir, f, rel)
     if plan is None:
+        release(space_dir, rel, rules)
         return
     raw, data = plan
     if data is not None:
         _write(space_dir, rel, data, raw, executable=f.executable)
+        release(space_dir, rel, rules)
         return
     _remove(space_dir, rel, raw)
     _unexclude(space_dir, rel)
@@ -900,9 +982,10 @@ def disconnect(space_dir, agent_id, c):
     a = BY_ID[agent_id]
     files = [(f, _rel(space_dir, f)) for f in a.files if f.kind != 'pointer']
     tracked = _tracked(space_dir, [rel for _, rel in files])
+    rules = _our_rules(c.space)
     for f, rel in files:
         if rel not in tracked:
-            _disconnect_file(space_dir, f, rel)
+            _disconnect_file(space_dir, f, rel, rules)
     return status(space_dir, agent_id, c)
 
 

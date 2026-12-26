@@ -19,7 +19,7 @@ async function boot({ rows = [row("c1"), row("c2")], current = "c1", stream = ()
     taskPost: async (t, p, b) => { posts.push([p, b]); if (holds[p]) await holds[p].p; return p === "chat" && b.action === "new" ? { chat: { id: "c9" } } : {}; },
     stream,
   };
-  const ctl = createAgentMode({ client, task: "a", space: "S", key: "S|a", sleep: async () => {}, onSendError: (code) => told.push(code) });
+  const ctl = createAgentMode({ client, task: "a", space: "S", key: "S|a", tab: "chat", sleep: async () => {}, onSendError: (code) => told.push(code) });
   await ctl.init();
   await tick();
   return { ctl, posts, holds, told, drop: (id) => { list = list.filter((r) => r.id !== id); } };
@@ -76,7 +76,7 @@ test("S-2/S-4: поки створювалась розмова, на екран
 
 test("S-3: меню налаштувань нової на екрані розмови має значення з її рядка ще до того, як її дочитано", async () => {
   const { ctl, holds } = await boot({ rows: [row("c1", { model: "opus", mode: "plan" }), row("c2", { model: "haiku", mode: "auto" })] });
-  const menus = () => ctl.composerParts({}).right;
+  const menus = () => ctl.composerParts({}).left;
   const onA = menus();
   holds.chats = gate();
   const done = ctl.act("chat-open", { chat: "c2" });

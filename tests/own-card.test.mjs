@@ -320,9 +320,9 @@ test("малювання картки: попередній слухач «Ск�
   const log = [];
   const outEl = { innerHTML: "", isConnected: false, parentNode: null, contains: () => false, querySelector: (s) => (s === ".ds-prompt" ? {} : null), replaceChildren() { this.innerHTML = ""; log.push("empty"); }, remove() {} };
   let way = true, hook = "ok", n = 0;
-  const paint = new Function("deps", `const { outEl, agentEl, outWay, agentAt, ownCardHTML, ownCardModel, hookSt, agentModel, attachPrompt, outFocusKey, outFocusNow, outFocusDrop, refreshHookState, document } = deps;
+  const paint = new Function("deps", `const { outEl, agentEl, outWay, agentAt, ownCardHTML, ownCardModel, hookSt, agentModel, agm, agmIslandCards, attachPrompt, outFocusKey, outFocusNow, outFocusDrop, refreshHookState, document } = deps;
     let outHtml = "", outPrompt = null, outShown = false, outFocusSel = null, outBusy = false;\n${fn("paintOutCard")}\nreturn paintOutCard;`)({
-    outEl, agentEl: { append() {} }, outWay: () => way, agentAt: () => "island", ownCardHTML: () => `<i>${hook}</i>`, ownCardModel: () => ({}), hookSt: {}, agentModel: () => ({ sections: { queue: [] } }),
+    outEl, agentEl: { append() {} }, outWay: () => way, agentAt: () => "island", ownCardHTML: () => `<i>${hook}</i>`, ownCardModel: () => ({}), hookSt: {}, agentModel: () => ({ sections: { queue: [] } }), agm: { batch: () => ({ listener: "nobody" }), cards: () => null }, agmIslandCards: () => null,
     attachPrompt: () => { const id = ++n; return { destroy: () => log.push(`destroy:${id}`) }; }, outFocusKey: () => null, outFocusNow() {}, outFocusDrop() {}, refreshHookState() {}, document: {} });
   paint(); hook = "x"; paint();
   assert.deepEqual(log, ["destroy:1"]);
@@ -377,4 +377,31 @@ test("фокус картки: людина взяла фокус чи нати�
   let ran = 0;
   while (h.frame()) ran += 1;
   assert.deepEqual([ran, h.asked(), h.sel(), listeners(h)], [10, 11, null, 0]);
+});
+
+test("«Зовні» з картками: острівець називає лише віддані агентові (взята — «в роботі»), панель переліку не повторює; правки флоу лишаються", () => {
+  const queue = [{ key: "pin:a", source: "pin", n: 1, title: "A", state: "new" }, { key: "pin:b", source: "pin", n: 2, title: "B", state: "new" },
+    { key: "pin:c", source: "pin", n: 3, title: "C", state: "new" }, { key: "fe1", source: "flow", title: "F", state: "new" }];
+  const cards = { groups: [{ id: "work", rows: [{ item: { key: "pin:a" }, state: "taken" }, { item: { key: "pin:b" }, state: "queued" }] }, { id: "open", rows: [{ item: { key: "pin:c" }, state: "open" }] }] };
+  const island = ownCardModel({ queue, cards });
+  assert.deepEqual(island.items.map((i) => [i.key, i.working]), [["pin:a", true], ["pin:b", false], ["fe1", false]]);
+  assert.deepEqual(ownCardModel({ queue, cards, place: "panel" }).items, []);
+});
+
+test("слухач: чекає — «Стежить за канвасом», зайнятий — «Підключено»; імʼя лише з відповіді сервера, ніколи з налаштованих клієнтів; обидва без фрази й рядків", () => {
+  const html = (o) => ownCardHTML(ownCardModel(o));
+  const off = [{ id: "codex", name: "Codex", state: "off" }];
+  setLang("uk");
+  const listening = html({ listener: "listening", hook: "ok" });
+  assert.match(listening, />Стежить за канвасом</);
+  assert.match(html({ listener: { state: "listening", who: "Codex" }, hook: "ok" }), />Стежить за канвасом · Codex</);
+  assert.match(html({ listener: { state: "busy", who: null }, hook: "ok" }), />Підключено</);
+  assert.match(html({ listener: { state: "nobody", who: null }, hook: "ok" }), />Підключено · Claude Code</);   // ніхто не слухає: це про налаштування, а не про слухача
+  assert.doesNotMatch(listening, /data-own="prompt"|agc-own__line/);
+  const busy = html({ listener: "busy", agents: off });
+  assert.match(busy, />Підключено</);
+  assert.doesNotMatch(busy, /data-own="prompt"|agc-own__rows/);
+  assert.equal(ownCardModel({ listener: "busy", agents: off }).state, "connected");
+  assert.match(html({ listener: "nobody", hook: "ok" }), /data-own="prompt"/);
+  assert.match(html({ listener: "nobody", agents: off }), /data-own="missing"/);
 });

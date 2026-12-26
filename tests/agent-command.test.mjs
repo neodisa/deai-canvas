@@ -6,7 +6,6 @@ import { setLang, t } from "../app/i18n.js";
 import { EVENT_TYPES } from "../app/agent-client.js";
 import { applyEvent, newChat } from "../app/agent-chat-model.js";
 import { chatHTML, composerParts, queueRowHTML } from "../app/agent-views.js";
-import { islandSendModel } from "../app/island-agent.js";
 import { HINT_KEYS, isCommandText } from "../app/slash-menu.js";
 
 const CMDS = [{ name: "context" }, { name: "compact" }];
@@ -26,7 +25,7 @@ for (const lang of ["uk", "en"]) test(`${lang}: на команді кнопка
   assert.match(p.right, new RegExp(`aria-label="${t("agmSendCommand")}"`));
   assert.doesNotMatch(p.right, /ds-btn__label/);
   assert.match(p.chipsHTML, /data-pin="a"/);
-  assert.match(parts({ command: false }).right, /<span class="ds-btn__label">2<\/span>/);
+  assert.doesNotMatch(parts({ command: false }).right, /ds-btn__label/, "числа пачки на «↑» нема й без команди");
 });
 
 test("черга з командою показує саму команду: пінів у неї нема", () => {
@@ -47,13 +46,6 @@ test("подія межі доходить до чату й малюється �
     const other = chatHTML(feed({ type: "user", text: "/x", command: "usage" }, { type: "turn", phase: "start", id: "t1" }));
     assert.ok(other.includes(t("agmWorking")) && !other.includes(t("agmCompacting")));
   }
-});
-
-test("торець: пачка за командою в черзі — «наступна», а не «долити»", () => {
-  const base = { where: "s", inside: true, ready: true, pending: 2, draft: "", t };
-  setLang("uk");
-  assert.equal(islandSendModel({ ...base, queued: { state: "queued" } }).label, t("islSendMergeLabel", 2));
-  assert.equal(islandSendModel({ ...base, queued: { state: "queued", command: "compact" } }).label, t("islSendNextLabel", 2));
 });
 
 test("контролер: кнопка перемальовується, коли поле стає командою; зняту команду не кладе перед набраним", () => {

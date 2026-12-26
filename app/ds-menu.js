@@ -6,7 +6,7 @@
  */
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { placeEl } from "./ds-place.js";
+import { placeEl, PLACE_PAD } from "./ds-place.js";
 
 export const MENU_TYPES = Object.freeze(["item", "check", "radio", "header", "sep"]);
 export const MENU_SIDES = Object.freeze(["above", "below"]);
@@ -23,7 +23,8 @@ function itemHTML(it) {
     + (radio && it.group != null ? ` data-group="${esc(it.group)}"` : "")
     + (it.disabled ? ' aria-disabled="true"' : "")
     + (it.attrs ? ` ${it.attrs}` : "") + ">"
-    + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : it.icon ? ico(it.icon, 16) : "")
+    + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : "")
+    + (it.icon ? ico(it.icon, 16) : "")
     + `<span class="ds-menu__label">${esc(it.label)}${it.why ? `<span class="ds-menu__why">${esc(it.why)}</span>` : ""}</span>`
     + (it.kbd ? `<kbd class="ds-menu__kbd">${esc(it.kbd)}</kbd>` : "")
     + "</button>";
@@ -174,4 +175,87 @@ export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
       trigger.removeAttribute("popovertarget");
     },
   };
+}
+
+/** Оновити пункти ВІДКРИТОГО меню з `html` (розмітка, в якій є те саме меню, намальоване наново), не закриваючи його. Пункт із тим самим `data-config` і `data-value`
+ *  лишається тим самим вузлом, а вузол у фокусі не переставляється — переставляються інші довкола нього; рядок під рукою лишається на місці, доки меню
+ *  вміщується у вікні. Пункт у фокусі зник — фокус на вибраний. `attachMenu` читає пункти щоразу наново, тож більше нічого не треба. */
+export function patchMenu(menu, html) {
+  const doc = menu.ownerDocument;
+  const parsed = doc.createElement("template");
+  parsed.innerHTML = html;
+  const fresh = parsed.content.querySelector(`[id="${menu.id}"]`);
+  if (!fresh || menu.innerHTML === fresh.innerHTML) return;
+  const held = menu.contains(doc.activeElement) ? doc.activeElement : null;
+  const was = held ? held.getBoundingClientRect().top : 0;
+  const keyOf = (el) => (el.dataset.value === undefined ? null : `${el.dataset.config ?? ""}\n${el.dataset.value}`);
+  const old = new Map([...menu.children].filter((el) => keyOf(el) !== null).map((el) => [keyOf(el), el]));
+  const next = [...fresh.children].map((el) => {
+    const same = old.get(keyOf(el));
+    if (!same) return el;
+    for (const { name } of [...same.attributes]) if (!el.hasAttribute(name)) same.removeAttribute(name);
+    for (const { name, value } of [...el.attributes]) same.setAttribute(name, value);
+    same.innerHTML = el.innerHTML;
+    return same;
+  });
+  for (const el of [...menu.children]) if (!next.includes(el)) el.remove();
+  const at = next.indexOf(held);
+  if (at < 0) {                                          // тримати під рукою нічого: меню ставимо наново біля його кнопки, уже з новою висотою
+    menu.append(...next);
+    menu.style.maxHeight = "";
+    const anchor = doc.querySelector(`[popovertarget="${menu.id}"]`);
+    if (anchor) placeEl(menu, anchor, { side: menu.getAttribute("data-side") ?? undefined });
+    if (held) (menu.querySelector('[aria-checked="true"]') ?? menu.querySelector(ITEMS))?.focus({ preventScroll: true });
+    return;
+  }
+  for (const el of next.slice(0, at)) menu.insertBefore(el, held);
+  held.after(...next.slice(at + 1));
+  menu.style.maxHeight = "";
+  const vh = doc.defaultView.innerHeight, moved = held.getBoundingClientRect().top - was;
+  const top = Math.max(PLACE_PAD, parseFloat(menu.style.top) - moved);
+  menu.style.top = `${Math.round(top)}px`;
+  if (top + menu.offsetHeight > vh - PLACE_PAD) menu.style.maxHeight = `${Math.round(vh - PLACE_PAD - top)}px`;    // нижче вікна меню не росте: решта гортається
+  menu.scrollTop += held.getBoundingClientRect().top - was;
+}
+
+/* ───── Меню з пошуком ─────
+ * Перелік із вибором кількох і полем пошуку згори: фокус лишається в полі (`aria-activedescendant`), стрілки ходять по пунктах, Enter
+ * перемикає, Esc і Tab закривають. Пункти — `role="option"`, вибраний — `aria-selected`. Список перемальовується окремо від поля й
+ * поповера (`searchListHTML`), тож меню під час набору живе. */
+
+/** Клавіша в полі пошуку: `count` пунктів, `index` — активний. → `{focus}` / `{run}` / `{close: "esc" | "tab"}` / `null`. */
+export function searchKey({ count = 0, index = 0 } = {}, key) {
+  if (key === "Escape") return { close: "esc" };
+  if (key === "Tab") return { close: "tab" };
+  if (!count) return null;
+  if (key === "ArrowDown") return { focus: (index + 1) % count };
+  if (key === "ArrowUp") return { focus: (index - 1 + count) % count };
+  if (key === "Enter") return { run: index };
+  return null;
+}
+
+/** Рядки списку: `groups` — `[{title, items: [{label, why, checked, disabled, attrs}]}]`; `active` — номер активного пункту поспіль по всіх
+ *  групах; `notes` — рядки під списком (порожньо, ще шукаємо). `attrs` — довірена розмітка викликача. */
+export function searchListHTML({ id = "", groups = [], active = 0, notes = [] } = {}) {
+  if (!id) throw new Error("search list needs an id");
+  let n = -1;
+  return groups.map((g, i) => (i ? '<div class="ds-menu__sep" role="separator"></div>' : "")
+    + `<div class="ds-menu__head" role="presentation">${esc(g.title)}</div>`
+    + g.items.map((it) => {
+      n += 1;
+      return `<button type="button" role="option" id="${esc(id)}-${n}" class="ds-menu__item" tabindex="-1" aria-selected="${it.checked ? "true" : "false"}"`
+        + `${n === active ? " data-active" : ""}${it.disabled ? ' aria-disabled="true"' : ""}${it.attrs ? ` ${it.attrs}` : ""}><span class="ds-menu__check">${ico("check", 16)}</span>`
+        + `<span class="ds-menu__label">${esc(it.label)}${it.why ? `<span class="ds-menu__why">${esc(it.why)}</span>` : ""}</span></button>`;
+    }).join("")).join("")
+    + notes.map((x) => `<div class="ds-menu__head" role="status">${esc(x)}</div>`).join("");
+}
+
+/** Поповер із полем пошуку й списком `listHTML` (рядки `searchListHTML`). `inputId` — для фокуса; `attrs` — на поле. */
+export function searchMenuHTML({ id = "", label = "", inputId = "", placeholder = "", value = "", listHTML = "", attrs = "", popover = true } = {}) {
+  if (!id || !inputId) throw new Error("search menu needs an id and an inputId");
+  if (!label) throw new Error("search menu needs a label (aria-label)");
+  return `<div class="ds-menu ds-menu--search" id="${esc(id)}"${popover ? ' popover="auto"' : ""} role="dialog" aria-label="${esc(label)}">`
+    + `<div class="ds-field ds-menu__search">${ico("search", 16)}<input class="ds-field__input" id="${esc(inputId)}" type="search" value="${esc(value)}"`
+    + ` placeholder="${esc(placeholder)}" role="combobox" aria-expanded="true" aria-label="${esc(placeholder)}" aria-controls="${esc(id)}-list" autocomplete="off" spellcheck="false"${attrs ? ` ${attrs}` : ""}></div>`
+    + `<div class="ds-menu__list" id="${esc(id)}-list" role="listbox" aria-multiselectable="true" aria-label="${esc(label)}">${listHTML}</div></div>`;
 }

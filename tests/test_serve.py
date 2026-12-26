@@ -1734,26 +1734,28 @@ class ServeTest(unittest.TestCase):
         після перезапуску канваса + повторної публікації. 25.08.2026 другий крок
         пропустили — на Vercel лишалась стара обгортка. build_only: у мережу не
         ходимо, а обгортка вже зібрана — саме той момент, коли треба попередити."""
-        task = json.load(urllib.request.urlopen(self.base + '/api/task'))
-        if not any(i.get('published') for i in task['iterations']):
-            post(self.base + '/api/publish-toggle', {'id': task['iterations'][0]['id']})
-        # Код не чіпали → тиша. Без цього асерту мутація «прибрати порівняння
-        # часу» пройшла б: попередження світилось би ЗАВЖДИ і нічого не значило.
-        body = json.load(post(self.base + '/api/publish', {'build_only': True}))
-        self.assertNotIn('code_stale', body)
-        src = os.path.abspath(serve.__file__)
-        orig = os.stat(src)
-        try:
-            os.utime(src, (orig.st_atime, time.time() + 3600))
+        # «Старт сервера» — з цієї миті: інакше правка будь-якого app/*.py, поки набір іде, робить «код не чіпали» неправдою.
+        with mock.patch.object(serve, 'SERVER_STARTED_AT', time.time()):
+            task = json.load(urllib.request.urlopen(self.base + '/api/task'))
+            if not any(i.get('published') for i in task['iterations']):
+                post(self.base + '/api/publish-toggle', {'id': task['iterations'][0]['id']})
+            # Код не чіпали → тиша. Без цього асерту мутація «прибрати порівняння
+            # часу» пройшла б: попередження світилось би ЗАВЖДИ і нічого не значило.
             body = json.load(post(self.base + '/api/publish', {'build_only': True}))
-            self.assertIn('serve.py', body.get('code_stale', ''))
-            self.assertIn('перезапуск', body['code_stale'])
-            # ⛔ Попередження, а не блокування: дизайнер має право свідомо
-            # публікувати зі старого коду, тому збірка мусить пройти.
-            self.assertTrue(body['ok'])
-            self.assertTrue(os.path.exists(os.path.join(body['dir'], 'index.html')))
-        finally:
-            os.utime(src, (orig.st_atime, orig.st_mtime))
+            self.assertNotIn('code_stale', body)
+            src = os.path.abspath(serve.__file__)
+            orig = os.stat(src)
+            try:
+                os.utime(src, (orig.st_atime, time.time() + 3600))
+                body = json.load(post(self.base + '/api/publish', {'build_only': True}))
+                self.assertIn('serve.py', body.get('code_stale', ''))
+                self.assertIn('перезапуск', body['code_stale'])
+                # ⛔ Попередження, а не блокування: дизайнер має право свідомо
+                # публікувати зі старого коду, тому збірка мусить пройти.
+                self.assertTrue(body['ok'])
+                self.assertTrue(os.path.exists(os.path.join(body['dir'], 'index.html')))
+            finally:
+                os.utime(src, (orig.st_atime, orig.st_mtime))
 
     def _pw(self, value, origin=None):
         headers = {'Content-Type': 'application/json'}

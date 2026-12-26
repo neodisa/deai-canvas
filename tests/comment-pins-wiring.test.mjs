@@ -29,9 +29,9 @@ function run({ layer = "ok", comments = [], pinNews = [], fresh = [], sel = null
     : layer === "throws" ? { setPinState: () => { throw new Error("рамка зникла"); } }
       : layer === "old" ? {} : null;
   // eslint-disable-next-line no-new-func
-  const paint = new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf", "agm", "pinTones",
+  const paint = new Function("cmtLayer", "cmtSnap", "pinNews", "cmtFresh", "cmtSel", "repliesOf", "agm", "pinTones", "audOf",
     `return function paintPinStates() ${fn("paintPinStates")};`)(
-    () => L, { comments }, new Set(pinNews), new Set(fresh), sel, repliesOf, agm, pinTones);
+    () => L, { comments }, new Set(pinNews), new Set(fresh), sel, repliesOf, agm, pinTones, (c) => (c._aud === "project" ? "project" : "local"));
   paint();
   return calls;
 }
@@ -217,7 +217,7 @@ test("paintPinStates (B2b): тони «Тут» — з пачки агента �
   const pinTones = (x) => { seen.push(x); return { batch: ["p1"], work: ["p2"], done: [] }; };
   const [s] = run({ comments: [agentAsks], agm, pinTones });
   assert.deepEqual([s.batch, s.work, s.done], [["p1"], ["p2"], []]);
-  assert.deepEqual(seen, [{ pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }], last: { state: "done", pins: ["p0"] } }], "пачка, живі ходи й останній завершений (`last`)");
+  assert.deepEqual(seen, [{ pending: ["p1"], turns: [{ state: "running", pins: ["p2"] }], last: { state: "done", pins: ["p0"] }, local: ["c1"] }], "пачка, живі ходи й останній завершений (`last`)");
   assert.deepEqual(s.ask, ["c1"]);
   const [out] = run({ comments: [agentAsks], agm: { ...agm, way: () => "outside" }, pinTones });
   assert.deepEqual([out.batch, out.work, out.done], [[], [], []], "«Зовні» чи без агента — тонів нема");
