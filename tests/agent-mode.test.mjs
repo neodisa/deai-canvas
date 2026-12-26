@@ -2317,3 +2317,61 @@ test("рядок черги над полем ховається лише там
   assert.equal(row({ place: "island" }), true, "острівець");
   c.dispose();
 });
+
+/* ── Відповідь на щойно готовій картці з рядка переліку ── */
+const DONE = (more = {}) => ({ cards: [{ card: P1, state: "done", chat: "cc", ...more }], row: null });
+const opened = (f, view) => async () => { view.cards = [{ ...view.cards[0], state: "open", picture: undefined }]; view.rev = "o"; return true; };
+
+test("рядок готової картки, «Тут»: спершу відкрити, потім `cards/send` із `note`; поки це йде, рядок лишається готовим", async () => {
+  const view = DONE({ picture: PIC });
+  const f = withCards(fake(), view);
+  const gate = late();
+  const order = [];
+  const c = mk(f, { key: "S|a", onReopen: async () => { order.push("reopen"); await opened(f, view)(); return true; }, onReply: async () => { order.push("reply"); return true; } });
+  const post = f.client.taskPost;
+  f.client.taskPost = async (t, p, b) => { if (p === "cards/send") { order.push("send"); await gate.promise; } return post(t, p, b); };
+  await c.init();
+  const going = c.act("card-note", { key: P1, text: "ще трохи" });
+  for (let i = 0; i < 20; i++) await tick();
+  assert.deepEqual([...c.holding()], [[P1, PIC]]);
+  assert.equal(await c.act("card-note", { key: P1, text: "вдруге" }), null);
+  gate.open();
+  assert.equal(await going, true);
+  assert.deepEqual([order, posts(f, "cards/send"), c.cardDraft(P1), c.holding().size], [["reopen", "send"], [{ cards: [P1], note: "ще трохи" }], "", 0]);
+  c.dispose();
+});
+
+test("рядок готової картки, «Зовні»: відкрити, репліка в нитку, записана — тоді віддача", async () => {
+  const view = DONE();
+  const f = withCards(fake({ way: "outside" }), view);
+  const order = [];
+  const c = mk(f, { key: "S|a", onReopen: async () => { order.push("reopen"); return opened(f, view)(); }, onReply: async (id, text) => { order.push(["reply", text]); return true; } });
+  await c.init();
+  assert.equal(await c.act("card-note", { key: P1, text: "ще трохи" }), true);
+  assert.deepEqual([order, posts(f, "cards/send")], [["reopen", ["reply", "ще трохи"]], [{ cards: [P1] }]]);
+  c.dispose();
+});
+
+test("рядок готової картки: не відкрилась чи не записалась — одне повідомлення, набране лишається, нічого не віддано", async () => {
+  for (const way of ["inside", "outside"]) for (const [opens, want] of [[false, "no-card"], [true, "pin-unsaved"]]) {
+    const f = withCards(fake({ way }), DONE());
+    const said = [], replies = [];
+    const c = mk(f, { key: "S|a", onReopen: async () => opens, onReply: async () => { replies.push(1); return true; }, onSendError: (x) => said.push(x) });
+    await c.init();
+    assert.equal(await c.act("card-note", { key: P1, text: "ще" }), false);
+    assert.deepEqual([said, replies, posts(f, "cards/send"), c.cardDraft(P1), c.holding().size], [[want], [], [], "ще", 0], `${way} ${opens}`);
+    c.dispose();
+  }
+});
+
+test("рядок уже готовий, а перелік карток ще ні (щойно натиснули ✓): спершу все одно відкрити", async () => {
+  for (const way of ["inside", "outside"]) {
+    const f = withCards(fake({ way }), { cards: [{ card: P1, state: "waiting", on: "words" }], row: null });
+    const order = [];
+    const c = mk(f, { key: "S|a", onReopen: async () => { order.push("reopen"); return true; }, onReply: async () => { order.push("reply"); return true; } });
+    await c.init();
+    assert.equal(await c.act("card-note", { key: P1, text: "ще", done: true }), true);
+    assert.deepEqual(order, way === "inside" ? ["reopen"] : ["reopen", "reply"]);
+    c.dispose();
+  }
+});

@@ -104,3 +104,11 @@ test("картинка картки їде в рядок", () => {
   const m = run([pin("a", "done")], { cards: [card("a", "done", { picture: { turn: "t-1" } })] });
   assert.equal(row(m, "a").picture.turn, "t-1");
 });
+
+test("картка, на чий готовий рядок саме відповідають, лишається готовою й свіжою, хоч пін уже відкрито, і з тією ж картинкою", () => {
+  const sections = { awaiting: [], queue: [{ id: "p1", key: "pin:p1", source: "pin", n: 1, state: "new" }], done: [] };
+  const pic = { turn: "t-000000000002", after: "a.jpg" };
+  const m = cardsModel({ sections, cards: [{ card: "local:p1", state: "open" }], held: new Map([["local:p1", pic]]) });
+  assert.deepEqual([m.groups, m.done.map((r) => [r.state, r.recent, r.send, r.picture])], [[], [["done", true, false, pic]]]);
+  assert.equal(cardsModel({ sections, cards: [{ card: "local:p1", state: "open" }] }).groups[0].id, "open");
+});

@@ -107,4 +107,56 @@ test("3: «Зовні», картка після самих слів — стр�
   assert.deepEqual(page.__errors, []);
 });
 
+
+test("4: «Тут»: щойно готова картка — відповідь із рядка відкриває пін, картка працює знову, слова доходять раз", { timeout: 180000 }, async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 300, "perm_two_turns");
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  await addPin(page, "Альфа", 80);
+  await persisted(page, "Альфа");
+  const notes = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/send$/.test(new URL(r.url()).pathname)) notes.push(JSON.parse(r.postData()).note ?? null); });
+  const allow = rowOf(page).locator('[data-option="allow_once"]');
+  await rowOf(page).locator("[data-card-send]").click();
+  await allow.waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1000);                                // клік у щойно намальований запит панель не приймає
+  await allow.click();
+  await rowOf(page).locator(".ag-say").waitFor({ timeout: 30000 });          // хід скінчено: під коментарем слова агента
+  await rowOf(page).hover();
+  await rowOf(page).locator("[data-close]").click();
+  await field(page).waitFor({ timeout: 20000 });
+  await field(page).fill("ще трохи");
+  await field(page).press("Enter");
+  await allow.waitFor({ timeout: 30000 });                       // другий хід тієї ж розмови: картка знову працює й питає
+  assert.deepEqual(notes, [null, "ще трохи"]);
+  assert.equal((await comments(page))[0].status, "open");
+  await rowOf(page).locator("button.ag-t").click();
+  await page.locator(`${P} .agc-user`).filter({ hasText: "ще трохи" }).waitFor({ timeout: 20000 });
+  assert.equal(await page.locator(`${P} .agc-user`).filter({ hasText: "ще трохи" }).count(), 1);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("5: «Зовні»: готова картка не відкрилась записаною — нічого не віддано, набране в полі", { timeout: 120000 }, async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 400, "long");
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  await addPin(page, "Альфа", 80);
+  await persisted(page, "Альфа");
+  await page.locator(`${P} [data-agm="ways"] [data-value="outside"]`).click();
+  await page.waitForTimeout(2000);
+  await rowOf(page).hover();
+  await rowOf(page).locator("[data-close]").click();
+  await field(page).waitFor({ timeout: 20000 });
+  await page.waitForTimeout(1500);                                // закриття записане, доки запис ще не ламаємо
+  const sent = watch(page);
+  await onSave(page, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+  await field(page).fill("ще трохи");
+  await field(page).press("Enter");
+  await page.getByText(/не зберігся|could not be saved/).first().waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1500);
+  assert.equal(sent.length, 0);
+  assert.equal(await field(page).inputValue(), "ще трохи");
+  assert.deepEqual((await comments(page)).map((c) => [c.status, (c.replies ?? []).length]), [["resolved", 0]]);
+});
+
 guardRealDeai();

@@ -320,7 +320,7 @@ function cardHTML(it, t, ui, r = null) {
   const notes = r && r.key && ui.notesHTML ? ui.notesHTML(r) : "";
   const ask = r && r.state === "ask" && r.ask && ui.askHTML ? ui.askHTML(r.ask) : "";   // запит агента відповідається прямо в картці
   /* Набрана відповідь не ховається, хоч би куди перейшла картка (агент міг закрити коментар, поки дизайнер писав). */
-  const field = (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said"
+  const field = (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said" || (r?.state === "done" && r.recent && r.key)
     ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
     : "";
   if (editing) {

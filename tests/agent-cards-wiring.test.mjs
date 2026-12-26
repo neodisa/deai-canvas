@@ -6,6 +6,7 @@ import { waitingCount } from "../app/agent-cards.js";
 
 const SRC = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const cut = (head) => { const i = SRC.indexOf(head); assert.ok(i >= 0, `у app.js нема «${head}»`); return SRC.slice(i, SRC.indexOf("\n}\n", i) + 3); };
+const answerRows = () => { const i = SRC.indexOf("const agmAnswerRows = "); return SRC.slice(i, SRC.indexOf("\nfunction agmFillDrafts(", i) + 1); };
 const run = (deps, code) => new Function(...Object.keys(deps), code)(...Object.values(deps));
 
 test("вкладка задачі памʼятається: новий контролер стартує з тієї, що була", () => {
@@ -37,11 +38,12 @@ test("«У панель» з композера відкриває вкладк�
 
 test("відповідь із рядка картки йде контролеру: на питання — `card-reply`, на слова — `card-note`; відкрита правка — як була", async () => {
   const sent = [], plain = [];
-  const on = run({ agm: {}, agmAnswer: async (n, k, ev) => { sent.push([n, k, ev.text]); }, routePanelEvent: async (ev) => { plain.push(ev.key); }, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner",
-    agentUi: { cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }, { item: { key: "pin:c" }, state: "said", key: "local:c" }] }] } } },
-    `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
-  for (const key of ["pin:a", "pin:b", "pin:c"]) await on({ type: "fe-reply", source: "pin", key, text: "так" });
-  assert.deepEqual([sent, plain], [[["card-reply", "local:a", "так"], ["card-note", "local:c", "так"]], ["pin:b"]]);
+  const on = run({ agm: { cardDraft: (k) => (k === "local:e" ? "не пішло" : "") }, agmAnswer: async (n, k, ev, done) => { sent.push([n, k, ev.text, ...(done ? ["done"] : [])]); }, routePanelEvent: async (ev) => { plain.push(ev.key); }, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner",
+    agentUi: { cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }, { item: { key: "pin:c", state: "done" }, state: "said", key: "local:c" }, { item: { key: "pin:e" }, state: "open", key: "local:e" }] }],
+      done: [{ item: { key: "pin:d", state: "done" }, state: "done", recent: true, key: "local:d" }, { item: { key: "pin:o" }, state: "done", recent: false, key: "local:o" }] } } },
+    `${answerRows()}${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
+  for (const key of ["pin:a", "pin:b", "pin:c", "pin:d", "pin:o", "pin:e"]) await on({ type: "fe-reply", source: "pin", key, text: "так" });
+  assert.deepEqual([sent, plain], [[["card-reply", "local:a", "так"], ["card-note", "local:c", "так", "done"], ["card-note", "local:d", "так", "done"], ["card-note", "local:e", "так"]], ["pin:b", "pin:o"]]);
 });
 
 test("поле рядка тримає чернетку картки: набране йде в контролер, перелік малюється з неї", async () => {
@@ -151,4 +153,15 @@ test("`agmPinReply`: відповідь уже записана (минулий 
   assert.deepEqual([await had.fn("p", "так"), had.log], [true, []]);
   const again = pinReply({ disk: [{ id: "a", text: "так" }, { id: "q2", agent: true, text: "Точно?" }] });
   assert.deepEqual([await again.fn("p", "так"), again.log], [true, ["reply"]]);
+});
+
+test("«щойно закрита»: відкрита знову й закрита ще раз картка — знову свіжа, хоч складку вже бачили", () => {
+  const agentUi = { seenDone: null, doneOpen: false };
+  const list = run({ agm: { loaded: () => true, holding: () => new Map() }, agentUi, agmCardsData: () => ({}), cardsModel: (x) => [...x.recent] }, `${cut("function agmCardList(model) {")}return agmCardList;`);
+  const model = (done, queue = []) => ({ sections: { awaiting: [], queue: queue.map((key) => ({ key })), done: done.map((key) => ({ key })) } });
+  assert.deepEqual(list(model(["a", "b"])), []);
+  assert.deepEqual(list(model(["b"], ["a"])), []);
+  assert.deepEqual(list(model(["a", "b"])), ["a"]);
+  assert.deepEqual(list(model([])), []);
+  assert.deepEqual(list(model(["b"])), [], "на мить порожній знімок пінів нічого свіжим не робить");
 });

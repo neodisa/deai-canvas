@@ -994,3 +994,14 @@ test("картки: готовий рядок із картинкою несе �
   assert.doesNotMatch(html("done", null), /ag-done|THUMB/);
   assert.doesNotMatch(html("open", { turn: "t-1" }), /THUMB/);
 });
+
+test("картки: щойно готовий рядок із ключем має поле відповіді під словами; давній, командний і правка — ні; із чернеткою — має", () => {
+  const item = (key, source) => ({ key, id: key.slice(4), source, n: 1, state: "done", title: "кнопка", where: "Головна", last: "зробив", thread: [], haystack: "" });
+  const model = panelModel([], [], {}, t);
+  const html = (row, source = "pin", drafts = {}) => panelHTML(model, t, { ...newUiState(), tab: "cards", doneOpen: true, drafts,
+    cards: { groups: [], done: [{ item: item("pin:p1", source), state: "done", ...row }], sendKeys: [], count: 0 } });
+  assert.match(html({ key: "local:p1", recent: true }), /class="ag-say">зробив<\/div>[^]*ds-reply__ta/);
+  assert.doesNotMatch(html({ key: "local:p1", recent: false }), /ds-reply__ta/);
+  assert.doesNotMatch(html({ key: null, recent: true }, "team"), /ds-reply__ta/);
+  assert.match(html({ key: "local:p1", recent: false }, "pin", { "pin:p1": "набране" }), /ds-reply__ta/);
+});

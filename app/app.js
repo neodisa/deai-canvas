@@ -3838,8 +3838,9 @@ const agmCardsData = (model) => ({ sections: model.sections, cards: agm.cards()?
 function agmCardList(model) {
   if (!agm || !agm.loaded()) return null;
   const done = model.sections.done.map((i) => i.key);
+  for (const i of [...model.sections.awaiting, ...model.sections.queue]) agentUi.seenDone?.delete(i.key);   // відкрили знову — наступне закриття свіже
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
-  return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
+  return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))), held: agm.holding() });
 }
 const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent, r.picture?.turn]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
@@ -4500,8 +4501,8 @@ const agentCtx = {
   rerender: () => paintAgent(true),
 };
 /** Відповідь із рядка: набране стоїть у полі, доки не записане (контролер тримає його чернеткою картки). */
-async function agmAnswer(name, key, ev) {
-  const going = agm.act(name, { key, text: ev.text });
+async function agmAnswer(name, key, ev, done = false) {
+  const going = agm.act(name, { key, text: ev.text, ...(done ? { done } : {}) });
   await null;                        // поле рядка панель чистить одразу після події — перемальовка лише після цього
   paintAgent(true);
   await going;
@@ -4509,7 +4510,9 @@ async function agmAnswer(name, key, ev) {
   return null;
 }
 /* Чернетка відповіді на картці — одна для поля рядка й поля відкритої картки, і живе в контролері. */
-const agmAnswerRows = () => (agentUi.cards?.groups ?? []).flatMap((g) => g.rows).filter((r) => r.key && ['waiting', 'gone', 'said'].includes(r.state));
+/* Рядок, чиє поле відповіді — відповідь КАРТЦІ: агент питає чи сказав, картка щойно готова, або в ній уже є набране (не пішло з першого разу). */
+const agmAnswerRows = () => [...(agentUi.cards?.groups ?? []).flatMap((g) => g.rows), ...(agentUi.cards?.done ?? [])]
+  .filter((r) => r.key && (['waiting', 'gone', 'said'].includes(r.state) || (r.state === 'done' && r.recent) || !!agm?.cardDraft?.(r.key)));
 function agmFillDrafts(rows) {
   let changed = false;
   for (const r of rows) {
@@ -4533,11 +4536,8 @@ async function onAgentEvent(ev) {
   if (ev?.type === 'fe-card') { agmCardAct(ev); return null; }
   if (ev?.type === 'fe-undo') return cardUndo(ev);
   /* Відповідь на картці, де агент чекає, — це й віддача: спершу репліка в нитку, потім картка йде агенту. Репліка не лягла — нічого не віддаємо. */
-  const answers = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && (r.state === 'waiting' || r.state === 'gone')) : null;
-  if (answers) return agmAnswer('card-reply', answers.key, ev);
-  /* Агент відповів і не закрив: відповідь з рядка — слова для розмови картки, а не репліка в нитку піна. */
-  const said = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && r.state === 'said') : null;
-  if (said) return agmAnswer('card-note', said.key, ev);
+  const answer = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? agmAnswerRows().find((r) => r.item.key === ev.key) : null;
+  if (answer) return agmAnswer(answer.state === 'waiting' || answer.state === 'gone' ? 'card-reply' : 'card-note', answer.key, ev, answer.item.state === 'done');   // пін уже закрито — спершу відкрити, хоч би що ще казав перелік карток
   return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
 }
 /** Кнопки карток: «↑», × чи «зупинити», «Відкрити чат», «Додати в чат», «Віддати всі». */
