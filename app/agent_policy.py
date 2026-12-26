@@ -18,6 +18,19 @@ import spaces
 UI_MODES = {'ask': 'manual', 'edits': 'acceptEdits', 'plan': 'plan', 'auto': 'auto'}
 MODE_VALUES = frozenset(UI_MODES.values())
 DEFAULT_MODE = 'acceptEdits'
+#: Від суворішого до вільнішого. Порядок режимів тримає лише цей перелік (вікно має свою копію для показу).
+MODE_ORDER = ('plan', 'manual', 'acceptEdits', 'auto')
+
+
+def strictest(*modes):
+    """Найсуворіший із названих; порожні й невідомі не рахуються. Жодного → `None`."""
+    return min((m for m in modes if m in MODE_ORDER), key=MODE_ORDER.index, default=None)
+
+
+def looser(mode, than):
+    """`mode` вільніший за `than` (обидва — відомі режими)."""
+    return mode in MODE_ORDER and than in MODE_ORDER and MODE_ORDER.index(mode) > MODE_ORDER.index(than)
+
 #: Інструменти `deai`, які канвас дозволяє сам (читання й відповіді на піни). `flow_edit`, `iteration_new`, `shoot`, `sync`, `publish` питають.
 AUTO_TOOLS = frozenset({'state', 'guide', 'comments', 'flow_edits', 'tasks', 'pages', 'shot', 'comment_reply', 'comment_resolve',
                         'heartbeat', 'show'})

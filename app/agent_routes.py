@@ -86,7 +86,7 @@ def _post(hub, runtime, space, task, path, b):
         return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1), modes=b.get('modes'))   # довше за межу вузол відхиляє, а не ріже
     if path == 'cards/say':
         return hub.say(space, task, _s(b, 'card', 64), _s(b, 'text', agent_batch.USER_TEXT_MAX + 1), _s(b, 'id', 65), _s(b, 'author', 200),
-                       _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32))
+                       _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), modes=b.get('modes'))
     if path == 'cards/drop-note':
         return hub.drop_note(space, task, _s(b, 'card', 64))
     if path == 'cards/cancel':

@@ -272,12 +272,7 @@ class ChatIndex:
 
     def add_typed(self, chat_id, note):
         """Дописати слова. Не вміщуються з наявними — наявні лишаються, нові не беруться."""
-        with self._lock:
-            row = next((r for r in self._rows() if r['id'] == chat_id), None)
-            if row:
-                kept = row.get('typed', []) + [note]
-                if _typed_ok(kept):
-                    self.update(chat_id, typed=kept)
+        self.handed_cards({}, words={chat_id: note})
 
     def drop_typed(self, chat_id, n):
         """Прибрати перші `n` записів — ті, що поніс хід; дописане тим часом лишається. Один крок під замком індексу."""
@@ -322,7 +317,7 @@ class ChatIndex:
         if card:
             row['card'] = card
         with self._lock:
-            rows = self._all()
+            rows = self._rows()       # непрочитаний файл — не порожній: новий рядок ліг би поверх усіх розмов
             rows.append(row)
             self._save(rows)
         return row
@@ -336,26 +331,54 @@ class ChatIndex:
                 if key in rows:
                     self.update(rows[key]['id'], pictureOff=why)
 
-    def _restore(self, before):
+    def _restore(self, before, wrote):
         with self._lock:
             for chat_id, fields in before.items():
+                if 'mode' in fields and (self.get(chat_id) or {}).get('mode') != wrote.get(chat_id):
+                    fields = {k: v for k, v in fields.items() if k != 'mode'}       # вибране тим часом лишається
                 self.update(chat_id, **fields)
 
-    def handed_cards(self, marks, choices=None):
+    def loosen(self, later):
+        """`{chat_id: (було, стане)}` з `handed_cards` — вільніший режим, одним записом і лише там, де відтоді нічого не вибрали."""
+        with self._lock:
+            rows, touched = self._rows(), False
+            for row in rows:
+                was, mode = later.get(row['id'], (None, None))
+                if mode and row.get('mode') == was:
+                    row['mode'], touched = mode, True
+            if touched:
+                self._save(rows)
+
+    def handed_cards(self, marks, choices=None, words=None, listed=None, later=None):
         """Нова віддача карток, одним записом: стара пара йде, `shot` — хід, чия пара тепер стане на картку, `pictureOff` — чому її не буде.
         `marks` — `{chat_id: (хід або None, 'queued' або None)}`;
-        `choices` — `{chat_id: {mode?, model?, effort?}}`: вибране з віддачею, тим самим записом.
+        `choices` — `{chat_id: {mode?, model?, effort?}}`: вибране з віддачею, тим самим записом; `words` — `{chat_id: набране}`, теж ним.
+        `listed` — віддача з переліку: `{chat_id: режим, з яким рядок щойно заведено, або None}`. Режим — суворіший із названого й того, що в рядку
+        зараз (під цим замком); щойно заведений і відтоді не чіпаний рядок свого режиму не має.
+        `later` — словник, куди відкладається режим, вільніший за наявний (`{chat_id: (було, стане)}`, далі `loosen`): поки черга не записана,
+        рядок не стає вільнішим, навіть коли повернути його назад не вдасться.
         → `undo()`: повертає рядки, якими вони були (черга так і не записалась), разом із набраним, що відтоді дописали."""
         with self._lock:
-            rows, touched, before = self._rows(), False, {}
+            rows, touched, before, wrote = self._rows(), False, {}, {}
             for row in rows:
-                marked, chosen = row['id'] in marks, (choices or {}).get(row['id'], {})
-                if not (marked or chosen) or not row.get('card'):
+                marked, chosen = row['id'] in marks, dict((choices or {}).get(row['id'], {}))
+                note = (words or {}).get(row['id'])
+                if not (marked or chosen or note) or not row.get('card'):
                     continue
+                if 'mode' in chosen:
+                    own = row.get('mode')
+                    if row['id'] in (listed or {}) and own != listed[row['id']]:
+                        chosen['mode'] = agent_policy.strictest(chosen['mode'], own)
+                    if later is not None and agent_policy.looser(chosen['mode'], own):
+                        later[row['id']] = (own, chosen.pop('mode'))
+                    else:
+                        wrote[row['id']] = chosen['mode']
                 before[row['id']] = {k: row.get(k) for k in (*(('shot', 'pictureOff', 'picture', 'typed') if marked else ()), *chosen)}
                 if any(row.get(k) != v for k, v in chosen.items()):
                     row.update(chosen)
                     touched = True
+                if note and _typed_ok(row.get('typed', []) + [note]):     # не вміщується з наявним — наявне лишається
+                    row['typed'], touched = row.get('typed', []) + [note], True
                 for k, v in zip(('shot', 'pictureOff', 'picture'), (*marks[row['id']], None) if marked else ()):
                     if v is None:
                         touched = row.pop(k, None) is not None or touched
@@ -363,7 +386,7 @@ class ChatIndex:
                         row[k], touched = v, True
             if touched:
                 self._save(rows)
-        return lambda: self._restore(before)
+        return lambda: self._restore(before, wrote)
 
     def update(self, chat_id, **fields):
         """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ `PREVIEW_MAX`."""
