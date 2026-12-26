@@ -187,10 +187,10 @@ class Hub:
         return value in agent_models.ALIASES or value == stored or any(value in (m['value'], m['id']) for m in view['list'])
 
     def level(self, model, effort):
-        """Рівень міркування, який можна передати з цією моделлю, чи `None`: перелік відомий і такого рівня вона не має. Переліку нема, моделі в ньому
+        """Рівень міркування, який можна передати з цією моделлю, чи `None`: перелік відомий (будь-який збережений — за ним же й меню вікна) і такого рівня вона не має. Переліку нема, моделі в ньому
         нема чи вона рівнів не називає — як вибрано."""
         view = self.models_view()
-        if not effort or view['state'] != 'ready':
+        if not effort or not view['list']:
             return effort
         entry = next((m for m in view['list'] if (model or 'default') in (m['value'], m['id'])), None)
         return None if entry and entry['efforts'] is not None and effort not in entry['efforts'] else effort

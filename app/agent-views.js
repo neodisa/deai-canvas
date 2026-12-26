@@ -160,8 +160,8 @@ export function modelMenuHTML(config, { models = null, answered = null } = {}) {
   }
   const items = [{ type: "header", label: tr("agmSecModel") }];
   for (const m of list) items.push({ type: "check", label: m.name, checked: m === chosen, attrs: `data-agm-act="config" data-config="model" data-value="${esc(m.value)}"${m.about ? ` data-tip="${esc(m.about)}"` : ""}` });
-  /* Модель не вибрана — рівні рядка `default`, коли перелік його має (те саме правило, що `level()` сервера). */
-  const ruled = chosen ?? (model.value ? null : list.find((m) => m.value === "default" || m.id === "default"));
+  /* Модель не вибрана (`chosen` нема лише тоді) — рівні рядка `default`, коли перелік його має: те саме правило, що `level()` сервера. */
+  const ruled = chosen ?? list.find((m) => m.value === "default" || m.id === "default");
   const offers = (v) => !ruled?.efforts || ruled.efforts.includes(v);
   const levels = EFFORTS.filter(offers);                 // чого модель не має, того нема й у меню: вибране раніше — це вже типове
   if (levels.length) items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort") });

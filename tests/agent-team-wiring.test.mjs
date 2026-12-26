@@ -35,7 +35,7 @@ test("«Відповісти» відкриває «Коментарі» з по
 });
 
 test("під зрізом і пошуком картки команди фільтрує спільне правило, а рядок «не прочитались» лишається", () => {
-  assert.match(app, /const shown = \(c\) => !isTeamKey\(c\?\.card\) \|\| teamShown\(teamItem\(idOfKey\(c\.card\)\), \{ query: q, scope: agentUi\.scope, inScope \}\);/);
+  assert.match(app, /const shown = \(c\) => !isTeamKey\(c\?\.card\) \|\| teamShown\(teamItem\(idOfKey\(c\.card\)\), \{ query: q, scope: agentUi\.scope, inScope, matches: matchesQuery \}\);/);
   assert.match(app, /team: agm\.cards\(\)\?\.team, way: agm\.way\(\), teamItem \};/);
 });
 

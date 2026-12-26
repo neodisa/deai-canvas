@@ -39,7 +39,7 @@ import { applyBadge, badgeFor } from './claude-status.js';
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
-import { inScope, newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
+import { inScope, matchesQuery, newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
 import { cardsModel, cardChanges, waitingCount } from './agent-cards.js';
 import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown } from './agent-team-cards.js';
 import { createPoller } from './agent-poll.js';
@@ -3833,7 +3833,7 @@ function agmCardsData(model) {
   const teamItem = (id) => { const c = agmTeamComment(id); return c ? teamItemOf(c, { t, lookup: agentLookup, me }) : null; };
   const q = agentUi.query.trim().toLowerCase();
   /* Пошук і скоуп панелі діють і на картки команди: їх немає серед секцій, тож фільтр тут. Рядок «не прочитались» фільтри не ховають. */
-  const shown = (c) => !isTeamKey(c?.card) || teamShown(teamItem(idOfKey(c.card)), { query: q, scope: agentUi.scope, inScope });
+  const shown = (c) => !isTeamKey(c?.card) || teamShown(teamItem(idOfKey(c.card)), { query: q, scope: agentUi.scope, inScope, matches: matchesQuery });
   return { sections: model.sections, cards: agm.cards()?.cards?.filter(shown), pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener,
     team: agm.cards()?.team, way: agm.way(), teamItem };
 }

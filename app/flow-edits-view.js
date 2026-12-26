@@ -149,7 +149,7 @@ function itemsOf(src, ctx) {
   return { items: out, orphans: orph.size };
 }
 
-const matchesQuery = (it, query) => {
+export const matchesQuery = (it, query) => {
   const q = str(query).trim().toLowerCase();
   if (q === "") return true;
   if (q.startsWith("#")) return String(it.n) === q.slice(1).trim();

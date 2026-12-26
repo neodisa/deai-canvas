@@ -50,9 +50,9 @@ export function targetOf(id, { local = [], team = [] } = {}, { closed = false } 
 }
 
 /** Чи показувати картку команди під пошуком (`query`, малими) і під зрізом флоу (`scope`) — тим самим правилом, що місцевий пін: за сторінкою
- *  коментаря. Сторінки не знаємо (чи коментаря у вікні нема) — зріз не ховає. `inScope` — правило панелі. */
-export function teamShown(item, { query = "", scope = null, inScope }) {
-  if (query && !str(item?.haystack).includes(query)) return false;
+ *  коментаря. Сторінки не знаємо (чи коментаря у вікні нема) — зріз не ховає. `inScope` і `matches` (пошук) — правила панелі. */
+export function teamShown(item, { query = "", scope = null, inScope, matches }) {
+  if (query && !(item && matches(item, query))) return false;
   return !scope || !item?.page || inScope(item, scope);
 }
 

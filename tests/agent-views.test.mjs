@@ -728,4 +728,5 @@ test("меню моделі: модель не вибрана, а в перел�
   const h = modelMenuHTML(cfg({ model: "", effort: null }), { models: LIST });
   assert.deepEqual(itemsOf(h, "effort"), ["low", "medium", "high"]);
   assert.doesNotMatch(h, /aria-checked="true"[^>]*data-config="model"/);
+  assert.deepEqual(itemsOf(modelMenuHTML(cfg({ model: "claude-sonnet-4-5", effort: null }), { models: LIST }), "effort"), [...EFFORTS], "вибрана модель поза переліком рівнів `default` не бере");
 });

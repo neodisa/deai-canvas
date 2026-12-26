@@ -8,7 +8,7 @@ import { notWaiting } from "../app/agent-chat-model.js";
 import { pinTones } from "../app/pin-tones.js";
 import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown, targetOf, teamRow, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
 import { setLang, t } from "../app/i18n.js";
-import { panelHTML, newUiState, inScope } from "../app/flow-edits-view.js";
+import { panelHTML, newUiState, inScope, matchesQuery } from "../app/flow-edits-view.js";
 
 setLang("en");
 const EVIL = '<img src=x onerror="window.__pwn=1">';
@@ -294,7 +294,7 @@ test("місцева ціль названа «вашою»; відповідж�
 test("картка команди під зрізом флоу й під пошуком — за тим самим правилом, що місцевий пін; сторінка невідома — видно", () => {
   const scope = { flow: "f1", node: "home" };
   const at = (page, nodes, hay = "header jumps") => ({ page, nodes, flow: "f1", haystack: hay });
-  const shown = (item, o = {}) => teamShown(item, { query: "", scope, inScope, ...o });
+  const shown = (item, o = {}) => teamShown(item, { query: "", scope, inScope, matches: matchesQuery, ...o });
   assert.equal(shown(at("home", ["home"])), true);
   assert.equal(shown(at("cart", ["cart"])), false);
   assert.equal(shown(at("cart", [])), false, "сторінка, якої у флоу нема, — як у місцевого піна");
@@ -304,4 +304,6 @@ test("картка команди під зрізом флоу й під пош�
   assert.equal(shown(at("home", ["home"]), { query: "jumps" }), true);
   assert.equal(shown(at("home", ["home"]), { query: "footer" }), false);
   assert.equal(shown(null, { query: "x", scope: null }), false);
+  const numbered = (n) => ({ ...at("", [], `#${n} header`), n });
+  assert.deepEqual([1, 12].map((n) => shown(numbered(n), { query: "#1", scope: null })), [true, false], "«#N» — точний номер, як у місцевих пінів");
 });

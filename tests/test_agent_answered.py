@@ -293,14 +293,14 @@ class Level(Listed):
         hub = self.listed({'models': WITH_DEFAULT})
         self.assertEqual((hub.level('', 'high'), hub.level(None, 'low'), hub.level('sonnet', 'high')), (None, 'low', 'high'))
 
-    def test_a_list_that_is_not_ready_passes_the_level_as_chosen(self):
+    def test_a_kept_list_counts_as_known_in_any_state_and_an_empty_one_does_not(self):
         hub = self.listed({'models': LEVELS})
-        stale = [{'value': 'haiku', 'id': None, 'efforts': ['low']}]
-        for state in ('pending', 'unavailable'):
-            hub.models_view = lambda fresh=False, state=state: {'state': state, 'list': stale}
+        kept = [{'value': 'haiku', 'id': None, 'efforts': ['low']}]
+        for state in ('ready', 'pending', 'unavailable'):                # вікно ховає рівні за тим самим переліком, не дивлячись на стан
+            hub.models_view = lambda fresh=False, state=state: {'state': state, 'list': kept}
+            self.assertIsNone(hub.level('haiku', 'max'), state)
+            hub.models_view = lambda fresh=False, state=state: {'state': state, 'list': []}
             self.assertEqual(hub.level('haiku', 'max'), 'max', state)
-        hub.models_view = lambda fresh=False: {'state': 'ready', 'list': stale}
-        self.assertIsNone(hub.level('haiku', 'max'))
 
     def test_a_level_taken_back_is_gone_from_the_live_chat_too(self):
         hub = self.listed({'models': LEVELS})
