@@ -120,8 +120,9 @@ test("пілюля: відкрито де завгодно — закрити й
 
 test("місце: збережене на машині, але панель — де «Тут» не пропонується чи середовище не готове; читання не пише у сховище", () => {
   const p = fn("agentPlaceNow");
-  assert.match(p, /placeOf\(\{ stored, offered: inside \|\| outWay\(\), usable: \(inside && agm\.canCompose\(\)\) \|\| outWay\(\) \}\)/);
-  assert.match(p, /readPlace\(localStorage\)/);
+  assert.match(p, /placeOf\(\{ stored: agmSavedPlace\(\), offered: inside \|\| outWay\(\), usable: \(inside && agm\.canCompose\(\)\) \|\| outWay\(\) \}\)/);
+  assert.match(fn("agmSavedPlace"), /readPlace\(localStorage\)/);
+  assert.doesNotMatch(fn("agmSavedPlace"), /writePlace/);
   assert.doesNotMatch(p, /writePlace/);
   assert.match(fn("agmShellAct"), /writePlace\(localStorage, place\)/);
   assert.match(src, /window\.addEventListener\('storage', \(ev\) => \{ if \(isPlaceEvent\(ev\)\) paintIslandAgent\(\); \}\);/, "друга вкладка: пілюля читає нове місце");

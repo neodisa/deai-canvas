@@ -806,7 +806,7 @@ test("31: вибір пункту меню режиму з клавіатури 
 });
 
 test("32: текст, що саме відправляється, не стає чернеткою: перемкнули в «Огляд» і назад посеред відправки — поле порожнє, повідомлення одне", async (t) => {
-  const { page } = await boot(t, SWITCH_PORT_BASE, "slow_turn");
+  const { page } = await boot(t, SWITCH_PORT_BASE, "slow_turn", ["t1", "t2"]);
   await openInside(page);
   await field(page).fill("перше");
   let release; const gate = new Promise((r) => { release = r; });
@@ -823,6 +823,9 @@ test("32: текст, що саме відправляється, не стає 
   await page.waitForTimeout(500);
   assert.equal(await field(page).inputValue(), midway, "посеред відправки «Огляд» показує те саме поле, що «Макет»");
   await page.click(MODE("layout"));
+  await goTask(page, "t2");                                           // контролер задачі знімається й створюється знову: чернетку читають зі сховища
+  await goTask(page, "t1");
+  assert.equal(await field(page).inputValue(), "", "відправлюваний текст не став чернеткою");
   release();                                                        // маршрут лишається: після `gate` він лише пропускає запити
   await openInside(page);
   await page.waitForSelector(`${P} .agc-user`, { timeout: 20000 });

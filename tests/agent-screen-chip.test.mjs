@@ -97,3 +97,10 @@ test("назва флоу в картці — з файла й тоді, кол�
   assert.equal(title(null, { flows: "зламано" }), "a");
   assert.equal(title(null, null), "a");
 });
+
+test("місце без вибору: «Макет» — не задане (над острівцем, C11), «Флоу» й «Огляд» — панель; обране лишається обраним усюди", () => {
+  const saved = (view, stored) => run({ mode3: () => view, readPlace: () => stored, localStorage: {} }, `${cut("function agmSavedPlace() {")}return agmSavedPlace();`);
+  assert.equal(saved("layout", null), null);
+  for (const view of ["flow", "overview"]) assert.equal(saved(view, null), "panel", view);
+  for (const view of ["layout", "flow", "overview"]) for (const stored of ["island", "panel"]) assert.equal(saved(view, stored), stored, `${view} ${stored}`);
+});

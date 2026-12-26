@@ -125,6 +125,8 @@ async function row(page, n, dict, spec) {
   else { assert.ok(c, `${at}: торець є`); assert.equal(c.text, spec.cap.text, `${at}: число на торці`); assert.equal(c.primary, spec.cap.primary, `${at}: primary`); assert.equal(c.pressed, spec.cap.pressed ?? null, `${at}: aria-pressed (полий = true)`); }
   if (spec.menu) await page.waitForSelector('#hud [data-act="cmtmenu"]', { timeout: 5000 }).catch(() => {});
   assert.equal(await menuOn(page), spec.menu, `${at}: меню режимів ${spec.menu ? "є" : "нема"}`);
+  /* Тони пінів малює наступний кадр після слова пілюлі (виміряно ~25 мс), тож їх, як і торець, спершу дочікуємось; звіряння нижче — те саме, повне. */
+  for (let i = 0; i < 50; i++) { const now = await tones(page); if (["batch", "work", "done", "ask", "plain"].every((k) => count(now, k) === (spec.pins[k] ?? 0))) break; await page.waitForTimeout(100); }
   const t = await tones(page);
   /* F-14: ВЕСЬ список тонів — нулі теж: зайвий тон (ask там, де його нема; піни без тону) ловиться, а не лише відсутній названий. */
   const whole = Object.fromEntries(["batch", "work", "done", "ask", "plain"].map((k) => [k, count(t, k)]));
@@ -150,7 +152,8 @@ async function eightStates(t, dict, lang) {
   await page.locator(`${TOP} ${FIELD}`).waitFor({ timeout: 10000 });
   assert.equal(await page.getAttribute(PILL, "aria-pressed"), "true", "стан 3: пілюля натиснута");
   assert.equal(await cap(page), null, "стан 3: торця нема (відправка — в композері)");
-  assert.equal(await page.locator(`${TOP} .ds-chip`).count(), 3, "стан 3: чипи #1–#3 у композері");
+  assert.equal(await page.locator(`${TOP} .ds-chip:not(.ds-chip--ro)`).count(), 3, "стан 3: чипи #1–#3 у композері");
+  assert.equal(await page.locator(`${TOP} .ds-chip--ro`).count(), 1, "і чип екрана (ia.md, правило 8)");
   assert.equal(count(await tones(page), "batch"), 3, "стан 3: три пустих піни");
   await page.locator(`${TOP} ${FIELD}`).fill("пиши");
   await page.locator(`${TOP} ${FIELD}`).press("Enter");                   // відправка з композера
