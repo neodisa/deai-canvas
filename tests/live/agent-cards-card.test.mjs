@@ -9,6 +9,7 @@
  *   8 завершений хід, а картка чекає на дизайнера: острівець каже «Чекає»
  *   11 «План», вибраний на картці без розмови, переживає «назад»
  *   12–13 останньою репліка агента, а хід урвано: картка повернута з причиною й «↑», а не «чекає»
+ *   14–17 після перезавантаження кнопка картки не називає чужого режиму ні на мить і шле свій: повільний потік, пізні відповіді
  *   9–10 віддана з переліку картка йде суворішим із двох режимів (підвалу й власного): після збою, «Віддати всі», знята з черги
  */
 import assert from "node:assert/strict";
@@ -371,6 +372,107 @@ test("13: агент написав у нитку, і хід урвав лімі
   await send(page).click();
   await until(runs, 3, "«↑» відкритої картки з порожнім полем");
   assert.deepEqual(page.__errors, []);
+});
+
+/** Усі значення, які кнопка режиму встигла намалювати (порожнє — «ще не знаємо»), з цієї миті. */
+const paints = (page) => page.evaluate(() => {
+  window.__modes = [];
+  const look = () => { if (!document.querySelector("#agent-panel .agc-cardhead")) return; const v = document.querySelector("#agent-panel [data-agm-mode]")?.getAttribute("data-agm-mode"); if (v && window.__modes.at(-1) !== v) window.__modes.push(v); };
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+});
+/** Повільний потік: кожна подія доходить через 150 мс після попередньої, тож усе проміжне встигає намалюватись і бути натиснутим. */
+const slowStream = () => {
+  const add = EventSource.prototype.addEventListener;
+  let due = 0;
+  EventSource.prototype.addEventListener = function (type, fn, o) {
+    return add.call(this, type, (m) => { due = Math.max(due, performance.now()) + 150; setTimeout(() => fn(m), due - performance.now()); }, o);
+  };
+};
+const chatSaysInCard = async (page, text) => {
+  await rowOf(page, text).locator("button.ag-t").click();
+  await chatSays(page, "Hello");
+  await page.waitForTimeout(2500);
+  await page.locator(`${P} [data-agm-act="card-close"]`).click();
+  await page.waitForSelector(`${P} [data-agm="tabs"]`);
+};
+const reloaded = async (page, footer) => {
+  await page.reload();
+  await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await pick(page, footer);
+  await labelIs(page, { plan: "План", acceptEdits: "Правки" }[footer], "підвал");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+};
+
+for (const [n, first, own, footer, port] of [[14, "plan", "acceptEdits", "plan", 1300], [15, "acceptEdits", "plan", "acceptEdits", 1400]]) {
+  test(`${n}: після перезавантаження картка зі своїм «${own}» (підвал — «${footer}») не показує чужого режиму ні на мить: минулі зміни режиму в потоці не повторюються`, async (t) => {
+    const { page, log } = await withCards(t, PORT_BASE + port, "handshake", ["Альфа"]);
+    const turns = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.kind === "user").length;
+    await sentFromCard(page, "Альфа", first);
+    await until(turns, 1, "перший хід");
+    await rowOf(page, "Альфа").locator("[data-card-send], button.ag-t").first().waitFor();
+    await rowOf(page, "Альфа").locator("button.ag-t").click();
+    await chatSays(page, "Hello");
+    await pick(page, own);
+    await field(page).fill("ще");
+    await field(page).press("Enter");
+    await until(turns, 2, "другий хід");
+    await page.waitForTimeout(2500);
+    await page.addInitScript(slowStream);
+    await reloaded(page, footer);
+    await paints(page);
+    await rowOf(page, "Альфа").locator("button.ag-t").click();
+    await chatSays(page, "Hello");
+    await page.waitForTimeout(6000);                             // увесь потік повільно дійшов
+    assert.deepEqual((await page.evaluate(() => window.__modes)), [own]);
+    assert.deepEqual(page.__errors, []);
+  });
+}
+
+for (const [n, own, footer, port] of [[16, "acceptEdits", "plan", 1500], [17, "plan", "acceptEdits", 1600]]) {
+  test(`${n}: відповіді переліку, розмови картки й чатів спізнюються по черзі: картка («${own}», підвал «${footer}») і набране одразу йдуть зі своїм режимом`, async (t) => {
+    const { page } = await withCards(t, PORT_BASE + port, "handshake", ["Альфа"]);
+    await sentFromCard(page, "Альфа", own);
+    await chatSaysInCard(page, "Альфа");
+    await reloaded(page, footer);
+    for (const late of ["cards/chat", "cards?", "chats"]) {
+      const match = (url) => url.pathname.endsWith(`/api/agent/${late.replace("?", "")}`);
+      await page.route(match, async (route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue().catch(() => {}); });
+      await page.reload();
+      await waitBarReady(page, 15000);
+      if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+      await rowOf(page, "Альфа").locator("button.ag-t").waitFor({ timeout: 30000 });
+      await paints(page);
+      await rowOf(page, "Альфа").locator("button.ag-t").click();
+      await field(page).fill(`слово ${late}`, { timeout: 30000 });
+      assert.equal((await sentBy(page, "cards/say", () => field(page).press("Enter"))).mode, own, late);
+      await page.waitForTimeout(3000);
+      assert.deepEqual(await page.evaluate(() => window.__modes), [own], late);
+      await page.locator(`${P} [data-agm-act="card-close"]`).click();
+      await page.unroute(match);
+    }
+    assert.deepEqual(page.__errors, []);
+  });
+}
+
+test("18: поле рядка й «↑» одразу після перезавантаження несуть суворіший режим картки й підвалу — в обидва боки", async (t) => {
+  for (const [i, [own, footer]] of [["plan", "acceptEdits"], ["acceptEdits", "plan"]].entries()) {
+    const { page } = await withCards(t, PORT_BASE + 1700 + i * 100, "handshake", ["Альфа"]);
+    await sentFromCard(page, "Альфа", own);
+    await chatSaysInCard(page, "Альфа");
+    const goes = (body) => Object.values(body.modes ?? {})[0] ?? body.mode;
+    await reloaded(page, footer);
+    assert.equal(goes(await sentBy(page, "cards/send", () => rowOf(page, "Альфа").locator("[data-card-send]").click())), "plan", `«↑»: ${own} / ${footer}`);
+    await chatSaysInCard(page, "Альфа");
+    await page.reload();
+    await waitBarReady(page, 15000);
+    if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+    const words = rowOf(page, "Альфа").locator(".ds-reply__ta");
+    await words.fill("ще");
+    assert.equal(goes(await sentBy(page, "cards/say", () => words.press("Enter"))), "plan", `поле рядка: ${own} / ${footer}`);
+    assert.deepEqual(page.__errors, []);
+  }
 });
 
 guardRealDeai();

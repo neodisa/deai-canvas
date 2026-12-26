@@ -598,6 +598,19 @@ class Hub:
     def ring(self, space, task, chat_id):
         return self._entry(space, task, chat_id).ring
 
+    def config_now(self, space, task, chat_id):
+        """Налаштування чату на зараз тією ж формою, що подія `config`; чату вже нема — `None`. Потік віддає це замість минулих подій."""
+        try:
+            e = self._entry(space, task, chat_id)
+        except HubError:
+            return None
+        if e.chat is not None:
+            return e.chat.config_now()
+        row = self.index.get(e.id) or e.row
+        shown = self._shown(e, row)
+        return {'sessionId': row.get('sessionId'), 'mode': shown['mode'], 'model': row.get('model'), 'effort': shown['effort'],
+                'autoCompact': row.get('autoCompact') or 'on', 'held': {}, 'pending': {}}
+
     def stopped(self):
         """Hub зупинено (вимкнення канваса): довгі читачі потоку SSE закінчуються самі."""
         return self._stop.is_set()

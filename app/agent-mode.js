@@ -119,8 +119,12 @@ export function createAgentMode({
   const choices = new Map();
   /** Перелік карток, яким його малює вікно: ще не записаний режим картки — вже її власний (слово в рядку й «↑» з переліку). */
   const listCards = (v) => (v && choices.size ? { ...v, cards: arr(v.cards).map((c) => (choices.get(c?.card)?.values.mode ? { ...c, mode: choices.get(c.card).values.mode } : c)) } : v);
-  /** Налаштування відкритої картки — ті, що на кнопках: вони ж і йдуть із «↑». Картка без розмови бере підвал, з якого її відкрили, і своє вибране. */
-  const cardConfig = (card) => ({ ...(st.chat.config || configOf(card.row) || { ...noChat(), ...card.footer }), ...(st.chatId ? {} : choices.get(card.key)?.values) });   // розмова, що не відкрилась, має свої налаштування в `card.row`
+  /** Розмова картки є (за переліком чи з неї щойно віддали), а її рядок ще не прочитаний: з чим піде хід — невідомо, доки не прийде відповідь. */
+  const unread = (card) => !card.row && !st.chatId && !!(card.sent || cardOf(card.key)?.chat);
+  /** Налаштування відкритої картки — ті, що на кнопках: вони ж і йдуть із «↑». Картка без розмови бере підвал, з якого її відкрили, і своє вибране;
+   *  непрочитана — лише відоме напевно (щойно віддане чи режим із переліку), без підвалу. */
+  const cardConfig = (card) => ({ ...(st.chat.config || configOf(card.row) || (unread(card) ? { ...EMPTY_CONFIG, ...(card.sent || { mode: cardOf(card.key)?.mode || null }) } : { ...noChat(), ...card.footer })),
+    ...(st.chatId ? {} : choices.get(card.key)?.values) });   // розмова, що не відкрилась, має свої налаштування в `card.row`
   /** Налаштування, які зараз на кнопках композера: відкритої картки чи розмови «Чату». */
   const shownConfig = () => (st.card ? cardConfig(st.card) : st.chat.config || configOf(rowOf()) || noChat());
   /** Що їде з кожним ходом і карткою: рівно намальоване. «Зовні» нічого з цього не несе. */
@@ -503,7 +507,16 @@ export function createAgentMode({
     const card = st.card;
     if (!card || st.sending || (!st.text.trim() && !again())) return;
     st.sending = true; st.sendError = null;
-    try { if (st.text.trim()) await say(card.key, chosen()); else await sendCards([card.key], true); } finally {
+    try {
+      if (unread(card)) {                                          // чекаємо відповідь і йдемо зі своїм; не прийшла — звичайна відмова, набране в полі
+        const code = await readCardRow(card).then(() => (card.row ? "" : "no-chat"), (e) => e?.code || "error");
+        if (code === "ui-token") { swallow({ code }); return; }
+        if (code) { try { onSendError(code, true); } catch { /* не валить */ } return; }
+        if (st.card !== card) return;
+      }
+      const opts = chosen();
+      if (st.text.trim() ? await say(card.key, opts) : await sendCards([card.key], true)) card.sent = opts;
+    } finally {
       st.sending = false;
       if (st.card === card && !st.chatId) { card.failed = null; card.row = null; await tryCardChat(card); }
       changed();
@@ -1055,9 +1068,11 @@ export function createAgentMode({
       refused(code);
       if (code === "way-changed") await reloadChats().then(() => { setWay(st.wayNow || st.way); }, swallow);
     } finally { for (const k of cards) st.cardsBusy.delete(k); }
+    const sent = !st.sendError;
     await loadBatch().catch(swallow);
     if (st.way === "inside" && !st.card) { if (!st.chatId) await reloadChats().then(() => { st.chatId = st.current || st.chatId; }, swallow); ensureStream(); }
     changed();
+    return sent;
   }
   async function cancelCard(card) {
     if (dead || disposed || typeof card !== "string") return;

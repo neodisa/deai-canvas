@@ -547,6 +547,10 @@ class Chat:
         effort = self.deps.level(held.get('model') or pending.get('model') or s.model, s.effort) if s.effort else None      # той самий виняток, що в `effective`
         return {'sessionId': s.session_id, 'mode': s.mode, 'model': s.model, 'effort': effort, 'autoCompact': s.autoCompact, 'held': held, 'pending': pending}
 
+    def config_now(self):
+        """Те, що несе подія `config`, на зараз."""
+        return self._config_payload()
+
     # ---------- вхідне від claude ----------
 
     def _on_line(self, stream, obj):

@@ -3154,3 +3154,98 @@ for (const [mine, theirs] of [["auto", "plan"], ["plan", "acceptEdits"]]) {
     });
   }
 }
+
+/* ── Відповіді приходять пізно й у будь-якому порядку: кнопка картки не називає чужого режиму, а слова чекають на її власний ── */
+const HELD = ["chats", "cards", "cards/chat"];
+const orders = (list) => (list.length < 2 ? [list] : list.flatMap((x) => orders(list.filter((y) => y !== x)).map((rest) => [x, ...rest])));
+/** Сервер, чиї відповіді на читання стоять, доки тест їх не пустить (`release(name)`; `fail` — відмовою). `hold` вмикає затримку. */
+function slow(view, row) {
+  const f = withCards(fake(), view, row);
+  const get = f.client.taskGet.bind(f.client), held = [];
+  let on = false;
+  f.client.taskGet = (task, route) => {
+    const name = route.startsWith("cards/chat?") ? "cards/chat" : route.startsWith("cards?") ? "cards" : route;
+    if (!on || !HELD.includes(name)) return get(task, route);
+    return new Promise((res, rej) => held.push({ name, go: (fail) => (fail ? rej(Object.assign(new Error("x"), { code: fail })) : res(get(task, route))) }));
+  };
+  const release = async (name, fail) => { for (const h of held.splice(0).filter((h) => h.name === name ? (h.go(fail), false) : true)) held.push(h); await tick(); await tick(); };
+  /** Пускає відповіді по колу в порядку `order` (`fail` — відмовою), доки дію не доведено; `note` — після кожної. */
+  const drive = async (work, order = HELD, { fail = {}, note = () => {} } = {}) => {
+    let done = false;
+    const over = work.finally(() => { done = true; });
+    for (let i = 0; i < 40 && !done; i += 1) { for (const name of order) { await release(name, fail[name]); note(); } await tick(); }
+    assert.ok(done, `дія не скінчилась, чекає: ${held.map((h) => h.name)}`);
+    return over;
+  };
+  return { f, hold: () => { on = true; }, release, drive, held: () => held.map((h) => h.name) };
+}
+const shownMode = (c) => c.composerHTML({}).match(/data-agm-mode="([^"]*)"/)?.[1];
+const BOTH = [["acceptEdits", "plan"], ["plan", "acceptEdits"]];   // [свій режим картки, підвал]
+
+test("картка з розмовою: у кожному порядку відповідей після перезавантаження кнопка або мовчить, або називає її власний режим, і «↑» шле його", async () => {
+  for (const [own, footer] of BOTH) for (const order of orders(HELD)) {
+    const row = { id: "cc", card: "local:p1", sessionId: "s", mode: own, live: "closed", pending: [] };
+    const s = slow({ cards: [{ card: "local:p1", state: "open", chat: "cc", mode: own }], defaults: { mode: footer } }, row);
+    const c = mk(s.f, { key: "S|a", newId: () => "say-00000001" });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+    s.hold();
+    const seen = [], note = () => { if (c.openedCard() && shownMode(c)) seen.push(shownMode(c)); };
+    const opening = c.act("card-open", { key: "local:p1" });
+    await s.drive(opening, order, { note }); note();
+    assert.deepEqual([...new Set(seen)], [own], `${own} / ${footer}: ${order}`);
+    c.setText("слово"); await s.drive(c.act("send"), order);
+    assert.equal(posts(s.f, "cards/say").at(-1)?.mode, own, `${own} / ${footer}: ${order}`);
+    c.dispose();
+  }
+});
+
+test("розмову картки почали звідси, а її рядок ще в дорозі: кнопка каже віддане, а не підвал; наступні слова чекають рядка й ідуть із ним; не прийшов — нічого не йде", async () => {
+  for (const [own, footer] of BOTH) for (const fail of [null, "busy"]) {
+    const view = { cards: [{ card: "local:p1", state: "open", chat: null }], defaults: { mode: footer } };
+    const s = slow(view, null);
+    let n = 0;
+    const errors = [];
+    const c = mk(s.f, { key: "S|a", newId: () => `say-0000000${++n}`, onSendError: (code) => errors.push(code) });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+    await c.act("card-open", { key: "local:p1" });
+    await c.act("config", { config: "mode", value: own });
+    assert.equal(shownMode(c), own);
+    s.hold();
+    view.row = { id: "cc", card: "local:p1", sessionId: "s", mode: own, live: "closed", pending: [] };
+    c.setText("перші");
+    const first = c.act("send");
+    for (let i = 0; i < 6; i += 1) { await s.release("chats"); await s.release("cards"); await tick(); }
+    assert.equal(posts(s.f, "cards/say").at(-1).mode, own);
+    assert.ok(s.held().includes("cards/chat"), "рядок ще не прийшов");
+    assert.equal(shownMode(c), own, `${own} / ${footer}: кнопка не вертається до підвалу`);
+    await s.drive(first, HELD, { fail: { "cards/chat": "busy" } });      // перше читання рядка не вдалось
+    assert.equal(shownMode(c), own, "і після невдалого читання");
+    c.setText("другі");
+    const second = c.act("send");
+    await tick(); await tick();
+    assert.equal(posts(s.f, "cards/say").length, 1, "чекаємо відповіді");
+    assert.equal(c.state.text, "другі");
+    await s.drive(second, HELD, { fail: { "cards/chat": fail } });
+    if (fail) { assert.equal(posts(s.f, "cards/say").length, 1, "нічого не пішло"); assert.equal(c.state.text, "другі"); assert.ok(errors.includes("busy")); }
+    else assert.equal(posts(s.f, "cards/say").at(-1).mode, own, `${own} / ${footer}`);
+    c.dispose();
+  }
+});
+
+test("розмова картки є за переліком, а рядка нема: кнопка каже лише режим із переліку (чи нічого), слова не йдуть із підвалом", async () => {
+  for (const [own, footer] of BOTH) {
+    const s = slow({ cards: [{ card: "local:p1", state: "open", chat: "cc", mode: own }], defaults: { mode: footer } }, null);
+    const errors = [];
+    const c = mk(s.f, { key: "S|a", onSendError: (code) => errors.push(code) });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+    await c.act("card-open", { key: "local:p1" });
+    assert.equal(shownMode(c), own);
+    c.setText("слово"); await c.act("send");
+    assert.equal(posts(s.f, "cards/say").length, 0);
+    assert.deepEqual([c.state.text, errors.at(-1)], ["слово", "no-chat"]);
+    c.dispose();
+  }
+});

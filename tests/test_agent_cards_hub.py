@@ -1056,6 +1056,17 @@ class StateList(Base):
         hub._limit = None
         self.assertNotIn('resetsAt', self.cards()[A])
 
+    def test_the_settings_of_a_chat_as_of_now_are_those_of_its_row(self):
+        hub = self.hub_with_pins(log=True)
+        row = hub._new_row('s', 't', card=A)
+        hub.index.update(row['id'], mode='plan')
+        cold = hub.config_now('s', 't', row['id'])                          # процесу ще не було
+        self.assertEqual((cold['mode'], cold['held'], cold['pending']), ('plan', {}, {}))
+        hub.config('s', 't', row['id'], 'mode', 'manual')
+        warm = hub.config_now('s', 't', row['id'])                          # обʼєкт чату вже є
+        self.assertEqual((warm.get('pending', {}).get('mode') or warm['mode']), 'manual')
+        self.assertIsNone(hub.config_now('s', 't', 'a-nope'))
+
     def test_pins_that_were_not_read_are_not_an_empty_list(self):
         self.hub_with_pins()
         self.host.unreadable = True

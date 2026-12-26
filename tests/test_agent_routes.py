@@ -357,6 +357,31 @@ class Stream(unittest.TestCase):
         threading.Timer(0.1, lambda: r.append({'type': 'agent_text', 'text': 'x'})).start()
         self.assertIn(b'event: agent_text', next(g))
 
+    def test_past_settings_are_not_repeated_only_the_current_ones_follow_what_was_piled_up(self):
+        r = agent_events.Ring('a-1', maxlen=4)
+        for ev in ({'type': 'config', 'mode': 'plan'}, {'type': 'agent_text', 'text': 'a'}, {'type': 'config', 'mode': 'auto'}, {'type': 'agent_text', 'text': 'b'}):
+            r.append(ev)
+        now = lambda: {'mode': 'acceptEdits'}
+        for last in (None, 1):
+            g = ar.stream(r, last, limit(), ping_s=0.2, wait_s=0.1, current=now)
+            frames = [next(g) for _ in range(3)]
+            self.assertEqual(self.ids(frames), [2, 4, 4], last)
+            self.assertIn(b'event: config', frames[-1])
+            self.assertIn(b'"mode":"acceptEdits"', frames[-1].replace(b' ', b''))
+            self.assertFalse([f for f in frames if b'plan' in f or b'auto' in f])
+        r.append({'type': 'config', 'mode': 'plan', 'replay': True})    # історія з журналу, що лягла в кільце вже після зʼєднання, — теж минуле
+        r.append({'type': 'config', 'mode': 'manual'})                  # жива зміна після накопиченого йде, як ішла
+        self.assertIn(b'manual', next(g))
+        for i in range(6):
+            r.append({'type': 'agent_text', 'text': str(i)} if i else {'type': 'config', 'mode': 'plan'})
+        frames = [next(g) for _ in range(6)]                            # кільце перекрило: reset, усе з нього без минулих `config`, і нинішні
+        self.assertIn(b'event: reset', frames[0])
+        self.assertIn(b'acceptEdits', frames[-1])
+        self.assertFalse([f for f in frames if b'plan' in f])
+        for nothing in (lambda: None, lambda: {}):
+            g = ar.stream(r, 0, limit(), ping_s=0.2, wait_s=0.1, current=nothing)
+            self.assertEqual([next(g) for _ in range(5)][-1], agent_events.PING, 'нема що сказати — нема кадру')
+
     def test_the_defaults_come_from_the_module_constants_at_call_time(self):
         r = self.ring(0)
         with mock.patch.object(ar, 'SSE_PING_S', 0.1), mock.patch.object(ar, 'SSE_WAIT_S', 0.05):

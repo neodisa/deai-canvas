@@ -7761,7 +7761,8 @@ class Handler(SimpleHTTPRequestHandler):
         hub = _agent(self.server.server_address[1])
         tid, _task = self._current_task()
         try:
-            ring = hub.ring(spaces.request_space_id() or '', tid, chat)
+            space = spaces.request_space_id() or ''
+            ring = hub.ring(space, tid, chat)
         except agent_hub.HubError:
             self._send_json({'ok': False, 'error': 'no-chat'}, status=404)
             return
@@ -7773,7 +7774,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         try:
-            for frame in agent_routes.stream(ring, last, hub.stopped):
+            for frame in agent_routes.stream(ring, last, hub.stopped, current=lambda: hub.config_now(space, tid, chat)):
                 self.wfile.write(frame)
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
