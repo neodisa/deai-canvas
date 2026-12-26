@@ -1039,8 +1039,7 @@ class Hub:
             raise HubError('bad-request')
         note = _sound(note)
         options = self._asked_options(mode, model, effort)
-        if modes is not None and not (isinstance(modes, dict) and all(k in cards and isinstance(v, str) and v in agent_policy.MODE_VALUES for k, v in modes.items())):
-            raise HubError('bad-config')
+        self._check_modes(cards, modes)
         stored = self.host.get_way(space)
         if as_of is not _ANY_WAY and stored != as_of:            # `say` вирішив за тим способом і вже писав: вікно мусить перечитати
             raise HubError('way-changed')
@@ -1056,9 +1055,16 @@ class Hub:
                 raise HubError('bad-config')
         return self._queue_here(space, task, task_dir, cards, pins, stored, noted, options, note, modes=modes)
 
-    def say(self, space, task, card, text, say_id, author='', mode='', model='', effort=''):
+    @staticmethod
+    def _check_modes(cards, modes):
+        """`modes` віддачі з переліку: нема їх чи `{картка з cards: режим}`."""
+        if modes is not None and not (isinstance(modes, dict) and all(k in cards and isinstance(v, str) and v in agent_policy.MODE_VALUES for k, v in modes.items())):
+            raise HubError('bad-config')
+
+    def say(self, space, task, card, text, say_id, author='', mode='', model='', effort='', modes=None):
         """Слова дизайнера картці — одна операція: записати репліку в нитку (на питання агента й усе в «Зовні»), відкрити закритий коментар і віддати
         картку; інакше слова йдуть з карткою (`note`). Спершу все, в чому можна відмовити без запису. `say_id` — ключ репліки: повтор удруге не пише.
+        `modes` — те саме, що в `send_cards`: названо (хоч `{}`) — слова з рядка переліку, режим не стає вільнішим за рядок картки.
         Командна картка — рівно `send_cards` із `note`. → відповідь `send_cards` і `said`: `reply` | `note`. Понад відмови `send_cards` —
         `bad-request` і `pin-unsaved` (файл пінів не записався: нічого не віддано)."""
         if self._updating:
@@ -1070,6 +1076,7 @@ class Hub:
             raise HubError('bad-request')
         if len(text) > agent_batch.USER_TEXT_MAX:
             raise HubError('note-too-long')
+        self._check_modes([card], modes)
         text, author = _sound(text), _sound(author)
         with self._say_locks.setdefault((space, task, card), threading.Lock()):     # на картку: за чужим читанням командних ніхто не чекає
             done = self._say_done.get((space, task, card, say_id))         # картку вже взято з цими словами: повтор (загублена відповідь) удруге її не віддає
@@ -1078,7 +1085,7 @@ class Hub:
                     raise HubError('bad-request')
                 return done[1]
             if agent_cards.kind_of(card) == 'team':
-                return self._said_once(space, task, card, say_id, text, dict(self.send_cards(space, task, [card], mode, model, effort, text), said='note'))
+                return self._said_once(space, task, card, say_id, text, dict(self.send_cards(space, task, [card], mode, model, effort, text, modes=modes), said='note'))
             options = self._asked_options(mode, model, effort)
             stored = self.host.get_way(space)
             outside = self._way_of(stored) == 'outside'
@@ -1105,7 +1112,7 @@ class Hub:
                 self._room_for_note(space, task, [card], text)
             # репліка вже в нитці — пишеться лише відкриття: коментар могли закрити, доки віддача не вдалась
             self._write_say(space, task, agent_cards.pin_of(card), say_id if reply and not there else None, text, author)
-            out = self.send_cards(space, task, [card], mode, model, effort, '' if reply else text, as_of=stored)
+            out = self.send_cards(space, task, [card], mode, model, effort, '' if reply else text, as_of=stored, modes=modes)
             if there:                                   # репліка вже в нитці, а картка в черзі чи в роботі: слова дійшли, це не відмова
                 out = dict(out, skipped={k: v for k, v in out['skipped'].items() if k != card})
             return self._said_once(space, task, card, say_id, text, dict(out, said='reply' if reply else 'note'))
@@ -1964,7 +1971,7 @@ class Hub:
                 self.defaults.set_option('claude', 'effort', None)
             if config_id != 'effort' or row.get('model') == paired:
                 self.defaults.set_option('claude', config_id, value)
-        except ValueError:
+        except (ValueError, OSError):   # вибір уже в рядку розмови (`chats.json`) і діє; не записалось лише умовчання нових (`agent.json`)
             pass
         return held
 

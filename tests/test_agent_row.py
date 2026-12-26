@@ -21,6 +21,7 @@ import agent_batch  # noqa: E402
 import agent_bridge  # noqa: E402
 import agent_hub  # noqa: E402
 import agent_policy  # noqa: E402
+import agent_routes  # noqa: E402
 import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
 import agent_stream  # noqa: E402
@@ -590,6 +591,83 @@ class ServerHoldsTheRule(Shown):
                 self.assertEqual(refused.exception.code, 'cards-unwritable')
 
 
+class SayFromTheList(Shown):
+    """Слова з рядка переліку (`modes` названо, хоч `{}`) мають те саме правило, що й віддача з переліку."""
+
+    mode, card_with = ServerHoldsTheRule.mode, ServerHoldsTheRule.card_with
+
+    def say(self, **how):
+        self.said = getattr(self, 'said', 0) + 1
+        return self.hub.say('s', 't', A, 'w%d' % self.said, 'say-%07d' % self.said, **how)
+
+    def test_words_from_a_list_row_never_loosen_the_card(self):
+        for own, footer, per, want in (('plan', 'acceptEdits', {}, 'plan'), ('manual', 'auto', {A: 'auto'}, 'manual'), ('auto', 'acceptEdits', {A: 'plan'}, 'plan')):
+            with self.subTest(own=own, footer=footer, per=per):
+                hub = self.card_with(own)
+                self.say(mode=footer, modes=per)
+                self.assertTrue(self.all_over())
+                self.assertEqual(self.mode(A), want)
+                hub.shutdown()
+
+    def test_words_from_the_opened_card_decide_by_its_button(self):
+        self.card_with('plan')
+        self.say(mode='acceptEdits')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.mode(A), 'acceptEdits')
+
+    def test_words_joined_to_a_queued_card_keep_the_stricter_mode(self):
+        hub = self.card_with('plan')
+        hub._pump = lambda: None
+        hub.send_cards('s', 't', [A])
+        out = self.say(mode='auto', modes={})
+        self.assertEqual((out['kept'], self.mode(A)), ({A: 'joined'}, 'plan'))
+
+    def test_words_kept_for_a_working_card_keep_the_stricter_mode(self):
+        hub = self.hub_with_pins('perm_write')
+        self.working(A)
+        hub.config('s', 't', self.chat_id(A), 'mode', 'plan')
+        out = self.say(mode='auto', modes={})
+        self.assertEqual((out['kept'], self.mode(A)), ({A: 'next'}, 'plan'))
+
+    def test_modes_that_are_not_modes_refuse_the_words_before_anything_is_written(self):
+        hub = self.hub_with_pins()
+        before = json.dumps(hub.host.read_pins_checked('s', 't'))
+        for bad in ({A: []}, {A: {}}, {B: 'plan'}, {A: 'bypassPermissions'}, [], 'plan'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(agent_hub.HubError) as refused:
+                    self.say(modes=bad)
+                self.assertEqual(refused.exception.code, 'bad-config')
+        self.assertEqual((json.dumps(hub.host.read_pins_checked('s', 't')), hub.index.cards('s', 't')), (before, {}))
+        hub.set_way('s', 'outside')                        # тут слова стають реплікою нитки: відмова мусить бути до запису
+        with self.assertRaises(agent_hub.HubError):
+            self.say(modes={A: []})
+        self.assertEqual(json.dumps(hub.host.read_pins_checked('s', 't')), before)
+
+    def test_the_route_passes_modes_through(self):
+        seen = {}
+
+        class Hub:
+            def say(self, *a, **k):
+                seen.update(k)
+                return {}
+
+        for body, want in (({'modes': {}}, {}), ({}, None)):
+            agent_routes._post(Hub(), None, 's', 't', 'cards/say', dict(body, card=A, text='x', id='say-0000001'))
+            self.assertEqual(seen['modes'], want)
+
+
+class DefaultsThatCannotBeWritten(Shown):
+    def test_the_chats_own_choice_counts_and_the_answer_is_ok(self):
+        hub = self.hub_with_pins()
+        hub.models = Models()
+        cid = hub.new_chat('s', 't')['id']
+        for key, value in (('mode', 'plan'), ('model', 'sonnet'), ('effort', 'high'), ('model', 'haiku')):
+            with self.subTest(key=key, value=value):
+                with mock.patch.object(agent_store.Defaults, '_put', side_effect=OSError(28, 'full')):
+                    self.assertFalse(hub.config('s', 't', cid, key, value))
+                self.assertEqual(hub.index.get(cid)[key], value)
+
+
 class Models:
     """`haiku` рівнів не має."""
 
@@ -864,8 +942,9 @@ class World:
             self.asked(lambda: hub.send_cards('s', 't', cards, modes=modes, **options), cards, options, modes)
         elif kind == 'say':
             options, self.said = self.options(), self.said + 1
-            self.trace[-1] += ' %s %s' % (card, options)
-            self.asked(lambda: hub.say('s', 't', card, 'w%d' % self.said, 'say-%07d' % self.said, **options), [card], options)
+            modes = None if rng.random() < 0.5 else {card: rng.choice(STRICT)} if rng.random() < 0.4 else {}
+            self.trace[-1] += ' %s %s %s' % (card, options, modes)
+            self.asked(lambda: hub.say('s', 't', card, 'w%d' % self.said, 'say-%07d' % self.said, modes=modes, **options), [card], options, modes)
         elif kind == 'chat':
             with contextlib.suppress(agent_hub.HubError):
                 hub.send('s', 't', 'hi', self.cid)
