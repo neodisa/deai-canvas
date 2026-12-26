@@ -172,13 +172,13 @@ function agentHTML(agent) {
  * «2 коментарі чекають» — іде в назву пігулки; не кнопка, не має підказки й фокуса); `send` — `{ text, kind, pressed, icon, label, tip, kbd, attrs }` торця капсули (її правий
  * край: «↑ N»; без `add` і `count` — число несе сам торець); `attrs` — довірені атрибути викликача на пігулці (`agent.attrs`), у «+»
  * (`agent.add.attrs`) і в торці (`agent.send.attrs`), сталі: `setIslandAgent` їх не міняє. Окремої кнопки-лічильника (`agent.counter`, 0.42) більше нема:
- * число живе лише в торці («Тут») або в нейтральному торці пігулки («Зовні»). `chips` (`[{ label, icon, attrs }]`) — лише в `done`, з видимим
+ * число живе лише в торці («Тут») або в нейтральному торці пігулки («Зовні»). `chips` (`[{ label, icon, attrs }]`) — лише після скінченого ходу (`done` чи `waiting`), з видимим
  * підписом `chipsLabel`. `topHTML` — верхня секція (композер над островком): острівець у повному розмірі, ряд по центру під нею; далі її
  * відкриває й закриває `setIslandTop`. Марку домальовує `mountMarks` (`agent-mark.js`) після вставки в документ.
  */
 export function islandHTML({ agent = null, toolsHTML = "", chips = [], chipsLabel = "", attrs = "", topHTML = "" } = {}) {
   checkAgent(agent);
-  if (chips.length && agent?.state !== "done") throw new Error("island chips belong to the done state");
+  if (chips.length && agent?.state !== "done" && agent?.state !== "waiting") throw new Error("island chips belong to a finished turn");
   return `<div class="ds-island" data-tip-side="above"${agent ? ` data-state="${agent.state}"` : ""}${topHTML ? ' data-top="open"' : ""}${extra(attrs)}>`
     + `${topHTML ? `<div class="ds-island__top">${topHTML}</div>` : ""}<div class="ds-island__row">`
     + `${agent ? agentHTML(agent) : ""}<div class="ds-island__tools">${toolsHTML}</div></div>`
@@ -237,7 +237,7 @@ export function setIslandAgent(island, agent, env) {
   if (!agent) throw new Error("setIslandAgent needs an agent");
   checkAgent(agent);
   const chips = agent.chips ?? [];
-  if (chips.length && agent.state !== "done") throw new Error("island chips belong to the done state");
+  if (chips.length && agent.state !== "done" && agent.state !== "waiting") throw new Error("island chips belong to a finished turn");
   if (chips.length && !agent.chipsLabel) throw new Error("island chips need a chipsLabel");
   const out = [];
   island.setAttribute("data-state", agent.state);

@@ -51,7 +51,7 @@ const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.
 const CYR = /[Ѐ-ӿ]/;
 const PIN_VISIBLE = "[data-comment-layer] .pin:not(.cluster):not(.off)";
 
-test.before(async () => { await setupFlowFixture({ portBase: 59100 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 59100, spaces: true }); });
 test.after(async () => { await teardownFlowFixture(); });
 
 /** Видимі піни поточного шару (шар — у shadow DOM: лише локатори Playwright, не `document.querySelector`). */

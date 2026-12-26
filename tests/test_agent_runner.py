@@ -270,7 +270,7 @@ class Spawn(unittest.TestCase):
             elif what == 'mcp_raises':
                 h.deps.mcp_servers = lambda: 1 / 0
             else:
-                h.spec.model = '--dangerously-skip-permissions'
+                h.chat._row['model'] = '--dangerously-skip-permissions'
             h.open()
             self.assertEqual(h.chat.state, 'error', what)
             self.assertIsNone(h.chat._stream, what)
@@ -623,8 +623,7 @@ class HooksChange(unittest.TestCase):
         h.go('one')
         self.assertTrue(h.wait_kind('turn_end'))
         stream, pid, release, calls, t = self._a_turn_starts_in_the_gap(h, lambda: h.chat.set_config('model', 'haiku'))
-        with h.chat._lock:
-            h.chat._want.clear()                                             
+        h.chat._row['model'] = None                                             
         h.go('two')
         self._the_turn_survives(h, stream, pid, release, t)
 

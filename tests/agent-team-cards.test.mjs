@@ -368,3 +368,8 @@ test("коментарі ще не прочитані — «Шукаю коме�
   setTeamComments(null);
   assert.match(teamCommentHTML(null), /not in this window/);
 });
+
+test("повернута лімітом картка команди несе час скидання; репліка агента в нитці її не робить «чекає»", () => {
+  const r = teamRow(item("c", { state: "awaiting" }), card("c", "returned", { reason: "limit", resetsAt: 7, replies: 1 }));
+  assert.deepEqual([r.state, r.reason, r.resetsAt, r.send], ["returned", "limit", 7, true]);
+});

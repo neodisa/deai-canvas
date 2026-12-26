@@ -1,7 +1,7 @@
 /** Картки режиму агента: стан рядка, групи, «Віддати всі». Чиста модель (`app/agent-cards.js`). */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cardsModel, cardKey, cardChanges } from "../app/agent-cards.js";
+import { cardsModel, cardKey, cardChanges, waitingCount, waitingRows } from "../app/agent-cards.js";
 
 const pin = (id, state = "new", extra = {}) => ({ key: `pin:${id}`, source: "pin", id, n: 1, state, thread: [], title: id, ...extra });
 const other = (source, id, state = "new") => ({ key: `${source}:${id}`, source, id, state, thread: [], title: id });
@@ -104,4 +104,28 @@ test("S1: «Віддати всі» бере лише рядки «Відкри�
 test("картинка картки їде в рядок", () => {
   const m = run([pin("a", "done")], { cards: [card("a", "done", { picture: { turn: "t-1" } })] });
   assert.equal(row(m, "a").picture.turn, "t-1");
+});
+
+test("пін «чекає» за файлом: стан сервера поступається лише репліці, якої сервер не бачив", () => {
+  const said = (...ids) => ids.map((id) => ({ ...(id ? { id } : {}), who: "agent", text: id || "" }));
+  const look = (thread, c) => row(run([pin("a", "awaiting", { thread })], { cards: c ? [card("a", c.state, c)] : [] }), "a");
+  const seen = { replies: 2, lastReply: "r2" };
+  const newer = [["дописано ще одну", said("r1", "r2", "r3")], ["та сама кількість, інша остання", said("r1", "r9")]];
+  const same = [["та сама", said("r1", "r2")], ["порядок за часом інший", said("r2", "r1")], ["вікно відстало", said("r1")]];
+  const states = [
+    [{ state: "returned", reason: "limit", resetsAt: 7 }, ["returned", "limit", 7, true]],
+    [{ state: "open", reason: "limit", resetsAt: 7 }, ["open", "limit", 7, true]],
+    [{ state: "open" }, ["open", "", null, true]],
+    [{ state: "done" }, ["waiting", "", null, false]],   // пін відкрили знову, а перелік ще старий
+  ];
+  const got = (r) => [r.state, r.reason, r.resetsAt, r.send];
+  for (const [c, want] of states) {
+    for (const [why, thread] of same) assert.deepEqual(got(look(thread, { ...c, ...seen })), want, `${c.state}: ${why}`);
+    for (const [why, thread] of newer) assert.deepEqual(got(look(thread, { ...c, ...seen })), ["waiting", "", null, false], `${c.state}: ${why}`);
+  }
+  assert.equal(look(said("r1"), null).state, "waiting", "картки в переліку ще нема");
+  assert.equal(look(said(""), { state: "returned" }).state, "waiting", "сервер реплік не бачив зовсім");
+  assert.equal(look(said(""), { state: "returned", replies: 1 }).state, "returned", "репліки без id рахуються числом");
+  const m = run([pin("a", "awaiting", { thread: said("r1", "r2"), n: 3 })], { cards: [card("a", "returned", { reason: "limit", ...seen })] });
+  assert.deepEqual([waitingRows(m), waitingCount(m, []), m.sendKeys, group(m, "open")], [[], 0, ["local:a"], ["a"]], "не в числі пігулки, є у «Віддати всі»");
 });

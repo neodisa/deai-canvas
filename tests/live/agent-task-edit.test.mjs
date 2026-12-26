@@ -50,7 +50,7 @@ async function open({ note = true, seed = true } = {}) {
   return { page, pinId };
 }
 
-test.before(async () => { await setupFlowFixture({ portBase: 57700 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 57700, spaces: true }); });
 test.after(async () => { await teardownFlowFixture(); });
 
 test("1: ✎ на піні → поле з поточним текстом → Ctrl+Enter: текст піна змінився; поле закрите, фокус на картці", async () => {

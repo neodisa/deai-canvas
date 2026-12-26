@@ -40,7 +40,7 @@ import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.j
 import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
 import { inScope, matchesQuery, newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
-import { cardsModel, cardChanges, waitingCount } from './agent-cards.js';
+import { cardsModel, cardChanges, waitingCount, waitingRows } from './agent-cards.js';
 import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown } from './agent-team-cards.js';
 import { createPoller } from './agent-poll.js';
 import { createEditController } from './flow-commit.js';
@@ -1740,7 +1740,9 @@ function paintIslandAgent() {
   const asked = new Set((islCards?.groups.find((g) => g.id === 'waiting')?.rows ?? []).map((r) => r.key));
   const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || (agm.cards()?.cards ?? []).some((c) => c.state === 'working' && !c.gone && !asked.has(c.card)));
   const busy = atWork && (state0 === 'idle' || state0 === 'done');
-  const state = waits && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
+  /* Картка, що чекає на дизайнера (те саме число, що «чекають на вас»), сильніша за «Готово», як запит — за «Працює»: хід скінчено, а відповідь за ним. */
+  const owed = state0 === 'done' && waitingRows(islCards).length > 0;
+  const state = (waits || owed) && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
   const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
   if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
@@ -1748,7 +1750,9 @@ function paintIslandAgent() {
     if (recentPages.size) { recentPages = new Set(); paintRecentDots(); }
     recentAt = 0;
   }
-  islandSnap = doneSnapshot(islandPrevState, state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
+  /* «Чекає» лише через стару картку: хід однаково скінчено — чипи зміненого ним лишаються. */
+  const finished = owed && !waits && state === 'waiting';
+  islandSnap = doneSnapshot(islandSnap ? 'done' : islandPrevState, finished ? 'done' : state, freshRecent(recentPages, recentAt, Date.now()), islandSnap?.size ? islandSnap : null);
   islandPrevState = state;
   const chips = islandSnap ? changedChips(islandSnap, flattenPages(panelPages)) : [];
   /* Число — в одному місці (правило 2): торець «↑ N» — картки, які можна віддати (`agmCapModel`); віддавати нічого — нейтральне число в пілюлі: картки, що чекають на дизайнера, і запити чатів. */
@@ -1761,7 +1765,7 @@ function paintIslandAgent() {
     out.key = 'islCountWaiting';
   }
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agmListWaits(islCards) ? 'panel' : agentPlaceNow(),
-    send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits, chips });
+    send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits || owed, chips, finished });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
     islandAgentKey = key;
@@ -3816,7 +3820,7 @@ function agmPaintParts(ps) {
   if (!agm) return;
   agmPress.settle();   // читання (чати, середовище чи його збій) могло щойно сказати, де відкривати агента
   ctxView.sync();
-  if (ps.has('chat') && !ps.has('head')) paintAgent();   // відкритий запит у чаті міняє групу картки; без змін `paintAgent` нічого не малює
+  if ((ps.has('chat') || ps.has('composer')) && !ps.has('head')) paintAgent();   // відкритий запит у чаті міняє групу картки; без змін `paintAgent` нічого не малює
   if (ps.has('chat')) paintIslandAgent();   // картки запитів над острівцем (B2b) живуть із подій чату, навіть коли панель закрита й чат ніде не малюється
   if (ps.has('head')) { paintIsland(); agentBadges(); paintAgent(true); paintPinStates(); }   // пачка й ходи змінились — тони пінів (B2b) разом з лічильником   // пачка змінилась: лічильник «очікує агента» на острівці й бейджі на полотні — теж
   if (!agm) return;
@@ -3877,7 +3881,7 @@ function agmCardsData(model, every = false) {   // `every` — острівец�
   /* Пошук і скоуп панелі діють і на картки команди: їх немає серед секцій, тож фільтр тут. Рядок «не прочитались» фільтри не ховають. */
   const shown = (c) => every || !isTeamKey(c?.card) || teamShown(teamItem(idOfKey(c.card)), { query: q, scope: agentUi.scope, inScope, matches: matchesQuery });
   return { sections: model.sections, cards: agm.cards()?.cards?.filter(shown), pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener,
-    team: agm.cards()?.team, way: agm.way(), teamItem };
+    team: agm.cards()?.team, way: agm.way(), teamItem, footer: agm.footerMode() };
 }
 /** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
 function agmCardList(model) {
@@ -3887,7 +3891,7 @@ function agmCardList(model) {
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
   return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
 }
-const agmCardSig = () => (agentUi.cards ? JSON.stringify([agm ? agmAnswerRows().map((r) => agm.cardDraft(r.key)) : [], agentUi.cards.groups.map((g) => [g.id, g.down ? [g.down.at, !!g.down.reading] : null, g.rows.map((r) => [r.item.key, r.item.title, r.item.where, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent, r.picture?.turn]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agm ? agmAnswerRows().map((r) => agm.cardDraft(r.key)) : [], agentUi.cards.groups.map((g) => [g.id, g.down ? [g.down.at, !!g.down.reading] : null, g.rows.map((r) => [r.item.key, r.item.title, r.item.where, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.mode, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent, r.picture?.turn]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
 let agmSaid = null;
 function agmAnnounce() {
@@ -4181,6 +4185,7 @@ function agentSeenOpen() {
   const key = agentUi.open;
   if (typeof key !== 'string' || !key.startsWith('pin:') || !cmtSnap || !Array.isArray(cmtSnap.comments)) return;
   const id = key.slice(4);
+  if (![...agentCards.querySelectorAll('.ag-it')].some((n) => n.dataset.key === key)) return;   // картки нема в переліку (пошук, скоуп) — її відповіді не бачили
   const news = newsItems(cmtSnap.comments).filter((c) => c.parent === id);
   if (!news.length) return;
   const seen = cmtSeenSet(news);
@@ -4421,8 +4426,8 @@ function agmIslandCards() {
 function agmRevealWaiting() {
   if (!agentUi.scope && !agentUi.query) return false;
   const q = agentUi.query.trim().toLowerCase();
-  const waiting = agmIslandCards()?.groups.find((g) => g.id === 'waiting')?.rows ?? [];
-  if (!waiting.some((r) => r.state !== 'made' && !(matchesQuery(r.item, q) && inScope(r.item, agentUi.scope)))) return false;
+  const waiting = waitingRows(agmIslandCards());
+  if (!waiting.some((r) => !(matchesQuery(r.item, q) && inScope(r.item, agentUi.scope)))) return false;
   agentUi.scope = null; agentUi.query = ''; agentUi.searching = false;
   agm.act('tab', { value: 'cards' });
   if (agentOpen) { paintAgent(true); agentBadges(true); paintIslandAgent(); } else openAgent();
@@ -4431,17 +4436,22 @@ function agmRevealWaiting() {
 }
 /* «Чекає» в пігулці, а відповідь чекає в переліку (питання в піні, правка флоу) — хоч у «Зовні», хоч у «Флоу»: один клік веде просто до неї. Запит розмови
    в «Тут» веде свій шлях (`BAR_ACTIONS.agent`). Відкритий агент клік, як і був, закриває. */
-const agmWaitingRow = (cards = agmIslandCards()) => cards?.groups.find((g) => g.id === 'waiting')?.rows.find((r) => r.state === 'waiting') ?? null;
+const agmWaitingRow = (cards = agmIslandCards()) => waitingRows(cards)[0] ?? null;
 function agmListWaits(cards) {
   if (agentAt() || islandPrevState !== 'waiting' || !agm || (agm.way() === 'inside' && agm.asking())) return null;
   return agmWaitingRow(cards);
 }
-/** Картку, що чекає, — на екран, фокус — у її поле відповіді (нема поля — на заголовок). */
+/** Картку, що чекає, — розгорнути, на екран, фокус — у її поле відповіді (нема поля — на заголовок). «Побачено» — лише намальоване. */
 function agmFocusWaiting(row) {
-  const el = row && [...agentCards.querySelectorAll('.ag-it')].find((n) => n.dataset.key === row.item.key);
-  if (!el) return;
+  if (!row) return;
+  const was = agentUi.open;
+  agentUi.open = row.item.key;
+  paintAgent(true);
+  const el = [...agentCards.querySelectorAll('.ag-it')].find((n) => n.dataset.key === row.item.key);
+  if (!el) { agentUi.open = was; return; }
   el.scrollIntoView({ block: 'nearest' });
   (el.querySelector('.ds-reply__ta') ?? el.querySelector('button.ag-t'))?.focus({ preventScroll: true });
+  agentSeenOpen();
 }
 function agmGoWaiting() {
   const row = agmListWaits();
@@ -4544,21 +4554,20 @@ const cmtAct = (id, fn) => {
   try { return fn(L) ? { ok: true } : { ok: false, code: 'unavailable' }; } catch (e) { return { ok: false, code: 'unavailable' }; }
 };
 /* ✓, «Відкрити знову», «Забрати», поки є лише збережена копія (`cmtHeld`): з копії з коментарем нічого не роблять. Клік чекає свіжого
-   читання й виконується на ньому; нема коментаря чи минуло `CMT_SEARCH_MS` — «вже нема». Знятий клік мовчить. */
+   читання й виконується на ньому; нема в ньому коментаря — «вже нема», читання так і не скінчилось за `CMT_SEARCH_MS` — «не прочитались».
+   Знятий клік мовчить. */
 const CMT_DROPPED = { ok: false, reason: 'no-change' };
-function cmtWaitDrop() {
-  const w = cmtWait; if (!w) return;
-  cmtWait = null; clearTimeout(w.timer); w.done(CMT_DROPPED);
+function cmtWaitEnd(id, dropped = false) {
+  const w = cmtWaits.get(id); if (!w) return;
+  cmtWaits.delete(id); clearTimeout(w.timer); w.done(!dropped && w.own === cmtKeyNow() ? w.run() : CMT_DROPPED);
 }
-function cmtWaited() {
-  const w = cmtWait; if (!w) return;
-  cmtWait = null; clearTimeout(w.timer); w.done(w.own === cmtKeyNow() ? w.run() : CMT_DROPPED);
-}
+function cmtWaitDrop() { for (const id of [...cmtWaits.keys()]) cmtWaitEnd(id, true); }
+function cmtWaited() { for (const id of [...cmtWaits.keys()]) cmtWaitEnd(id); }
 function cmtActFresh(id, fn) {
   if (cmtSnap || !cmtHeld()?.comments?.some((x) => x && x.id === id)) return cmtAct(id, fn);
-  cmtWaitDrop();
+  cmtWaitEnd(id, true);   // на коментар — одна відкладена дія, остання; чужих не чіпає
   return new Promise((done) => {
-    cmtWait = { own: cmtKeyNow(), done, run: () => (cmtSnap ? cmtAct(id, fn) : { ok: false, code: 'gone' }), timer: setTimeout(cmtWaited, CMT_SEARCH_MS) };
+    cmtWaits.set(id, { own: cmtKeyNow(), done, run: () => (cmtSnap ? cmtAct(id, fn) : { ok: false, code: 'unread' }), timer: setTimeout(() => cmtWaitEnd(id), CMT_SEARCH_MS) });
   });
 }
 /** ✎ піна агента: закритий пін уже «взятий» (`taken`, чернетка лишається в полі); інакше той самий `editComment`, що й ✎ у «Коментарях». */
@@ -4624,7 +4633,8 @@ const agentCtx = {
 /* Рядок, чиє поле відповіді — відповідь КАРТЦІ: агент питає чи сказав, картка щойно готова, або в ній уже є набране. Набране таких полів — чернетка
    картки в контролері: її ж показує відкрита картка. */
 const agmAnswerRows = () => [...(agentUi.cards?.groups ?? []).flatMap((g) => g.rows), ...(agentUi.cards?.done ?? [])]
-  .filter((r) => r.key && (['waiting', 'gone', 'said'].includes(r.state) || (r.state === 'done' && r.recent) || !!agm?.cardDraft?.(r.key)));
+  .filter((r) => r.key && (['waiting', 'gone', 'said'].includes(r.state) || (r.send && r.item.source === 'pin' && r.item.state === 'awaiting')   // урваний хід, а в нитці репліка агента: відповідь на неї — теж віддача
+    || (r.state === 'done' && r.recent) || !!agm?.cardDraft?.(r.key)));
 const agmAnswerRow = (itemKey) => agmAnswerRows().find((r) => r.item.key === itemKey);
 agentUi.cardDraft = (itemKey) => { const r = agmAnswerRow(itemKey); return r && agm ? agm.cardDraft(r.key) : undefined; };
 agentUi.onDraft = (itemKey, text) => { const r = agm && agmAnswerRow(itemKey); if (r) agm.act('card-draft', { key: r.key, text }); return !!r; };
@@ -5035,13 +5045,13 @@ function cmtKeyNow() {   // простір теж: id задач і ітерац
 }
 const cmtOwner = new WeakMap();
 let cmtKept = null;
-let cmtWait = null;   // дія з коментарем, що чекає свіжого читання (`cmtActFresh`); одна
+const cmtWaits = new Map();   // дії з коментарями, що чекають свіжого читання (`cmtActFresh`): id → одна
 function cmtKeep(L) {
   if (!L || !cmtSnap) return;
   let own = cmtOwner.get(L);
   if (!own) cmtOwner.set(L, own = cmtKeyNow());
   cmtKept = { own, snap: cmtSnap };
-  if (cmtWait) queueMicrotask(() => { if (cmtSnap) cmtWaited(); });
+  if (cmtWaits.size) queueMicrotask(() => { if (cmtSnap) cmtWaited(); });
 }
 function cmtHeld() {
   return cmtSnap ?? (cmtKept?.own === cmtKeyNow() ? cmtKept.snap : null);

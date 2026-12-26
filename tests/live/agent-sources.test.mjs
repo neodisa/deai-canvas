@@ -58,7 +58,7 @@ const waitStatus = async (page, id, want, ms = 8000) => {
   }
 };
 
-test.before(async () => { await setupFlowFixture({ portBase: 57300 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 57300, spaces: true }); });   // число пілюлі й торець «↑ N» — з карток, а вони є лише з шаром просторів
 test.after(async () => { await teardownFlowFixture(); });
 
 test("1: пін, поставлений у «Макеті» (G — приціл), — картка pin у #agent-panel; закриття → «Готово», «Відкрити знову» повертає; лічильник рахує пін", async () => {
@@ -141,7 +141,7 @@ test("3: відповідь агента на пін → картка awaiting, 
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
   assert.equal(await card.count(), 1);
-  assert.match(await card.locator(".ag-say").innerText(), /Це та кнопка/);
+  assert.match(await card.innerText(), /Це та кнопка/);                                   // пілюля «Чекає» веде просто до картки: вона розгорнута, відповідь на екрані
   assert.deepEqual(page.__errors, []);
   await page.close();
 });

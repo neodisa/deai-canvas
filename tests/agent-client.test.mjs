@@ -289,3 +289,9 @@ test("відповідь 200 без JSON — збій `bad-body`, а не усп
   await assert.rejects(() => client.machineGet("runtime"), (e) => e instanceof AgentError && e.code === "bad-body" && e.status === 200);
   assert.equal(stale, 0);
 });
+
+test("відмова простору `ambiguous-task` несе код у `code`, а в `error` — речення сервера: помилка дістає код", async () => {
+  const fetchFn = async () => ({ ok: false, status: 409, json: async () => ({ ok: false, code: "ambiguous-task", error: "task 't1' exists in several spaces — rename one of them" }) });
+  const client = createClient({ fetchFn, EventSourceCtor: class {}, readToken: () => "t", doc: null });
+  await assert.rejects(client.taskGet("t1", "chats"), (e) => e.code === "ambiguous-task");
+});

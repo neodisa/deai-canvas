@@ -35,7 +35,7 @@ export function createClient({ fetchFn, EventSourceCtor, readToken, onStale = ()
       if (!stale) { stale = true; try { onStale(); } catch { /* тост не мусить валити запит */ } }
       throw new AgentError(res.status, "ui-token", data);
     }
-    if (!res.ok || (data && data.ok === false)) throw new AgentError(res.status, data && data.error, data);
+    if (!res.ok || (data && data.ok === false)) throw new AgentError(res.status, data && (data.code === "ambiguous-task" ? data.code : data.error), data);   // відмови простору несуть код окремо, а в `error` — речення
     if (data === null) throw new AgentError(res.status, "bad-body", null);   // кожен маршрут агента відповідає JSON: порожня чи не-JSON відповідь 200 — це збій, не успіх
     return data;
   }

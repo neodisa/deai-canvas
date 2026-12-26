@@ -72,7 +72,7 @@ export function teamRow(item, c, { way = "inside" } = {}) {
   if (c.state === "done" || item.state === "done") return { ...base, state: "done" };
   if (c.state === "made") return { ...base, state: "made" };
   const send = way !== "outside";
-  if (c.state === "returned") return { ...base, state: "returned", send, reason: c.reason || "" };
+  if (c.state === "returned") return { ...base, state: "returned", send, reason: c.reason || "", resetsAt: c.resetsAt ?? null };
   return { ...base, state: "open", send, reason: c.reason || "", resetsAt: c.resetsAt ?? null };
 }
 

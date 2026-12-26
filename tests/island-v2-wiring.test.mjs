@@ -43,7 +43,7 @@ test("превʼю не отримує острівця: ds-island.js, island-ho
 
 test("app.js: знімок done бере лише свіжий набір сторінок (recentAt), а набір скидається зі зміною задачі чи ітерації", () => {
   const src = read("app.js");
-  assert.match(src, /doneSnapshot\(islandPrevState, state, freshRecent\(recentPages, recentAt, Date\.now\(\)\)/);
+  assert.match(src, /doneSnapshot\(islandSnap \? 'done' : islandPrevState, finished \? 'done' : state, freshRecent\(recentPages, recentAt, Date\.now\(\)\)/);
   assert.match(src, /recentAt = Date\.now\(\);/, "опит it-stamp відмічає час");
   assert.match(src, /ctx !== recentCtx\) \{[^}]*recentPages = new Set\(\)/, "набір скидається зі зміною контексту");
 });

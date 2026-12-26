@@ -33,7 +33,7 @@ const SUBSCRIBE = (e) => e.tag === "button" && /підписатися/i.test(e.
 const panelOpen = (page) => page.waitForSelector("#cmt-panel:not([hidden])");
 const panelShut = (page) => page.waitForSelector("#cmt-panel", { state: "hidden" });
 
-test.before(async () => { await setupFlowFixture({ portBase: 57100 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 57100, spaces: true }); });
 test.after(async () => { await teardownFlowFixture(); });
 
 test("1: C у «Флоу» (приціл) → клік по кнопці на кадрі → Enter: звичайний коментар з via:flow, пін стоїть на елементі; приціл знято, панель не відкривалась", async () => {

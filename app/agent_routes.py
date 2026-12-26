@@ -83,10 +83,10 @@ def _post(hub, runtime, space, task, path, b):
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **{k: b[k] for k in ('context', 'screen') if b.get(k) is not None})}
     if path == 'cards/send':
-        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1))   # довше за межу вузол відхиляє, а не ріже
+        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1), modes=b.get('modes'))   # довше за межу вузол відхиляє, а не ріже
     if path == 'cards/say':
         return hub.say(space, task, _s(b, 'card', 64), _s(b, 'text', agent_batch.USER_TEXT_MAX + 1), _s(b, 'id', 65), _s(b, 'author', 200),
-                       _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32))
+                       _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), modes=b.get('modes'))
     if path == 'cards/drop-note':
         return hub.drop_note(space, task, _s(b, 'card', 64))
     if path == 'cards/cancel':
@@ -266,9 +266,23 @@ def _reset_frame(ring):
         return SKIPPED
 
 
-def stream(ring, last_id, stop, ping_s=None, wait_s=None):
+def _config_frame(ring, after, current):
+    """Кадр `config` із налаштуваннями на зараз (`current()`) з `id` останнього відданого кадру; нема чого сказати — `None`."""
+    cfg = current()
+    if not cfg:
+        return None
+    try:
+        return agent_events.sse_frame(dict(cfg, type='config', seq=after, chat=ring.chat))
+    except (ValueError, TypeError):
+        return None
+
+
+def stream(ring, last_id, stop, ping_s=None, wait_s=None, current=None):
     """Генератор байтів SSE. `reset` (див. `_resume`) — лише перепідключенню, що відстало; потім усе, що тримає кільце, і живий потік.
-    `stop()` обриває цикл; `: ping` — коли `ping_s` (типово `SSE_PING_S`) нічого не надсилалось."""
+    `stop()` обриває цикл; `: ping` — коли `ping_s` (типово `SSE_PING_S`) нічого не надсилалось.
+
+    `current` — налаштування чату на зараз. З ним минулі події `config` із кільця не повторюються (кнопка режиму показала б чужий режим, і натиск
+    у цю мить пішов би з ним): замість них — один кадр після всього накопиченого. Живі зміни йдуть, як ішли."""
     ping_s = SSE_PING_S if ping_s is None else ping_s
     wait_s = SSE_WAIT_S if wait_s is None else wait_s
     reset, after = _resume(ring, last_id)
@@ -276,21 +290,30 @@ def stream(ring, last_id, stop, ping_s=None, wait_s=None):
         yield _reset_frame(ring)
     evs = ring.since(after) or []
     last_sent = time.monotonic()
+    past = current is not None                 # накопичене, а не живе: `config` звідти — минулий
     while not stop():
         for ev in evs:
             after = ev['seq']
+            if current is not None and ev.get('type') == 'config' and (past or ev.get('replay')):
+                continue
             try:
                 frame = agent_events.sse_frame(ev)
             except (ValueError, TypeError):            # зіпсована подія в кільці пропускається, потік живе далі
                 frame = SKIPPED
             yield frame
             last_sent = time.monotonic()
+        if past:
+            past = False
+            frame = _config_frame(ring, after, current)
+            if frame:
+                yield frame
         if ring.wait(after, wait_s):
             evs = ring.since(after)
             if evs is None:                          # кільце перекрило клієнта, поки той чекав
                 yield _reset_frame(ring)
                 after = ring.head - 1
                 evs = ring.since(after) or []
+                past = current is not None
             continue
         evs = []
         if time.monotonic() - last_sent >= ping_s:

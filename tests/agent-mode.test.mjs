@@ -1,8 +1,10 @@
 // Контролер режиму агента проти підробного клієнта: кожна дія — маршрут і тіло запиту; потік, черга відправки, перевірка середовища, дві фази стану.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { setLang } from "../app/i18n.js";
-import { errorLineHTML } from "../app/agent-views.js";
+import { errorLineHTML, errorText, sentChoice } from "../app/agent-views.js";
+import { cardsModel } from "../app/agent-cards.js";
 import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
 import { cardNotesHTML } from "../app/agent-views.js";
 import { createAgentMode, isStale, BATCH_EVERY, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
@@ -1568,7 +1570,7 @@ test("«↑»: cards/send з ключами, режимом, моделлю й �
   const c = mk(f);
   await c.init();
   await Promise.all([c.act("card-send", { keys: ["local:p1"] }), c.act("card-send", { keys: ["local:p1"] })]);
-  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], mode: "plan", model: "opus", effort: "high" }]);
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], mode: "plan", model: "opus", effort: "high", modes: {} }]);
 });
 
 test("«Віддати всі» шле те, що перелік показує з «↑»: другого відбору в клієнті нема (вже віддане пропускає сервер), а після відповіді пачка перечитується", async () => {
@@ -1587,7 +1589,7 @@ test("«Зовні»: cards/send без режиму й моделі", async () 
   const c = mk(f);
   await c.init();
   await c.act("card-send", { keys: ["local:p1"] });
-  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"] }]);
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], modes: {} }]);
 });
 
 test("відмова віддачі названа (примітка й сповіщення), рядок лишається відкритим; відповідь після зняття контролера нічого не малює", async () => {
@@ -1642,7 +1644,7 @@ test("«↑» на картці, в нитці якої зовнішній аг�
   const c = mk(f);
   await c.init();
   await c.act("card-send", { keys: ["local:p1"] });
-  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"] }]);
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], modes: {} }]);
 });
 
 test("натиск «↑», поки міняється спосіб, не мовчить: сказано, чому нічого не пішло", async () => {
@@ -2223,7 +2225,7 @@ test("рядок: набране йде одним `cards/say` із `id` і ав
     const { c, said, fresh } = await sayer(f, { onChange: () => { paints += 1; } });
     const before = paints;
     assert.equal(await c.act("card-say", { key: P1, text: "так" }), true);
-    assert.deepEqual([posts(f, "cards/say"), posts(f, "cards/send"), c.cardDraft(P1), fresh, said], [[{ card: P1, text: "так", id: "say-00000001", author: "Оля" }], [], "", [1], []], way);
+    assert.deepEqual([posts(f, "cards/say"), posts(f, "cards/send"), c.cardDraft(P1), fresh, said], [[{ card: P1, text: "так", id: "say-00000001", author: "Оля", modes: {} }], [], "", [1], []], way);
     assert.ok(paints > before, "після відповіді — перемальовка");
     c.dispose();
   }
@@ -2827,4 +2829,423 @@ test("той самий id з іншим питанням набраного н�
   await c.act("cards-reload");
   assert.equal(c.answersOf("c1", "q1"), null);
   c.dispose();
+});
+
+/* ── Що намальовано на кнопках, те й іде з ходом і карткою (режим, модель, зусилля) ── */
+const KEYS3 = ["mode", "model", "effort"];
+/** Позначені пункти меню композера — те, що кнопки показують. Чого не позначено, того й не шлемо. */
+const painted = (c) => {
+  const html = Object.values(c.composerParts({}) ?? {}).filter((x) => typeof x === "string").join("");
+  const out = {};
+  for (const tag of html.match(/<button[^>]*>/g) ?? []) {
+    const key = /data-config="(\w+)"/.exec(tag)?.[1];
+    if (key && /aria-checked="true"/.test(tag)) out[key] = /data-value="([^"]*)"/.exec(tag)[1];
+  }
+  return out;
+};
+const sentKeys = (body) => Object.fromEntries(KEYS3.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
+const VALUES = { held: { mode: "plan", model: "haiku", effort: "low" }, pending: { mode: "auto", model: "sonnet", effort: "max" }, current: { mode: "acceptEdits", model: "opus", effort: "high" } };
+const COMBOS = [];
+for (const h of [0, 1]) for (const p of [0, 1]) for (const c of [0, 1]) COMBOS.push({ held: h ? VALUES.held : {}, pending: p ? VALUES.pending : {}, ...(c ? VALUES.current : { mode: null, model: null, effort: null }) });
+/* Після прийнятого плану й після «План» під час ходу: вибір уже лише в `pending`. */
+COMBOS.push({ held: {}, pending: { mode: "plan" }, mode: "acceptEdits", model: "opus", effort: "high" }, { held: {}, pending: { mode: "acceptEdits" }, mode: "plan", model: "opus", effort: "high" });
+const PLACES3 = {
+  "поле відкритої картки": async (c) => { c.setText("слово"); await c.act("send"); return "cards/say"; },
+  "поле рядка": async (c) => { await c.act("card-draft", { key: "local:p1", text: "слово" }); await c.act("card-say", { key: "local:p1" }); return "cards/say"; },
+  "«↑» рядка": async (c) => { await c.act("card-send", { keys: ["local:p1"] }); return "cards/send"; },
+  "«Віддати всі» й «↑ N» острівця": async (c) => { await c.act("card-send", { keys: ["local:p1", "local:p2"] }); return "cards/send"; },
+};
+for (const [place, go] of Object.entries(PLACES3)) {
+  test(`намальоване = надіслане: ${place}, усі поєднання held × pending × поточне`, async () => {
+    const bad = [];
+    for (const config of COMBOS) {
+      const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }, { card: "local:p2", state: "open" }] });
+      const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+      await c.init();
+      if (place === "поле відкритої картки") await c.act("card-open", { key: "local:p1" });
+      c.state.chat.config = { sessionId: "s", ...config };
+      const shown = painted(c);
+      const route = await go(c);
+      const sent = sentKeys(posts(f, route)[0] ?? { mode: "нічого не надіслано" });
+      if (JSON.stringify(sent) !== JSON.stringify(shown)) bad.push({ config, shown, sent });
+      c.dispose();
+    }
+    assert.deepEqual(bad.slice(0, 3), [], `розбіжностей: ${bad.length}`);
+  });
+}
+
+test("намальоване = надіслане: відправка з поля «Чату» (й острівця) та повтор після помилки своїх налаштувань не несуть — їх тримає розмова", async () => {
+  for (const config of COMBOS) {
+    const f = fake();
+    const c = mk(f, { key: "S|a" });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", ...config };
+    c.setText("слово");
+    await c.act("send");
+    await c.act("retry", { pin: "p1" });
+    assert.deepEqual(posts(f, "send").map(sentKeys), [{}, {}]);
+    c.dispose();
+  }
+});
+
+test("порядок held → pending → поточне написано в одному місці: `shownOf`", () => {
+  const dir = new URL("../app/", import.meta.url);
+  const hits = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".js")) continue;
+    for (const line of readFileSync(new URL(name, dir), "utf8").split("\n")) {
+      if (/\b(config|cfg)\??\.(held|pending)\b/.test(line) && !/^\s*(\/\/|\/?\*)/.test(line)) hits.push(`${name}: ${line.trim().slice(0, 60)}`);
+    }
+  }
+  assert.deepEqual(hits.map((x) => x.split(":")[0]), ["agent-chat-model.js", "agent-chat-model.js", "agent-mode.js"], hits.join("\n"));
+  assert.match(hits[2], /st\.chat\.config = \{ \.\.\.st\.chat\.config, held:/, "третє — запис, а не читання порядку");
+});
+
+test("рядок розмови з `held` (вибір чекає кінця ходу): кнопка каже «з наступного ходу», і з карткою йде саме він; булеве `held` — не те", async () => {
+  for (const [held, mode] of [[{ mode: "plan" }, "plan"], [undefined, "acceptEdits"], [true, "acceptEdits"]]) {
+    const row = { id: "cc", card: "local:p1", sessionId: "s", live: "closed", pending: [], mode: "acceptEdits", model: "opus", effort: "high", ...(held === undefined ? {} : { held }) };
+    const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] }, row);
+    const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+    await c.init();
+    await c.act("card-open", { key: "local:p1" });
+    assert.equal(painted(c).mode, mode, `held=${JSON.stringify(held)}`);
+    assert.equal(/· з наступного ходу|· from the next turn/.test(c.composerParts({}).left), typeof held === "object", "позначка");
+    c.setText("слово");
+    await c.act("send");
+    assert.equal(posts(f, "cards/say")[0].mode, mode);
+    c.dispose();
+  }
+});
+
+test("перше читання відмовило `ambiguous-task`: панель каже саме це", async () => {
+  const f = fake();
+  f.client.taskGet = async () => { throw Object.assign(new Error("x"), { code: "ambiguous-task" }); };
+  const c = mk(f);
+  await c.init();
+  assert.match(c.bodyHTML(), /exists in two spaces|є у двох просторах/);
+  c.dispose();
+});
+
+test("порядок: вибір під час ходу (`held`) сильніший за `pending`; рівень, якого вибрана модель не має, ні намальований, ні не їде", async () => {
+  assert.deepEqual(sentChoice({ held: { mode: "plan" }, pending: { mode: "auto" }, mode: "manual" }), { mode: "plan" });
+  const models = { list: [{ value: "haiku", name: "Haiku", efforts: ["low"] }, { value: "default", name: "Типова", efforts: ["low", "max"] }] };
+  assert.deepEqual(sentChoice({ model: "haiku", effort: "high" }, models), { model: "haiku" });
+  assert.deepEqual(sentChoice({ effort: "max" }, models), { effort: "max" });
+  assert.deepEqual(sentChoice({ effort: "high" }, models), {}, "без моделі — рівні рядка `default`");
+  assert.deepEqual(sentChoice({ model: "nova", effort: "high" }, models), { model: "nova", effort: "high" }, "модель поза переліком — усі рівні");
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open" }] });
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  c.state.models = models;
+  c.state.chat.config = { sessionId: "s", model: "haiku", effort: "high", mode: "plan", held: {}, pending: {} };
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual([painted(c), sentKeys(posts(f, "cards/send")[0])], [{ mode: "plan", model: "haiku" }, { mode: "plan", model: "haiku" }]);
+  c.dispose();
+});
+
+/* ── Картка, віддана з переліку, іде суворішим із двох режимів: підвалу й власного ── */
+const ORDER = ["plan", "manual", "acceptEdits", "auto"];
+const stricter = (footer, own) => (own && ORDER.indexOf(own) < ORDER.indexOf(footer) ? own : footer);
+const LIST_PLACES = {
+  "«↑» рядка": { keys: ["local:p1"], go: async (c, keys) => { await c.act("card-send", { keys }); return "cards/send"; } },
+  "«Віддати всі» й «↑ N» острівця": { keys: ["local:p1", "local:p2", "local:p3"], go: async (c, keys) => { await c.act("card-send", { keys }); return "cards/send"; } },
+  "поле рядка": { keys: ["local:p1"], go: async (c) => { await c.act("card-draft", { key: "local:p1", text: "слово" }); await c.act("card-say", { key: "local:p1" }); return "cards/say"; } },
+};
+for (const [place, { keys, go }] of Object.entries(LIST_PLACES)) {
+  test(`з переліку суворіший режим: ${place}, власний (чи жодного) × режим підвалу — надіслане й слово в рядку`, async () => {
+    const bad = [];
+    for (const footer of ORDER) for (const own of [undefined, ...ORDER]) {
+      const cards = [{ card: "local:p1", state: "open", chat: "cc", ...(own ? { mode: own } : {}) }, { card: "local:p2", state: "open", chat: "c2", mode: "plan" }, { card: "local:p3", state: "open" }];
+      const f = withCards(fake(), { cards });
+      const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+      await c.init();
+      c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+      const route = await go(c, keys);
+      const body = posts(f, route)[0] ?? {};
+      for (const card of cards.filter((x) => keys.includes(x.card))) {
+        const want = stricter(footer, card.mode), sent = body.modes?.[card.card] ?? body.mode;
+        const sections = { awaiting: [], queue: [{ key: `pin:${card.card.slice(6)}`, source: "pin", id: card.card.slice(6), n: 1, state: "new" }], done: [] };
+        const word = cardsModel({ sections, cards: [card], footer: c.footerMode() }).groups[0].rows[0].mode ?? null;
+        if (sent !== want || word !== (want === footer ? null : want)) bad.push({ footer, card: card.card, own: card.mode, sent, word, want });
+      }
+      c.dispose();
+    }
+    assert.deepEqual(bad.slice(0, 4), [], `розбіжностей: ${bad.length}`);
+  });
+}
+
+test("з переліку суворіший режим: власний режим картки читається свіжим у мить натиску, а режим підвалу — той, що був на кнопці", async () => {
+  const view = { cards: [{ card: "local:p1", state: "open", chat: "cc", mode: "acceptEdits" }] };
+  const f = withCards(fake(), view);
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  c.state.chat.config = { sessionId: "s", mode: "acceptEdits", held: {}, pending: {} };
+  view.cards = [{ card: "local:p1", state: "open", chat: "cc", mode: "plan" }]; view.rev = "r2";   // щойно вибрано в картці, перелік вікна ще старий
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.equal(posts(f, "cards/send")[0].modes?.["local:p1"], "plan");
+  c.dispose();
+});
+
+/* ── Вибране на картці, в якої ще нема розмови, живе в контролері за ключем картки ── */
+const fresh = async ({ footer = "acceptEdits", defaults = "acceptEdits" } = {}) => {
+  const view = { defaults: { mode: defaults }, cards: [{ card: "local:p1", state: "open", chat: null }] };
+  const f = withCards(fake(), view, null);
+  view.row = null;
+  const get = f.client.taskGet;
+  f.client.taskGet = async (task, route) => (route.startsWith("cards?") ? { ...(await get(task, route)), defaults: view.defaults } : get(task, route));
+  const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+  await c.init();
+  c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+  const button = () => c.composerHTML({}).match(/data-agm-mode="([^"]*)"/)?.[1];
+  const sent = async () => { await c.act("card-send", { keys: ["local:p1"] }); const b = posts(f, "cards/send").at(-1); return b.modes?.["local:p1"] ?? b.mode; };
+  const word = () => cardsModel({ sections: { awaiting: [], queue: [{ key: "pin:p1", source: "pin", id: "p1", n: 1, state: "new" }], done: [] }, cards: c.cards().cards, footer: c.footerMode() }).groups[0].rows[0].mode ?? null;
+  const listNow = (cards) => { view.cards = cards; view.rev = `r${Math.random()}`; return c.act("cards-reload"); };
+  return { c, f, button, sent, word, listNow };
+};
+
+test("картка без розмови: вибраний «План» переживає «назад» — його несуть «↑», слово в рядку й повторне відкриття; віддана — забирає з собою", async () => {
+  const { c, button, sent, word } = await fresh();
+  await c.act("card-open", { key: "local:p1" });
+  await c.act("config", { config: "mode", value: "plan" });
+  await c.act("card-close");
+  assert.equal(word(), "plan", "рядок каже режим картки");
+  await c.act("card-open", { key: "local:p1" });
+  assert.equal(button(), "plan", "повторно відкрита картка");
+  await c.act("card-close");
+  assert.equal(await sent(), "plan");
+  assert.equal(word(), null, "вибір пішов із карткою: далі його тримає розмова");
+  c.dispose();
+});
+
+test("картка без розмови: вибране забувається, коли коментар закрили чи видалили", async () => {
+  for (const after of [[], [{ card: "local:p1", state: "done", chat: null }]]) {
+    const { c, word, listNow } = await fresh();
+    await c.act("card-open", { key: "local:p1" });
+    await c.act("config", { config: "mode", value: "plan" });
+    await c.act("card-close");
+    await listNow(after);
+    await listNow([{ card: "local:p1", state: "open", chat: null }]);
+    assert.equal(word(), null, JSON.stringify(after));
+    c.dispose();
+  }
+});
+
+test("картка без розмови й без свого вибору показує й шле значення підвалу — те саме, що «↑» на рядку", async () => {
+  const { c, f, button, sent } = await fresh({ footer: "plan", defaults: "acceptEdits" });
+  await c.act("card-open", { key: "local:p1" });
+  assert.equal(button(), "plan");
+  c.setText("зроби");
+  await c.act("send");
+  assert.equal(posts(f, "cards/say").at(-1).mode, "plan");
+  await c.act("card-close");
+  c.state.chat.config = { sessionId: "s", mode: "plan", held: {}, pending: {} };   // розмова «Чату» знову на екрані: у справжнього вікна це подія її потоку
+  assert.equal(await sent(), "plan");
+  c.dispose();
+});
+
+test("віддача з переліку завжди несе `modes` (хай порожній), з відкритої картки — ніколи", async () => {
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+  await c.init();
+  c.state.chat.config = { sessionId: "s", mode: "acceptEdits", held: {}, pending: {} };
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual(posts(f, "cards/send").at(-1).modes, {});
+  await c.act("card-draft", { key: "local:p1", text: "слово" });
+  await c.act("card-say", { key: "local:p1" });
+  assert.deepEqual(posts(f, "cards/say").at(-1).modes, {});
+  await c.act("card-open", { key: "local:p1" });
+  c.setText("з картки");
+  await c.act("send");
+  assert.equal("modes" in posts(f, "cards/say").at(-1), false);
+  c.dispose();
+});
+
+test("урвана чи знята з причиною картка: «↑» відкритої картки жива й з порожнім полем і віддає без `modes`; відкрита без причини — ні", async () => {
+  for (const [card, again] of [[{ state: "returned", reason: "limit" }, true], [{ state: "returned" }, true], [{ state: "open", reason: "auth" }, true], [{ state: "open", unsent: "ще" }, true],
+    [{ state: "open" }, false], [{ state: "waiting", on: "reply" }, false], [{ state: "working" }, false]]) {
+    const f = withCards(fake(), { cards: [{ card: "local:p1", chat: "cc", ...card }] });
+    const c = mk(f, { key: "S|a" });
+    await c.init();
+    await c.act("card-open", { key: "local:p1" });
+    assert.equal(c.canSendNow(), again, JSON.stringify(card));
+    assert.equal(/data-agm-act="send"[^>]*disabled|disabled[^>]*data-agm-act="send"/.test(c.composerHTML()), !again, JSON.stringify(card));
+    await c.act("send");
+    assert.deepEqual(posts(f, "cards/send").map((b) => [b.cards, "modes" in b]), again ? [[["local:p1"], false]] : [], JSON.stringify(card));
+    assert.equal(posts(f, "cards/say").length, 0);
+    c.dispose();
+  }
+});
+
+test("вибране картки без розмови поступається, щойно сервер показує для неї інший режим", async () => {
+  const { c, word, listNow } = await fresh();
+  await c.act("card-open", { key: "local:p1" });
+  await c.act("config", { config: "mode", value: "plan" });
+  await c.act("card-close");
+  await listNow([{ card: "local:p1", state: "open", chat: "other", mode: "manual" }]);
+  c.state.chat.config = { sessionId: "s", mode: "acceptEdits", held: {}, pending: {} };
+  assert.equal(word(), "manual");
+  c.dispose();
+});
+
+/* ── `cards-unreadable` і `cards-unwritable` приходять і від нової розмови, відправки та налаштування: скрізь свій текст, набране лишається ── */
+for (const code of ["cards-unreadable", "cards-unwritable"]) {
+  const said = errorText(code);
+  const shown = (c) => [c.bodyHTML(), c.composerHTML({})].join("").includes(said);
+  test(`${code}: поле «Чату» (наявна й нова розмова), меню режиму, поле картки й поле рядка, «↑» переліку`, async () => {
+    assert.notEqual(said, errorText("щось-нове"), "власний текст");
+    for (const [name, f, chats] of [["відправка", fake({ failOn: "send", failCode: code }), "c1"], ["нова розмова", fake({ failOn: "chat", failCode: code, current: "" }), ""]]) {
+      const toasts = [], c = mk(f, { key: `S|${name}`, onSendError: (x) => toasts.push(x) });
+      await c.init();
+      c.setText("мої слова");
+      await c.act("send");
+      assert.deepEqual([c.state.text, shown(c)], ["мої слова", true], `${name} ${chats}`);
+      c.dispose();
+    }
+    const conf = mk(fake({ failOn: "config", failCode: code }), { key: "S|conf" });
+    await conf.init();
+    conf.setText("набране");
+    await conf.act("config", { config: "mode", value: "plan" });
+    assert.deepEqual([conf.state.text, shown(conf)], ["набране", true], "меню режиму");
+    conf.dispose();
+    const toasts = [], f = withCards(fake({ failOn: "cards/say", failCode: code }), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] });
+    const c = mk(f, { key: "S|card", onSendError: (x) => toasts.push(x), newId: () => "say-00000001" });
+    await c.init();
+    await c.act("card-draft", { key: "local:p1", text: "у рядку" });
+    await c.act("card-say", { key: "local:p1" });
+    assert.deepEqual([c.cardDraft("local:p1"), toasts.splice(0)], ["у рядку", [code]], "поле рядка");
+    await c.act("card-open", { key: "local:p1" });
+    c.setText("у картці");
+    await c.act("send");
+    assert.deepEqual([c.state.text, toasts.splice(0)], ["у картці", [code]], "поле картки");
+    c.dispose();
+    const list = withCards(fake({ failOn: "cards/send", failCode: code }), { cards: [{ card: "local:p1", state: "open", chat: null }] });
+    const l = mk(list, { key: "S|list", onSendError: (x) => toasts.push(x) });
+    await l.init();
+    await l.act("card-send", { keys: ["local:p1"] });
+    assert.deepEqual(toasts, [code], "«↑» переліку");
+    l.dispose();
+  });
+}
+
+/* ── Дві вкладки: вибране на картці без розмови пишеться в розмову, лише коли її почало це вікно ── */
+for (const [mine, theirs] of [["auto", "plan"], ["plan", "acceptEdits"]]) {
+  for (const seenFirst of ["перелік", "лише рядок розмови"]) {
+    test(`дві вкладки: тут вибрано «${mine}», інша віддала картку з «${theirs}» (спершу видно ${seenFirst}) — у її розмову нічого не пишеться`, async () => {
+      let at = 0;
+      const view = { defaults: { mode: "acceptEdits" }, cards: [{ card: "local:p1", state: "open", chat: null }] };
+      const f = withCards(fake(), view, null);
+      view.row = null;
+      const get = f.client.taskGet;
+      const row = { id: "k1", card: "local:p1", mode: theirs, live: "closed", pending: [] };
+      f.client.taskGet = async (task, route) => (route.startsWith("cards?") ? { ...(await get(task, route)), defaults: view.defaults }
+        : route.startsWith("cards/chat?") ? { chat: view.row === null ? null : row } : get(task, route));
+      const c = mk(f, { key: "S|a", now: () => at });
+      await c.init();
+      await c.act("card-open", { key: "local:p1" });
+      await c.act("config", { config: "mode", value: mine });
+      view.row = row;
+      view.cards = [{ card: "local:p1", state: "open", chat: "k1", ...(seenFirst === "перелік" ? { mode: theirs } : {}) }];
+      view.rev = "r2";
+      for (let i = 0; i < 2; i += 1) { at += 5000; await c.poll(); }
+      assert.deepEqual(posts(f, "config"), [], "чужа розмова тримає свій режим");
+      assert.equal(c.composerHTML({}).match(/data-agm-mode="([^"]*)"/)?.[1], theirs, "кнопка відкритої картки показує його");
+      assert.notEqual(c.cards().cards[0].mode, mine, "і в переліку старий вибір не лишився");
+      c.dispose();
+    });
+  }
+}
+
+/* ── Відповіді приходять пізно й у будь-якому порядку: кнопка картки не називає чужого режиму, а слова чекають на її власний ── */
+const HELD = ["chats", "cards", "cards/chat"];
+const orders = (list) => (list.length < 2 ? [list] : list.flatMap((x) => orders(list.filter((y) => y !== x)).map((rest) => [x, ...rest])));
+/** Сервер, чиї відповіді на читання стоять, доки тест їх не пустить (`release(name)`; `fail` — відмовою). `hold` вмикає затримку. */
+function slow(view, row) {
+  const f = withCards(fake(), view, row);
+  const get = f.client.taskGet.bind(f.client), held = [];
+  let on = false;
+  f.client.taskGet = (task, route) => {
+    const name = route.startsWith("cards/chat?") ? "cards/chat" : route.startsWith("cards?") ? "cards" : route;
+    if (!on || !HELD.includes(name)) return get(task, route);
+    return new Promise((res, rej) => held.push({ name, go: (fail) => (fail ? rej(Object.assign(new Error("x"), { code: fail })) : res(get(task, route))) }));
+  };
+  const release = async (name, fail) => { for (const h of held.splice(0).filter((h) => h.name === name ? (h.go(fail), false) : true)) held.push(h); await tick(); await tick(); };
+  /** Пускає відповіді по колу в порядку `order` (`fail` — відмовою), доки дію не доведено; `note` — після кожної. */
+  const drive = async (work, order = HELD, { fail = {}, note = () => {} } = {}) => {
+    let done = false;
+    const over = work.finally(() => { done = true; });
+    for (let i = 0; i < 40 && !done; i += 1) { for (const name of order) { await release(name, fail[name]); note(); } await tick(); }
+    assert.ok(done, `дія не скінчилась, чекає: ${held.map((h) => h.name)}`);
+    return over;
+  };
+  return { f, hold: () => { on = true; }, release, drive, held: () => held.map((h) => h.name) };
+}
+const shownMode = (c) => c.composerHTML({}).match(/data-agm-mode="([^"]*)"/)?.[1];
+const BOTH = [["acceptEdits", "plan"], ["plan", "acceptEdits"]];   // [свій режим картки, підвал]
+
+test("картка з розмовою: у кожному порядку відповідей після перезавантаження кнопка або мовчить, або називає її власний режим, і «↑» шле його", async () => {
+  for (const [own, footer] of BOTH) for (const order of orders(HELD)) {
+    const row = { id: "cc", card: "local:p1", sessionId: "s", mode: own, live: "closed", pending: [] };
+    const s = slow({ cards: [{ card: "local:p1", state: "open", chat: "cc", mode: own }], defaults: { mode: footer } }, row);
+    const c = mk(s.f, { key: "S|a", newId: () => "say-00000001" });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+    s.hold();
+    const seen = [], note = () => { if (c.openedCard() && shownMode(c)) seen.push(shownMode(c)); };
+    const opening = c.act("card-open", { key: "local:p1" });
+    await s.drive(opening, order, { note }); note();
+    assert.deepEqual([...new Set(seen)], [own], `${own} / ${footer}: ${order}`);
+    c.setText("слово"); await s.drive(c.act("send"), order);
+    assert.equal(posts(s.f, "cards/say").at(-1)?.mode, own, `${own} / ${footer}: ${order}`);
+    c.dispose();
+  }
+});
+
+test("розмову картки почали звідси, а її рядок ще в дорозі: кнопка каже віддане, а не підвал; наступні слова чекають рядка й ідуть із ним; не прийшов — нічого не йде", async () => {
+  for (const [own, footer] of BOTH) for (const fail of [null, "busy"]) {
+    const view = { cards: [{ card: "local:p1", state: "open", chat: null }], defaults: { mode: footer } };
+    const s = slow(view, null);
+    let n = 0;
+    const errors = [];
+    const c = mk(s.f, { key: "S|a", newId: () => `say-0000000${++n}`, onSendError: (code) => errors.push(code) });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+    await c.act("card-open", { key: "local:p1" });
+    await c.act("config", { config: "mode", value: own });
+    assert.equal(shownMode(c), own);
+    s.hold();
+    view.row = { id: "cc", card: "local:p1", sessionId: "s", mode: own, live: "closed", pending: [] };
+    c.setText("перші");
+    const first = c.act("send");
+    for (let i = 0; i < 6; i += 1) { await s.release("chats"); await s.release("cards"); await tick(); }
+    assert.equal(posts(s.f, "cards/say").at(-1).mode, own);
+    assert.ok(s.held().includes("cards/chat"), "рядок ще не прийшов");
+    assert.equal(shownMode(c), own, `${own} / ${footer}: кнопка не вертається до підвалу`);
+    await s.drive(first, HELD, { fail: { "cards/chat": "busy" } });      // перше читання рядка не вдалось
+    assert.equal(shownMode(c), own, "і після невдалого читання");
+    c.setText("другі");
+    const second = c.act("send");
+    await tick(); await tick();
+    assert.equal(posts(s.f, "cards/say").length, 1, "чекаємо відповіді");
+    assert.equal(c.state.text, "другі");
+    await s.drive(second, HELD, { fail: { "cards/chat": fail } });
+    if (fail) { assert.equal(posts(s.f, "cards/say").length, 1, "нічого не пішло"); assert.equal(c.state.text, "другі"); assert.ok(errors.includes("busy")); }
+    else assert.equal(posts(s.f, "cards/say").at(-1).mode, own, `${own} / ${footer}`);
+    c.dispose();
+  }
+});
+
+test("розмова картки є за переліком, а рядка нема: кнопка каже лише режим із переліку (чи нічого), слова не йдуть із підвалом", async () => {
+  for (const [own, footer] of BOTH) {
+    const s = slow({ cards: [{ card: "local:p1", state: "open", chat: "cc", mode: own }], defaults: { mode: footer } }, null);
+    const errors = [];
+    const c = mk(s.f, { key: "S|a", onSendError: (code) => errors.push(code) });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+    await c.act("card-open", { key: "local:p1" });
+    assert.equal(shownMode(c), own);
+    c.setText("слово"); await c.act("send");
+    assert.equal(posts(s.f, "cards/say").length, 0);
+    assert.deepEqual([c.state.text, errors.at(-1)], ["слово", "no-chat"]);
+    c.dispose();
+  }
 });

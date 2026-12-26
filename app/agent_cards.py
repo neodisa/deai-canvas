@@ -96,6 +96,15 @@ def agent_replies(pin):
     return sum(1 for r in rs if isinstance(r, dict) and r.get('agent') is True) if isinstance(rs, list) else 0
 
 
+def seen_replies(pin):
+    """Які репліки бачив перелік карток: їхня кількість і id останньої. За цим вікно відрізняє репліку, дописану після відповіді переліку."""
+    rs = [r for r in pin['replies'] if isinstance(r, dict)] if isinstance(pin.get('replies'), list) else []
+    if not rs:
+        return {}
+    last = rs[-1].get('id')
+    return {'replies': len(rs), **({'lastReply': str(last)} if last else {})}
+
+
 def asked_since(entry, pin):
     """Чи відповів агент у треді ПІСЛЯ того, як картку взяли. Рахуємо відповіді, а не порівнюємо час: час відповіді — з точністю до хвилини."""
     t = entry.get('taken')

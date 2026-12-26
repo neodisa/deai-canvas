@@ -46,7 +46,7 @@ const rawTitle = (t) => RAW_TITLE.test(String(t || "").trim());
 /** Коди відмов маршрутів A2 → ключі рядків (сирий код дизайнерові не показуємо). Решта кодів (`bad-*`, `foreign-origin`, `body-too-large`) — «Не вдалося виконати дію». */
 const ROUTE_ERRORS = Object.freeze({
   busy: "agmErrBusy", cancelled: "agmErrCancelled", updating: "agmErrUpdating", limit: "agmErrSlots", empty: "agmErrEmpty", "no-chat": "agmErrNoChat", "not-found": "agmErrNoChat", "runtime-not-ready": "agmErrNotReady",
-  process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
+  process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "ambiguous-task": "agmErrAmbiguousTask", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
   "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
   "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
   "team-one-at-a-time": "agkErrTeamOne", "team-outside": "agkErrTeamOutside", "team-unavailable": "agkErrTeamDown", "no-card": "agkErrNoCard", "pin-unsaved": "agkErrUnsaved", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
@@ -96,8 +96,8 @@ export function runtimeRowHTML(snap) {
 }
 
 /** Початкове читання (чати, пачка) не вдалося, і це триває: один рядок помилки й «Перевірити знову» (повторює читання). */
-export function loadFailedHTML() {
-  return `<div class="agc-card agc-card--crash" role="alert"><div class="agc-card__head">${esc(tr("agmErrGeneric"))}</div>`
+export function loadFailedHTML(code) {
+  return `<div class="agc-card agc-card--crash" role="alert"><div class="agc-card__head">${esc(errorText(code))}</div>`
     + `<div class="agc-card__acts">${buttonHTML({ label: tr("agmRtRecheck"), kind: "line", size: "sm", attrs: 'data-agm-act="rt-recheck"' })}</div></div>`;
 }
 
@@ -147,13 +147,32 @@ function triggerHTML(id, label, later, extra = "", icon = null, named = null, no
     + `${tip ? ` data-tip="${esc(tip)}"` : ""}${aria ? ` aria-label="${esc(aria)}"` : ""}${extra ? ` ${extra}` : ""}` });
 }
 
+/** Що вибрано на кнопках режиму й моделі — і що їде з ходом чи карткою: одне значення на обидва. `later` — позначка «з наступного ходу».
+ *  Чужий режим показуємо як «Питати»; рівня, якого вибрана модель не має, нема ні в меню, ні в запиті. */
+export function shownChoice(config, models = null) {
+  const mode = shownOf(config, "mode"), model = shownOf(config, "model"), effort = shownOf(config, "effort");
+  if (mode.value != null && !UI_MODES.includes(mode.value)) mode.value = "manual";
+  const list = modelList(models);
+  /* Модель не вибрана — рівні рядка `default`, коли перелік його має: те саме правило, що `level()` сервера. Вибрана поза переліком — усі рівні. */
+  const ruled = model.value ? list.find((m) => m.value === model.value) ?? list.find((m) => m.id === model.value) : list.find((m) => m.value === "default" || m.id === "default");
+  if (ruled?.efforts && !ruled.efforts.includes(effort.value)) effort.value = null;
+  return { mode, model, effort };
+}
+/** Те саме для запиту: лише вибране. */
+export const sentChoice = (config, models = null) => Object.fromEntries(Object.entries(shownChoice(config, models)).map(([k, x]) => [k, x.value]).filter(([, x]) => typeof x === "string" && x));
+
+/** Картка, віддана з переліку (не з її розмови): суворіший із двох режимів — той, що в підвалі, і той, що показує її власна розмова (`own`, нема
+ *  розмови — нема). Одна функція на все, що шле з переліку, і на слово в рядку картки: два читання тут — це тиха «План» → «Правки». */
+const MODE_ORDER = Object.freeze(["plan", "manual", "acceptEdits", "auto"]);   // від суворого до вільного
+export const listMode = (footer, own) => (footer && MODE_ORDER.includes(own) && MODE_ORDER.indexOf(own) < MODE_ORDER.indexOf(footer) ? own : footer);
+export const modeName = (mode) => (MODE_KEYS[mode] ? tr(MODE_KEYS[mode]) : "");
+
 /** Меню моделі. На кнопці — назва того, що ВИБРАНО (хто відповів — лише в підказці: це інше); усередині секції «Модель» і «Зусилля», галочки з події `config`.
  *  `models` — перелік із `chats` / `cards`; вибране поза переліком — ще один позначений пункт. Рівні — лише ті, що має вибрана модель; збережений, якого вона не
  *  має, показаний вибраним і вдруге не пропонується. Швидкого режиму нема (A2 його не шле). */
 export function modelMenuHTML(config, { models = null, answered = null } = {}) {
   if (!config || typeof config !== "object") return "";
-  const model = shownOf(config, "model");
-  const effort = shownOf(config, "effort");
+  const { model, effort } = shownChoice(config, models);
   const list = modelList(models);
   let chosen = list.find((m) => m.value === model.value) ?? list.find((m) => model.value && m.id === model.value) ?? null;
   if (!chosen && model.value) {
@@ -178,8 +197,8 @@ export function modelMenuHTML(config, { models = null, answered = null } = {}) {
 /** Меню режиму: «Питати / Правки / План / Авто» (підписи наші); значень поза `UI_MODES` не пропонуємо ніколи, чужий поточний показуємо як «Питати». */
 export function modeMenuHTML(config) {
   if (!config || typeof config !== "object") return "";
-  const mode = shownOf(config, "mode");
-  const shown = mode.value == null ? null : UI_MODES.includes(mode.value) ? mode.value : "manual";     // чату ще нема (`null`): режиму не вигадуємо — кнопка називає меню, галочок нема
+  const { mode } = shownChoice(config);
+  const shown = mode.value;     // чату ще нема (`null`): режиму не вигадуємо — кнопка називає меню, галочок нема
   const items = UI_MODES.map((v) => ({ type: "check", label: tr(MODE_KEYS[v]), icon: MODE_ICONS[v], checked: v === shown, attrs: `data-agm-act="config" data-config="mode" data-value="${esc(v)}"` }));
   const name = shown ? tr(MODE_KEYS[shown]) : tr("agmModeMenu");
   /* «Авто» (дозволи не питаються) лишає на кнопці постійну тиху позначку: `data-agm-mode="auto"` малює крапку зі стилю, а `aria-label` називає режим словами. */
@@ -289,7 +308,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const screenChip = command || card ? "" : screenChipHTML(screen);
   const chips = screenChip + chipsHTML(pins) + contextChipsHTML(context);
   const place_ = card ? "" : placeButtonsHTML({ place, canIsland });
-  const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() ? "primary" : "ghost", size: "sm", disabled: !text.trim(), attrs: 'data-agm-act="send"' }) : "";
+  const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() || card.again ? "primary" : "ghost", size: "sm", disabled: !text.trim() && !card.again, attrs: 'data-agm-act="send"' }) : "";
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
   return { queue: elsewhereHTML(other) + queueRowHTML(quietQueue ? null : queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr(screenChip ? "agmChipsAll" : "agmChipsLabel")), top: "",
