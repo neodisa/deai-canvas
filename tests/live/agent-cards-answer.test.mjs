@@ -428,8 +428,13 @@ test("19: недозаповнена відповідь на питання од
   await tab("chat"); await tab("cards");
   assert.deepEqual(await state(row), typed, "«Чат» і назад");
   await page.locator(COUNTER).click(); await page.waitForTimeout(700); await page.locator(COUNTER).click();
+  /* Пігулка веде до того, хто чекає: панель відкривається на переліку або одразу на відкритій картці (залежно від того, чи запит уже відомий контролеру). */
+  await page.locator(`${P} :is(.ag-body .ag-it, [data-agm="chat"]) .agc-card--ask`).first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(700);
+  const landed = await ask(open).first().isVisible();
+  assert.deepEqual(await state(landed ? open : row), typed, "панель закрили й відкрили");
+  if (landed) await page.locator(`${P} [data-agm-act="card-close"]`).click();
   await ask(row).first().waitFor({ timeout: 20000 });
-  assert.deepEqual(await state(row), typed, "панель закрили й відкрили");
   await rowOf(page).locator("button.ag-t").press("Enter");   // клік миші тут Playwright повторює: кнопка зникає разом із переліком
   await ask(open).first().waitFor({ timeout: 20000 });
   await page.waitForTimeout(700);

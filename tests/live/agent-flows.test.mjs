@@ -276,7 +276,7 @@ test("7: кілька свіжих запитів — ОДИН тост із ч�
   assert.deepEqual(page.__errors, []);
 });
 
-test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає лише поки її картка перед очима (панель відкрита, «Тут», цей чат)", async (t) => {
+test("8: приховане вікно рахує бейдж, але не показує тост; коли вікно знову видиме — тост; запит у чужому просторі — нейтральний текст без дії, навіть з id відкритої вкладки; запит відкритої задачі тосту не дає, лише поки панель відкрита на «Тут»: цієї розмови — карткою, іншої — рядком", async (t) => {
   const { page } = await boot(t, ASKS_PORT_BASE, "turn_text", ["t1"]);
   const shown = (await api(page, "t1", "POST", "chat", { action: "new" })).chat.id;                // чат, який покаже панель: його запити — «картка перед очима»
   await page.evaluate(() => {                                                                      // вкладка ЧУЖОГО простору з id, що збігається з id задачі цього простору: її назву для запиту тут не беремо
@@ -328,16 +328,22 @@ test("8: приховане вікно рахує бейдж, але не пок
   await toastIs(UK.agmAskPerm("Задача t1"));
   await closeToast();
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
-  await toChat(page);                                                                              // після перемикання способу перед очима «Картки»: картка дозволу — в «Чаті»
+  await toChat(page);                                                                              // картка дозволу — в «Чаті»
   await field(page).waitFor({ timeout: 10000 });
   asksNow = [askStub("studio", "t1", "r3", "permission", shown)];
   await poll(page);
   await page.waitForTimeout(1500);
   assert.equal(await toast.count(), 0, "знову «Тут»: картка видна, тосту нема");
-  asksNow = [askStub("studio", "t1", "r6", "permission", "other-chat")];                           // запит ІНШОГО чату тієї ж задачі: його картки перед очима нема, тост є
+  asksNow = [askStub("studio", "t1", "r6", "permission", "other-chat")];                           // запит ІНШОГО чату тієї ж задачі: відкрита панель «Тут» називає його рядком, тосту нема
   await poll(page);
-  await toastIs(UK.agmAskPerm("Задача t1"));
-  await closeToast();
+  const elsewhere = page.locator(`${P} .agc-elsewhere:visible`);
+  await elsewhere.waitFor({ timeout: 15000 });
+  assert.match(await elsewhere.innerText(), /чекає на вашу відповідь[\s\S]*Відкрити/);
+  await page.waitForTimeout(1500);
+  assert.equal(await toast.count(), 0, "панель сама називає запит: тосту нема");
+  asksNow = [];
+  await poll(page);
+  await elsewhere.waitFor({ state: "detached", timeout: 15000 });                                  // запиту нема — нема й рядка
   await page.locator(COUNTER).click();                                                             // панель закрито, а спосіб лишився «Тут»: картка перед очима нема, тост є
   await page.locator(P).waitFor({ state: "hidden", timeout: 10000 });
   asksNow = [askStub("studio", "t1", "r5", "permission", shown)];
@@ -392,7 +398,7 @@ test("10: агент у вікні дизайнера (удар MCP) — біл�
   assert.deepEqual(page.__errors, []);
 });
 
-test("11: «Зовні» під час ходу не зупиняє його; повернення в «Тут» показує картки, а в «Чаті» — працюючий хід", async (t) => {
+test("11: «Зовні» під час ходу не зупиняє його; повернення в «Тут» вертає ту вкладку, що була («Чат» чи «Картки»), і працюючий хід", async (t) => {
   const { page } = await boot(t, MIDWAY_PORT_BASE, "long");
   await openInside(page);
   await typeAndSend(page, "довго");
@@ -402,7 +408,13 @@ test("11: «Зовні» під час ходу не зупиняє його; п
   const view = await api(page, "t1", "GET", "batch");
   assert.ok(view.turns.some((x) => x.state === "running"), "сервер тримає хід живим");
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
-  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"][aria-checked="true"]`);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="chat"][aria-checked="true"]`);      // пішли з «Чату» — вернулись у «Чат»
+  await working(page).waitFor({ timeout: 20000 });
+  await page.click(`${P} [data-agm="tabs"] [data-value="cards"]`);
+  await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);
+  await page.waitForSelector(`${P} [data-agm="tabs"]`, { state: "detached" }).catch(() => {});
+  await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"][aria-checked="true"]`);     // пішли з «Карток» — вернулись у «Картки»
   await toChat(page);
   await working(page).waitFor({ timeout: 20000 });
   await page.locator(`${P} [data-agm-act="cancel"]`).click();

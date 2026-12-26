@@ -6,7 +6,7 @@ import { permissionCardHTML, errorText } from "../app/agent-views.js";
 import { GUARD_MS, clickGuard, young } from "../app/island-cards.js";
 import { notWaiting } from "../app/agent-chat-model.js";
 import { pinTones } from "../app/pin-tones.js";
-import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown, targetOf, teamRow, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
+import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown, targetOf, teamRow, missingItem, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
 import { setLang, t } from "../app/i18n.js";
 import { panelHTML, newUiState, inScope, matchesQuery } from "../app/flow-edits-view.js";
 
@@ -353,4 +353,18 @@ test("рядок доручення: марка піна, як у картки, 
   assert.match(bare, /data-takeback="a"/);
   assert.doesNotMatch(bare, /data-card-send|ds-reply__ta/);
   assert.match(panelHTML(model, t, ui("мої слова")), /ds-reply__ta/);
+});
+
+test("коментарі ще не прочитані — «Шукаю коментар…», а не «Коментаря нема»; прочитані — «нема»", () => {
+  const miss = () => [missingItem("x", 1).title, teamCommentHTML(null)].join("|");
+  let read = false;
+  setTeamComments(() => ({ local: [], team: [], read }));
+  setLang("uk");
+  assert.doesNotMatch(miss(), /Коментаря нема/);
+  assert.match(miss(), /Шукаю коментар…/);
+  read = true;
+  assert.match(miss(), /Коментаря нема в цьому вікні.*Коментаря нема в цьому вікні/);
+  setLang("en");
+  setTeamComments(null);
+  assert.match(teamCommentHTML(null), /not in this window/);
 });

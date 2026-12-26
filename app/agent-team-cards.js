@@ -17,6 +17,8 @@ export const idOfKey = (k) => String(k).slice(String(k).indexOf(":") + 1);
 /** Звідки вікно бере коментарі, щоб назвати, кому агент пише (запит дозволу несе лише id). Ставить сторінка. */
 let read = null;
 export const setTeamComments = (fn) => { read = fn; };
+/** «Коментаря нема» — лише після завершеного читання: поки коментарі ще не прочитані (`read: false`), кажемо, що шукаємо. */
+const missingText = () => tr(read?.()?.read === false ? "agmTeamLooking" : "agkTeamMissing");
 /** Ціль може бути молодшою за коментарі вікна (знімок вкладки живе 2 хв): раз на запит просимо свіже читання. `fresh` → проміс або `null`
  *  (нема в кого питати), `after` — перемалювати. */
 let fresh = null, after = null;
@@ -57,7 +59,7 @@ export function teamShown(item, { query = "", scope = null, inScope, matches }) 
 }
 
 /** Картка, коментаря якої у вікні нема. */
-export const missingItem = (id, n) => ({ key: `team:${id}`, source: "team", type: "team", id, n, state: "new", title: tr("agkTeamMissing"), where: "", thread: [], canClose: false, page: "", haystack: "" });
+export const missingItem = (id, n) => ({ key: `team:${id}`, source: "team", type: "team", id, n, state: "new", title: missingText(), where: "", thread: [], canClose: false, page: "", haystack: "" });
 
 /** Стан рядка з картки сервера `c`; `way: "outside"` — «↑» нема (сервер і так відмовить `team-outside`). */
 export function teamRow(item, c, { way = "inside" } = {}) {
@@ -85,7 +87,7 @@ export function teamMadeHTML(id, { opened = false } = {}) {
 const said = (who, text) => `<div class="agc-team__msg">${who ? `<b>${esc(who)}</b>` : ""}<div class="agc-team__text">${esc(str(text))}</div></div>`;
 /** Відкрита картка: коментар і його нитка; коментаря нема у вікні — один рядок. */
 export function teamCommentHTML(c) {
-  if (!c) return `<div class="agc-team">${esc(tr("agkTeamMissing"))}</div>`;
+  if (!c) return `<div class="agc-team">${esc(missingText())}</div>`;
   return `<div class="agc-team">${said(oneLine(c.author), c.text)}${arr(c.replies).filter((r) => r && typeof r === "object").map((r) => said(r.agent === true ? tr("agTitle") : oneLine(r.author), r.text)).join("")}</div>`;
 }
 

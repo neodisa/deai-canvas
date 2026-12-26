@@ -1760,7 +1760,7 @@ function paintIslandAgent() {
     out.count = agentOpen || islandCmpOpen ? 0 : waitingCount(islCards, agm.askingChats()) || flowNew;
     out.key = 'islCountWaiting';
   }
-  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agentPlaceNow(),
+  const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agmListWaits(islCards) ? 'panel' : agentPlaceNow(),
     send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
@@ -2236,6 +2236,7 @@ async function resetPerTaskState() {
 async function resetSpaceState({ reload = true } = {}) {
   homeQueued = null;                     // вибір на «Задачах» іншого простору
   await resetPerTaskState();
+  cmtKept = null;                        // збережений знімок коментарів — попереднього простору
   closeModTool();   // інструмент модуля належить простору, якого вже нема
   curTask = null; curTaskList = null; homeData = null; currentTaskId = null;
   taskSwitchGen += 1; homeSeq += 1;
@@ -3619,6 +3620,7 @@ function agentEnsureUi() {
 /** Задача/простір змінились: журнал і стан панелі — про попередню (`resetPerTaskState`). */
 function agentResetState() {
   agmDrop();   // «Тут»: контролер, потік і піни пачки — про попередню задачу
+  cmtWaitDrop();
   editsRaw = []; editsRev = ''; editsError = null; editsGen += 1;
   editCtlBox = null; agentUiKey = '';
   agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null; agentSrcMemo = null;
@@ -3633,8 +3635,9 @@ function agentSources() {
   const me = myName();
   const tn = tuneNow();
   const k = [editsRaw, flowRaw, flowParsedNow, flowId, mode3(), cmtSnap, tn, panelPages, picked, me, t('agTitle'), agm ? agm.batchSig() : ''];
+  k.push(cmtHeld());
   if (agentSrcMemo && sameKey(agentSrcMemo.k, k)) return agentSrcMemo.v;
-  const ci = commentItems(cmtSnap, { t, lookup: agentLookup, me, inBatch: agm ? (id) => agm.inBatch(id) : null });
+  const ci = commentItems(cmtHeld(), { t, lookup: agentLookup, me, inBatch: agm ? (id) => agm.inBatch(id) : null });
   const ti = tn ? tunerItems(packageJSON(tn), { t, lookup: agentLookup }) : [];
   const v = [{ source: 'flow', edits: editsRaw, raw: flowRaw }, { source: 'pin', items: ci.pin }, { source: 'team', items: ci.team }, { source: 'tuner', items: ti }];
   agentSrcMemo = { k, v };
@@ -3707,7 +3710,7 @@ function agmPinInfo(ids, team = false) {
   /* Коментар іншої ітерації в панелі не стоїть — його слова є в знімку коментарів. */
   return ids.map((id) => {
     if (team) { const c = agmTeamComment(id); return { id, n: c?.n ?? null, text: c?.text || '' }; }   // картка команди: місцевий пін із тим самим id — не вона
-    const p = pins.find((x) => x.id === id), c = p ? null : cmtSnap?.comments?.find((x) => x?.id === id); return { id, n: p ? p.n : null, text: p ? p.title : c?.text || '' }; });
+    const p = pins.find((x) => x.id === id), c = p ? null : cmtHeld()?.comments?.find((x) => x?.id === id); return { id, n: p ? p.n : null, text: p ? p.title : c?.text || '' }; });
 }
 /** Контролер поточної задачі й простору. Інша задача чи інший простір — `resetPerTaskState` → `agentResetState` → `agmDrop`. Але `resetPerTaskState` міняє `currentTaskId` ЛИШЕ після своїх
  *  читань (`await loadTune()`), а `agmDrop` стоїть ДО них: перемальовка в цій щілині бачить `agm === null` і СТАРУ задачу, створила б контролер старої задачі — і без ключа тримала б його
@@ -3831,8 +3834,27 @@ const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections
 const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
 /** Коментар команди за id — зі знімка, який вікно вже має (місцевий пін із тим самим id — не він). */
-const agmTeamComment = (id) => cmtSnap?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
-setTeamComments(() => ({ local: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) === 'local'), team: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) !== 'local') }));
+const agmTeamComment = (id) => cmtHeld()?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
+setTeamComments(() => { const s = cmtHeld(), all = s?.comments ?? []; return { local: all.filter((c) => c && audOf(c) === 'local'), team: all.filter((c) => c && audOf(c) !== 'local'), read: !!s || cmtSearchedOut(!!s) }; });
+/* Сторінка без коментатора не прочитає ніколи, а пошук без кінця — неправда: за `CMT_SEARCH_MS` (стільки ж чекають перше читання команди) кажемо
+   «Коментаря нема в цьому вікні». Пізнє читання все одно замінює. */
+const CMT_SEARCH_MS = 8000;
+let cmtSearch = null;
+function cmtSearchedOut(read) {
+  const own = cmtKeyNow();
+  if (read || cmtSearch?.own !== own) { clearTimeout(cmtSearch?.timer); cmtSearch = null; }
+  if (read) return false;
+  if (!cmtSearch) {
+    const mine = cmtSearch = { own, over: false };
+    mine.timer = setTimeout(() => { mine.over = true; agmSearchRepaint(); }, CMT_SEARCH_MS);
+  }
+  return cmtSearch.over;
+}
+function agmSearchRepaint() {
+  agmSchedule(['head', 'chat']);
+  paintIslandAgent();
+  if (agentOpen) paintAgent(true);
+}
 /** Ціль запиту, якої у вікні нема: одне читання сховищем шару, що на екрані, повз знімок вкладки; `null` — шару нема. Межа часу — щоб «Шукаю» не лишилось назавжди. */
 const agmTeamFresh = () => {
   try {
@@ -4404,6 +4426,29 @@ function agmRevealWaiting() {
   agentUi.scope = null; agentUi.query = ''; agentUi.searching = false;
   agm.act('tab', { value: 'cards' });
   if (agentOpen) { paintAgent(true); agentBadges(true); paintIslandAgent(); } else openAgent();
+  agmFocusWaiting(agmWaitingRow());
+  return true;
+}
+/* «Чекає» в пігулці, а відповідь чекає в переліку (питання в піні, правка флоу) — хоч у «Зовні», хоч у «Флоу»: один клік веде просто до неї. Запит розмови
+   в «Тут» веде свій шлях (`BAR_ACTIONS.agent`). Відкритий агент клік, як і був, закриває. */
+const agmWaitingRow = (cards = agmIslandCards()) => cards?.groups.find((g) => g.id === 'waiting')?.rows.find((r) => r.state === 'waiting') ?? null;
+function agmListWaits(cards) {
+  if (agentAt() || islandPrevState !== 'waiting' || !agm || (agm.way() === 'inside' && agm.asking())) return null;
+  return agmWaitingRow(cards);
+}
+/** Картку, що чекає, — на екран, фокус — у її поле відповіді (нема поля — на заголовок). */
+function agmFocusWaiting(row) {
+  const el = row && [...agentCards.querySelectorAll('.ag-it')].find((n) => n.dataset.key === row.item.key);
+  if (!el) return;
+  el.scrollIntoView({ block: 'nearest' });
+  (el.querySelector('.ds-reply__ta') ?? el.querySelector('button.ag-t'))?.focus({ preventScroll: true });
+}
+function agmGoWaiting() {
+  const row = agmListWaits();
+  if (!row) return false;
+  agm.act('tab', { value: 'cards' });
+  openAgent();
+  agmFocusWaiting(row);
   return true;
 }
 /** Торець капсули: «Віддати всі» з острівця. Відкрита панель має свою кнопку під переліком, відкритий композер — свою «↑»: тоді торця нема. */
@@ -4498,6 +4543,24 @@ const cmtAct = (id, fn) => {
   if (!cmtSnap?.comments?.some((x) => x && x.id === id)) return { ok: false, code: 'gone' };
   try { return fn(L) ? { ok: true } : { ok: false, code: 'unavailable' }; } catch (e) { return { ok: false, code: 'unavailable' }; }
 };
+/* ✓, «Відкрити знову», «Забрати», поки є лише збережена копія (`cmtHeld`): з копії з коментарем нічого не роблять. Клік чекає свіжого
+   читання й виконується на ньому; нема коментаря чи минуло `CMT_SEARCH_MS` — «вже нема». Знятий клік мовчить. */
+const CMT_DROPPED = { ok: false, reason: 'no-change' };
+function cmtWaitDrop() {
+  const w = cmtWait; if (!w) return;
+  cmtWait = null; clearTimeout(w.timer); w.done(CMT_DROPPED);
+}
+function cmtWaited() {
+  const w = cmtWait; if (!w) return;
+  cmtWait = null; clearTimeout(w.timer); w.done(w.own === cmtKeyNow() ? w.run() : CMT_DROPPED);
+}
+function cmtActFresh(id, fn) {
+  if (cmtSnap || !cmtHeld()?.comments?.some((x) => x && x.id === id)) return cmtAct(id, fn);
+  cmtWaitDrop();
+  return new Promise((done) => {
+    cmtWait = { own: cmtKeyNow(), done, run: () => (cmtSnap ? cmtAct(id, fn) : { ok: false, code: 'gone' }), timer: setTimeout(cmtWaited, CMT_SEARCH_MS) };
+  });
+}
 /** ✎ піна агента: закритий пін уже «взятий» (`taken`, чернетка лишається в полі); інакше той самий `editComment`, що й ✎ у «Коментарях». */
 function pinEdit(id, text) {
   const c = cmtSnap?.comments?.find((x) => x && x.id === id);
@@ -4508,9 +4571,9 @@ function pinEdit(id, text) {
  *  відповідає в ТОМУ САМОМУ коментарі, що й у «Коментарях». «Забрати» = очистити `meta.assignee` (DВ7); ✎ піна — `pinEdit`. */
 const cmtHandlers = (take) => ({
   reply: (id, text) => cmtAct(id, (L) => L.reply(id, text)),
-  resolve: (id) => cmtAct(id, (L) => { L.resolveComment(id); return true; }),
-  reopen: (id) => cmtAct(id, (L) => { L.reopenComment(id); return true; }),
-  ...(take ? { takeback: (id) => cmtAct(id, (L) => L.setMeta(id, { assignee: null })) } : { edit: pinEdit }),
+  resolve: (id) => cmtActFresh(id, (L) => { L.resolveComment(id); return true; }),
+  reopen: (id) => cmtActFresh(id, (L) => { L.reopenComment(id); return true; }),
+  ...(take ? { takeback: (id) => cmtActFresh(id, (L) => L.setMeta(id, { assignee: null })) } : { edit: pinEdit }),
 });
 /** «Показати» картки тюнера: «Макет» на сторінці першої правки (`<ітерація>/<сторінка>`); інспектор НЕ відкривається — він взаємовиключний з «Агентом» (DВ8). */
 async function tunerShow(item) {
@@ -4965,6 +5028,24 @@ modEl.addEventListener('click', (ev) => {
   BAR_ACTIONS[el.dataset.act]?.(el.dataset.val, el, ev);
 });
 
+/* Шар нового виду спершу читає, і на цей час знімка нема. Агент (перелік карток, картки команди, острівець) бере останній відомий — ЦІЄЇ задачі
+   й ітерації, ніколи чужий; кнопки коментатора беруть лише живий `cmtSnap`. Шар памʼятає, чий він: пізня подія старого не стане знімком нової ітерації. */
+function cmtKeyNow() {   // простір теж: id задач і ітерацій у різних просторах повторюються
+  return `${spaceNow()?.id ?? ''}|${currentTaskId}|${picked}`;
+}
+const cmtOwner = new WeakMap();
+let cmtKept = null;
+let cmtWait = null;   // дія з коментарем, що чекає свіжого читання (`cmtActFresh`); одна
+function cmtKeep(L) {
+  if (!L || !cmtSnap) return;
+  let own = cmtOwner.get(L);
+  if (!own) cmtOwner.set(L, own = cmtKeyNow());
+  cmtKept = { own, snap: cmtSnap };
+  if (cmtWait) queueMicrotask(() => { if (cmtSnap) cmtWaited(); });
+}
+function cmtHeld() {
+  return cmtSnap ?? (cmtKept?.own === cmtKeyNow() ? cmtKept.snap : null);
+}
 /** Вид (Макет ↔ Огляд) змінився: панель показує коментатора НОВОГО виду — знімок, вибране, редагування й чернетка старого
  *  не про нього (дії йшли б у чужий шар із чужими id). Коментатор рамки на «Огляді» мовчить (режим вимкнено), а на
  *  поверненні перезвімкнеться, якщо панель відкрита. Той самий вид (повторний `render`) — нічого не скидає. */
@@ -4981,15 +5062,18 @@ function cmtViewSwitch() {
   if (surface === 'overview') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     cmtSnap = ovc.layer ? ovc.layer.snapshot() : null;
+    cmtKeep(ovc.layer);
     cmtTeamDown = readTeamDown(ovc.layer);
   } else if (surface === 'flow') {
     if (was) try { const FL = frame.contentWindow?.CommentLayer; if (FL?.commentMode) FL.setCommentMode(false); } catch (e) {}
     const L = cmtLayer();   // `flc.layer` (знімок лише ЇЇ шару: `ovc` у «Флоу» мовчить); шару ще нема — його `onReady` дасть знімок
     cmtSnap = L ? L.snapshot() : null;
+    cmtKeep(L);
     cmtTeamDown = readTeamDown(L);
   } else {
     const L = cmtLayer();
     cmtSnap = L ? L.snapshot() : null;
+    cmtKeep(L);
     cmtTeamDown = readTeamDown(L);
   }
   cmtNewsUpdate();
@@ -5033,13 +5117,13 @@ function onCommentsEvent(src, m) {
   if (m.ev === 'ready') {
     if (src === 'frame') { frameCmtReady = true; try { frame.contentWindow.addEventListener('pagehide', frameCmtGone); } catch (e) { /* чужий документ */ } }
     const L = cmtLayer();
-    if (L) { cmtSnap = L.snapshot(); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
+    if (L) { cmtSnap = L.snapshot(); cmtKeep(L); cmtTeamDown = readTeamDown(L); cmtAim = !!L.commentMode; cmtTool = cmtAim ? readTool(L) : null; paintIsland(); }   // 0.42: новий шар (інший документ рамки) прицілу не успадковує
     aimReqOnReady();   // M-1: запит, що прийшов раніше за шар, виконується тепер (після того, як стан прицілу прочитано з шару)
     cmtNewsUpdate();
     paintComments();
     if (src === 'frame') cmtPendingApply(); else flowCmtApply();   // шар «Флоу» запізнився за `render`: відкладений показ чекав саме його
   } else if (m.ev === 'change') {
-    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
+    if (m.snapshot && Array.isArray(m.snapshot.comments)) { cmtSnap = m.snapshot; cmtKeep(cmtLayer()); cmtNewsUpdate(); paintComments(); if (src === 'frame') cmtPendingApply(); else flowCmtApply(); }
   } else if (m.ev === 'select') {
     cmtSel = typeof m.id === 'string' ? m.id : null;
     paintPinStates();   // пін агента відкриває «Агента», не панель — вибір на піні ставимо тут
@@ -5572,7 +5656,7 @@ const BAR_ACTIONS = {
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   /* Чекає запит повідомлення з чату — пілюля відкриває «Чат», де він стоїть (`openChat` сам туди веде); запит ходу картки видно й на «Картках». */
-  agent: () => { if (capLock.held() || agmRevealWaiting()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); else if (ask && !agm.batch().turns.some((x) => x.card && x.chat === ask.chat)) agm.act('tab', { value: 'chat' }); toggleAgent(); },
+  agent: () => { if (capLock.held() || agmRevealWaiting()) return; if (agmGoWaiting()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); else if (ask && !agm.batch().turns.some((x) => x.card && x.chat === ask.chat)) agm.act('tab', { value: 'chat' }); toggleAgent(); },
   /* Торець капсули «↑ N»: віддає всі картки з «↑», не відкриваючи панелі; чернетку й чипи не чіпає. Агент не готовий чи віддача не пішла — відкрити агента, де видно причину.
      Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер. */
   agentcap: async () => {
