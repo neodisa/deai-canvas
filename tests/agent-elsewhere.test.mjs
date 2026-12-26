@@ -148,7 +148,7 @@ test("пілюля: клік відкриває розмову, що чекає;
     const did = [];
     const i = app.indexOf("\n  agent: () => {");
     const body = app.slice(app.indexOf("() =>", i), app.indexOf("\n", i + 1)).replace(/,\s*(\/\/.*)?$/, "");
-    const scope = { capLock: { held: () => false }, agmRevealWaiting: () => revealed, agm: { asking: () => asking, openChat: (id) => did.push(["chat", id]) }, agentAt: () => (island ? "island" : open ? "panel" : null), toggleAgent: () => did.push(["toggle"]) };
+    const scope = { capLock: { held: () => false }, agmRevealWaiting: () => revealed, agmGoWaiting: () => false, agm: { asking: () => asking, openChat: (id) => did.push(["chat", id]) }, agentAt: () => (island ? "island" : open ? "panel" : null), toggleAgent: () => did.push(["toggle"]) };
     new Function(...Object.keys(scope), `return ${body}`)(...Object.values(scope))();
     return did;
   };

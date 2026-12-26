@@ -12,7 +12,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { COUNTER } from "./_agent-kit.mjs";
+import { COUNTER, MODE } from "./_agent-kit.mjs";
 import { VIEW, guardRealDeai, stop, waitBarReady } from "./_spaces-kit.mjs";
 import { startServer, taskFixture } from "./fixture.mjs";
 
@@ -64,9 +64,19 @@ test("1+2: prompt-хук → «Працює»; Stop-хук → «Готово»;
   await hook("/api/autosync", { cwd: spacePath, session_id: "own-window" });
   await page.locator('#tabs .tab-claude[aria-label="AI чекає на вас"]').waitFor({ timeout: 15000 });
   assert.equal(await island(page), "Агент: Чекає");
-  await page.locator(COUNTER).click();                  // «Зовні»: агент відкривається над острівцем, перелік — у панелі
-  await page.locator('[data-agm-act="place"]').first().click();
+  /* «Чекає» — один клік до того, що чекає (у «Зовні» теж): панель із переліком, картка на екрані, фокус у її полі відповіді; так у всіх видах. */
   const group = page.locator("#agent-panel .ag-grp", { hasText: "Чекають на вас" });
-  await group.locator(".ag-it", { hasText: "Який варіант?" }).waitFor({ timeout: 15000 });
+  const row = group.locator(".ag-it", { hasText: "Який варіант?" });
+  for (const view of ["layout", "flow", "overview"]) {
+    await page.locator(MODE(view)).click();
+    await page.locator("#agent-panel").waitFor({ state: "hidden" });
+    await stateIs(page, "waiting");
+    await page.locator(COUNTER).click();
+    await row.waitFor({ timeout: 15000 });
+    await page.waitForTimeout(700);
+    assert.equal(await row.locator(".ds-reply__ta").evaluate((el) => el === document.activeElement), true, `${view}: фокус у полі відповіді`);
+    await page.locator(COUNTER).click();
+    await page.locator("#agent-panel").waitFor({ state: "hidden" });
+  }
   assert.deepEqual(errors, []);
 });

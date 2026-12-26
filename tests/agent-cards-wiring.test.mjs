@@ -342,5 +342,57 @@ test("кожен знімок шару запамʼятовується, а аг
   assert.match(SRC, /commentItems\(cmtHeld\(\), \{/);
   assert.match(SRC, /k\.push\(cmtHeld\(\)\);/);
   assert.match(SRC, /const agmTeamComment = \(id\) => cmtHeld\(\)\?\./);
-  assert.match(SRC, /setTeamComments\(\(\) => \{ const s = cmtHeld\(\)[^\n]*read: !!s/);
+  assert.match(SRC, /setTeamComments\(\(\) => \{ const s = cmtHeld\(\)[^\n]*read: !!s \|\|/);
+});
+
+test("«Чекає» і відповідь чекає в переліку: один клік — панель «Картки», картка на екрані, фокус у полі; розмова «Тут» веде старим шляхом", () => {
+  const did = [];
+  const field = { focus: () => did.push("focus field") };
+  const node = { dataset: { key: "pin:p1" }, scrollIntoView: () => did.push("scroll"), querySelector: (s) => (s === ".ds-reply__ta" ? env.field : s === "button.ag-t" ? { focus: () => did.push("focus title") } : null) };
+  const env = { at: null, state: "waiting", way: "outside", asking: null, rows: [{ state: "made", item: { key: "team:x" } }, { state: "waiting", item: { key: "pin:p1" } }], field };
+  const h = run({ env, did, node }, `let islandPrevState;
+    const agentAt = () => env.at, agm = { way: () => env.way, asking: () => env.asking, act: (n, d) => did.push(n + ":" + d.value) }, openAgent = () => did.push("open"), agentCards = { querySelectorAll: () => [node] };
+    const agmIslandCards = () => ({ groups: [{ id: "waiting", rows: env.rows }] });
+    ${/^const agmWaitingRow = .*$/m.exec(SRC)[0]}
+    ${cut("function agmListWaits(")}${cut("function agmFocusWaiting(")}${cut("function agmGoWaiting() {")}
+    return () => { islandPrevState = env.state; did.length = 0; return [agmGoWaiting(), ...did]; };`);
+  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus field"]);
+  env.field = null;
+  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus title"]);
+  env.field = field;
+  env.way = "inside";
+  assert.equal(h()[0], true, "«Тут» без запиту розмови — те саме");
+  env.asking = { chat: "c1" };
+  assert.deepEqual(h(), [false]);
+  env.way = "outside";
+  assert.equal(h()[0], true);
+  for (const change of [{ at: "panel" }, { at: "island" }, { state: "working" }, { rows: [{ state: "made", item: { key: "team:x" } }] }]) {
+    const was = { ...env };
+    Object.assign(env, change);
+    assert.deepEqual(h(), [false], JSON.stringify(change));
+    Object.assign(env, was);
+  }
+  assert.match(SRC, /if \(capLock\.held\(\) \|\| agmRevealWaiting\(\)\) return; if \(agmGoWaiting\(\)\) return;/);
+  assert.match(SRC, /place: agmListWaits\(islCards\) \? 'panel' : agentPlaceNow\(\),/);
+  assert.match(cut("function agmRevealWaiting() {"), /agmFocusWaiting\(agmWaitingRow\(\)\);\n  return true;/);
+});
+
+test("«Шукаю коментар…» не вічне: без завершеного читання за 8 с — «нема», пізнє читання все одно замінює", () => {
+  const env = { task: "t", it: "a" }, timers = [], painted = [];
+  const h = run({ env, painted, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (n) => { if (n) timers[n - 1].cleared = true; } },
+    `let currentTaskId, picked; const agmSearchRepaint = () => painted.push(1);
+    ${/^const CMT_SEARCH_MS = .*\nlet cmtSearch = .*$/m.exec(SRC)[0]}\n${cut("function cmtSearchedOut(")}
+    return (read) => { currentTaskId = env.task; picked = env.it; return cmtSearchedOut(read); };`);
+  assert.equal(h(false), false);
+  assert.equal(h(false), false);
+  assert.deepEqual([timers.length, timers[0].ms], [1, 8000]);
+  timers[0].f();
+  assert.deepEqual([h(false), painted.length], [true, 1]);
+  env.it = "b";
+  assert.equal(h(false), false, "інша ітерація шукає наново");
+  assert.equal(h(true), false);
+  assert.equal(timers[1].cleared, true, "прочитали — таймер знято");
+  assert.equal(h(false), false);
+  assert.equal(timers.length, 3);
+  assert.match(SRC, /read: !!s \|\| cmtSearchedOut\(!!s\) \}; \}\);/);
 });
