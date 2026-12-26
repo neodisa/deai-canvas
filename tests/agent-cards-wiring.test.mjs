@@ -92,13 +92,22 @@ test("Esc із набраним у полі відповіді картку не
   assert.equal(closed, 2);
 });
 
-test("вибране в запиті переживає перемальовку переліку", () => {
-  let picks = { r1: "a" };
-  const redraw = run({ agentCards: { querySelector: () => ({}) }, agentUi: {}, t: null, snapshotAsks: () => ({ ...picks }), restoreAsks: (_el, snap) => { picks = { ...picks, ...snap }; },
-    renderAgentPanel: () => { picks = {}; }, agmStampList() {} }, `${cut("function agmRedrawList(model) {")}return agmRedrawList;`);
+test("набране в картці питання: після перемальовки переліку — з контролера; введене в одній картці одразу стоїть у решті", () => {
+  const seq = [];
+  const redraw = run({ agentCards: {}, agentUi: {}, t: null, renderAgentPanel: () => seq.push("draw"), agmFillAnswers: () => seq.push("fill"), agmStampList() {} }, `${cut("function agmRedrawList(model) {")}return agmRedrawList;`);
   redraw({});
-  assert.deepEqual(picks, { r1: "a" });
+  assert.deepEqual(seq, ["draw", "fill"]);
   assert.match(cut("function paintAgent("), /agmRedrawList\(model\);/);
+  const card = (request, conversation) => ({ dataset: { request, ...(conversation ? { conversation } : {}) }, snap: null });
+  const cards = [card("q1", "c1"), card("q1"), card("q2", "c2")], kept = new Map(), on = {};
+  const g = run({ document: { querySelectorAll: () => cards, addEventListener: (type, fn) => { on[type] = fn; } }, agm: { state: { chatId: "c1" }, keepAnswers: (c, r, s) => kept.set(`${c}/${r}`, s), answersOf: (c, r) => kept.get(`${c}/${r}`) ?? null },
+    snapshotCard: (c) => c.typed, fillCard: (c, s) => { c.snap = s; } }, `${SRC.slice(SRC.indexOf("const agmAskedIn = "), SRC.indexOf("/** Чат: прокрутка вниз лише коли"))}return { on: null };`);
+  assert.ok(g);
+  cards[1].typed = { "q0|c": "своє" };
+  on.input({ target: { closest: () => cards[1] } });
+  assert.deepEqual(cards.map((c) => c.snap), [{ "q0|c": "своє" }, { "q0|c": "своє" }, null]);
+  assert.equal(typeof on.change, "function");
+  assert.match(cut("function agmPaintChat("), /el\.firstChild\) \{ agmFillAnswers\(\); /, "чат не перемальовувався, а набрати могли в іншій картці");
 });
 
 test("«щойно закрита»: відкрита знову й закрита ще раз картка — знову свіжа, хоч складку вже бачили", () => {

@@ -248,6 +248,8 @@ button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .ag-go .ds-btn{border-radius:var(--ds-r-full)}
 .ag-go .ag-go__up:is(:hover,:focus-visible){background:var(--ds-accent);color:var(--ds-on-accent)}
 .ag-body .ag-list>.ag-it.ag-has-go.ag-has-go .ag-act{right:calc(var(--ds-g-5) + var(--ds-h-2));top:0}
+/* Затінення й дії — лише в рядку заголовка: під ним запит агента, поле відповіді, картинка, і накривати їх не можна. */
+.ag-body .ag-list>.ag-it.ag-two:not(.on) .ag-act{bottom:auto}
 /* Запит агента: три кнопки в один ряд і в переліку, і в розмові. */
 .agc-card--perm .agc-card__acts{flex-wrap:nowrap;gap:var(--ds-g-2)}
 .agc-card--perm .agc-card__acts .ds-btn{padding-inline:min(var(--ds-g-4),3%);justify-content:center}   /* на 280 три кнопки стають в ряд за рахунок власних полів */

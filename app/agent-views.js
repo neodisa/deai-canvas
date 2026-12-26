@@ -424,7 +424,7 @@ export function askCardHTML(row, conversation = null, { group = "" } = {}) {
   const acts = row.answered === "pending" ? "" : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "accept" ? "agmAnswered" : "agmSkipped"))}</span>`
     : buttonHTML({ label: tr("agmAskAccept"), kind: "primary", size: "sm", attrs: `data-agm-act="ask-accept" data-request="${esc(row.request)}"${ofConversation(conversation)}` })
       + buttonHTML({ label: tr("agmAskDecline"), kind: "line", size: "sm", attrs: `data-agm-act="ask-decline" data-request="${esc(row.request)}"${ofConversation(conversation)}` });
-  return `<div class="agc-card agc-card--ask" data-request="${esc(row.request)}">${row.message ? `<div class="agc-card__head">${esc(row.message)}</div>` : ""}${qs}<div class="agc-card__acts">${acts}</div></div>`;
+  return `<div class="agc-card agc-card--ask" data-request="${esc(row.request)}"${ofConversation(conversation)}>${row.message ? `<div class="agc-card__head">${esc(row.message)}</div>` : ""}${qs}<div class="agc-card__acts">${acts}</div></div>`;
 }
 
 const baseName = (p) => p.split("/").filter(Boolean).pop() || p;

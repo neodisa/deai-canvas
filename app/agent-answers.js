@@ -35,34 +35,27 @@ export function readAnswers(card) {
   return body;
 }
 
-/**
- * Недообрані відповіді ВСІХ карток питань у `root` (чат): `{ "<запит>|<ключ>|v|<значення>": true, "<запит>|<ключ>|c": "<свій текст>" }`. Чат перемальовується цілим,
- * тож без цього вибір радіо чи вписаний текст зникав би з будь-якою подією. Ключ несе id запиту: картки двох запитів не плутаються.
- */
 const OPT = 'input[type="radio"],input[type="checkbox"]';
-export function snapshotAsks(root) {
+/** Недозаповнена відповідь ОДНІЄЇ картки питання: `{ "<ключ>|v|<значення>": true, "<ключ>|c": "<свій текст>" }`. Живе в контролері, не в сторінці. */
+export function snapshotCard(card) {
   const snap = {};
-  if (!root || typeof root.querySelectorAll !== "function") return snap;
-  for (const card of root.querySelectorAll(".agc-card--ask")) {
-    for (const fs of card.querySelectorAll(FIELD)) {
-      const base = `${card.dataset.request}|${fs.dataset.key}`;
-      for (const i of fs.querySelectorAll(OPT)) if (i.checked) snap[`${base}|v|${i.value}`] = true;
-      const c = fs.querySelector(".agc-custom");
-      if (c && c.value) snap[`${base}|c`] = c.value;
-    }
+  if (!card || typeof card.querySelectorAll !== "function") return snap;
+  for (const fs of card.querySelectorAll(FIELD)) {
+    const base = fs.dataset.key;
+    for (const i of fs.querySelectorAll(OPT)) if (i.checked) snap[`${base}|v|${i.value}`] = true;
+    const c = fs.querySelector(".agc-custom");
+    if (c && c.value) snap[`${base}|c`] = c.value;
   }
   return snap;
 }
 
-/** Повернути знімок `snapshotAsks` у свіжо намальовані картки (їхній ключ — той самий запит, ключ питання й значення). */
-export function restoreAsks(root, snap) {
-  if (!root || typeof root.querySelectorAll !== "function" || !snap) return;
-  for (const card of root.querySelectorAll(".agc-card--ask")) {
-    for (const fs of card.querySelectorAll(FIELD)) {
-      const base = `${card.dataset.request}|${fs.dataset.key}`;
-      for (const i of fs.querySelectorAll(OPT)) if (snap[`${base}|v|${i.value}`] === true) i.checked = true;
-      const c = fs.querySelector(".agc-custom");
-      if (c && typeof snap[`${base}|c`] === "string") c.value = snap[`${base}|c`];
-    }
+/** Виставити картку питання рівно за `snap` (нема — порожньою). Те саме значення не переписуємо: каретка в полі лишається на місці. */
+export function fillCard(card, snap) {
+  if (!card || typeof card.querySelectorAll !== "function") return;
+  for (const fs of card.querySelectorAll(FIELD)) {
+    const base = fs.dataset.key;
+    for (const i of fs.querySelectorAll(OPT)) i.checked = snap?.[`${base}|v|${i.value}`] === true;
+    const c = fs.querySelector(".agc-custom"), v = snap?.[`${base}|c`] ?? "";
+    if (c && c.value !== v) c.value = v;
   }
 }

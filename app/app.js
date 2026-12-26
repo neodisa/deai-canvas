@@ -48,13 +48,13 @@ import { createObjBadges } from './flow-badges.js';
 import { agentMarkSlot, disposeAgentMarks, mountMarks } from './agent-mark.js';
 import { createClient as createAgentClient } from './agent-client.js';
 import { createAgentMode, isStale } from './agent-mode.js';
-import { readAnswers, snapshotAsks, restoreAsks } from './agent-answers.js';
+import { readAnswers, snapshotCard, fillCard } from './agent-answers.js';
 import { LOGIN_CMD, composerLabels, errorLineHTML, errorText, ownCardHTML, slashMenuHTML, workingHTML, cardNotesHTML, alwaysHTML, alwaysCount, waitRowHTML } from './agent-views.js';
 import { attachPrompt } from './ds-prompt.js';
 import { slashMatches, slashStep, slashInsert, slashDescribed } from './slash-menu.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
-import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, pickedStillValid, printsOf, scopeOf, stampShown, young } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, printsOf, scopeOf, stampShown, young } from './island-cards.js';
 import { pinTones } from './pin-tones.js';
 import { createTurnShot } from './turn-shot.js';
 import { createShotFrames } from './turn-shot-frames.js';
@@ -1487,7 +1487,7 @@ islCards.id = 'isl-cards'; islCards.className = 'isl-cards';
 const islCardsLive = document.createElement('div');
 islCardsLive.id = 'isl-cards-live'; islCardsLive.className = 'ds-island__live'; islCardsLive.setAttribute('role', 'status');
 islandEl.append(islCardsLive);
-let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsPrints = new Map(), islCardsKept = null, islCardsScope = '', islCardsSaid = new Set();
+let islCardsSeenChat = null, islCardsHtml = '', islCardsOn = false, islCardsGuardUntil = 0, islCardsIds = [], islCardsAt = new Map(), islCardsPrints = new Map(), islCardsScope = '', islCardsSaid = new Set();
 watchIsland(islandEl, { cards: islCards, onShift: () => { islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS); } });   // B2b, Task 5: `data-narrow`, `--island-lift`, `--island-top-h` — за справжніми розмірами острівця й карток
 /** Меню групи «Коментарі» — постійний вузол поруч із рядком інструментів (рядок переписується, меню ні): вибір пункту — ті самі дії `BAR_ACTIONS`, що були в кнопок режимів і заморозки. */
 const cmtMenu = createCmtMenu({ doc: document, mount: (el) => islTools.after(el),
@@ -1642,7 +1642,7 @@ function paintIslandCards() {
   const inside = !!agm && !homeOpen && agmAllowed() && agm.way() === 'inside';
   const scope = inside ? scopeOf({ task: currentTaskId, chat: agm.state.chatId }) : '';
   const scopeChanged = scope !== islCardsScope;   // F-5: форма й фокус старих карток в нові не переходять (id `r1` є в кожному чаті)
-  if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); islCardsKept = null; }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
+  if (scopeChanged) { islCardsScope = scope; islCardsIds = []; islCardsAt = new Map(); islCardsPrints = new Map(); islCardsSaid = new Set(); }   // інша задача чи чат: попередні картки зникають ОДРАЗУ (ключ області змінився), нові — як новачки
   const chatVisible = agentOpen && agm?.tab() === 'chat' && !agm.historyOpen();
   islCardsSeenChat = chatVisible;   // картки в чаті, коли чат на екрані (як `composerVisibleOf`): на інших вкладках панелі їх над острівцем видно
   const model = islandCards({ rows: inside ? openAsks(agm.state.chat) : [], chatVisible, allowed: inside, scope, prev: islCardsIds });
@@ -1651,21 +1651,15 @@ function paintIslandCards() {
   islCardsGuardUntil = holdAfter({ prev: islCardsIds, ids: model.ids, at: now, until: islCardsGuardUntil, changed });   // будь-яка зміна набору — утримання для всіх карток
   islCardsAt = stampShown(islCardsAt, model.ids, now, changed);
   islCardsIds = model.ids;
-  const prevPrints = islCardsPrints;
   islCardsPrints = printsOf(model.rows);
   const html = cardsHTML(model, t('islCardsLabel'), agm?.state.chatId);
   if (html !== islCardsHtml) {
     islCardsHtml = html;
-    const here = scopeChanged ? {} : snapshotAsks(islCards);          // недообрана форма питання переживає перемальовку (як у чаті); у новій області старої нема
-    const had = Object.keys(here).length > 0;
-    if (!html && had && !scopeChanged && inside && openAsks(agm.state.chat).length) islCardsKept = { picked: here, prints: prevPrints };   // F-7: картки сховались (панель, вкладка), запити ще відкриті — форма лежить до їх повернення
-    const picked = html && !had && islCardsKept ? pickedStillValid({ picked: islCardsKept.picked, prints: islCardsKept.prints, now: islCardsPrints }) : here;
-    if (html) islCardsKept = null;
     const fk = scopeChanged ? null : cardFocusKey(document.activeElement, islCards);      // фокус на кнопці, полі чи радіо картки не має впасти на body; зі старої області — на пілюлю
     const focusLeft = scopeChanged && islCards.contains(document.activeElement);
     islCards.innerHTML = html;
     if (html && islCards.parentNode !== islandEl) islandEl.append(islCards);
-    restoreAsks(islCards, picked);
+    agmFillAnswers();
     if (fk) {
       const same = cardRefocus(islCards, fk);
       (same ?? islandEl.querySelector('[data-island="agent"][data-act="agent"]'))?.focus({ preventScroll: true });   // той самий елемент, інакше пілюля: ніколи не кнопка дії іншої картки (випадковий Enter відповів би на запит, якого людина не бачила)
@@ -3961,10 +3955,21 @@ function agmCardOk(el, at) {
   if (g.ok && answerGate({ act, row, answers: readAnswers(el.closest('.agc-card')) }).ok) agmCards.until = at + GUARD_MS;   // утримання лише тут, коли запит справді йде
   return g.ok;
 }
-/** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) та недообрані відповіді карток питань (за запитом, ключем і значенням) переживають перемальовку.
+/** Набране в картках питань — одне на запит, у контролері: кожна картка сторінки (рядок переліку, чат, відкрита картка, над острівцем) показує саме його. */
+const agmAskedIn = (card) => card.dataset.conversation || agm.state.chatId;
+function agmFillAnswers() {
+  if (!agm) return;
+  for (const card of document.querySelectorAll('.agc-card--ask')) fillCard(card, agm.answersOf(agmAskedIn(card), card.dataset.request));
+}
+for (const type of ['input', 'change']) document.addEventListener(type, (e) => {
+  const card = e.target.closest?.('.agc-card--ask');
+  if (!card || !agm) return;
+  agm.keepAnswers(agmAskedIn(card), card.dataset.request, snapshotCard(card));
+  agmFillAnswers();
+});
+/** Чат: прокрутка вниз лише коли читач і так унизу; розгорнуті «Деталі» й розгортання повної команди (за порядковим номером) переживають перемальовку.
  *  Одне правило місця: інша розмова відкривається з кінця; та сама (перемальовка, інша вкладка, перелік і назад) — там, де читали: унизу лишається внизу, вище — на тому ж місці. */
 const agmSides = new Map();   // яку сторону картки «Що змінилось» вибрано (переживає перемальовку)
-let agmKeptAsks = null;      // вибране в картках питань, поки замість чату стоїть перелік розмов
 let agmPainted = null;       // розмова, намальована останньою (перелік — не розмова)
 let agmLeft = null;          // місце читача в чаті, поки замість нього стоїть перелік
 function agmPaintChat(force = false) {
@@ -3973,10 +3978,9 @@ function agmPaintChat(force = false) {
   if (agm.state.chat === agmPainted && agm.state.chat.gap && !agm.state.chat.rows.length && !agm.bodyHTML() && !el.querySelector('.agc-hist')) return;   // `reset`: аркуш чистий, повтор іде слідом; старе лишається, і місце читача теж
   const html = agm.bodyHTML(), mark = `${agm.state.chatId}\n${html}`;
   /* Та сама розмова тими самими словами (опит після зміни іншої картки): вузли не чіпаємо — фокус, виділене й набране в запиті агента лишаються. */
-  if (!force && el.agmMark === mark && el.firstChild) { markPictures(el, agmShotView()); if (!el.querySelector('.agc-hist')) agmPainted = agm.state.chat; return; }
+  if (!force && el.agmMark === mark && el.firstChild) { agmFillAnswers(); markPictures(el, agmShotView()); if (!el.querySelector('.agc-hist')) agmPainted = agm.state.chat; return; }
   el.agmMark = mark;
   const opened = [...el.querySelectorAll('details')].map((d) => d.open);
-  const picked = snapshotAsks(el);
   const wasHist = !!el.querySelector('.agc-hist');
   const place = wasHist ? agmLeft : { end: agmAtEnd(el), top: el.clientHeight ? el.scrollTop : Number(el.dataset.top || 0) };
   const fk = agmFocusKey();
@@ -3984,11 +3988,9 @@ function agmPaintChat(force = false) {
   el.innerHTML = html;
   attachPictures(el, agmSides, agmShotView());
   const isHist = !!el.querySelector('.agc-hist');
-  if (isHist && !wasHist) { agmKeptAsks = { chat: agm.state.chatId, picked, prints: printsOf(openAsks(agm.state.chat)) }; agmLeft = place; }
+  if (isHist && !wasHist) agmLeft = place;
   el.querySelectorAll('details').forEach((d, i) => { if (opened[i]) d.open = true; });
-  /* Лише в ту саму розмову й ті самі запити: id `r1` є в кожному чаті. */
-  const kept = !isHist && wasHist && agmKeptAsks && agmKeptAsks.chat === agm.state.chatId ? pickedStillValid({ picked: agmKeptAsks.picked, prints: agmKeptAsks.prints, now: printsOf(openAsks(agm.state.chat)) }) : null;
-  restoreAsks(el, kept ?? picked);
+  agmFillAnswers();
   if (isHist) {                                          // перелік відкривається згори й не тікає вниз на перемальовці
     if (!wasHist) el.scrollTop = 0;
     delete el.dataset.unseen;
@@ -4683,9 +4685,8 @@ agentHost.addEventListener('click', agmOnClick(agentHost));
 agentCards.addEventListener('click', (e) => { if (agm && e.target.closest?.('[data-agm-act="history"]')) agm.act('history'); });
 /** Перелік карток наново: недообрана відповідь картки запиту переживає перемальовку. */
 function agmRedrawList(model) {
-  const picked = snapshotAsks(agentCards.querySelector('.ag-body'));
   renderAgentPanel(agentCards, model, t, agentUi);
-  restoreAsks(agentCards.querySelector('.ag-body'), picked);
+  agmFillAnswers();
   agmStampList(Date.now());
 }
 /* Запит агента в картці переліку. Картки переїжджають самі (стан, нова картка), тож другий клік подвійного чи клік у щойно підставлену картку запиту не відповідає:

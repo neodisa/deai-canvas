@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright";
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, P, addPin, boot, openInsideRaw, persisted } from "./_agent-kit.mjs";
+import { COUNTER, MODE, P, addPin, boot, openInsideRaw, persisted } from "./_agent-kit.mjs";
 
 const PORT_BASE = 30500;
 let browser;
@@ -380,3 +380,64 @@ test("15: запит розмови «Чату» на «Картках» наз�
 });
 
 guardRealDeai();
+
+/** Наскільки затінення дій рядка заходить на те, що стоїть під заголовком (пікселі по вертикалі). */
+const shade = (page) => rowOf(page).evaluate((el) => {
+  const act = el.querySelector(".ag-act"), under = el.querySelector(".ag-extra");
+  if (!act.getClientRects().length || !under?.getClientRects().length) return null;
+  return Math.max(0, act.getBoundingClientRect().bottom - under.getBoundingClientRect().top);
+});
+async function sent(t, port, scenario) {
+  const page = await done(t, port, scenario);
+  await rowOf(page).locator("[data-card-send]").click();
+  await rowOf(page).locator(".agc-card").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1500);
+  return page;
+}
+
+for (const [i, scenario, kind] of [[0, "perm_write", "дозволу"], [1, "ask", "питання"]]) {
+  test(`${16 + i}: затінення дій рядка не накриває картку ${kind} — лише рядок заголовка`, { timeout: 180000 }, async (t) => {
+    const page = await sent(t, 1600 + i * 100, scenario);
+    await rowOf(page).locator(".agc-card__acts button").last().hover();
+    await page.waitForTimeout(500);
+    assert.equal(await shade(page), 0);
+    for (const b of await rowOf(page).locator(".agc-card__acts button").all()) assert.equal(await b.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), true, "кнопку запиту нічим не накрито");
+    if (process.env.HOVER_SHOT) await page.screenshot({ path: `${process.env.HOVER_SHOT}-${scenario}.png` });
+    assert.deepEqual(page.__errors, []);
+  });
+}
+
+test("18: рядок із полем відповіді — дії теж лише в рядку заголовка", { timeout: 180000 }, async (t) => {
+  const page = await asked(t, 1800);
+  await rowOf(page).locator(".ag-t").first().hover();
+  await page.waitForTimeout(500);
+  assert.equal(await shade(page), 0);
+});
+
+test("19: недозаповнена відповідь на питання одна — переживає види, «Чат», панель і стоїть у відкритій картці", { timeout: 240000 }, async (t) => {
+  const page = await sent(t, 1900, "ask");
+  const ask = (root) => page.locator(`${P} ${root} .agc-card--ask`);
+  const row = ".ag-body .ag-it", open = '[data-agm="chat"]';
+  const state = (root) => ask(root).first().evaluate((el) => [...el.querySelectorAll("input")].map((i) => (i.type === "text" ? i.value : i.checked)));
+  await ask(row).locator(".agc-opt").first().click();
+  await ask(row).locator(".agc-custom").first().pressSequentially("моя думка");
+  const typed = await state(row);
+  assert.ok(typed.includes(true) && typed.includes("моя думка"), JSON.stringify(typed));
+  const tab = async (v) => { await page.locator(`${P} [data-agm="tabs"] [data-value="${v}"]`).click(); await page.waitForTimeout(700); };
+  for (const v of ["flow", "overview", "layout"]) { await page.locator(MODE(v === "layout" ? "layout" : v)).click(); await page.waitForTimeout(1500); if (await page.locator(P).isHidden()) await page.locator(COUNTER).click(); assert.deepEqual(await state(row), typed, `вид ${v}`); }
+  await tab("chat"); await tab("cards");
+  assert.deepEqual(await state(row), typed, "«Чат» і назад");
+  await page.locator(COUNTER).click(); await page.waitForTimeout(700); await page.locator(COUNTER).click();
+  await ask(row).first().waitFor({ timeout: 20000 });
+  assert.deepEqual(await state(row), typed, "панель закрили й відкрили");
+  await rowOf(page).locator("button.ag-t").press("Enter");   // клік миші тут Playwright повторює: кнопка зникає разом із переліком
+  await ask(open).first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(700);
+  assert.deepEqual(await state(open), typed, "відкрита картка");
+  await ask(open).locator(".agc-custom").first().fill("інакше");
+  await page.locator(`${P} [data-agm-act="card-close"]`).click();
+  await ask(row).first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(700);
+  assert.ok((await state(row)).includes("інакше"), "дописане у відкритій картці — і в рядку");
+  assert.deepEqual(page.__errors, []);
+});

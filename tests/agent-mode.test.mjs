@@ -2769,3 +2769,50 @@ test("розмова без назви називається першими с�
   setLang("en");
   c.dispose();
 });
+
+const QA = (chat, request = "q1", extra = {}) => ({ type: "ask", request, chat, message: "Що?", questions: [{ key: "q0", label: "Котрий?", multi: false, custom: true, options: [{ value: "a", label: "А" }] }], ...extra });
+
+test("недозаповнена відповідь на питання — одна на запит, у контролері; забувається, коли запит відповіли чи забрали", async () => {
+  const card = { card: "cc", chat: "c1", state: "waiting", request: QA("c1") };
+  const f = withCards(fake(), { cards: [card] });
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  await c.act("tab", { value: "cards" });
+  const typed = { "q0|v|a": true, "q0|c": "своє" };
+  assert.equal(c.answersOf("c1", "q1"), null);
+  c.keepAnswers("c1", "q1", typed);
+  assert.deepEqual(c.answersOf("c1", "q1"), typed);
+  assert.equal(c.answersOf("c2", "q1"), null, "id `q1` є в кожній розмові");
+  c.keepAnswers("c1", "q1", {});
+  assert.equal(c.answersOf("c1", "q1"), null, "стерте — забуте");
+
+  c.keepAnswers("c1", "q1", typed);                                  // відповіли з картки переліку
+  await c.act("card-answer", { act: "ask-decline", conversation: "c1", request: "q1" });
+  assert.equal(c.answersOf("c1", "q1"), null);
+
+  const g = withCards(fake(), { cards: [{ ...card, request: QA("c1", "q2") }] });
+  const d = mk(g, { key: "S|a" });
+  await d.init();
+  await d.act("tab", { value: "cards" });
+  d.setAsks([ASK("c1", undefined, "q2")].map((a) => ({ ...a, request: "q2" })));
+  d.keepAnswers("c1", "q2", typed);
+  d.setAsks([]);                                                     // запит забрали
+  assert.equal(d.answersOf("c1", "q2"), null);
+  d.keepAnswers("c1", "q2", typed);                                  // опитування ще не бачило запиту — набране не чіпає
+  d.setAsks([]);
+  assert.deepEqual(d.answersOf("c1", "q2"), typed);
+  c.dispose(); d.dispose();
+});
+
+test("той самий id з іншим питанням набраного не отримує", async () => {
+  const view = { cards: [{ card: "cc", chat: "c1", state: "waiting", request: QA("c1") }] };
+  const f = withCards(fake(), view);
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  await c.act("tab", { value: "cards" });
+  c.keepAnswers("c1", "q1", { "q0|c": "своє" });
+  view.cards[0].request = QA("c1", "q1", { message: "Інше?" });
+  await c.act("cards-reload");
+  assert.equal(c.answersOf("c1", "q1"), null);
+  c.dispose();
+});

@@ -34,18 +34,6 @@ export const idOf = (r) => `${r.kind}:${r.request}`;
 export const printOf = (r) => JSON.stringify(Object.entries(r && typeof r === "object" ? r : {}).filter(([k]) => k !== "answered"));
 /** Відбитки показаних запитів: ключ → відбиток. */
 export const printsOf = (rows) => new Map((Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === "object").map((r) => [idOf(r), printOf(r)]));
-/**
- * Збережену форму питань (знімок `snapshotAsks`, ключі `запит|ключ|…`) повертаємо лише для запитів, що лишились ТИМИ САМИМИ: відбиток при збереженні й тепер збігається (F-7).
- * Запит, якого вже нема чи під чиїм id тепер інший, стару відповідь не отримує.
- */
-export function pickedStillValid({ picked, prints, now } = {}) {
-  const out = {};
-  for (const [k, v] of Object.entries(picked && typeof picked === "object" ? picked : {})) {
-    const id = `ask:${k.split("|")[0]}`;
-    if (prints?.has?.(id) && now?.has?.(id) && prints.get(id) === now.get(id)) out[k] = v;
-  }
-  return out;
-}
 /** Ключі, що були в минулих відбитках, а зміст під ними інший (підміна під тим самим ключем). Новий ключ — не підміна, а нова картка. */
 export const changedIds = (prints, rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === "object" && prints?.has?.(idOf(r)) && prints.get(idOf(r)) !== printOf(r)).map(idOf);
 
@@ -86,7 +74,7 @@ export function stampShown(prev, ids, at, changed = []) {
 /** Розмітка вузла `#isl-cards`: група з назвою (`label` — словник) і картки зверху вниз; порожня модель — порожній рядок. */
 export function cardsHTML(model, label, conversation = null) {
   if (!model.show) return "";
-  const body = model.rows.map((r) => (r.kind === "permission" ? permissionCardHTML(r, conversation) : askCardHTML(r, conversation))).join("");
+  const body = model.rows.map((r) => (r.kind === "permission" ? permissionCardHTML(r, conversation) : askCardHTML(r, conversation, { group: "isl-" }))).join("");
   return `<div class="isl-cards__list" role="group" aria-label="${esc(label)}" data-scope="${esc(model.scope)}">${body}</div>`;
 }
 

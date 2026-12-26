@@ -82,6 +82,13 @@ export function createAgentMode({
   const contextNow = () => (key ? contexts.get(key) : []);
   /* Запити, на які відповіли з цього вікна: перелік сервера ще може їх називати (опит, що вже був у дорозі), тут їх уже нема. */
   const answered = new Set();
+  /* Недозаповнена відповідь на питання агента: ОДНА на запит (ключ — розмова й id), спільна для рядка переліку, відкритої картки, чату й картки над
+     острівцем. `print` — саме питання: після `reset` id `r1` означає вже інше. Забувається, коли запит відповіли чи забрали. */
+  const half = new Map();
+  const questionOf = (row) => JSON.stringify([row.message || "", arr(row.questions).map((q) => [q.key, q.label, !!q.multi, !!q.custom, arr(q.options).map((o) => o.value)])]);
+  const listedAsk = (chat, request) => arr(st.cards?.cards).map((c) => c?.request).find((q) => q && q.request === request && q.chat === chat);
+  /** Рядок запиту, відповідь на який набирають: з розмови на екрані, інакше — з переліку карток. */
+  const askedRow = (chat, request) => (chat === st.chatId && st.chat.byId.get("ask:" + request)) || askRowOf(listedAsk(chat, request));
   const askKey = (a) => `${a && a.chat}/${a && a.request}`;
   const titleOf = (chatId) => String(st.chats.find((c) => c && c.id === chatId)?.title || "");
   /** Щойно почата розмова в переліку ще без назви: називаємо першими словами її першого повідомлення — з розмови на екрані чи з її живого ходу. */
@@ -511,6 +518,7 @@ export function createAgentMode({
       }
     }
     answered.add(askKey(at));
+    half.delete(askKey(at));
     st.asks = st.asks.filter((a) => askKey(a) !== askKey(at));
     try { onAnswered(); } catch { /* не валить */ }
     await loadBatch().catch(swallow);
@@ -748,6 +756,7 @@ export function createAgentMode({
       const before = elsewhere()?.chat, asked = seen();
       const named = new Set(arr(list).map(askKey));
       for (const k of answered) if (!named.has(k)) answered.delete(k);
+      for (const [k, kept] of half) { if (named.has(k)) kept.seen = true; else if (kept.seen) half.delete(k); }   // запит був і зник: забрали чи відповіли деінде
       st.asks = arr(list).filter((a) => !answered.has(askKey(a)));
       if (elsewhere()?.chat !== before) { changed(["composer"]); if (st.history) refreshHistory(); }
       if (seen() !== asked) changed(["head"]);                                   // рядок під переліком карток живе в шапковій частині
@@ -826,6 +835,20 @@ export function createAgentMode({
       const row = askRowOf(ask);
       if (!row) return "";
       return row.kind === "permission" ? permissionCardHTML(row, ask.chat, { short: true }) : askCardHTML(row, ask.chat, { group: "list-" });
+    },
+    keepAnswers(chat, request, snap) {
+      const key = askKey({ chat, request }), row = askedRow(chat, request);
+      if (!row || row.answered !== null) return;
+      if (!snap || !Object.keys(snap).length) half.delete(key);
+      else half.set(key, { print: questionOf(row), snap: { ...snap }, seen: st.asks.some((a) => askKey(a) === key) });
+    },
+    /** Набране на цей запит чи `null`. */
+    answersOf(chat, request) {
+      const key = askKey({ chat, request }), kept = half.get(key);
+      const row = kept && askedRow(chat, request);
+      if (!row) return null;
+      if ((row.answered && row.answered !== "pending") || questionOf(row) !== kept.print) { half.delete(key); return null; }
+      return { ...kept.snap };
     },
     /** Ключ відкритої картки чи `null`. */
     openedCard: () => st.card?.key ?? null,
@@ -949,6 +972,7 @@ export function createAgentMode({
       if (card && done) {                                        // рядок «чекає» і слово пілюлі — одразу, не через опит
         const key = askKey({ chat: at.chat, request: data.request });
         answered.add(key);
+        half.delete(key);
         st.asks = st.asks.filter((a) => askKey(a) !== key);
         try { onAnswered(); } catch { /* сповіщення не валить контролер */ }
       }
