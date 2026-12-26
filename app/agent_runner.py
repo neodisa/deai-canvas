@@ -104,6 +104,7 @@ class Deps:
     level: object = lambda model, effort: effort   # (модель, рівень) -> рівень для `--effort` чи None: якого модель не має, того не передаємо
     row: object = None              # () -> рядок розмови (`mode`, `model`, `effort`, `autoCompact`); None — чат тримає рядок сам (тести runner)
     write: object = None            # (ключ, значення) -> записати вибір у той самий рядок
+    swap: object = None             # (ключ, було, значення) -> записати, лише коли в рядку ще `було`; одним кроком із `write`
 
 
 def classify_result(res, rate=None):
@@ -353,6 +354,8 @@ class Chat:
             with self._lock:
                 self._cfg_path = cfg_path     # ОДРАЗУ після запису: збій далі не лишає файл із живим секретом
             used = self.wanted()              # з рядка розмови — і тільки з нього
+            with self._lock:                  # вибране, поки процес запускається, уже «чекає»: цей хід піде з `used`
+                self._used, self._left_plan = used, False
             off = self._hooks_now()           # ОДИН виклик: і прапор процесу, і те, з чим його порівняють на наступному ході (поза замками: читає реєстр з диска)
             used['hooks_off'] = off
             used['ctx'] = ctx['sig'] if ctx else '' if known else None      # `None` — не знаємо, з чим запущено
@@ -391,10 +394,12 @@ class Chat:
         except BaseException:
             self._secret.revoke()
             self._drop_cfg()
+            with self._lock:
+                if stream is not None and self._stream is stream:
+                    self._stream = None
+                if self._stream is None:
+                    self._used = {}
             if stream is not None:
-                with self._lock:
-                    if self._stream is stream:
-                        self._stream = None
                 self._stop_in_worker(stream)  # процес уже міг стартувати: не лишаємо живого `claude` без власника
             raise
 
@@ -427,6 +432,7 @@ class Chat:
             if idle_only and self.state != 'idle':
                 return False
             s, self._stream = self._stream, None
+            self._used = {}
             self._secret.revoke()
             items = self._bridge.cancel_all(agent_policy.deny(agent_policy.STOP_MESSAGE), close=True)      # жодне очікування мосту не переживає процес
             self._drop_cfg()
@@ -456,9 +462,22 @@ class Chat:
             raise ValueError('bad-config')
 
     def wanted(self):
-        """З чим пішов би хід, який стартує зараз."""
+        """З чим пішов би хід, який стартує зараз. Рядок не читається — `OSError`: запасного значення нема."""
         row = self.deps.row() if self.deps.row else self._row
         return effective(row, self.spec.team, self.deps.level)
+
+    def _known(self):
+        """Те саме для показу й прибирання: рядок не читається — `None`, і ми нічого про нього не кажемо."""
+        try:
+            return self.wanted()
+        except OSError:
+            return None
+
+    def _swap(self, config_id, was, value):
+        if self.deps.swap:
+            self.deps.swap(config_id, was, value)
+        elif self._row[config_id] == was:
+            self._row[config_id] = value
 
     def _write(self, config_id, value):
         if self.deps.write:
@@ -477,9 +496,9 @@ class Chat:
         """Записане в рядку, з чим не запущено процес, що зараз працює (чи запускається): діятиме з наступного ходу. Чат не працює — `{}`."""
         if self.state not in ('running', 'waiting', 'starting'):
             return {}                         # без читання рядка з диска: перелік чатів питає це про кожен
-        want = self.wanted()
+        want = self._known()
         with self._lock:
-            if self._stream is None:
+            if want is None or not self._used:      # прапорів ще нема: запуск прочитає рядок сам
                 return {}
             return {k: v for k, v in self._unlike(want).items() if v is not None}
 
@@ -506,7 +525,9 @@ class Chat:
 
     def _restart_if_changed(self):
         """Простій процес із чужими прапорами (модель, режим, рівень міркування чи хуки) зупиняється; новий запуститься з `--resume` на наступному ході."""
-        off, want = self._hooks_now(), self.wanted()
+        off, want = self._hooks_now(), self._known()
+        if want is None:
+            return                            # хід, що стартуватиме, прочитає рядок сам або не почнеться
         with self._lock:
             s = self._stream
             stale = s is not None and (bool(self._unlike(want)) or self._used.get('hooks_off') != off) and self.state == 'idle'
@@ -521,7 +542,7 @@ class Chat:
 
     def _config_payload(self):
         """`mode`, `model`, `effort` — з чим запущено; `held` — що з рядка чекає кінця ходу; `pending` — решта записаного, чого процес ще не підтвердив."""
-        s, held, want = self.spec, self.held, self.wanted()
+        s, held, want = self.spec, self.held, self._known() or {}
         pending = {k: v for k, v in want.items() if v is not None and v != getattr(s, k) and k not in held}
         effort = self.deps.level(held.get('model') or pending.get('model') or s.model, s.effort) if s.effort else None      # той самий виняток, що в `effective`
         return {'sessionId': s.session_id, 'mode': s.mode, 'model': s.model, 'effort': effort, 'autoCompact': s.autoCompact, 'held': held, 'pending': pending}
@@ -617,7 +638,7 @@ class Chat:
             with self._lock:
                 current = stream is self._stream
                 if current:
-                    self._stream = None
+                    self._stream, self._used = None, {}
                     self._secret.revoke()
                     items = self._bridge.cancel_all(agent_policy.deny(agent_policy.STOP_MESSAGE), close=True)   # очікування мосту не переживає процес
                     self._drop_cfg()
@@ -959,10 +980,8 @@ class Chat:
                 raise KeyError(key)
             if req['tool_name'] == 'ExitPlanMode' and kind != 'reject_once' and self._used.get('mode') == 'plan':
                 self._left_plan = left = True
-                row = self.deps.row() if self.deps.row else self._row
-                if row.get('mode') in (None, 'plan'):
-                    with contextlib.suppress(OSError):      # не записалось — рядок і далі каже «план», і хід піде в плані
-                        self._write('mode', agent_policy.DEFAULT_MODE)
+                with contextlib.suppress(OSError):      # не записалось — рядок і далі каже «план», і хід піде в плані
+                    self._swap('mode', 'plan', agent_policy.DEFAULT_MODE)
         if left:
             self._emit('config', self._config_payload())
         if kind == 'allow_always':

@@ -119,6 +119,10 @@ def _option_ok(key, v):
     return isinstance(v, str) and (v in SWITCH if key == 'autoCompact' else bool(agent_stream.VALUE_RE.fullmatch(v)))
 
 
+class Unreadable(OSError):
+    """`chats.json` є, але не читається: що в ньому записано — невідомо. Ні починати з ним хід, ні писати поверх не можна."""
+
+
 class Defaults:
     """`<DEAI_HOME>/agent.json`: `{version, mode, providers: {id: {model, effort}}}`. Режим — останній вибір дизайнера для НОВИХ чатів."""
 
@@ -148,11 +152,16 @@ class Defaults:
             self._put(doc)
 
     def set_option(self, provider, key, value):
-        if provider not in PROVIDERS or key not in OPTION_KEYS or not _option_ok(key, value):
+        """`value=None` — прибрати: знову вирішує `claude`."""
+        if provider not in PROVIDERS or key not in OPTION_KEYS or not (value is None or _option_ok(key, value)):
             raise ValueError('bad-option')
         with self._lock:
             doc = self.get()
-            doc['providers'].setdefault(provider, {})[key] = value
+            chosen = doc['providers'].setdefault(provider, {})
+            if value is None:
+                chosen.pop(key, None)
+            else:
+                chosen[key] = value
             self._put(doc)
 
 
@@ -174,10 +183,26 @@ class ChatIndex:
         self._lock = _LOCK
         self._clock = clock
 
-    def _all(self):
-        raw = _read(self.path, {})
-        rows = raw.get('chats') if isinstance(raw.get('chats'), list) else []
+    def _rows(self):
+        """Рядки з диска чи `Unreadable`; нема файла — нема рядків."""
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                raw = json.load(f)
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, RecursionError) as e:
+            raise Unreadable('chats.json: %s' % type(e).__name__) from e
+        rows = raw.get('chats') if isinstance(raw, dict) else None
+        if not isinstance(rows, list):
+            raise Unreadable('chats.json: shape')
         return [n for n in (self._norm(r) for r in rows) if n is not None]
+
+    def _all(self):
+        """Для показу: непрочитаний файл — порожній перелік."""
+        try:
+            return self._rows()
+        except Unreadable:
+            return []
 
     @staticmethod
     def _norm(r):
@@ -248,7 +273,7 @@ class ChatIndex:
     def add_typed(self, chat_id, note):
         """Дописати слова. Не вміщуються з наявними — наявні лишаються, нові не беруться."""
         with self._lock:
-            row = self.get(chat_id)
+            row = next((r for r in self._rows() if r['id'] == chat_id), None)
             if row:
                 kept = row.get('typed', []) + [note]
                 if _typed_ok(kept):
@@ -264,10 +289,27 @@ class ChatIndex:
     def card_row(self, space, task, card, provider, **options):
         """Рядок розмови картки: наявний, а нема — новий. Під замком індексу: дві віддачі з двох вікон дістають одну розмову."""
         with self._lock:
+            self._rows()              # непрочитаний файл — не «картка ще без розмови»: нова пішла б з умовчаним режимом і лягла б поверх
             return self.cards(space, task).get(card) or self.create(space, task, provider, card=card, **options)
 
     def get(self, chat_id):
         return next((r for r in self._all() if r['id'] == chat_id), None)
+
+    def row(self, chat_id):
+        """Рядок, з яким стартує хід: не прочитався чи його нема — `Unreadable`, а не здогад."""
+        found = next((r for r in self._rows() if r['id'] == chat_id), None)
+        if found is None:
+            raise Unreadable('chats.json: no row')
+        return found
+
+    def swap(self, chat_id, key, was, value):
+        """`value` замість `was`, одним кроком під замком індексу: вибране тим часом інше лишається."""
+        with self._lock:
+            rows = self._rows()
+            row = next((r for r in rows if r['id'] == chat_id), None)
+            if row is not None and row.get(key) == was:
+                row[key] = value
+                self._save(rows)
 
     def create(self, space, task, provider, *, mode, model=None, effort=None, auto_compact=None, card=None):
         if not all(isinstance(v, str) for v in (space, task, provider)) or not _mode_ok(mode) \
@@ -305,7 +347,7 @@ class ChatIndex:
         `choices` — `{chat_id: {mode?, model?, effort?}}`: вибране з віддачею, тим самим записом.
         → `undo()`: повертає рядки, якими вони були (черга так і не записалась), разом із набраним, що відтоді дописали."""
         with self._lock:
-            rows, touched, before = self._all(), False, {}
+            rows, touched, before = self._rows(), False, {}
             for row in rows:
                 marked, chosen = row['id'] in marks, (choices or {}).get(row['id'], {})
                 if not (marked or chosen) or not row.get('card'):
@@ -326,7 +368,7 @@ class ChatIndex:
     def update(self, chat_id, **fields):
         """Оновити поля чату; `title` — перший рядок першого повідомлення, поки вже не стоїть; `preview` — останній текст агента, ≤ `PREVIEW_MAX`."""
         with self._lock:
-            rows = self._all()
+            rows = self._rows()
             row = next((r for r in rows if r['id'] == chat_id), None)
             if row is None:
                 return None

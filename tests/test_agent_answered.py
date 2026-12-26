@@ -277,12 +277,12 @@ class Level(Listed):
     def argv(self):
         return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][-1]
 
-    def test_choosing_a_model_without_the_level_takes_it_back_to_the_default(self):
+    def test_choosing_another_model_takes_the_level_back_to_the_default(self):
         hub = self.listed({'models': LEVELS})
         cid = hub.new_chat('s', 't')['id']
         hub.config('s', 't', cid, 'model', 'sonnet')
         hub.config('s', 't', cid, 'effort', 'high')
-        hub.config('s', 't', cid, 'model', 'opus')                 # рівнів модель не називає — не знаємо, лишаємо
+        hub.config('s', 't', cid, 'model', 'sonnet')               # та сама модель ще раз: вибраний рівень її
         self.assertEqual(self.chat_row()['effort'], 'high')
         hub.config('s', 't', cid, 'model', 'haiku')
         self.assertEqual((self.chat_row()['model'], self.chat_row()['effort']), ('haiku', None))

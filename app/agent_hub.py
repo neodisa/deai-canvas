@@ -181,7 +181,8 @@ class Hub:
             for t in cut:                # і в рядку розмови картки: інакше там лишився б підсумок попереднього ходу
                 row = self.index.get(t.get('chat'))
                 if row and row.get('card') == t['card']:
-                    self.index.update(row['id'], last={'turn': t['id'], 'result': 'back', 'reason': 'restart', 'words': '', 'at': int(time.time())})
+                    with contextlib.suppress(OSError):      # підсумок на картці — як вийде: сховище пачки мусить відкритись
+                        self.index.update(row['id'], last={'turn': t['id'], 'result': 'back', 'reason': 'restart', 'words': '', 'at': int(time.time())})
         return s
 
     # ---------- моделі ----------
@@ -315,10 +316,26 @@ class Hub:
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task, **({'team': True} if agent_cards.kind_of(e.row.get('card')) == 'team' else {})),
                                      canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space), context=lambda: self.context_of(e.space),
                                      version=self.version, snapshot_s=self.snapshot_s, level=self.level,
-                                     row=lambda: self.index.get(e.id) or e.row, write=lambda key, value: self.index.update(e.id, **{key: value}),
+                                     row=lambda: self.index.row(e.id), write=lambda key, value: self._write_choice(e.id, key, value),
+                                     swap=lambda key, was, value: self.index.swap(e.id, key, was, value),
                                      grace_s=self.grace_s, **extra)
             e.chat = agent_runner.Chat(spec, deps, lambda kind, payload: self._sink(e, kind, payload))
         return e.chat
+
+    def _write_choice(self, chat_id, key, value):
+        if self.index.update(chat_id, **{key: value}) is None:       # «ок» без рядка було б неправдою
+            raise HubError('no-chat')
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _saving_rows():
+        """Запис рядків, без якого віддача не відбувається: дизайнер бачить відмову, а набране лишається в полі."""
+        try:
+            yield
+        except agent_store.Unreadable:
+            raise HubError('cards-unreadable')
+        except OSError:
+            raise HubError('cards-unwritable')
 
     def chats(self, space, task):
         out = []
@@ -1197,8 +1214,11 @@ class Hub:
             raise HubError('runtime-not-ready')
         self._room_for_note(space, task, cards, note)
         store = self.store(task_dir)
-        entries = self._card_entries(space, task, cards)
+        with self._saving_rows():
+            entries = self._card_entries(space, task, cards)
         looked = store.looked()
+        if 'model' in options:                                  # названа модель без рівня — рівень типовий для неї, а не скопійований з іншої
+            options = {'effort': None, **options}
         choices = {e.id: options for e in entries.values()} if options else {}      # і тим, що вже в черзі чи в роботі: перемагає останній вибір
         with self._lock:
             if any(e.deleting or self._entries.get(e.id) is not e for e in entries.values()):
@@ -1215,10 +1235,11 @@ class Hub:
                 """Рядки розмов — ДО черги: збій `chats.json` не лишає в файлі пачки хід, про який не знає жодна черга."""
                 for i, t in enumerate(turns):
                     t['picture'] = free and not i and not self._entries[t['chat']].leaving
-                undo.append(self.index.handed_cards({t['chat']: (t['id'], None if t['picture'] else 'queued') for t in turns}, choices))
-                if note:                    # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
-                    for t in turns:
-                        self.index.add_typed(t['chat'], note)
+                with self._saving_rows():
+                    undo.append(self.index.handed_cards({t['chat']: (t['id'], None if t['picture'] else 'queued') for t in turns}, choices))
+                    if note:                # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
+                        for t in turns:
+                            self.index.add_typed(t['chat'], note)
 
             try:
                 turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins, first=rows_first)
@@ -1228,7 +1249,7 @@ class Hub:
                         step()
                 raise
             if choices and not turns:
-                with contextlib.suppress(OSError):      # ходу нема, слова лягли б і так; не записаний вибір рядок і не показує
+                with self._saving_rows():               # вибір не записався — віддачі не було: слова теж не беремо
                     self.index.handed_cards({}, choices)
             self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
             kept = {}
@@ -1253,7 +1274,8 @@ class Hub:
         card, pin, team = key[2], agent_cards.pin_of(key[2]), agent_cards.kind_of(key[2]) == 'team'
         turn = next(t for t in turns if t['state'] in agent_batch.LIVE                # id командного коментаря й локального піна можуть збігтись
                     and (t.get('card') == card if team else agent_cards.kind_of(t.get('card')) != 'team' and pin in t['pins']))
-        self.index.add_typed(chat_id, note)
+        with self._saving_rows():
+            self.index.add_typed(chat_id, note)
         if turn.get('card') and any(q['turn'] == turn['id'] for q in self._queue):
             return 'joined'
         self._wishes[key] = {'turn': turn['id'], 'done': False}
@@ -1486,6 +1508,10 @@ class Hub:
         chat = self._chat_of(e)
         if e.cancel_flag:
             raise HubError('cancelled')
+        try:
+            self.index.row(e.id)           # режим — лише з рядка: не прочитався, то ні з чим і стартувати
+        except OSError:
+            raise HubError('cards-unreadable')
         self._replay(e)                    # спершу історія з журналу, як у `config`
         self._open(e)
         self._settle(e, chat)
@@ -1732,7 +1758,8 @@ class Hub:
                     for q in items:
                         turn = waiting.get(q['turn'])
                         if turn and store.cancel_card(turn['card'], {rid} if rid else ()):
-                            self.index.update(q['chat'], note=note)
+                            with contextlib.suppress(OSError):      # причина на картці — як вийде; решту черги знімаємо все одно
+                                self.index.update(q['chat'], note=note)
                     self._forget_queued(space, task, store)
                 except (HubError, OSError):
                     pass                            # задачу прибрано чи файл не записався: її ходи впадуть самі
@@ -1891,8 +1918,8 @@ class Hub:
         if config_id == 'model':
             if not self._model_ok(value, row.get('model')):
                 raise HubError('bad-config')
-            if row.get('effort') and not self.level(value, row['effort']):
-                self.index.update(e.id, effort=None)       # нова модель такого рівня не має: знову типовий
+            if value != row.get('model') and row.get('effort'):
+                self.index.update(e.id, effort=None)       # рівень вибирали з іншою моделлю: знову типовий
         try:
             held = chat.set_config(config_id, value)['held']
         except ValueError:
@@ -1902,7 +1929,11 @@ class Hub:
         try:
             if config_id == 'mode':
                 self.defaults.set_mode(value)
-            else:
+                return held
+            paired = self.new_chat_options()['model']           # типовий рівень — лише разом з типовою моделлю, з якою його вибрано
+            if config_id == 'model' and value != paired:
+                self.defaults.set_option('claude', 'effort', None)
+            if config_id != 'effort' or row.get('model') == paired:
                 self.defaults.set_option('claude', config_id, value)
         except ValueError:
             pass
