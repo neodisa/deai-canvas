@@ -50,7 +50,7 @@ class Cards(base.Base):
         self.assertEqual(self.s.add(['c-1', 'c-2']), ['c-2'])
 
     def test_junk_keys_make_no_turn(self):
-        self.assertEqual(self.give('c-1', 'team:c-1', 'local:a b', 5), ([], {}))
+        self.assertEqual(self.give('c-1', 'flow:c-1', 'local:a b', 5), ([], {}))
         self.assertFalse(os.path.exists(self.s.path), 'нема чого писати')
 
     def test_a_chat_message_never_merges_into_a_card_turn(self):

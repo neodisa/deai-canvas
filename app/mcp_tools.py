@@ -54,6 +54,10 @@ VP = {'type': 'integer', 'minimum': 240, 'maximum': 3840, 'description': 'Viewpo
 PIN_ID = 'A pin id from comments (the full id or its first 6 characters or more), never the text of the comment.'
 
 
+#: Без цього слова в розмові канваса відповідь і закриття до команди не доходять.
+TEAM = {'type': 'boolean', 'description': 'Only when an answer told you to: this is a team comment, and in the canvas the designer is asked.'}
+
+
 def _schema(props=None, required=()):
     s = {'type': 'object', 'properties': props or {}, 'additionalProperties': False}
     if required:
@@ -94,12 +98,14 @@ SPECS = [
                                      'vp': VP}, ('it', 'page')), RO, False),
     ('comment_reply', 'Reply to a comment', 'Ask the designer in the thread of a pin; report progress with heartbeat, not here. The designer reads it. '
      'Guide topic: comments.', _schema({'task': TASK, 'id': {'type': 'string', 'description': PIN_ID},
-                                        'text': {'type': 'string', 'maxLength': 4000, 'description': 'Your question to the designer, or the answer they asked for.'}},
+                                        'text': {'type': 'string', 'maxLength': 4000, 'description': 'Your question to the designer, or the answer they asked for.'},
+                                        'team': TEAM},
                                        ('id', 'text')), WR_WORLD, False),
     ('comment_resolve', 'Resolve comments', 'Close pins once you changed the page, with the reason the designer reads. '
      'Guide topic: comments.', _schema({'task': TASK, 'ids': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1,
                                                               'description': 'The pins to close. Each item: a' + PIN_ID[1:]},
-                                         'reason': {'type': 'string', 'description': 'What you changed, in a sentence the designer reads.'}},
+                                         'reason': {'type': 'string', 'description': 'What you changed, in a sentence the designer reads.'},
+                                        'team': TEAM},
                                         ('ids', 'reason')), WR_WORLD, False),
     ('flow_edit', 'Flow edit', 'Act on a flow edit: take it before you build it, resolve it with a reason when done, or reply. '
      'Guide topic: flow.', _schema({'task': TASK, 'id': {'type': 'string', 'description': 'A flow edit id (fe_…) from flow_edits.'},
@@ -234,6 +240,14 @@ def _pin(p, store, ib):
     tgt = ib.pin_target(p) or (None, None)
     return {'id': p.get('id'), 'store': store, 'text': _cut(p.get('text')), 'author': _cut(p.get('author'), 80), 'ts': p.get('ts'),
             'it': tgt[0], 'page': tgt[1] or None, 'where': _cut(ib.ctx_line(meta.get('ctx')), 300) or None, 'replies': _replies(p)}
+
+
+def _nameless(item):
+    """Пін для агента без `author` — і в нього, і в його відповідей."""
+    out = {k: v for k, v in item.items() if k != 'author'}
+    if isinstance(out.get('replies'), list):
+        out['replies'] = [{k: v for k, v in r.items() if k != 'author'} for r in out['replies']]
+    return out
 
 
 def _paged(key, items, args, extra=None):
@@ -375,11 +389,11 @@ class Tools:
             raise ToolError(_cut(buf.getvalue().strip() or f'Unknown task {tid}', 300), 'unknown-task', 'tasks', about_open=True)
         return ib, got[1]
 
-    def _inbox_run(self, argv):
+    def _inbox_run(self, argv, team=False):
         ib = self.inbox()
         with self._quiet() as buf:
             try:
-                rc = ib.main(argv)
+                rc = ib.main(argv, team=True) if team else ib.main(argv)
             except SystemExit as e:
                 rc = e.code if isinstance(e.code, int) else 2
         text = _cut(buf.getvalue().strip(), MAX_CHARS)
@@ -428,6 +442,8 @@ class Tools:
                     proj = ib.project_comments().pins(task, tid)
                 mine = proj if args.get('all') else agent_counts.team_mine(proj)
                 team = [_pin(p, 'team', ib) for p in agent_counts.open_pins(mine)]
+                if self.env.get('DEAI_TEAM_READONLY') == '1':       # у розмову командної картки імена авторів не йдуть
+                    team = [_nameless(x) for x in team]
             except ib.spaces.RoleOff:
                 note = 'this space has no team comments'
             except Exception as e:  # noqa: BLE001 — модуль коментарів мовчить: локальні все одно є
@@ -577,7 +593,7 @@ class Tools:
     def t_comment_reply(self, args):
         tid = self._task(args)
         refs = self._pin_refs(tid, [str(args.get('id', ''))])      # до виклику: після нього пін уже може бути закритий
-        res = self._inbox_run(['--task', tid, 'reply', str(args.get('id', '')), f'--text={args.get("text", "")}'])
+        res = self._inbox_run(['--task', tid, 'reply', str(args.get('id', '')), f'--text={args.get("text", "")}'], team=args.get('team') is True)
         return dict(res, pins=refs)
 
     def _by(self):
@@ -682,11 +698,13 @@ class Tools:
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
             raise ToolError('ids must be a list of pin ids', 'bad-ids', 'comments')
         refs = self._pin_refs(tid, ids)                            # до виклику: після нього піни вже закриті
-        res = self._inbox_run(['--task', tid, 'resolve', *ids, f'--reason={args.get("reason", "")}'])
+        res = self._inbox_run(['--task', tid, 'resolve', *ids, f'--reason={args.get("reason", "")}'], team=args.get('team') is True)
         return dict(res, pins=refs)
 
     def t_flow_edit(self, args):
         tid, eid, action, text = self._task(args), str(args.get('id', '')), args.get('action'), args.get('text', '')
+        if not self.inbox().is_edit_token(eid):      # `inbox` прочитав би інший id як пін — і відповів би чи закрив командний коментар
+            raise ToolError('id must be a flow edit id (fe_…) from flow_edits; pins are answered with comment_reply and comment_resolve', 'bad-id', 'flow')
         if action == 'take':
             return self._inbox_run(['--task', tid, 'take', eid])
         if action == 'resolve':
