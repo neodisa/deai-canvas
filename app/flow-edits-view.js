@@ -8,6 +8,7 @@
 //   title, where, flow, nodes, edge, diff:{was,now}|null, thread:[{who,name,text}], last, askFirst, canUndo, canHistory, canEdit, haystack, edit }.
 //   `canEdit` — ✎: власна проста нотатка (не взята, не знята) і пін агента, поки не закритий; правки-описи, службові нотатки, командні й тюнер — ні.
 import { teamGroupNoteHTML, teamMadeHTML } from "./agent-team-cards.js";
+import { modeName } from "./agent-views.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
@@ -336,7 +337,7 @@ function cardHTML(it, t, ui, r = null) {
       + `<textarea class="cmt-edit ag-edit" data-edit-ta="${esc(it.key)}" aria-label="${esc(t("cmtEdit"))}">${/^[\r\n]/.test(ui.editDraft) ? "\n" : ""}${esc(str(ui.editDraft))}</textarea>`
       + `<div class="cmt-acts">${btn("data-edit-save", t("cmtSave"))}${btn("data-edit-cancel", t("cmtCancel"))}</div></div></div>`;
   }
-  const where = [it.where, rowWord(r, t)].filter((x) => x !== "").join(" · ");
+  const where = [it.where, rowWord(r, t), r?.mode ? modeName(r.mode) : ""].filter((x) => x !== "").join(" · ");
   const go = goHTML(it, r, t);
   /* Картинка «стало» готової картки — поруч зі словами агента. */
   const thumb = r && r.state === "done" && r.picture && ui.thumbHTML ? ui.thumbHTML(r) : "";

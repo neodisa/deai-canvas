@@ -451,5 +451,20 @@ class StateMachine(unittest.TestCase):
             print('\n%d sequences of %d steps, %d turns started' % (len(SEEDS), STEPS, starts), file=sys.stderr)
 
 
+class PerCard(Shown):
+    """«Віддати з переліку»: один запит, а режим у кожної картки свій (суворіший із двох рахує вікно)."""
+
+    def test_one_send_gives_each_card_its_own_mode_and_the_list_says_it(self):
+        hub = self.hub_with_pins('two_turns')
+        hub.send_cards('s', 't', [A, B], mode='acceptEdits', modes={B: 'plan'})
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.card_row(A)['mode'], self.card_row(B)['mode']), ('acceptEdits', 'plan'))
+        view = {c['card']: c.get('mode') for c in hub.cards_view('s', 't')['cards']}
+        self.assertEqual((view[A], view[B]), ('acceptEdits', 'plan'))
+        for bad in ({B: 'bypassPermissions'}, {'local:zz': 'plan'}, ['plan'], {B: ''}):
+            with self.assertRaises(agent_hub.HubError):
+                hub.send_cards('s', 't', [A, B], modes=bad)
+
+
 if __name__ == '__main__':
     unittest.main()

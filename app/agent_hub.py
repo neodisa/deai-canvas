@@ -999,10 +999,11 @@ class Hub:
         if self.host.get_way(space) != stored:
             raise HubError('way-changed')
 
-    def send_cards(self, space, task, cards, mode='', model='', effort='', note='', as_of=_ANY_WAY):
+    def send_cards(self, space, task, cards, mode='', model='', effort='', note='', as_of=_ANY_WAY, modes=None):
         """Віддати картки, у порядку переліку. Або всі, або жодна: невідомий ключ, піна нема чи він закритий — нічого не віддано. «Тут» — по ходу
         на кожну; «Зовні» — ходів нема, картки позначені відданими й чекають, доки їх візьме агент дизайнера. Картка, що вже чекає чи в роботі,
         пропускається. `note` — слова, набрані на картці (рівно одна картка, «Тут»): лишаються в її розмові, у тред не пишуться.
+        `modes` — `{картка: режим}` понад `mode`: віддача з переліку бере для кожної картки суворіший із підвалу й її власного, і рахує це вікно.
         Пін уже в живому ході — слова лишаються (`_keep_words`), картка не в `skipped`.
         → `{'turns', 'handed', 'skipped': {ключ: причина}, 'kept': {ключ: 'joined'|'next'}}`. `HubError`: `updating`, `bad-card`, `no-card`, `bad-config`, `runtime-not-ready`,
         `no-chat`, `pins-unreadable`, `cards-unreadable`, `cards-unwritable`, `way-changed`, `note-too-long`, а в командної картки (вона віддається
@@ -1019,6 +1020,9 @@ class Hub:
             raise HubError('bad-request')
         note = _sound(note)
         options = self._asked_options(mode, model, effort)
+        modes = {} if modes is None else modes
+        if not (isinstance(modes, dict) and all(k in cards and v in agent_policy.MODE_VALUES for k, v in modes.items())):
+            raise HubError('bad-config')
         stored = self.host.get_way(space)
         if as_of is not _ANY_WAY and stored != as_of:            # `say` вирішив за тим способом і вже писав: вікно мусить перечитати
             raise HubError('way-changed')
@@ -1032,7 +1036,7 @@ class Hub:
             rows, new = self.index.cards(space, task), self.new_chat_options()['model']
             if not all(self._model_ok(options['model'], rows[k].get('model') if k in rows else new) for k in cards):
                 raise HubError('bad-config')
-        return self._queue_here(space, task, task_dir, cards, pins, stored, noted, options, note)
+        return self._queue_here(space, task, task_dir, cards, pins, stored, noted, options, note, modes=modes)
 
     def say(self, space, task, card, text, say_id, author='', mode='', model='', effort=''):
         """Слова дизайнера картці — одна операція: записати репліку в нитку (на питання агента й усе в «Зовні»), відкрити закритий коментар і віддати
@@ -1192,14 +1196,15 @@ class Hub:
             if len('\n'.join(kept + [note])) > agent_store.TYPED_MAX:
                 raise HubError('note-too-long')
 
-    def _queue_here(self, space, task, task_dir, cards, pins, stored, noted, options, note, only_if=None):
+    def _queue_here(self, space, task, task_dir, cards, pins, stored, noted, options, note, only_if=None, modes=None):
         if not self.runtime.snapshot()['ready']:
             raise HubError('runtime-not-ready')
         self._room_for_note(space, task, cards, note)
         store = self.store(task_dir)
         entries = self._card_entries(space, task, cards)
         looked = store.looked()
-        choices = {e.id: options for e in entries.values()} if options else {}      # і тим, що вже в черзі чи в роботі: перемагає останній вибір
+        choices = {e.id: {**options, **({'mode': modes[k]} if modes and k in modes else {})} for k, e in entries.items()}
+        choices = {i: c for i, c in choices.items() if c}      # і тим, що вже в черзі чи в роботі: перемагає останній вибір
         with self._lock:
             if any(e.deleting or self._entries.get(e.id) is not e for e in entries.values()):
                 raise HubError('no-chat')
@@ -1240,7 +1245,7 @@ class Hub:
             elif not note:                                     # «↑» на картці, що чекає: тепер це хід дизайнера
                 self._auto.difference_update(t['id'] for t in was if t.get('card') in skipped)
         for e in entries.values():                  # поза замком хаба (зупинка простого процесу триває): живий чат дізнається про вибір одразу
-            if options and e.chat is not None:
+            if choices.get(e.id) and e.chat is not None:
                 self._replay(e)
                 e.chat.refresh()
         self._clear_notes(noted, [t['card'] for t in turns])
@@ -2152,6 +2157,8 @@ class Hub:
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
                 'model': agent_models.answered(self._card_model(row, mark, now, before)),
                 **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=own, note=row.get('note'), team=kind == 'team')}
+        if row:                                             # режим власної розмови картки, яким його показує її підвал
+            card['mode'] = agent_runner.effective(row, kind == 'team', self.level)['mode']
         if card['state'] == 'working':
             card['step'] = (now or {}).get('step')
         if row and not now and len(agent_batch.designer_replies(p)) > (row.get('seen') or 0):

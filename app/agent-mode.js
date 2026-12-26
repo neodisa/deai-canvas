@@ -14,7 +14,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, sentChoice, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, elsewhereHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, sentChoice, listMode, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, elsewhereHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -118,6 +118,13 @@ export function createAgentMode({
   const shownConfig = () => (st.card ? cardConfig(st.card) : st.chat.config || configOf(rowOf()) || noChat());
   /** Що їде з кожним ходом і карткою: рівно намальоване. «Зовні» нічого з цього не несе. */
   const chosen = () => (st.way === "inside" ? sentChoice(shownConfig(), st.models) : {});
+  /** Власні режими карток для віддачі з переліку — читаються наново в мить віддачі: щойно вибране в картці перелік вікна може ще не знати.
+   *  «Зовні» (`footer` нема) режимів нема. */
+  async function ownModes(footer) {
+    if (!footer) return new Map();
+    const v = await client.taskGet(task, "cards?rev=").catch(() => null);
+    return new Map(arr((Array.isArray(v?.cards) ? v : st.cards)?.cards).map((c) => [c.card, c.mode]));
+  }
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   /** Свої повідомлення «Чату», що чекають за карткою в роботі: вони стоять у розмові, а не рядком над полем. */
   /** Розмови, чиї запити видно в композерному виді: розмова на екрані; під переліком розмов — жодна. */
@@ -371,6 +378,7 @@ export function createAgentMode({
     st.tab = tab;
     switchTo(back);
     ensureStream();
+    loadCards().then((fresh) => { if (fresh) changed(["head"]); }, swallow);   // вибране в картці (режим) перелік має показати одразу
     return true;
   }
   /** Єдине місце, де міняється спосіб. «Зовні» — лише перелік: відкрита картка й перелік розмов закриваються (набране — у своїх чернетках), а вкладка, що була, чекає на «Тут». */
@@ -436,7 +444,7 @@ export function createAgentMode({
   });
   /** Слова картці — один шлях для поля рядка й відкритої картки, «Тут» і «Зовні»: сервер сам пише репліку чи `note`, відкриває коментар і віддає
    *  (`cards/say`). Відмова — одне повідомлення, хоч би що на екрані, набране лишається. `false` — не пішли, `null` — картка вже зайнята. */
-  async function say(k, opts = {}) {
+  async function say(k, opts = {}, listed = false) {
     const text = drafts.get(draftKey(k));
     if (disposed || !text.trim()) return false;
     if (busyCard(k)) return null;
@@ -447,6 +455,7 @@ export function createAgentMode({
     try {
       if (!await layerWritten()) { if (!disposed) refused("pin-unsaved"); return false; }
       if (disposed) return false;
+      if (listed && opts.mode) opts = { ...opts, mode: listMode(opts.mode, (await ownModes(opts.mode)).get(k)) };
       const r = await handOver({ card: k, text, id, author: String(author() || ""), ...opts }, "cards/say");
       if (r?.said === "note" && r.skipped?.[k]) { refused("card-busy"); return false; }
       forget(k, text);
@@ -706,6 +715,7 @@ export function createAgentMode({
     },
     dispose() { disposed = true; closeStream(); drafts.flush(); },   // відкладені записи чернеток — у сховище, поки сторінка жива
     way: () => st.way,
+    footerMode: () => chosen().mode || "",
     cardDraft: (k) => drafts.get(draftKey(k)),
     /** Хост (чат і композер) потрібен у «Тут» і поки перше читання не вдалось: тоді в ньому рядок помилки з «Перевірити знову». */
     hostWanted: () => st.way === "inside" || (!st.loaded && (st.loadFailed || dead)),
@@ -903,7 +913,7 @@ export function createAgentMode({
         } catch (e) { swallow(e); }
         changed(); return;
       }
-      if (name === "card-say") { if (data.text !== undefined) setCardDraft(data); return say(data.key, chosen()); }
+      if (name === "card-say") { if (data.text !== undefined) setCardDraft(data); return say(data.key, chosen(), st.card?.key !== data.key); }
       if (name === "card-draft") return setCardDraft(data);
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
@@ -1005,7 +1015,9 @@ export function createAgentMode({
       const opts = chosen();                                      // до першого очікування: те, що було на кнопках у мить натиску
       /* Закрита картка з недонесеними словами: спершу пін відкривається знову, тим самим шляхом, що й кнопка «Відкрити знову». */
       for (const k of cards) { const stuck = await reopened(k); if (stuck || disposed) throw Object.assign(new Error(stuck), { code: stuck }); }
-      await handOver({ cards, ...opts });
+      const own = await ownModes(opts.mode);
+      const modes = Object.fromEntries(cards.map((k) => [k, listMode(opts.mode, own.get(k))]).filter(([, mode]) => mode !== opts.mode));
+      await handOver({ cards, ...opts, ...(Object.keys(modes).length ? { modes } : {}) });
     } catch (e) {
       const code = e?.code || "error";
       if (code === "ui-token") { swallow(e); return; }

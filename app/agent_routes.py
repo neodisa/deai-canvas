@@ -83,7 +83,7 @@ def _post(hub, runtime, space, task, path, b):
     if path == 'send':
         return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **{k: b[k] for k in ('context', 'screen') if b.get(k) is not None})}
     if path == 'cards/send':
-        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1))   # довше за межу вузол відхиляє, а не ріже
+        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1), modes=b.get('modes'))   # довше за межу вузол відхиляє, а не ріже
     if path == 'cards/say':
         return hub.say(space, task, _s(b, 'card', 64), _s(b, 'text', agent_batch.USER_TEXT_MAX + 1), _s(b, 'id', 65), _s(b, 'author', 200),
                        _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32))

@@ -161,6 +161,12 @@ export function shownChoice(config, models = null) {
 /** Те саме для запиту: лише вибране. */
 export const sentChoice = (config, models = null) => Object.fromEntries(Object.entries(shownChoice(config, models)).map(([k, x]) => [k, x.value]).filter(([, x]) => typeof x === "string" && x));
 
+/** Картка, віддана з переліку (не з її розмови): суворіший із двох режимів — той, що в підвалі, і той, що показує її власна розмова (`own`, нема
+ *  розмови — нема). Одна функція на все, що шле з переліку, і на слово в рядку картки: два читання тут — це тиха «План» → «Правки». */
+const MODE_ORDER = Object.freeze(["plan", "manual", "acceptEdits", "auto"]);   // від суворого до вільного
+export const listMode = (footer, own) => (footer && MODE_ORDER.includes(own) && MODE_ORDER.indexOf(own) < MODE_ORDER.indexOf(footer) ? own : footer);
+export const modeName = (mode) => (MODE_KEYS[mode] ? tr(MODE_KEYS[mode]) : "");
+
 /** Меню моделі. На кнопці — назва того, що ВИБРАНО (хто відповів — лише в підказці: це інше); усередині секції «Модель» і «Зусилля», галочки з події `config`.
  *  `models` — перелік із `chats` / `cards`; вибране поза переліком — ще один позначений пункт. Рівні — лише ті, що має вибрана модель; збережений, якого вона не
  *  має, показаний вибраним і вдруге не пропонується. Швидкого режиму нема (A2 його не шле). */

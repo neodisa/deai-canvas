@@ -7,15 +7,16 @@
  *   5–7 що на кнопці режиму, те й іде: «План», вибраний під час ходу, — з поля картки й із «↑» після «Чату»; «Правки» після прийнятого плану,
  *       також після повторного відкриття картки й перезавантаження
  *   8 завершений хід, а картка чекає на дизайнера: острівець каже «Чекає»
+ *   9–10 віддана з переліку картка йде суворішим із двох режимів (підвалу й власного): після збою, «Віддати всі», знята з черги
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { boot, openInsideRaw, addPin, persisted, field, send, COUNTER, P, ROOT } from "./_agent-kit.mjs";
+import { boot, FAKE, openInsideRaw, addPin, persisted, field, send, COUNTER, P, ROOT } from "./_agent-kit.mjs";
 
 import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
 
@@ -200,6 +201,72 @@ test("8: агент відповів словами й коментар не з�
   for (let i = 0; i < 16; i += 1) { await page.waitForTimeout(500); seen.push((await pill())[0]); }
   assert.ok(!seen.includes("done"), seen.join());
   assert.equal(seen.at(-1), "waiting", seen.join());
+  assert.deepEqual(page.__errors, []);
+});
+
+/* Картка, віддана з переліку, іде суворішим із двох режимів: підвалу (типово «Правки») й власного; перевіряється за argv підробного `claude`. */
+const logged = (scenario) => { const argv = JSON.parse(scenario); return argv[argv.indexOf("--log") + 1]; };
+const modesRun = (file) => readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.kind === "argv").map((l) => l.msg[l.msg.indexOf("--permission-mode") + 1]);
+const until = async (read, want, why) => {
+  for (let i = 0; i < 150 && JSON.stringify(read()) !== JSON.stringify(want); i += 1) await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(read(), want, why);
+};
+const lineOf = (page, text) => rowOf(page, text).locator(".ag-w").innerText();
+async function withCards(t, port, scenario, texts) {
+  const fake = FAKE(scenario);
+  const { page } = await boot(browser, t, port, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake });
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  for (const [i, text] of texts.entries()) { await addPin(page, text, 80 + i * 90); await persisted(page, text); }
+  return { page, log: logged(fake) };
+}
+/** Відкрити картку, вибрати режим, віддати з її поля й вернутись у перелік. */
+async function sentFromCard(page, text, mode) {
+  await rowOf(page, text).locator("button.ag-t").click();
+  await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  await pick(page, mode);
+  await field(page).fill("зроби");
+  assert.equal((await sentBy(page, "cards/say", () => field(page).press("Enter"))).mode, mode, "у відкритій картці вирішує її кнопка");
+  await page.locator(`${P} [data-agm-act="card-close"]`).click();
+  await page.waitForSelector(`${P} [data-agm="tabs"]`);
+}
+
+test("9: картка зі своїм «План» і «Питати»: після збою «↑» рядка й «Віддати всі» не підіймають їх до «Правок», і рядок це каже", async (t) => {
+  const { page, log } = await withCards(t, PORT_BASE + 800, "crash", ["Альфа", "Бета", "Гамма"]);
+  await sentFromCard(page, "Альфа", "plan");
+  await sentFromCard(page, "Бета", "manual");
+  await until(() => modesRun(log), ["plan", "manual"], "з відкритих карток");
+  await page.waitForFunction(() => document.querySelectorAll("#agent-panel [data-card-send]").length === 3, null, { timeout: 30000 });
+  assert.match(await lineOf(page, "Альфа"), /· План$/);
+  assert.match(await lineOf(page, "Бета"), /· Питати$/);
+  assert.doesNotMatch(await lineOf(page, "Гамма"), /План|Питати|Правки/);
+  await rowOf(page, "Альфа").locator("[data-card-send]").click();
+  await until(() => modesRun(log), ["plan", "manual", "plan"], "А: «↑» на рядку картки, що впала");
+  await page.waitForFunction(() => document.querySelectorAll("#agent-panel [data-card-send]").length === 3, null, { timeout: 30000 });
+  await page.locator(`${P} [data-card-all]`).click();
+  await until(() => modesRun(log), ["plan", "manual", "plan", "plan", "manual", "acceptEdits"], "«Віддати всі»: кожна картка своїм");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("10: картку з «План» знято з черги: «↑» на її рядку шле plan, а «План» у підвалі суворіший за картку й мовчить у рядку", async (t) => {
+  const { page, log } = await withCards(t, PORT_BASE + 900, "long", ["Альфа", "Бета"]);
+  await rowOf(page, "Альфа").locator("[data-card-send]").click();
+  await until(() => modesRun(log), ["acceptEdits"], "перша в роботі");
+  await sentFromCard(page, "Бета", "plan");
+  await rowOf(page, "Бета").locator("[data-card-cancel]").click();
+  await rowOf(page, "Бета").locator("[data-card-send]").waitFor({ timeout: 20000 });
+  assert.match(await lineOf(page, "Бета"), /· План$/);
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await pick(page, "plan");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  await page.waitForFunction(() => ![...document.querySelectorAll("#agent-panel .ag-it .ag-w")].some((e) => /План/.test(e.textContent)), null, { timeout: 10000 });
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await pick(page, "acceptEdits");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  await page.waitForFunction(() => [...document.querySelectorAll("#agent-panel .ag-it .ag-w")].some((e) => /· План$/.test(e.textContent)), null, { timeout: 10000 });
+  assert.equal((await sentBy(page, "cards/send", () => rowOf(page, "Бета").locator("[data-card-send]").click())).modes["local:" + (await rowOf(page, "Бета").getAttribute("data-key")).split(":")[1]], "plan");
+  await rowOf(page, "Альфа").locator("[data-card-cancel]").click();
+  await until(() => modesRun(log), ["acceptEdits", "plan"], "Б: знята з черги йде своїм «План»");
   assert.deepEqual(page.__errors, []);
 });
 

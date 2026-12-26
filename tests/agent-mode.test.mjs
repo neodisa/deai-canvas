@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { setLang } from "../app/i18n.js";
 import { errorLineHTML, sentChoice } from "../app/agent-views.js";
+import { cardsModel } from "../app/agent-cards.js";
 import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
 import { cardNotesHTML } from "../app/agent-views.js";
 import { createAgentMode, isStale, BATCH_EVERY, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
@@ -2939,5 +2940,48 @@ test("порядок: вибір під час ходу (`held`) сильніш�
   c.state.chat.config = { sessionId: "s", model: "haiku", effort: "high", mode: "plan", held: {}, pending: {} };
   await c.act("card-send", { keys: ["local:p1"] });
   assert.deepEqual([painted(c), sentKeys(posts(f, "cards/send")[0])], [{ mode: "plan", model: "haiku" }, { mode: "plan", model: "haiku" }]);
+  c.dispose();
+});
+
+/* ── Картка, віддана з переліку, іде суворішим із двох режимів: підвалу й власного ── */
+const ORDER = ["plan", "manual", "acceptEdits", "auto"];
+const stricter = (footer, own) => (own && ORDER.indexOf(own) < ORDER.indexOf(footer) ? own : footer);
+const LIST_PLACES = {
+  "«↑» рядка": { keys: ["local:p1"], go: async (c, keys) => { await c.act("card-send", { keys }); return "cards/send"; } },
+  "«Віддати всі» й «↑ N» острівця": { keys: ["local:p1", "local:p2", "local:p3"], go: async (c, keys) => { await c.act("card-send", { keys }); return "cards/send"; } },
+  "поле рядка": { keys: ["local:p1"], go: async (c) => { await c.act("card-draft", { key: "local:p1", text: "слово" }); await c.act("card-say", { key: "local:p1" }); return "cards/say"; } },
+};
+for (const [place, { keys, go }] of Object.entries(LIST_PLACES)) {
+  test(`з переліку суворіший режим: ${place}, власний (чи жодного) × режим підвалу — надіслане й слово в рядку`, async () => {
+    const bad = [];
+    for (const footer of ORDER) for (const own of [undefined, ...ORDER]) {
+      const cards = [{ card: "local:p1", state: "open", chat: "cc", ...(own ? { mode: own } : {}) }, { card: "local:p2", state: "open", chat: "c2", mode: "plan" }, { card: "local:p3", state: "open" }];
+      const f = withCards(fake(), { cards });
+      const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+      await c.init();
+      c.state.chat.config = { sessionId: "s", mode: footer, held: {}, pending: {} };
+      const route = await go(c, keys);
+      const body = posts(f, route)[0] ?? {};
+      for (const card of cards.filter((x) => keys.includes(x.card))) {
+        const want = stricter(footer, card.mode), sent = body.modes?.[card.card] ?? body.mode;
+        const sections = { awaiting: [], queue: [{ key: `pin:${card.card.slice(6)}`, source: "pin", id: card.card.slice(6), n: 1, state: "new" }], done: [] };
+        const word = cardsModel({ sections, cards: [card], footer: c.footerMode() }).groups[0].rows[0].mode ?? null;
+        if (sent !== want || word !== (want === footer ? null : want)) bad.push({ footer, card: card.card, own: card.mode, sent, word, want });
+      }
+      c.dispose();
+    }
+    assert.deepEqual(bad.slice(0, 4), [], `розбіжностей: ${bad.length}`);
+  });
+}
+
+test("з переліку суворіший режим: власний режим картки читається свіжим у мить натиску, а режим підвалу — той, що був на кнопці", async () => {
+  const view = { cards: [{ card: "local:p1", state: "open", chat: "cc", mode: "acceptEdits" }] };
+  const f = withCards(fake(), view);
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  c.state.chat.config = { sessionId: "s", mode: "acceptEdits", held: {}, pending: {} };
+  view.cards = [{ card: "local:p1", state: "open", chat: "cc", mode: "plan" }]; view.rev = "r2";   // щойно вибрано в картці, перелік вікна ще старий
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.equal(posts(f, "cards/send")[0].modes?.["local:p1"], "plan");
   c.dispose();
 });
