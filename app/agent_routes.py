@@ -129,6 +129,8 @@ def _post(hub, runtime, space, task, path, b):
     if path == 'config':
         key = _s(b, 'configId', 32)
         return {'held': hub.config(space, task, chat, key, b.get('value') if key == 'always' else _s(b, 'value', 64))}
+    if path == 'cards/team-again':
+        return hub.reread_team(space, task)
     if path == 'cards/forget-always':
         return {'cleared': hub.forget_card_always(space, task)}
     if path == 'permission':

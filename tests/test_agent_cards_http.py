@@ -108,6 +108,13 @@ class LongNote(hh.Http):
         self.assertEqual((st, d['error']), (400, 'note-too-long'))
 
 
+class TeamAgainRoute(hh.Http):
+    def test_the_route_that_reads_the_team_again(self):
+        with mock.patch.object(agent_hub.Hub, 'reread_team', return_value={'reading': True}) as again:
+            st, d = self.call('POST', '/t/a/api/agent/cards/team-again', {})
+        self.assertEqual((st, d['reading'], again.call_count), (200, True, 1))
+
+
 class AlwaysRoutes(hh.Http):
     def test_the_routes_that_take_always_back(self):
         st, d = self.call('POST', '/t/a/api/agent/cards/forget-always', {})

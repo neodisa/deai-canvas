@@ -7,6 +7,8 @@ TTL_S = 60
 RETRY_MAX_S = 600
 #: Стільки рядків і більше — сховище могло обрізати відповідь власною межею (типово 1000, нижче за нашу): відсутність у ній нічого не доводить.
 STORE_ROWS = 1000
+#: «Повторити» людини читає поза чергою, але не частіше ніж раз на стільки секунд.
+AGAIN_S = 5
 
 
 class Copies:
@@ -17,7 +19,7 @@ class Copies:
         self._rows = {}
 
     def _row(self, key):
-        return self._rows.setdefault(key, {'pins': [], 'state': 'unchecked', 'read': None, 'due': None, 'fails': 0, 'busy': False, 'running': 0, 'asked': 0, 'got': 0, 'complete': False})
+        return self._rows.setdefault(key, {'pins': [], 'state': 'unchecked', 'read': None, 'due': None, 'fails': 0, 'busy': False, 'running': 0, 'asked': 0, 'got': 0, 'complete': False, 'again': None})
 
     def look(self, space, task):
         """Те, що є, без чекання → `(піни, стан, коли їх прочитано)`; стара копія — читання у фоні. `коли` — лише для `unavailable`."""
@@ -36,6 +38,16 @@ class Copies:
         with self._lock:
             row = self._row((space, task))
             return (row['pins'], row['got'], row['read']) if row['state'] == 'ok' and row['complete'] else None
+
+    def again(self, space, task):
+        """«Повторити»: копія застаріла вже зараз, читання — у фоні → `True`, якщо читання йде. Мережі не чекає."""
+        with self._lock:
+            row = self._row((space, task))
+            now = self._clock()
+            if not row['busy'] and (row['again'] is None or now - row['again'] >= AGAIN_S):
+                row['again'] = row['due'] = now
+        self.look(space, task)
+        return self.busy(space, task)
 
     def busy(self, space, task):
         with self._lock:

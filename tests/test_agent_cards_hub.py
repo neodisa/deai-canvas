@@ -2468,6 +2468,39 @@ class TeamList(Base):
         self.ready('unavailable')
         self.assertFalse(hub.team.busy('s', 't'))
 
+    def test_again_reads_the_store_at_once_whatever_the_wait(self):
+        hub = self.team_hub(team_pin())
+        self.answer = None
+        self.ready('unavailable')
+        self.answer = ([team_pin()], True)
+        self.assertEqual(len(self.reads), 1)
+        self.gate.clear()
+        self.assertEqual(hub.reread_team('s', 't'), {'reading': True}, 'відповідь — не чекаючи сховища')
+        out = self.view()
+        self.assertEqual((out['team']['state'], out['team'].get('reading')), ('unavailable', True), 'перелік каже, що читається')
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: not hub.team.busy('s', 't')))
+        self.assertEqual(self.view()['team'], {'state': 'ok', 'at': None})
+        self.assertEqual(len(self.reads), 2)
+
+    def test_again_is_not_more_often_than_every_few_seconds_and_never_twice_at_once(self):
+        hub = self.team_hub(team_pin())
+        self.answer = None
+        self.ready('unavailable')
+        hub.reread_team('s', 't')
+        self.assertTrue(wait_for(lambda: not hub.team.busy('s', 't')))
+        self.now += 4
+        self.assertEqual(hub.reread_team('s', 't'), {'reading': False})
+        self.assertEqual(len(self.reads), 2)
+        self.now += 2
+        self.gate.clear()
+        self.assertEqual(hub.reread_team('s', 't'), {'reading': True})
+        self.now += 60
+        self.assertEqual(hub.reread_team('s', 't'), {'reading': True})
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: not hub.team.busy('s', 't')))
+        self.assertEqual(len(self.reads), 3)
+
     def test_a_closed_comment_is_a_card_only_with_a_conversation(self):
         hub = self.team_hub(team_pin(status='resolved'), team_pin('t-2', status='resolved'))
         row = hub.index.card_row('s', 't', 'team:t-2', 'claude', **hub.new_chat_options())

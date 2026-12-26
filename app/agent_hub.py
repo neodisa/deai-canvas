@@ -1968,6 +1968,7 @@ class Hub:
         live, ended = self._by_pin(turns, queued, running, reasons, on_air)
         team, state, read_at = self.team.look(space, task)
         out = []
+        reading = state == 'unavailable' and self.team.busy(space, task)     # лише поверх збою: фонові читання переліку не смикають
         for kind, p in sorted(((kind, p) for kind, found in (('local', pins), ('team', team)) for p in found if isinstance(p, dict) and isinstance(p.get('id'), str)),
                               key=lambda x: (self._pin_n(x[1]) or 0, x[0], x[1]['id'])):
             card = self._card_of(kind, p, rows, marks, live, ended)
@@ -1975,7 +1976,7 @@ class Hub:
                 self._add_picture(card, rows.get(card['card']) or {}, marks.get(card['card']), task_dir)
                 card.update(self._waiting_words(space, task, card['card'], rows.get(card['card']) or {}, live.get(card['card'])))
                 out.append(card)
-        view = {'cards': out, 'team': {'state': state, 'at': read_at}, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
+        view = {'cards': out, 'team': {'state': state, 'at': read_at, **({'reading': True} if reading else {})}, 'way': self.way(space), 'listener': self.listener(space, task), 'limit': self.limit_now(),
                 'defaults': self.new_chat_options(), 'models': self.models_view(),
                 'pins': hashlib.sha1(json.dumps([pins, team], sort_keys=True).encode('ascii')).hexdigest()[:16]}     # будь-яка зміна файла пінів — новий `rev`
         always = agent_policy.always_summary(self._task_always(space, task, pins))
@@ -1983,6 +1984,11 @@ class Hub:
             view['always'] = always
         now_rev = hashlib.sha1(json.dumps(view, sort_keys=True).encode('ascii')).hexdigest()[:16]
         return {'rev': now_rev, 'same': True} if rev == now_rev else dict(view, rev=now_rev)
+
+    def reread_team(self, space, task):
+        """Прочитати коментарі команди зараз (`cards/team-again`) → `{reading}`; відповідь мережі не чекає."""
+        self._task_dir(space, task)
+        return {'reading': self.team.again(space, task)}
 
     def _turns_now(self, space, task, store):
         """Ходи пачки й те, що про них знає лише памʼять хаба, одним кроком під замком."""
