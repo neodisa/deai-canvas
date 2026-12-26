@@ -2712,6 +2712,18 @@ test("картка, що не відкривається: три спроби й
   c.dispose();
 });
 
+test("картка, що не відкривається: рядок працюючої картки міняється з кожним кроком — нових спроб це не дає, лише `state` чи `chat`", async () => {
+  const { env, c, polls } = await stuck();
+  await polls(30);
+  assert.equal(env.opens, 3);
+  for (let i = 0; i < 8; i += 1) { env.row.step = `крок ${i}`; env.row.at = i; await polls(4); }
+  assert.equal(env.opens, 3, "кроки");
+  env.row.chat = "cc2";
+  await polls(30);
+  assert.equal(env.opens, 6, "інша розмова");
+  c.dispose();
+});
+
 test("вибір режиму й моделі, зроблений до того, як картка відкрилась, лягає в розмову після вдалого повтору", async () => {
   const { env, c, polls } = await stuck();
   await c.act("config", { config: "mode", value: "edit" });

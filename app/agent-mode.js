@@ -327,10 +327,12 @@ export function createAgentMode({
     st.chatId = card.row.id;
     await openStream();
   }
+  /** Що в рядку картки дає право на нові спроби: стан і розмова. Решта (кроки роботи) міняється без упину. */
+  const rowMark = (k) => { const c = cardOf(k); return JSON.stringify([c?.state, c?.chat]); };
   /** Картка без розмови: прочитати її й відкрити. Невдачу рахуємо — після `OPEN_TRIES` опит більше не просить, доки не зміниться рядок картки в переліку чи дизайнер не клацне. */
   async function tryCardChat(card) {
     await guard(async () => { if (!card.row) await readCardRow(card); await showCardChat(); });
-    if (st.card === card && !st.chatId && st.error) card.failed = { n: (card.failed?.n ?? 0) + 1, row: JSON.stringify(cardOf(card.key)) };
+    if (st.card === card && !st.chatId && st.error) card.failed = { n: (card.failed?.n ?? 0) + 1, row: rowMark(card.key) };
   }
   async function openCard(k) {
     if (typeof k !== "string" || st.way !== "inside" || !usable() || st.switching || st.sending) return;
@@ -813,7 +815,7 @@ export function createAgentMode({
         if (moved || !st.cards || ++polls % BATCH_EVERY === 0) await readBatch();
       } catch (e) { swallow(e); return false; }
       /* Картка без розмови на екрані: вона зʼявилась у переліку або не відкрилась минулого разу. */
-      if (st.card?.failed && st.card.failed.row !== JSON.stringify(cardOf(st.card.key))) st.card.failed = null;
+      if (st.card?.failed && st.card.failed.row !== rowMark(st.card.key)) st.card.failed = null;
       const again = !!st.card && !st.chatId && !st.switching && (st.card.failed ? st.card.failed.n < OPEN_TRIES : moved || !!st.error) && !!(st.card.row || cardOf(st.card.key)?.chat);
       if (again) await tryCardChat(st.card);
       if (moved || again || sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому

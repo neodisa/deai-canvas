@@ -2236,6 +2236,7 @@ async function resetPerTaskState() {
 async function resetSpaceState({ reload = true } = {}) {
   homeQueued = null;                     // вибір на «Задачах» іншого простору
   await resetPerTaskState();
+  cmtKept = null;                        // збережений знімок коментарів — попереднього простору
   closeModTool();   // інструмент модуля належить простору, якого вже нема
   curTask = null; curTaskList = null; homeData = null; currentTaskId = null;
   taskSwitchGen += 1; homeSeq += 1;
@@ -3619,6 +3620,7 @@ function agentEnsureUi() {
 /** Задача/простір змінились: журнал і стан панелі — про попередню (`resetPerTaskState`). */
 function agentResetState() {
   agmDrop();   // «Тут»: контролер, потік і піни пачки — про попередню задачу
+  cmtWaitDrop();
   editsRaw = []; editsRev = ''; editsError = null; editsGen += 1;
   editCtlBox = null; agentUiKey = '';
   agentMemo = null; agentSumMemo = null; agentPainted = null; agentBadgesModel = null; agentSrcMemo = null;
@@ -3839,7 +3841,7 @@ setTeamComments(() => { const s = cmtHeld(), all = s?.comments ?? []; return { l
 const CMT_SEARCH_MS = 8000;
 let cmtSearch = null;
 function cmtSearchedOut(read) {
-  const own = `${currentTaskId}|${picked}`;
+  const own = cmtKeyNow();
   if (read || cmtSearch?.own !== own) { clearTimeout(cmtSearch?.timer); cmtSearch = null; }
   if (read) return false;
   if (!cmtSearch) {
@@ -4541,6 +4543,24 @@ const cmtAct = (id, fn) => {
   if (!cmtSnap?.comments?.some((x) => x && x.id === id)) return { ok: false, code: 'gone' };
   try { return fn(L) ? { ok: true } : { ok: false, code: 'unavailable' }; } catch (e) { return { ok: false, code: 'unavailable' }; }
 };
+/* ✓, «Відкрити знову», «Забрати», поки є лише збережена копія (`cmtHeld`): з копії з коментарем нічого не роблять. Клік чекає свіжого
+   читання й виконується на ньому; нема коментаря чи минуло `CMT_SEARCH_MS` — «вже нема». Знятий клік мовчить. */
+const CMT_DROPPED = { ok: false, reason: 'no-change' };
+function cmtWaitDrop() {
+  const w = cmtWait; if (!w) return;
+  cmtWait = null; clearTimeout(w.timer); w.done(CMT_DROPPED);
+}
+function cmtWaited() {
+  const w = cmtWait; if (!w) return;
+  cmtWait = null; clearTimeout(w.timer); w.done(w.own === cmtKeyNow() ? w.run() : CMT_DROPPED);
+}
+function cmtActFresh(id, fn) {
+  if (cmtSnap || !cmtHeld()?.comments?.some((x) => x && x.id === id)) return cmtAct(id, fn);
+  cmtWaitDrop();
+  return new Promise((done) => {
+    cmtWait = { own: cmtKeyNow(), done, run: () => (cmtSnap ? cmtAct(id, fn) : { ok: false, code: 'gone' }), timer: setTimeout(cmtWaited, CMT_SEARCH_MS) };
+  });
+}
 /** ✎ піна агента: закритий пін уже «взятий» (`taken`, чернетка лишається в полі); інакше той самий `editComment`, що й ✎ у «Коментарях». */
 function pinEdit(id, text) {
   const c = cmtSnap?.comments?.find((x) => x && x.id === id);
@@ -4551,9 +4571,9 @@ function pinEdit(id, text) {
  *  відповідає в ТОМУ САМОМУ коментарі, що й у «Коментарях». «Забрати» = очистити `meta.assignee` (DВ7); ✎ піна — `pinEdit`. */
 const cmtHandlers = (take) => ({
   reply: (id, text) => cmtAct(id, (L) => L.reply(id, text)),
-  resolve: (id) => cmtAct(id, (L) => { L.resolveComment(id); return true; }),
-  reopen: (id) => cmtAct(id, (L) => { L.reopenComment(id); return true; }),
-  ...(take ? { takeback: (id) => cmtAct(id, (L) => L.setMeta(id, { assignee: null })) } : { edit: pinEdit }),
+  resolve: (id) => cmtActFresh(id, (L) => { L.resolveComment(id); return true; }),
+  reopen: (id) => cmtActFresh(id, (L) => { L.reopenComment(id); return true; }),
+  ...(take ? { takeback: (id) => cmtActFresh(id, (L) => L.setMeta(id, { assignee: null })) } : { edit: pinEdit }),
 });
 /** «Показати» картки тюнера: «Макет» на сторінці першої правки (`<ітерація>/<сторінка>`); інспектор НЕ відкривається — він взаємовиключний з «Агентом» (DВ8). */
 async function tunerShow(item) {
@@ -5010,16 +5030,21 @@ modEl.addEventListener('click', (ev) => {
 
 /* Шар нового виду спершу читає, і на цей час знімка нема. Агент (перелік карток, картки команди, острівець) бере останній відомий — ЦІЄЇ задачі
    й ітерації, ніколи чужий; кнопки коментатора беруть лише живий `cmtSnap`. Шар памʼятає, чий він: пізня подія старого не стане знімком нової ітерації. */
+function cmtKeyNow() {   // простір теж: id задач і ітерацій у різних просторах повторюються
+  return `${spaceNow()?.id ?? ''}|${currentTaskId}|${picked}`;
+}
 const cmtOwner = new WeakMap();
 let cmtKept = null;
+let cmtWait = null;   // дія з коментарем, що чекає свіжого читання (`cmtActFresh`); одна
 function cmtKeep(L) {
   if (!L || !cmtSnap) return;
   let own = cmtOwner.get(L);
-  if (!own) cmtOwner.set(L, own = `${currentTaskId}|${picked}`);
+  if (!own) cmtOwner.set(L, own = cmtKeyNow());
   cmtKept = { own, snap: cmtSnap };
+  if (cmtWait) queueMicrotask(() => { if (cmtSnap) cmtWaited(); });
 }
 function cmtHeld() {
-  return cmtSnap ?? (cmtKept?.own === `${currentTaskId}|${picked}` ? cmtKept.snap : null);
+  return cmtSnap ?? (cmtKept?.own === cmtKeyNow() ? cmtKept.snap : null);
 }
 /** Вид (Макет ↔ Огляд) змінився: панель показує коментатора НОВОГО виду — знімок, вибране, редагування й чернетка старого
  *  не про нього (дії йшли б у чужий шар із чужими id). Коментатор рамки на «Огляді» мовчить (режим вимкнено), а на

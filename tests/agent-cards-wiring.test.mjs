@@ -317,9 +317,11 @@ test("картка запиту над острівцем: яку розмову
   assert.match(cut("function paintIslandCards() {"), /islCardsOn = model\.show;\n  agmIslandSync\(\);/);
 });
 
-test("знімок коментарів для агента: поки новий шар не прочитав — останній відомий цієї самої задачі й ітерації; чужого не беремо", () => {
-  const env = { task: "t1", it: "a" }, L1 = {}, L2 = {};
-  const h = run({ env }, `let currentTaskId, picked, cmtSnap = null;\n${/^const cmtOwner = .*\nlet cmtKept = .*$/m.exec(SRC)[0]}\n${cut("function cmtKeep(")}${cut("function cmtHeld() {")}
+const KEPT = () => `${cut("function cmtKeyNow()")}${/^const cmtOwner = .*\nlet cmtKept = .*\nlet cmtWait = .*$/m.exec(SRC)[0]}\n${cut("function cmtKeep(")}${cut("function cmtHeld() {")}`;
+
+test("знімок коментарів для агента: поки новий шар не прочитав — останній відомий цього самого простору, задачі й ітерації; чужого не беремо", () => {
+  const env = { space: "s1", task: "t1", it: "a" }, L1 = {}, L2 = {};
+  const h = run({ env, spaceNow: () => ({ id: env.space }) }, `let currentTaskId, picked, cmtSnap = null;\n${KEPT()}
     return { put(L, snap) { currentTaskId = env.task; picked = env.it; cmtSnap = snap; cmtKeep(L); }, drop() { currentTaskId = env.task; picked = env.it; cmtSnap = null; return cmtHeld(); } };`);
   assert.equal(h.drop(), null, "ще нічого не читали");
   h.put(L1, "S1");
@@ -330,10 +332,56 @@ test("знімок коментарів для агента: поки новий
   assert.equal(h.drop(), null);
   h.put(L2, "S2");
   assert.equal(h.drop(), "S2");
-  env.task = "t2";
+  env.space = "s2";
+  assert.equal(h.drop(), null, "інший простір з тими самими id задачі й ітерації");
+  env.space = "s1"; env.task = "t2";
   assert.equal(h.drop(), null, "інша задача");
   h.put(null, null);
   assert.equal(h.drop(), null);
+});
+
+test("зміна простору викидає збережену копію, зміна задачі — відкладену дію; ключ — один на всіх", () => {
+  assert.match(cut("async function resetSpaceState("), /\n  cmtKept = null;/);
+  assert.match(cut("function agentResetState() {"), /cmtWaitDrop\(\);/);
+  for (const head of ["function cmtKeep(", "function cmtHeld() {", "function cmtSearchedOut("]) {
+    assert.match(cut(head), /cmtKeyNow\(\)/, head);
+    assert.doesNotMatch(cut(head), /currentTaskId/, head);
+  }
+});
+
+/** Кнопки коментаря проти збереженої копії: `cmtActFresh` з реальними `cmtKeep`/`cmtHeld`/`cmtAct`. */
+function waiter() {
+  const env = { space: "s", timers: [], done: [], snap: null };
+  const layer = { resolveComment: (id) => env.done.push(id), snapshot: () => env.snap };
+  const h = run({ env, layer, spaceNow: () => ({ id: env.space }), setTimeout: (f, ms) => { env.timers.push({ f, ms }); return env.timers.length; }, clearTimeout: (n) => { if (n) env.timers[n - 1].cleared = true; } },
+    `let currentTaskId = "t", picked = "a", cmtSnap = null; const CMT_SEARCH_MS = 8000; const cmtLayer = () => layer;
+    ${KEPT()}${cut("const cmtAct = (")}${cut("function cmtWaitDrop(")}${cut("function cmtWaited(")}${cut("function cmtActFresh(")}
+    return { read(snap) { cmtSnap = snap; cmtKeep(layer); }, forget() { cmtSnap = null; }, resolve: (id) => cmtActFresh(id, (L) => { L.resolveComment(id); return true; }) };`);
+  h.read({ comments: [{ id: "c1" }] }); h.forget();   // лишилась тільки копія
+  return { env, h };
+}
+
+test("✓, «Відкрити знову», «Забрати» поки лише копія: клік чекає читання й діє на СВІЖОМУ коментарі, раз", async () => {
+  const { env, h } = waiter();
+  const first = h.resolve("c1"), second = h.resolve("c1");
+  assert.deepEqual([env.done, env.timers.at(-1).ms], [[], 8000], "з копії нічого не роблять");
+  assert.deepEqual(await first, { ok: false, reason: "no-change" }, "раніший клік знято мовчки");
+  h.read({ comments: [{ id: "c1" }] });
+  assert.deepEqual(await second, { ok: true });
+  assert.deepEqual(env.done, ["c1"]);
+});
+
+test("відкладена дія: коментаря вже нема чи 8 с минули — «вже нема»; інший простір — мовчки", async () => {
+  let w = waiter();
+  let p = w.h.resolve("c1"); w.h.read({ comments: [] });
+  assert.deepEqual(await p, { ok: false, code: "gone" });
+  w = waiter(); p = w.h.resolve("c1"); w.env.timers.at(-1).f();
+  assert.deepEqual(await p, { ok: false, code: "gone" });
+  w = waiter(); p = w.h.resolve("c1"); w.env.space = "s2"; w.env.timers.at(-1).f();
+  assert.deepEqual(await p, { ok: false, reason: "no-change" });
+  assert.deepEqual(w.env.done, []);
+  assert.deepEqual(w.h.resolve("zz"), { ok: false, code: "gone" }, "нема й у копії — одразу");
+  for (const name of ["resolve", "reopen", "takeback"]) assert.match(SRC, new RegExp(`${name}: \\(id\\) => cmtActFresh\\(id,`), name);
 });
 
 test("кожен знімок шару запамʼятовується, а агент читає його через `cmtHeld`", () => {
@@ -379,8 +427,9 @@ test("«Чекає» і відповідь чекає в переліку: од�
 
 test("«Шукаю коментар…» не вічне: без завершеного читання за 8 с — «нема», пізнє читання все одно замінює", () => {
   const env = { task: "t", it: "a" }, timers = [], painted = [];
-  const h = run({ env, painted, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (n) => { if (n) timers[n - 1].cleared = true; } },
+  const h = run({ env, painted, spaceNow: () => ({ id: env.space }), setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (n) => { if (n) timers[n - 1].cleared = true; } },
     `let currentTaskId, picked; const agmSearchRepaint = () => painted.push(1);
+    ${cut("function cmtKeyNow()")}
     ${/^const CMT_SEARCH_MS = .*\nlet cmtSearch = .*$/m.exec(SRC)[0]}\n${cut("function cmtSearchedOut(")}
     return (read) => { currentTaskId = env.task; picked = env.it; return cmtSearchedOut(read); };`);
   assert.equal(h(false), false);
@@ -390,9 +439,12 @@ test("«Шукаю коментар…» не вічне: без заверше�
   assert.deepEqual([h(false), painted.length], [true, 1]);
   env.it = "b";
   assert.equal(h(false), false, "інша ітерація шукає наново");
-  assert.equal(h(true), false);
-  assert.equal(timers[1].cleared, true, "прочитали — таймер знято");
+  env.space = "s2";
   assert.equal(h(false), false);
-  assert.equal(timers.length, 3);
+  assert.equal(timers.length, 3, "інший простір з тими самими id шукає наново");
+  assert.equal(h(true), false);
+  assert.equal(timers[2].cleared, true, "прочитали — таймер знято");
+  assert.equal(h(false), false);
+  assert.equal(timers.length, 4);
   assert.match(SRC, /read: !!s \|\| cmtSearchedOut\(!!s\) \}; \}\);/);
 });
