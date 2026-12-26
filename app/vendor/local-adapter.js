@@ -224,6 +224,8 @@
       .then(function (rows) { base = snap(rows); cache = rows; notify(); })
       .catch(function () { cache = []; base = []; });
     return {
+      /* Черга записів цієї миті дописана: оболонка чекає на це, перш ніж сервер сам змінить той самий файл. */
+      settled: function () { return queue.then(function () {}); },
       ready: ready,
       load: function () { return cache; },
       /* Перечитати файл зараз. Цей адаптер не опитує сервер сам, тож без цього

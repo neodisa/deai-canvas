@@ -1,8 +1,12 @@
 /**
- * Відповідь на картці з нитки піна — у справжньому браузері: набрана → записується → записана.
- *   1 запис не вдався: репліки нема ні у файлі, ні в шарі коментарів, набране в полі; друга спроба пише її один раз
- *   2 задачу змінили під час запису: повернувшись, дизайнер бачить набране в полі
- *   3 «Зовні», картка після самих слів: стрілка під час запису не віддає картку без слів
+ * Слова картці з поля рядка й відкритої картки — у справжньому браузері. Усе робить один виклик `cards/say`: вікно лише шле й показує.
+ *   1 запит не дійшов — нитка ціла (і старі слова дизайнера й агента), набране в полі
+ *   2 відповідь дійшла — поле порожнє, другий Enter нічого не пише
+ *   3 відповідь одразу після ✓, яка ще записується, — коментар відкритий, картка працює
+ *   4 готова картка, перша спроба впала — повтор віддає й відкриває
+ *   5 відмову видно, хоч композер на екрані
+ *   6 відповідь сервера загубилась — повтор не пише вдруге
+ *   далі — те саме слово двічі, «Зовні», рядок і відкрита картка разом, зміна задачі під час запиту
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -26,137 +30,207 @@ const comments = (page, body) => page.evaluate(async (rows) => {
 const replies = async (page) => (await comments(page))[0].replies.map((r) => r.text);
 function watch(page) {
   const sent = [];
-  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/send$/.test(new URL(r.url()).pathname)) sent.push(1); });
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/(say|send)$/.test(new URL(r.url()).pathname)) sent.push(r.url().endsWith("say") ? JSON.parse(r.postData()).text : "send"); });
   return sent;
 }
-const onSave = (page, fn) => page.route("**/api/local-comments", (route) => (route.request().method() === "POST" ? fn(route) : route.continue()));
-const slow = (page, ms) => onSave(page, async (route) => { await new Promise((r) => setTimeout(r, ms)); return route.continue().catch(() => {}); });
+const onSay = (page, fn) => page.route("**/api/agent/cards/say", fn);
+const slowSay = (page, ms) => onSay(page, async (route) => { await new Promise((r) => setTimeout(r, ms)); return route.continue().catch(() => {}); });
+const answer = async (page, text) => { await field(page).fill(text); await field(page).press("Enter"); };
+const until = async (page, what) => { for (const by = Date.now() + 30000; !(await what()) && Date.now() < by;) await page.waitForTimeout(200); assert.ok(await what(), "не дочекались"); };
+const layer = (page) => page.evaluate(() => document.querySelector("#frame").contentWindow.CommentLayer.comments[0].replies.map((r) => r.text));
+const toastOf = (page, re) => page.locator("#cv-toast").filter({ hasText: re });
+const outside = async (page) => { await page.locator(`${P} [data-agm="ways"] [data-value="outside"]`).click(); await page.waitForTimeout(2000); };
 
-async function asked(t, port, tasks = ["t1"]) {
-  const { page } = await boot(browser, t, PORT_BASE + port, "long", tasks);
+async function asked(t, port, tasks = ["t1"], more = []) {
+  const { page } = await boot(browser, t, PORT_BASE + (port % 300), "long", tasks);
   await openInsideRaw(page);
   await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
   await addPin(page, "Альфа", 80);
   await persisted(page, "Альфа");
+  await thread(page, [...more, { id: "r1", author: "AI", agent: true, text: "Який?", ts: "25.12.2026 12:00" }]);
+  return page;
+}
+/** Нитка першого піна у файлі, далі — свіжа сторінка з відкритою панеллю. */
+async function thread(page, add) {
   const rows = await comments(page);
-  rows[0].replies = [{ id: "r1", author: "AI", agent: true, text: "Який?", ts: "25.12.2026 12:00" }];
+  rows[0].replies = [...(rows[0].replies ?? []), ...add];
   await comments(page, rows);
   await page.reload();
   await waitBarReady(page, 15000);
   if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
   await field(page).waitFor({ timeout: 20000 });
+}
+/** Щойно готова картка: пін, закритий ✓ руками. */
+async function done(t, port, scenario = "long") {
+  const { page } = await boot(browser, t, PORT_BASE + (port % 300), scenario);
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  await addPin(page, "Альфа", 80);
+  await persisted(page, "Альфа");
   return page;
 }
+const tick = async (page) => { await rowOf(page).hover(); await rowOf(page).locator("[data-close]").click(); await field(page).waitFor({ timeout: 20000 }); };
+const goTask = async (page, id) => {
+  await page.click('#tabs [data-act="home"]');
+  await page.click(`#tasks-home .th-card[data-id="${id}"]`);
+  await page.waitForFunction((v) => document.querySelector(`#tabs [data-act='tab'][data-val='${v}'][aria-current]`) !== null, id);
+  await page.waitForSelector(COUNTER);
+};
 
-test("1: запис не вдався — репліки ніде нема, набране в полі; друга спроба пише її один раз", { timeout: 120000 }, async (t) => {
-  const page = await asked(t, 0);
+test("1: запит не дійшов — нитка ціла, і старі слова, і набране; наступний запис шару нічого не губить", { timeout: 120000 }, async (t) => {
+  const old = [{ id: "d1", author: "Я", text: "ні", ts: "25.12.2026 11:00" }, { id: "a1", author: "AI", agent: true, text: "ні", ts: "25.12.2026 11:01" }];
+  const page = await asked(t, 0, ["t1"], old);
+  await onSay(page, (route) => route.abort());
+  await answer(page, "ні");
+  await toastOf(page, /./).waitFor({ timeout: 20000 });
+  assert.equal(await field(page).inputValue(), "ні");
+  assert.deepEqual([await replies(page), await layer(page)], [["ні", "ні", "Який?"], ["ні", "ні", "Який?"]]);
+  await addPin(page, "Бета", 200);                             // наступний запис шару
+  await persisted(page, "Бета");
+  assert.deepEqual((await comments(page)).find((c) => c.text.includes("Альфа")).replies.map((r) => r.text), ["ні", "ні", "Який?"]);
+});
+
+test("2: відповідь дійшла — поле порожнє, другий Enter нічого не пише", { timeout: 120000 }, async (t) => {
+  const page = await asked(t, 100);
+  await outside(page);
   const sent = watch(page);
-  await onSave(page, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
-  await field(page).fill("вісім");
-  await field(page).press("Enter");
-  await page.getByText(/не зберігся|could not be saved/).first().waitFor({ timeout: 20000 });
-  assert.equal(await field(page).inputValue(), "вісім");
-  assert.deepEqual([await replies(page), sent.length], [["Який?"], 0]);
-  assert.equal(await page.evaluate(() => document.querySelector("#frame").contentWindow.CommentLayer.comments[0].replies.length), 1, "шар коментарів репліки не тримає");
-  await page.unroute("**/api/local-comments");
-  await field(page).press("Enter");
-  for (const by = Date.now() + 20000; !sent.length && Date.now() < by;) await page.waitForTimeout(200);
-  assert.deepEqual([await replies(page), sent.length], [["Який?", "вісім"], 1]);
+  await answer(page, "вісім");
+  await until(page, async () => (await replies(page)).includes("вісім"));
+  await page.waitForTimeout(1500);
+  if (await field(page).count()) { assert.equal(await field(page).inputValue(), ""); await field(page).press("Enter"); }
+  await page.waitForTimeout(1500);
+  assert.deepEqual([await replies(page), sent], [["Який?", "вісім"], ["вісім"]]);
   assert.deepEqual(page.__errors, []);
 });
 
-test("2: задачу змінили під час запису — набране чекає в полі, картка не віддана", { timeout: 120000 }, async (t) => {
-  const page = await asked(t, 100, ["t1", "t2"]);
+test("3: відповідь одразу після ✓, яка ще записується, — коментар відкритий, картка працює", { timeout: 180000 }, async (t) => {
+  const page = await done(t, 200);
+  await page.route("**/api/local-comments", async (route) => { await new Promise((r) => setTimeout(r, 700)); return route.continue().catch(() => {}); });
   const sent = watch(page);
-  await slow(page, 4000);
-  await field(page).fill("вісім");
-  await field(page).press("Enter");
-  await page.waitForTimeout(700);
-  const open = async (id) => {
-    await page.click('#tabs [data-act="home"]');
-    await page.click(`#tasks-home .th-card[data-id="${id}"]`);
-    await page.waitForFunction((v) => document.querySelector(`#tabs [data-act='tab'][data-val='${v}'][aria-current]`) !== null, id);
-    await page.waitForSelector(COUNTER);
-  };
-  await open("t2");
-  await page.waitForTimeout(6000);
-  await open("t1");
-  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
-  await field(page).waitFor({ timeout: 20000 });
-  assert.equal(await field(page).inputValue(), "вісім");
-  assert.equal(sent.length, 0);
-});
-
-test("3: «Зовні», картка після самих слів — стрілка під час запису не віддає без слів", { timeout: 120000 }, async (t) => {
-  const page = await asked(t, 200);
-  await page.locator(`${P} [data-agm="ways"] [data-value="outside"]`).click();
-  await page.waitForTimeout(2000);
-  const sent = watch(page);
-  await slow(page, 2500);
-  await field(page).fill("вісім");
-  await field(page).press("Enter");
-  await page.waitForTimeout(500);
-  assert.equal(await field(page).inputValue(), "вісім", "доки пишеться, набране в полі");
-  const up = rowOf(page).locator("[data-card-send]");
-  if (await up.count()) await up.click({ force: true });
-  await page.waitForTimeout(500);
-  assert.equal(sent.length, 0, "стрілка під час запису нічого не віддає");
-  for (const by = Date.now() + 20000; !sent.length && Date.now() < by;) await page.waitForTimeout(200);
-  await page.waitForTimeout(1000);
-  assert.deepEqual([await replies(page), sent.length], [["Який?", "вісім"], 1]);
-  assert.deepEqual(page.__errors, []);
-});
-
-
-test("4: «Тут»: щойно готова картка — відповідь із рядка відкриває пін, картка працює знову, слова доходять раз", { timeout: 180000 }, async (t) => {
-  const { page } = await boot(browser, t, PORT_BASE + 300, "perm_two_turns");
-  await openInsideRaw(page);
-  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
-  await addPin(page, "Альфа", 80);
-  await persisted(page, "Альфа");
-  const notes = [];
-  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/send$/.test(new URL(r.url()).pathname)) notes.push(JSON.parse(r.postData()).note ?? null); });
-  const allow = rowOf(page).locator('[data-option="allow_once"]');
-  await rowOf(page).locator("[data-card-send]").click();
-  await allow.waitFor({ timeout: 30000 });
-  await page.waitForTimeout(1000);                                // клік у щойно намальований запит панель не приймає
-  await allow.click();
-  await rowOf(page).locator(".ag-say").waitFor({ timeout: 30000 });          // хід скінчено: під коментарем слова агента
-  await rowOf(page).hover();
-  await rowOf(page).locator("[data-close]").click();
-  await field(page).waitFor({ timeout: 20000 });
-  await field(page).fill("ще трохи");
-  await field(page).press("Enter");
-  await allow.waitFor({ timeout: 30000 });                       // другий хід тієї ж розмови: картка знову працює й питає
-  assert.deepEqual(notes, [null, "ще трохи"]);
-  assert.equal((await comments(page))[0].status, "open");
+  await tick(page);
+  await answer(page, "ще трохи");
+  await until(page, async () => sent.length > 0);
+  await page.waitForTimeout(5000);
+  const c = (await comments(page))[0];
+  assert.deepEqual([c.status, c.replies?.map((r) => r.text) ?? [], sent], ["open", [], ["ще трохи"]]);
   await rowOf(page).locator("button.ag-t").click();
   await page.locator(`${P} .agc-user`).filter({ hasText: "ще трохи" }).waitFor({ timeout: 20000 });
-  assert.equal(await page.locator(`${P} .agc-user`).filter({ hasText: "ще трохи" }).count(), 1);
   assert.deepEqual(page.__errors, []);
 });
 
-test("5: «Зовні»: готова картка не відкрилась записаною — нічого не віддано, набране в полі", { timeout: 120000 }, async (t) => {
-  const { page } = await boot(browser, t, PORT_BASE + 400, "long");
-  await openInsideRaw(page);
-  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
-  await addPin(page, "Альфа", 80);
-  await persisted(page, "Альфа");
-  await page.locator(`${P} [data-agm="ways"] [data-value="outside"]`).click();
-  await page.waitForTimeout(2000);
-  await rowOf(page).hover();
-  await rowOf(page).locator("[data-close]").click();
-  await field(page).waitFor({ timeout: 20000 });
-  await page.waitForTimeout(1500);                                // закриття записане, доки запис ще не ламаємо
+test("4: готова картка, перша спроба впала — повтор віддає, коментар відкритий, рядок не в «Готових»", { timeout: 180000 }, async (t) => {
+  const page = await done(t, 300);
+  await outside(page);
+  await tick(page);
+  let n = 0;
+  await onSay(page, (route) => (n++ ? route.continue() : route.fulfill({ status: 500, contentType: "application/json", body: "{}" })));
   const sent = watch(page);
-  await onSave(page, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
-  await field(page).fill("ще трохи");
+  await answer(page, "ще трохи");
+  await toastOf(page, /./).waitFor({ timeout: 20000 });
+  assert.deepEqual([await field(page).inputValue(), (await comments(page))[0].status], ["ще трохи", "resolved"]);
   await field(page).press("Enter");
-  await page.getByText(/не зберігся|could not be saved/).first().waitFor({ timeout: 30000 });
+  await until(page, async () => (await comments(page))[0].status === "open");
+  await page.waitForTimeout(2000);
+  assert.equal(sent.length, 2);
+  assert.equal(await rowOf(page).locator("[data-close]").count(), 1, "рядок серед відкритих");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("5: відмову видно, хоч композер на екрані", { timeout: 120000 }, async (t) => {
+  const page = await asked(t, 400);
+  assert.ok(await page.locator(`${P} [data-agm="composer"]`).isVisible());
+  await onSay(page, (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "no-card" }) }));
+  await answer(page, "вісім");
+  await toastOf(page, /./).waitFor({ timeout: 20000 });
+  assert.equal(await field(page).inputValue(), "вісім");
+});
+
+test("6: відповідь сервера загубилась — репліка у файлі одна й після повтору, поле порожніє", { timeout: 120000 }, async (t) => {
+  const page = await asked(t, 500);
+  await outside(page);
+  let n = 0;
+  await onSay(page, async (route) => {
+    if (n++) return route.continue();
+    await route.fetch();
+    return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await answer(page, "вісім");
+  await toastOf(page, /./).waitFor({ timeout: 20000 });
+  assert.equal(await field(page).inputValue(), "вісім");
+  await field(page).press("Enter");
+  await until(page, async () => n === 2);
+  await page.waitForTimeout(2000);
+  assert.deepEqual(await replies(page), ["Який?", "вісім"]);
+  if (await field(page).count()) assert.equal(await field(page).inputValue(), "");
+});
+
+test("7: те саме слово, набране двічі, записане двічі", { timeout: 120000 }, async (t) => {
+  const page = await asked(t, 600);
+  await outside(page);
+  await answer(page, "ні");
+  await until(page, async () => (await replies(page)).length === 2);
   await page.waitForTimeout(1500);
-  assert.equal(sent.length, 0);
-  assert.equal(await field(page).inputValue(), "ще трохи");
-  assert.deepEqual((await comments(page)).map((c) => [c.status, (c.replies ?? []).length]), [["resolved", 0]]);
+  await tick(page);                                           // та сама картка вдруге чекає на слово: щойно готовий рядок
+  assert.equal(await field(page).inputValue(), "");
+  await answer(page, "ні");
+  await until(page, async () => (await replies(page)).length === 3 && (await comments(page))[0].status === "open");
+  assert.deepEqual(await replies(page), ["Який?", "ні", "ні"]);
+});
+
+test("8: «Зовні», картка після самих слів — стрілка під час запиту не віддає без слів", { timeout: 120000 }, async (t) => {
+  const page = await asked(t, 700);
+  await outside(page);
+  const sent = watch(page);
+  await slowSay(page, 2500);
+  await answer(page, "вісім");
+  await page.waitForTimeout(500);
+  assert.equal(await field(page).inputValue(), "вісім", "доки йде, набране в полі");
+  const up = rowOf(page).locator("[data-card-send]");
+  if (await up.count()) await up.click({ force: true });
+  await until(page, async () => (await replies(page)).includes("вісім"));
+  await page.waitForTimeout(1000);
+  assert.deepEqual([await replies(page), sent], [["Який?", "вісім"], ["вісім"]]);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("9: рядок і відкрита картка разом — одна чернетка, один виклик", { timeout: 120000 }, async (t) => {
+  const page = await asked(t, 800);
+  const sent = watch(page);
+  await slowSay(page, 3000);
+  await field(page).fill("вісім");
+  await rowOf(page).locator("button.ag-t").click();
+  const own = page.locator(`${P} [data-agm="composer"] .ds-reply__ta`);
+  await own.waitFor({ timeout: 20000 });
+  assert.equal(await own.inputValue(), "вісім");
+  await own.press("Enter");
+  await page.waitForTimeout(500);
+  await own.press("Enter");
+  await until(page, async () => (await replies(page)).includes("вісім"));
+  await until(page, async () => (await own.inputValue()) === "");
+  assert.deepEqual([await replies(page), sent], [["Який?", "вісім"], ["вісім"]]);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("10: задачу змінили під час запиту — без тосту в чужій задачі, повернувшись, поле порожнє; відмова — набране чекає", { timeout: 180000 }, async (t) => {
+  for (const [port, fail] of [[900, false], [1000, true]]) {
+    const page = await asked(t, port, ["t1", "t2"]);
+    await outside(page);
+    await onSay(page, async (route) => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return fail ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.continue().catch(() => {});
+    });
+    await answer(page, "вісім");
+    await page.waitForTimeout(500);
+    await goTask(page, "t2");
+    await page.waitForTimeout(5000);
+    assert.equal(await toastOf(page, /коментар|comment|карт|card/i).filter({ visible: true }).count(), 0, String(fail));
+    await goTask(page, "t1");
+    if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+    await page.waitForTimeout(2000);
+    assert.deepEqual(await replies(page), fail ? ["Який?"] : ["Який?", "вісім"], String(fail));
+    if (fail) await field(page).waitFor({ timeout: 20000 });
+    if (await field(page).count()) assert.equal(await field(page).inputValue(), fail ? "вісім" : "", String(fail));
+  }
 });
 
 guardRealDeai();

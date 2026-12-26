@@ -145,6 +145,7 @@
     store.refreshLocal = function () {
       return typeof local.refresh === 'function' ? Promise.resolve(local.refresh()).then(function () {}) : Promise.resolve();
     };
+    store.settled = function () { return typeof local.settled === 'function' ? local.settled() : Promise.resolve(); };
     store.close = function () {
       subs.length = 0;
       if (typeof local.close === 'function') { try { local.close(); } catch (e) {} }

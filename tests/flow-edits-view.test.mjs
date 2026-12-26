@@ -691,6 +691,29 @@ test("bind: Enter у полі — fe-reply/fe-why з обрізаним текс
   assert.equal(typeof dispose, "function");
 });
 
+test("bind: поле картки (`ui.cardDraft`) веде чернетку контролера — набір і «Скасувати» йдуть у `onDraft`, відправка поле не чистить", () => {
+  const on = {};
+  const el = { addEventListener: (type, f) => { (on[type] ??= []).push(f); }, removeEventListener() {}, contains: () => true };
+  const ui = newUiState();
+  ui.model = MP([PIN({ state: "awaiting" })]);
+  const events = [], drafted = [];
+  ui.cardDraft = () => "";
+  ui.onDraft = (key, text) => { drafted.push([key, text]); return true; };
+  bindAgentPanel(el, { ui, onEvent: (ev) => events.push(ev), rerender() {} });
+  const send = { disabled: false }, foot = { inert: false };
+  const field = { dataset: { replyFor: "pin:p1" }, removeAttribute() {}, setAttribute() {}, contains: () => false, ownerDocument: { activeElement: null },
+    querySelector: (s) => (s === ".ds-reply__ta" ? ta : s === ".ds-reply__foot" ? foot : send) };
+  const ta = { value: "ні", style: {}, scrollHeight: 18, ownerDocument: { defaultView: { getComputedStyle: () => ({ maxHeight: "158px" }) } },
+    removeAttribute() {}, toggleAttribute() {}, focus() {}, matches: (s) => s === ".ds-reply__ta", closest: (s) => (s === ".ds-reply" ? field : s === ".ds-reply__ta" ? ta : null), blur() {} };
+  const fire = (type, ev) => { for (const f of on[type] ?? []) f(ev); };
+  fire("input", { target: ta });
+  fire("keydown", { key: "Enter", target: ta, preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual([events.map((e) => e.text), ta.value, ui.drafts["pin:p1"]], [["ні"], "ні", undefined], "поле чистить лише прийнята відповідь");
+  fire("click", { target: { closest: (s) => (s === ".ds-reply" ? field : s === "[data-reply-act]" ? { dataset: { replyAct: "cancel" } } : null) } });
+  assert.deepEqual([drafted, ta.value, ui.drafts["pin:p1"]], [[["pin:p1", "ні"], ["pin:p1", ""]], "", undefined]);
+  assert.match(HT(MP([PIN({ state: "awaiting" })]), Object.assign(newUiState(), { cardDraft: () => "з картки" })), /data-open[^>]*><textarea[^>]*>з картки</, "перелік малюється з чернетки картки");
+});
+
 /* ═══ Правка власних завдань агента (✎, подвійний клік, F2) ═══ */
 const NOTE = (id, patch = {}) => E(id, { kind: "note", flow: "f1", target: { flow: "f1" }, prev: null, ...patch });
 const cardOf = (html, key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`)) ?? "";

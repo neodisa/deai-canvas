@@ -90,22 +90,11 @@ test("2–4: агент чекає, бере, питає, отримує від�
   const field = rowOf(page, "Альфа").locator(".ds-reply__ta");
   await field.waitFor({ timeout: 25000 });
   const sent = [];
-  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/send$/.test(new URL(r.url()).pathname)) sent.push(JSON.parse(r.postData() || "{}")); });
-  /* Запис нитки повільний: віддача мусить іти лише після нього, інакше сервер прочитає нитку без відповіді. */
-  const order = [];
-  await page.route("**/api/local-comments", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    await new Promise((done) => setTimeout(done, 2000));
-    const res = await route.fetch();
-    order.push("saved");
-    return route.fulfill({ response: res });
-  });
-  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/send$/.test(new URL(r.url()).pathname)) order.push("send"); });
+  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/agent\/cards\/say$/.test(new URL(r.url()).pathname)) sent.push(JSON.parse(r.postData() || "{}")); });
   await field.fill("Зробіть більшим");
   await field.press("Enter");
   await word(page, "Альфа", "чекає агента|у черзі");
-  assert.deepEqual(sent.map((s) => s.cards.length), [1], "відповідь віддала картку знову");
-  assert.deepEqual(order, ["saved", "send"], "віддача — після запису нитки з відповіддю");
+  assert.deepEqual(sent.map((s) => s.text), ["Зробіть більшим"], "репліка й віддача — одним викликом");
 
   const second = (await agent.call("comment_wait", { seconds: 30 })).card;
   assert.match(String(second.text), /Бета/, "за порядком віддачі");

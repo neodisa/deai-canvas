@@ -166,7 +166,7 @@ test("5: запит агента в ході картки відповідаєт
   assert.deepEqual(page.__errors, []);
 });
 
-test("6: відповідь на картці: спершу нитка, потім віддача; репліка, що не лягла, нічого не віддає", async (t) => {
+test("6: відповідь на картці: репліка й віддача одним викликом; відмова нічого не пише й не віддає", async (t) => {
   const { page } = await boot(browser, t, PORT_BASE + 500, "long");
   await openCards(page);
   await pins(page, "Альфа");
@@ -175,19 +175,19 @@ test("6: відповідь на картці: спершу нитка, поті
   assert.equal(await local(page, rowsNow), 200);
   await reopen(page);
   await waitRows(page, { waiting: ["Альфа"] });
-  const got = sends(page);
+  const got = [];
+  page.on("request", (r) => { if (r.url().endsWith("/api/agent/cards/say")) got.push(r.postDataJSON()); });
   const answer = rowOf(page, "Альфа").locator(".ds-reply__ta");
-  await page.evaluate(() => { const L = document.querySelector("#frame").contentWindow.CommentLayer; window.__reply = L.reply; L.reply = () => null; });
+  await page.route("**/api/agent/cards/say", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "pin-unsaved" }) }));
   await answer.fill("вісім");
   await answer.press("Enter");
   await page.waitForTimeout(1500);
-  assert.equal(got.length, 0, "репліка не лягла — картку не віддано");
-  assert.equal(await answer.inputValue(), "вісім");
-  await page.evaluate(() => { document.querySelector("#frame").contentWindow.CommentLayer.reply = window.__reply; });
+  assert.equal(await answer.inputValue(), "вісім", "відмова — набране лишається");
+  assert.equal((await local(page))[0].replies.length, 1, "у нитці нічого нового");
+  await page.unroute("**/api/agent/cards/say");
   await answer.press("Enter");
   await waitRows(page, { work: ["Альфа"] });
-  assert.equal(got.length, 1);
-  assert.equal(got[0].cards.length, 1);
+  assert.deepEqual(got.map((x) => [x.text, x.id === got[0].id]), [["вісім", true], ["вісім", true]], "повтор — з тим самим id");
   assert.equal((await local(page))[0].replies.at(-1).text, "вісім", "репліка вже в нитці, коли картка пішла");
   assert.deepEqual(page.__errors, []);
 });

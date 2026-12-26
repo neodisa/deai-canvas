@@ -325,3 +325,20 @@ test("supportsReplies: local так; project лише з team.supportsReplies ==
   assert.equal(noTeam.supportsReplies("project"), false);
   assert.equal(noTeam.supportsReplies("local"), true);
 });
+
+test("settled — черга записів локального сховища; без неї — одразу", async () => {
+  const L = fake([P("l1")]);
+  let open;
+  L.store.settled = () => new Promise((done) => { open = done; });
+  const d = load()({ local: L.store });
+  await d.ready;
+  let done = false;
+  const going = d.settled().then(() => { done = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(done, false);
+  open();
+  await going;
+  assert.equal(done, true);
+  delete L.store.settled;
+  await load()({ local: L.store }).settled();
+});

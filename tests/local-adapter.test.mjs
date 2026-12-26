@@ -559,3 +559,20 @@ test("refresh без змін у файлі нікого не сповіщає (
   assert.equal(told, 1);
   assert.equal(s.load()[0].replies.length, 1);
 });
+
+test("`settled` чекає запис, поставлений у чергу цієї миті", async () => {
+  const server = fakeServer([pin("a")]);
+  const s = await store(server);
+  const real = globalThis.fetch;
+  let open;
+  const gate = new Promise((done) => { open = done; });
+  globalThis.fetch = async (url, opts) => { if (opts?.method === "POST") await gate; return real(url, opts); };
+  const saving = s.save([...s.load(), pin("b")]);
+  let settled = false;
+  const waiting = s.settled().then(() => { settled = true; });
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false, "запис ще йде");
+  open();
+  await Promise.all([saving, waiting]);
+  assert.ok(server.rows.some((c) => c.id === "b"), "на мить `settled` файл уже з піном");
+});

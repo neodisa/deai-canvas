@@ -16,12 +16,10 @@ export const GROUPS = Object.freeze(["waiting", "work", "open", "flow", "team"])
 const OF_STATE = Object.freeze({ said: "waiting", missed: "waiting", ask: "waiting", waiting: "waiting", working: "work", queued: "work", taken: "work", open: "open", returned: "open", unheard: "open", gone: "open" });
 
 /** Стан рядка піна з картки сервера `c` (`agent_cards.state_of`); картки ще нема у відповіді — пін відкритий. */
-function pinRow(item, { cards, pending, listener, held }) {
+function pinRow(item, { cards, pending, listener }) {
   const key = cardKey(item.id), c = cards.get(key) || null;
   const base = { key, send: false, cancel: false, askChat: null, ask: null, who: "", since: 0, inChat: pending.includes(item.id), chat: c?.chat || null,
     reason: "", resetsAt: null, wait: "", step: null, picture: c?.picture || null, unread: c?.unheard === true, unsent: typeof c?.unsent === "string" ? c.unsent : "", next: typeof c?.next === "string" ? c.next : "", words: typeof c?.words === "string" ? c.words : "" };
-  /* На готовий рядок саме відповідають (пін уже відкрито, картку ще не віддано): рядок стоїть як був — без стрибка через «Відкриті». */
-  if (held?.has(key)) return { ...base, state: "done", fresh: true, picture: held.get(key) };
   const mine = c?.via !== "chat";                                  // хід чату з цим піном картка не знімає
   if (c?.state === "queued") return { ...base, state: "queued", cancel: mine, wait: c.wait || "" };
   if (c?.state === "working" && c.by !== "outside") return { ...base, state: "working", cancel: mine, step: c.step || null };
@@ -49,14 +47,14 @@ const plainRow = (item) => ({ send: false, cancel: false, askChat: null, ask: nu
  * на віддані картки; `recent` — ключі рядків, що закрились, відколи складку «Готові» востаннє чіпали. → `{groups: [{id, rows: [{item, state, send, cancel, …}]}],
  * done, sendKeys, count}`. `sendKeys` — ключі рядків «Відкритих» із «↑» у порядку показу («Віддати всі · N»; картка, що чекає на дизайнера, іде лише своєю «↑»); `count` — усе поза «Готові».
  */
-export function cardsModel({ sections, cards = [], pending = [], listener = "nobody", recent = null, held = null }) {
-  const ctx = { cards: new Map(arr(cards).filter((c) => c && typeof c === "object").map((c) => [c.card, c])), pending: arr(pending), listener: listenerOf(listener).state, held };
+export function cardsModel({ sections, cards = [], pending = [], listener = "nobody", recent = null }) {
+  const ctx = { cards: new Map(arr(cards).filter((c) => c && typeof c === "object").map((c) => [c.card, c])), pending: arr(pending), listener: listenerOf(listener).state };
   const rows = [...arr(sections.awaiting), ...arr(sections.queue), ...arr(sections.done)].map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : plainRow(item)) }));
   /* Піни в групі — за номером: у цьому порядку їх і віддає «Віддати всі». */
   rows.sort((a, b) => (a.item.source === "pin" && b.item.source === "pin" ? (a.item.n ?? 0) - (b.item.n ?? 0) : 0));
   const groupOf = (r) => (r.state === "plain" ? (r.item.source === "team" ? "team" : "flow") : OF_STATE[r.state]);
   const groups = GROUPS.map((id) => ({ id, rows: rows.filter((r) => r.state !== "done" && groupOf(r) === id) })).filter((g) => g.rows.length);
-  const done = rows.filter((r) => r.state === "done").map((r) => ({ ...r, recent: r.fresh === true || recent?.has(r.item.key) === true }));
+  const done = rows.filter((r) => r.state === "done").map((r) => ({ ...r, recent: recent?.has(r.item.key) === true }));
   return { groups, done, sendKeys: (groups.find((g) => g.id === "open")?.rows ?? []).filter((r) => r.send).map((r) => r.key), count: rows.length - done.length };
 }
 
