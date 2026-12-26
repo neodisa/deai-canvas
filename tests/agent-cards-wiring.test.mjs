@@ -413,15 +413,15 @@ test("«Чекає» і відповідь чекає в переліку: од�
   const field = { focus: () => did.push("focus field") };
   const node = { dataset: { key: "pin:p1" }, scrollIntoView: () => did.push("scroll"), querySelector: (s) => (s === ".ds-reply__ta" ? env.field : s === "button.ag-t" ? { focus: () => did.push("focus title") } : null) };
   const env = { at: null, state: "waiting", way: "outside", asking: null, rows: [{ state: "made", item: { key: "team:x" } }, { state: "waiting", item: { key: "pin:p1" } }], field };
-  const h = run({ env, did, node }, `let islandPrevState;
+  const h = run({ env, did, node }, `let islandPrevState; const agentUi = {}, agentSeenOpen = () => did.push("seen " + agentUi.open);
     const agentAt = () => env.at, agm = { way: () => env.way, asking: () => env.asking, act: (n, d) => did.push(n + ":" + d.value) }, openAgent = () => did.push("open"), agentCards = { querySelectorAll: () => [node] };
     const agmIslandCards = () => ({ groups: [{ id: "waiting", rows: env.rows }] });
     ${/^const agmWaitingRow = .*$/m.exec(SRC)[0]}
     ${cut("function agmListWaits(")}${cut("function agmFocusWaiting(")}${cut("function agmGoWaiting() {")}
     return () => { islandPrevState = env.state; did.length = 0; return [agmGoWaiting(), ...did]; };`);
-  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus field"]);
+  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus field", "seen pin:p1"], "відповідь на картці, куди привела пігулка, — побачена");
   env.field = null;
-  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus title"]);
+  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus title", "seen pin:p1"]);
   env.field = field;
   env.way = "inside";
   assert.equal(h()[0], true, "«Тут» без запиту розмови — те саме");

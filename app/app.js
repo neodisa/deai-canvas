@@ -4444,6 +4444,7 @@ function agmFocusWaiting(row) {
   if (!el) return;
   el.scrollIntoView({ block: 'nearest' });
   (el.querySelector('.ds-reply__ta') ?? el.querySelector('button.ag-t'))?.focus({ preventScroll: true });
+  agentUi.open = row.item.key; agentSeenOpen();   // відкрита людиною картка: відповідь агента на ній — побачена, як після кліку по рядку
 }
 function agmGoWaiting() {
   const row = agmListWaits();
