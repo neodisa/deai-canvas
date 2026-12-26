@@ -59,6 +59,16 @@ const logOf = (log, kind) => logRows(log).filter((r) => r.kind === kind).map((r)
 /** Тексти блоків `n`-го рядка користувача, який дістав `claude` (`null`, коли такого рядка ще нема). */
 const turnBlocks = (log, n = 0) => { const m = logOf(log, "user")[n]; return m ? JSON.parse(m).message.content.filter((x) => x.type === "text").map((x) => x.text) : null; };
 const flagOf = (argv, name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : null);
+/** Прапори запуску без сталого правила «спитай про відповідь і закриття»: воно є в кожній розмові, і його перевіряють Python-тести. Лише рівно воно. */
+function withoutStandingRule(argv) {
+  const i = argv.indexOf("--settings") + 1;
+  if (!i) return argv;
+  const { permissions = {}, ...rest } = JSON.parse(argv[i]);
+  const { ask, ...rules } = permissions;
+  assert.deepEqual(ask, ["mcp__deai__comment_reply", "mcp__deai__comment_resolve"], "стале правило розмови");
+  const said = Object.keys(rules).length ? { ...rest, permissions: rules } : rest;
+  return Object.keys(said).length ? argv.map((x, n) => (n === i ? JSON.stringify(said) : x)) : argv.filter((_, n) => n !== i && n !== i - 1);
+}
 /** Чекає умову й ПАДАЄ з власним повідомленням, коли її нема за `ms`: тихого «проскоку» нема (крок опитування 100 мс — це частота перевірки, не очікування). */
 const waitFor = async (pred, what, ms = 20000) => {
   const until = Date.now() + ms;
@@ -176,7 +186,7 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   await field(page).fill("go");
   await send(page).click();
   await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the first turn");
-  const [argv] = logOf(a.log, "argv");
+  const [argv] = logOf(a.log, "argv").map(withoutStandingRule);
   assert.ok(argv, "процес `claude` стартував");
   assert.equal(argv.includes("--settings"), false, "про хуки — ні слова");
   assert.doesNotMatch(argv.join(" "), /disableAllHooks/);
@@ -203,7 +213,7 @@ test("3 типово: хуки вимкнено, рядка скілів нем�
   await field(page).fill("go");
   await send(page).click();
   await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the turn");
-  const [argv] = logOf(a.log, "argv");
+  const [argv] = logOf(a.log, "argv").map(withoutStandingRule);
   assert.ok(argv);
   assert.equal(flagOf(argv, "--settings"), '{"disableAllHooks":true}');
   assert.deepEqual(turnBlocks(a.log), ["go"], "ні рядка скілів, ні чогось ще перед текстом дизайнера");
