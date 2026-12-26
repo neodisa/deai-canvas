@@ -15,9 +15,10 @@ test("відкритий коментар — рядок «Відкриті» з
   const m = run([pin("a"), pin("b"), other("flow", "fe_1"), other("tuner", "pkg"), other("team", "t1")]);
   assert.deepEqual(group(m, "open"), ["a", "b"]);
   assert.deepEqual(group(m, "flow"), ["fe_1", "pkg"]);
-  assert.deepEqual(group(m, "team"), [], "коментар команди без картки сервера старим рядком не малюється");
+  assert.deepEqual(group(m, "team"), ["t1"], "доручений коментар без картки сервера — рядок «Від команди»");
+  assert.equal(row(m, "t1").send, false);
   assert.deepEqual(m.sendKeys, ["local:a", "local:b"]);
-  assert.equal(m.count, 4);
+  assert.equal(m.count, 5);
   assert.equal(row(m, "a").send, true);
   for (const id of ["fe_1", "pkg"]) assert.equal(row(m, id).send, false, id);
   assert.equal(cardKey("a"), "local:a");

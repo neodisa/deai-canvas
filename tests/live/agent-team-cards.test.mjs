@@ -687,4 +687,44 @@ test("18: слова картці команди йдуть через `cards/sa
   assert.deepEqual(page.__errors, []);
 });
 
+test("20: доручений коментар без картки сервера лишається рядком; картка прийшла й відпала — той самий вузол, фокус на місці; «Забрати» знімає доручення", async (t) => {
+  const { page, db } = await boot(t, PORT_BASE + 1100, "turn_text", [row("team-g", 1, "Підпис під графіком", { meta: { it: "it1", page: "holovna", assignee: "claude" } })]);
+  /* Сервер (ще чи вже) не має картки: перелік приходить без командних. Підміна в самій сторінці — чужий запит сервер не пустить. */
+  await page.addInitScript(() => {
+    window.__lost = true;
+    const real = window.fetch;
+    window.fetch = async (url, o) => {
+      if (!window.__lost || !/\/api\/agent\/cards(\?|$)/.test(String(url))) return real.call(window, url, o);
+      const res = await real.call(window, String(url).replace(/rev=[^&]*/, "rev="), o);   // інакше сервер сказав би «те саме»
+      const json = await res.clone().json();
+      if (!Array.isArray(json.cards)) return res;
+      return new Response(JSON.stringify({ ...json, cards: json.cards.filter((c) => !String(c.card).startsWith("team:")), rev: "lost" }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+  });
+  const lose = (v) => page.evaluate((x) => { window.__lost = x; }, v);
+  await page.reload(); await waitBarReady(page, 15000);
+  await openInsideRaw(page);
+  await tab(page, "cards");
+  const it = page.locator(`${P} .ag-body .ag-it[data-key="team:team-g"]`);
+  await it.locator("[data-takeback]").waitFor({ state: "attached", timeout: 30000 });
+  assert.equal(await it.count(), 1);
+  assert.equal(await it.locator("[data-card-send]").count(), 0, "без картки «↑» нема");
+  await it.evaluate((e) => { window.__row = e; });
+  await it.hover(); await it.locator("[data-close]").focus();
+  await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");            // фокус клавіатурою: латка переліку тримає саме такий
+  const same = () => it.evaluate((e) => [e === window.__row, e.contains(document.activeElement) && document.activeElement.matches("[data-close]")]);
+  await lose(false);
+  await it.locator("[data-card-send]").waitFor({ state: "attached", timeout: 30000 });
+  assert.deepEqual([await it.count(), ...await same()], [1, true, true], "рядок став карткою на місці");
+  await lose(true);
+  await it.locator("[data-card-send]").waitFor({ state: "detached", timeout: 30000 });
+  assert.deepEqual([await it.count(), ...await same()], [1, true, true], "картка відпала — той самий рядок");
+  await it.hover(); await it.locator("[data-takeback]").click();
+  await it.waitFor({ state: "detached", timeout: 15000 });
+  for (let i = 0; i < 100 && !db.writes.length; i++) await page.waitForTimeout(100);
+  const meta = db.writes.flatMap((w) => [w.rows].flat()).map((r) => r?.meta).filter(Boolean).at(-1);
+  assert.ok(meta && !meta.assignee, JSON.stringify(db.writes));
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

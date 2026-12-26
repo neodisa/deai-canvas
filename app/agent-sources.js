@@ -41,7 +41,7 @@ function itemOf(c, source, { t, lookup, me, inBatch = null }) {
     flow: str(place?.flow), nodes: arr(place?.nodes), edge: null, diff: null, thread,
     last: state === "awaiting" && lastR ? str(lastR.text) : "",
     askFirst: false, canUndo: false, canHistory: false, canEdit: source === "pin" && state !== "done",
-    canClose: state !== "done", canReopen: state === "done", canTakeBack: source === "team" && state !== "done",
+    canClose: state !== "done", canReopen: state === "done", canTakeBack: source === "team" && state !== "done" && assignedToClaude(c),
     canReset: false, overridden: false, edit: null, page: tg?.page ?? "",
     haystack: [c.n == null ? "" : `#${c.n}`, str(c.text), where, page, str(c.author), ...thread.map((x) => x.text), ...thread.map((x) => x.name)].join(" ").toLowerCase(),
   };

@@ -180,10 +180,13 @@ test("набране картці команди, що не пішло, лежи
   assert.match(h, /<textarea[^>]*>мої слова<\/textarea>/);
 });
 
-test("доручений коментар команди без картки сервера не малюється старим рядком — ні під пошуком, ні під скоупом", () => {
-  const assigned = [item("c1"), item("c2", { state: "awaiting" })];
-  assert.deepEqual(groups(run(assigned, { cards: [] })), []);
-  assert.deepEqual(groups(run(assigned, { cards: [card("c1", "open")] })), [["team", ["team:c1"]]]);
+test("доручений коментар без картки сервера — рядок без поля, що пише в нитку команди, хоч який він відкритий", () => {
+  const assigned = [item("c1"), item("c2", { state: "awaiting", n: 5, thread: [{ name: "AI", text: "?" }] })];
+  const cards = run(assigned, { cards: [] });
+  assert.deepEqual(groups(cards), [["team", ["team:c1", "team:c2"]]]);
+  assert.deepEqual(groups(run(assigned, { cards: [card("c1", "open")] })), [["team", ["team:c1", "team:c2"]]]);
+  const ui = Object.assign(newUiState(), { cards, cardsWay: "inside", open: "team:c2", drafts: { "team:c2": "typed before" } });
+  assert.doesNotMatch(panelHTML({ markState: "idle", scope: null, sections: { awaiting: [], queue: [], checks: [], orphans: 0, done: [] }, counts: { checks: 0 } }, t, ui), /data-rep=|<textarea/);
 });
 
 test("слова команді — точно як підуть: 2000 знаків із пробілами й переносами на краях; репліка агента названа агентом", () => {
@@ -313,4 +316,41 @@ test("картка команди під зрізом флоу й під пош�
   assert.equal(shown(null, { query: "x", scope: null }), false);
   const numbered = (n) => ({ ...at("", [], `#${n} header`), n });
   assert.deepEqual([1, 12].map((n) => shown(numbered(n), { query: "#1", scope: null })), [true, false], "«#N» — точний номер, як у місцевих пінів");
+});
+
+/* Доручений агентові коментар, картки якого сервер ще (чи вже) не має: рядок лишається — «не в переліку ніде» не буває. */
+const given = (id, extra = {}) => item(id, { canTakeBack: true, canClose: true, ...extra });
+
+test("доручений без картки сервера — рядок у «Від команди» з тим самим ключем, без «↑» й не «чекає», хоч агент і відповів; у «Зовні» так само", () => {
+  for (const way of ["inside", "outside"]) {
+    const m = run([given("a"), given("b", { state: "awaiting", n: 5, last: "why?" })], { cards: [], way });
+    assert.deepEqual(groups(m), [["team", ["team:a", "team:b"]]], way);
+    assert.deepEqual(m.groups[0].rows.map((r) => [r.send, r.cancel, !!r.team]), [[false, false, false], [false, false, false]]);
+    assert.deepEqual([waitingCount(m, []), m.sendKeys, m.count], [0, [], 2], way);
+  }
+});
+
+test("картка сервера прийшла чи відпала — той самий ключ, та сама група, один рядок; порядок групи — за номером", () => {
+  const items = [given("a", { n: 7 })];
+  const bare = run(items, { cards: [card("z", "open", { n: 3 }), card("y", "open", { n: 9 })], teamItem: (id) => item(id, { n: id === "z" ? 3 : 9 }) });
+  const full = run(items, { cards: [card("z", "open", { n: 3 }), card("a", "open", { n: 7 }), card("y", "open", { n: 9 })], teamItem: (id) => item(id, { n: id === "z" ? 3 : 9 }) });
+  for (const m of [bare, full]) assert.deepEqual(groups(m), [["team", ["team:z", "team:a", "team:y"]]]);
+  assert.deepEqual([rowOf(bare, "team:a").send, rowOf(full, "team:a").send], [false, true]);
+});
+
+test("закритий доручений без картки — у «Готові», як і був", () => {
+  const m = run([given("a", { state: "done", canTakeBack: false })], { cards: [] });
+  assert.deepEqual([groups(m), m.done.map((r) => r.item.key), m.count], [[], ["team:a"], 0]);
+});
+
+test("рядок доручення: марка піна, як у картки, «Забрати» й жодної «↑»; набране картці лишається в полі, коли картка відпала", () => {
+  const cards = run([given("a")], { cards: [] });
+  const ui = (draft) => Object.assign(newUiState(), { cards, cardsWay: "inside", cardDraft: (k) => (k === "team:a" ? draft : undefined) });
+  const model = { markState: "idle", scope: null, sections: { awaiting: [], queue: [], checks: [], orphans: 0, done: [] }, counts: { checks: 0 } };
+  const bare = panelHTML(model, t, ui(undefined));
+  assert.match(bare, /data-key="team:a"[^>]*data-src="team"/);
+  assert.match(bare, /ag-ic--bubble/);
+  assert.match(bare, /data-takeback="a"/);
+  assert.doesNotMatch(bare, /data-card-send|ds-reply__ta/);
+  assert.match(panelHTML(model, t, ui("мої слова")), /ds-reply__ta/);
 });

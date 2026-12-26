@@ -293,7 +293,7 @@ function cardHTML(it, t, ui, r = null) {
   const draft = draftOf(ui, it.key);
   const editing = ui.editing === it.key;                       // поле правки живе, поки його не закрили, — навіть якщо картка вже не редагована (агент узяв): відмова збереже чернетку
   const cls = ["ag-it", open || editing ? "on" : "", editing ? "ag-editing" : "", it.canEdit && !editing ? "ag-two" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
-  const icon = it.type === "pin" || r?.team ? pinIcon(it, r)
+  const icon = it.type === "pin" || r?.team || (r && it.type === "team") ? pinIcon(it, r)
     : it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
     : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
   const other = isOther(it.source);

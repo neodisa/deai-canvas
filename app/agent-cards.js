@@ -44,6 +44,9 @@ function pinRow(item, { cards, pending, listener }) {
 const plainRow = (item) => ({ send: false, cancel: false, askChat: null, ask: null, who: "", inChat: false, key: null, picture: null,
   state: item.state === "done" || item.state === "withdrawn" ? "done" : item.state === "awaiting" ? "waiting" : item.state === "working" ? "working" : "plain" });
 
+/** Доручений командний коментар без картки сервера: «↑» нема й дизайнера він не «чекає», хоч агент і відповів у нитці. */
+const givenRow = (item) => ({ ...plainRow(item), state: item.state === "done" ? "done" : "plain" });
+
 /**
  * `sections` — `{awaiting, queue, done}` моделі панелі; `cards` — картки з відповіді `GET cards`; `pending` — піни в чипі чату; `listener` — чи хтось чекає
  * на віддані картки; `recent` — ключі рядків, що закрились, відколи складку «Готові» востаннє чіпали. → `{groups: [{id, rows: [{item, state, send, cancel, …}]}],
@@ -55,15 +58,17 @@ export function cardsModel({ sections, cards = [], pending = [], listener = "nob
   /* Картки команди: перелік сервера — усі відкриті коментарі, а не лише доручені в панелі; доручений елемент із тим самим ключем — той самий рядок. */
   const theirs = [...ctx.cards.values()].filter((c) => isTeamKey(c.card));
   const found = new Map(items.map((i) => [i.key, i]));
-  /* Коментар команди малюється карткою (з відповіді сервера) або ніяк: старий рядок панелі мав поле, що пише в нитку команди. */
-  const rows = [...items.filter((i) => !(i.source === "team" && (ctx.cards.has(i.key) || i.state !== "done"))).map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : plainRow(item)) })),
+  /* Коментар команди малюється карткою з відповіді сервера. Доручений, картки якого сервер ще (чи вже) не має, лишається рядком панелі під тим самим ключем. */
+  const rows = [...items.filter((i) => !(i.source === "team" && ctx.cards.has(i.key))).map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : item.source === "team" ? givenRow(item) : plainRow(item)) })),
     ...theirs.map((c) => { const item = found.get(c.card) ?? teamItem?.(idOfKey(c.card)) ?? missingItem(idOfKey(c.card), c.n); return { item, ...teamRow(item, c, { way }) }; })];
   /* Піни в групі — за номером: у цьому порядку їх і віддає «Віддати всі». */
   rows.sort((a, b) => (a.item.source === "pin" && b.item.source === "pin" ? (a.item.n ?? 0) - (b.item.n ?? 0) : 0));
   /* «Від команди» — відкриті й повернуті картки команди; у роботі, черзі чи із запитом вони стоять у спільних групах, «зроблені» — чекають на дизайнера. */
-  const groupOf = (r) => (r.state === "plain" ? "flow" : r.team && (r.state === "open" || r.state === "returned") ? "team" : OF_STATE[r.state]);
+  const groupOf = (r) => (r.state === "plain" ? (r.item.source === "team" ? "team" : "flow") : r.team && (r.state === "open" || r.state === "returned") ? "team" : OF_STATE[r.state]);
   const down = team?.state === "unavailable" ? { at: team.at, ...(team.reading ? { reading: true } : {}) } : null;
   const groups = GROUPS.map((id) => ({ id, rows: rows.filter((r) => r.state !== "done" && groupOf(r) === id), ...(id === "team" && down ? { down } : {}) })).filter((g) => g.rows.length || g.down);
+  /* «Від команди» — за номером: рядок доручення, ставши карткою, не змінює місця. */
+  groups.find((g) => g.id === "team")?.rows.sort((a, b) => (a.item.n ?? 0) - (b.item.n ?? 0));
   const done = rows.filter((r) => r.state === "done").map((r) => ({ ...r, recent: recent?.has(r.item.key) === true }));
   const quiet = rows.filter((r) => r.team && (r.state === "made" || groupOf(r) === "team")).length;      // нічого не блокують і самі не йдуть: у число не входять
   return { groups, done, sendKeys: (groups.find((g) => g.id === "open")?.rows ?? []).filter((r) => r.send).map((r) => r.key), count: rows.length - done.length - quiet };
