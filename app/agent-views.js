@@ -50,7 +50,7 @@ const ROUTE_ERRORS = Object.freeze({
   process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
   "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
   "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
-  "no-card": "agkErrNoCard", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
+  "no-card": "agkErrNoCard", "pin-unsaved": "agkErrUnsaved", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
   "pick-count": "agmErrContextCount", "pick-total": "agmErrContextBig", "message-too-large": "agmErrTooLarge",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });

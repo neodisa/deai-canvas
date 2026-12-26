@@ -3659,10 +3659,7 @@ function paintAgent(force = false) {
   agmHeadSig = sig;
   const fk = agmFocusKey();
   agmDestroySegs();
-  const picked = snapshotAsks(agentCards.querySelector('.ag-body'));   // недообрана відповідь картки запиту переживає перемальовку переліку
-  renderAgentPanel(agentCards, model, t, agentUi);
-  restoreAsks(agentCards.querySelector('.ag-body'), picked);
-  agmStampList(Date.now());
+  agmRedrawList(model);
   agmAttachHead();
   agmAnnounce();
   if (agmMountHost()) { agmPaintChat(); agmPaintComposer(); }
@@ -3696,7 +3693,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), onReply: (id, text) => agmPinReply(id, text), snapMark: () => cmtSnap,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), onReply: (id, text, gone) => agmPinReply(id, text, gone), snapMark: () => cmtSnap,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
@@ -3805,7 +3802,7 @@ const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections
 const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
 /** Відповідь на питання агента в нитці піна (поле рядка й поле картки): `true` — коли репліка вже лежить у файлі пінів, з якого сервер збирає хід. */
 const PIN_SAVE_TRIES = 20, PIN_SAVE_MS = 250;
-async function agmPinReply(id, text) {
+async function agmPinReply(id, text, gone = () => false) {
   const task = currentTaskId;
   const saved = async () => {
     try {
@@ -3814,9 +3811,10 @@ async function agmPinReply(id, text) {
     } catch { return -1; }
   };
   const had = await saved();
+  if (had < 0 || gone()) return false;                                       // файл пінів не читається: запис звірити нічим — репліки не пишемо
   const res = await routePanelEvent({ type: 'fe-reply', id, key: `pin:${id}`, text, awaiting: false, source: 'pin' }, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });
-  if (had < 0 || res?.ok === false) return false;
-  for (let i = 0; i < PIN_SAVE_TRIES; i++) {
+  if (res?.ok === false) return false;
+  for (let i = 0; i < PIN_SAVE_TRIES && !gone(); i++) {
     if (await saved() > had) return true;
     await new Promise((done) => setTimeout(done, PIN_SAVE_MS));
   }
@@ -4581,6 +4579,13 @@ const agmOnClick = (host) => (e) => {
 agentHost.addEventListener('click', agmOnClick(agentHost));
 /* Кнопка історії живе в шапці панелі (`ui.tail`), поза хостом чату. Escape з переліку вертає в чат, з питання про видалення — лише знімає питання. */
 agentCards.addEventListener('click', (e) => { if (agm && e.target.closest?.('[data-agm-act="history"]')) agm.act('history'); });
+/** Перелік карток наново: недообрана відповідь картки запиту переживає перемальовку. */
+function agmRedrawList(model) {
+  const picked = snapshotAsks(agentCards.querySelector('.ag-body'));
+  renderAgentPanel(agentCards, model, t, agentUi);
+  restoreAsks(agentCards.querySelector('.ag-body'), picked);
+  agmStampList(Date.now());
+}
 /* Запит агента в картці переліку. Картки переїжджають самі (стан, нова картка), тож другий клік подвійного чи клік у щойно підставлену картку запиту не відповідає:
    кожна зміна порядку карток чи набору запитів і кожна відповідь тримають усі запити переліку `GUARD_MS`. */
 let agmListAsks = { sig: '', until: 0 };

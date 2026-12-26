@@ -1950,7 +1950,7 @@ test("B2: слова закритій картці чекають, доки пі
   await c.act("card-open", { key: P1 });
   c.setText("ще раз");
   await c.act("send");
-  assert.deepEqual([posts(f, "cards/send"), c.state.text, said], [[], "ще раз", ["no-card"]]);
+  assert.deepEqual([posts(f, "cards/send"), c.state.text, said], [[], "ще раз", ["pin-unsaved"]]);
   c.dispose();
 });
 
@@ -2146,5 +2146,115 @@ test("віддача картки: знімок «було» готується 
       assert.deepEqual(log, [["before", "p1"], "post", ["sent", ...want]], `${way} ${fail ?? reply.turns[0].card + reply.turns[0].picture}`);
       c.dispose();
     }
+  }
+});
+
+/* ── Друге читання 8d099fde ── */
+const ASKED = () => ({ cards: [{ card: P1, state: "waiting", on: "reply" }], row: null });
+
+test("F1: з відкритої картки віддача чекає запису репліки; не записалась — текст у полі, повідомлення одне — «не зберігся»", async () => {
+  const gate = late();
+  const f = withCards(fake(), ASKED());
+  const said = [];
+  const c = mk(f, { key: "S|a", onReply: async () => gate.promise, onSendError: (x) => said.push(x) });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  c.setText("червоним");
+  const going = c.act("send");
+  for (let i = 0; i < 8; i++) await tick();
+  assert.deepEqual([posts(f, "cards/send"), c.state.text], [[], "червоним"], "доки не записано — нічого не йде й поле не порожніє");
+  gate.open(false); await going;
+  assert.deepEqual([posts(f, "cards/send"), c.state.text, said], [[], "червоним", ["pin-unsaved"]]);
+  c.dispose();
+});
+
+test("F2: у «Зовні» відповідь на слова агента — репліка в нитку й віддача, без `note`", async () => {
+  const f = withCards(fake({ way: "outside" }), { cards: [{ card: P1, state: "waiting", on: "words", words: "чи так?" }] });
+  const replies = [];
+  const c = mk(f, { onReply: async (id, text) => { replies.push([id, text]); return true; } });
+  await c.init();
+  assert.equal(await c.act("card-note", { key: P1, text: "так" }), true);
+  assert.deepEqual([replies, posts(f, "cards/send")], [[["p1", "так"]], [{ cards: [P1] }]]);
+  c.dispose();
+});
+
+test("пін не відкрився — «не зберігся»; коментаря вже нема — «немає»", async () => {
+  for (const [opened, want] of [[true, "pin-unsaved"], [false, "no-card"]]) {
+    const f = withCards(fake(), { cards: [{ card: P1, state: "done" }], row: null });
+    const said = [];
+    const c = mk(f, { onReopen: async () => opened, onSendError: (x) => said.push(x) });
+    await c.init();
+    await c.act("card-send", { keys: [P1] });
+    assert.deepEqual([said, posts(f, "cards/send")], [[want], []]);
+    c.dispose();
+  }
+});
+
+test("`dispose` кінчає очікування запису: ні помилки на чужій задачі, ні віддачі", async () => {
+  const gate = late();
+  let reads = 0;
+  const f = withCards(fake(), { cards: [{ card: P1, state: "done" }], row: null });
+  const said = [];
+  const c = mk(f, { onReopen: async () => true, onSendError: (x) => said.push(x), sleep: async () => { reads += 1; await gate.promise; } });
+  await c.init();
+  const going = c.act("card-send", { keys: [P1] });
+  for (let i = 0; i < 8; i++) await tick();
+  c.dispose(); gate.open(); await going;
+  assert.deepEqual([reads, said, posts(f, "cards/send")], [1, [], []]);
+  let gone = null;
+  const g = withCards(fake(), ASKED());
+  const later = late();
+  const d = mk(g, { onReply: async (id, text, isGone) => { gone = isGone; await later.promise; return false; }, onSendError: (x) => said.push(x) });
+  await d.init();
+  const replying = d.act("card-reply", { key: P1, text: "так" });
+  for (let i = 0; i < 8; i++) await tick();
+  assert.equal(gone(), false);
+  d.dispose();
+  assert.equal(gone(), true);
+  later.open(); await replying;
+  assert.deepEqual(said, []);
+});
+
+test("вихід із картки, поки відправка в дорозі: чернетка «Чату», що починається так само, лишається цілою", async () => {
+  for (const asked of [false, true]) {
+    const gate = late();
+    const view = asked ? ASKED() : { cards: [{ card: P1, state: "open", chat: "cc" }] };
+    const f = withCards(fake(), view);
+    const post = f.client.taskPost;
+    f.client.taskPost = async (t, p, b) => { if (p === "cards/send" && !asked) await gate.promise; return post(t, p, b); };
+    const c = mk(f, { key: "S|a", onReply: async () => { await gate.promise; return true; } });
+    await c.init();
+    c.setText("так і ще");
+    await c.act("card-open", { key: P1 });
+    c.setText("так");
+    const sending = c.act("send");
+    for (let i = 0; i < 6; i++) await tick();
+    await c.act("card-close");
+    gate.open(); await sending;
+    assert.equal(c.state.text, "так і ще", `asked=${asked}`);
+    await c.act("card-open", { key: P1 });
+    assert.equal(c.state.text, "", `відправлене в картці не лишилось, asked=${asked}`);
+    c.dispose();
+  }
+});
+
+test("після «Завжди» з відкритої картки дозволи перечитано — з кнопки розмови й з картки запиту", async () => {
+  const perm = { type: "permission", request: "r1", chat: "cc", tool: "Edit", what: "edit", target: "a.css", options: ["allow_once", "allow_always"] };
+  for (const act of ["perm", "card-answer"]) {
+    const counted = {};
+    for (const option of ["allow_once", "allow_always"]) {
+      const f = withCards(fake(), { cards: [{ card: P1, state: "waiting", on: "permission", chat: "cc", request: perm }] });
+      const c = mk(f);
+      await c.init();
+      await c.act("card-open", { key: P1 });
+      let reads = 0;
+      const get = f.client.taskGet;
+      f.client.taskGet = async (t, r) => { if (r.startsWith("cards/chat?")) reads += 1; return get(t, r); };
+      f.emit({ ...perm, seq: 1 });
+      await c.act(act, act === "perm" ? { request: "r1", option } : { act: "perm", request: "r1", conversation: "cc", option });
+      counted[option] = reads;
+      c.dispose();
+    }
+    assert.ok(counted.allow_always > counted.allow_once, `${act} ${JSON.stringify(counted)}`);
   }
 });

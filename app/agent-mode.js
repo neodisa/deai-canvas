@@ -264,7 +264,7 @@ export function createAgentMode({
   }
   /** Чи записано зроблене з піном: перелік карток сервера перестав бачити старе (`stale`). `false` — не записалось. */
   async function written(k, stale) {
-    for (let i = 0; i < PIN_TRIES; i++) {
+    for (let i = 0; i < PIN_TRIES && !disposed; i++) {          // задачу змінили — чекати нема кому
       await loadCards().catch(swallow);
       if (!stale(cardOf(k) || {})) return true;
       await sleep(PIN_WAIT_MS);
@@ -273,8 +273,9 @@ export function createAgentMode({
   }
   /** Закрита картка спершу відкриває пін, тим самим шляхом, що й кнопка «Відкрити знову», і чекає запису: інакше віддача прочитає ще закритий. */
   async function reopened(k) {
-    if (cardOf(k)?.state !== "done") return true;
-    return await onReopen(k.slice("local:".length)) && await written(k, (c) => c.state === "done");
+    if (cardOf(k)?.state !== "done") return "";
+    if (!await onReopen(k.slice("local:".length))) return "no-card";                 // коментаря вже нема
+    return await written(k, (c) => c.state === "done") ? "" : "pin-unsaved";         // є, та відкритим не записався
   }
   /** Показати розмову картки: вона стає тією, що на екрані; картку, яку ще не віддавали, — порожньою. */
   async function showCardChat() {
@@ -341,17 +342,24 @@ export function createAgentMode({
     finally { const t = out?.turns?.[0]; shot?.sent(t?.picture && (!t.card || t.card === first) ? t : null, t?.chat); }
     return out;
   }
-  /** Відповідь дизайнера в нитку піна — одна для поля рядка й поля відкритої картки: `true` лише коли нитку з нею записано. */
-  const writeReply = async (k, text) => (await onReply(k.slice("local:".length), text)) === true;
-  /** Відповідь із рядка переліку на питання в нитці: спершу записана репліка, потім віддача. `false` — не записалась, поле вертає набране. */
+  /** Відповідь дизайнера в нитку піна — одна для поля рядка й поля відкритої картки: записати й дочекатися запису; віддача — лише після `true`.
+   *  Не записалась — одне повідомлення, набране лишається в полі. Задачу змінили — тиша. */
+  async function savedReply(k, text) {
+    const ok = (await onReply(k.slice("local:".length), text, () => disposed)) === true;
+    if (disposed) return false;
+    if (!ok) { st.sendError = "pin-unsaved"; try { onSendError("pin-unsaved"); } catch { /* не валить */ } changed(["composer"]); }
+    return ok;
+  }
+  /** Відповідь із рядка переліку: спершу записана репліка, потім віддача. `false` — не записалась, поле вертає набране. */
   async function cardReply({ key: k, text }) {
     if (disposed || dead || !String(text).trim()) return false;
-    if (!await writeReply(k, text)) { try { onSendError("error"); } catch { /* не валить */ } return false; }
+    if (!await savedReply(k, text)) return false;
     await sendCards([k]);
     return true;
   }
   /** Відповідь із рядка переліку, коли агент сказав і не закрив: слова йдуть розмові картки. `false` — не пішли, поле вертає їх. */
   async function cardNote({ key, text }) {
+    if (st.way !== "inside") return cardReply({ key, text });              // «Зовні»: агент читає нитку, `note` сервер не приймає
     if (disposed || dead || !String(text).trim()) return false;
     try {
       const r = await handOver({ cards: [key], note: text });
@@ -381,11 +389,13 @@ export function createAgentMode({
     try {
       const config = cardConfig(card);
       const opts = Object.fromEntries(["mode", "model", "effort"].map((n) => [n, config.held?.[n] ?? config[n]]).filter(([, v]) => typeof v === "string" && v));
-      if (!await reopened(card.key)) { refused("no-card"); return; }
+      const stuck = await reopened(card.key);
+      if (disposed) return;
+      if (stuck) { refused(stuck); return; }
       /* Питання агента стоїть у нитці останнім: відповідь — репліка там, як із рядка переліку, і лише тоді віддача; так нитка не лишає питання без відповіді. */
       const asked = cardOf(card.key)?.state === "waiting" && cardOf(card.key).on === "reply";
       if (asked) {
-        if (!await writeReply(card.key, text)) { refused("error"); return; }
+        if (!await savedReply(card.key, text)) return;
         st.text = st.card === card ? withoutSent(st.text, text) : st.text;          // репліка вже в нитці: друга спроба її не повторює
         if (key) drafts.set(`${key}|${card.key}`, st.card === card ? st.text : "");
       }
@@ -884,7 +894,7 @@ export function createAgentMode({
       const config = st.chat.config || configOf(rowOf()) || EMPTY_CONFIG;
       const opts = st.way === "inside" ? Object.fromEntries(["mode", "model", "effort"].map((k) => [k, config.held?.[k] ?? config[k]]).filter(([, v]) => typeof v === "string" && v)) : {};
       /* Закрита картка з недонесеними словами: спершу пін відкривається знову, тим самим шляхом, що й кнопка «Відкрити знову». */
-      for (const k of cards) if (!await reopened(k)) throw Object.assign(new Error("no-card"), { code: "no-card" });
+      for (const k of cards) { const stuck = await reopened(k); if (stuck || disposed) throw Object.assign(new Error(stuck), { code: stuck }); }
       await handOver({ cards, ...opts });
     } catch (e) {
       const code = e?.code || "error";

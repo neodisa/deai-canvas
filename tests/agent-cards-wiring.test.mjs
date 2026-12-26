@@ -76,3 +76,60 @@ test("таймер читає перелік контролера; пілюля 
   assert.match(atWork, /c\.state === 'working' && !c\.gone/);
   assert.doesNotMatch(atWork, /outWay/);
 });
+
+test("клік у запиті переліку: другий клік подвійного й клік у щойно підставлену картку не відповідають", () => {
+  const acted = [];
+  let now = 1000, rows = "a:r1", listen = null;
+  const agentCards = { querySelectorAll: () => [{ dataset: { key: rows.split(":")[0] }, querySelector: () => ({ dataset: { request: rows.split(":")[1] } }) }], addEventListener: (type, fn) => { listen = fn; } };
+  const el = { disabled: false, dataset: { agmAct: "perm", request: "r1", conversation: "c", option: "allow_once" }, closest: () => null };
+  const i = SRC.indexOf("let agmListAsks = "), j = SRC.indexOf("\n});\n", i) + 5;
+  const stamp = run({ agentCards, agm: { act: (n, d) => acted.push(d.option) }, CARD_ACTS: new Set(["perm"]), GUARD_MS: 400, readAnswers: () => ({}), Date: { now: () => now } }, `${SRC.slice(i, j)}return agmStampList;`);
+  const click = (detail = 1) => listen({ detail, target: { closest: () => el } });
+  stamp(now);
+  click(); assert.equal(acted.length, 0, "щойно намальована картка");
+  now += 500; click(2); assert.equal(acted.length, 0, "другий клік подвійного");
+  click(); assert.equal(acted.length, 1);
+  click(); assert.equal(acted.length, 1, "повторний одразу");
+});
+
+test("Esc із набраним у полі відповіді картку не закриває; з порожнім — закриває", () => {
+  let listen = null, closed = 0;
+  const i = SRC.indexOf("agentEl.addEventListener('keydown', (e) => {\n  /* Своя відповідь"), j = SRC.indexOf("\n}, true);\n", i) + 11;
+  run({ agentEl: { addEventListener: (type, fn) => { listen = fn; } }, agm: { openedCard: () => "local:a" }, document: { querySelector: () => null }, agmCloseCard: () => { closed += 1; } }, SRC.slice(i, j));
+  const press = (cls, value) => listen({ key: "Escape", defaultPrevented: false, preventDefault() {}, stopPropagation() {}, target: { value, blur() {}, matches: (s) => s === cls } });
+  press(".ds-reply__ta", "набране"); press(".agc-custom", "своє");
+  assert.equal(closed, 0);
+  press(".ds-reply__ta", ""); press(".agc-custom", "");
+  assert.equal(closed, 2);
+});
+
+test("вибране в запиті переживає перемальовку переліку", () => {
+  let picks = { r1: "a" };
+  const redraw = run({ agentCards: { querySelector: () => ({}) }, agentUi: {}, t: null, snapshotAsks: () => ({ ...picks }), restoreAsks: (_el, snap) => { picks = { ...picks, ...snap }; },
+    renderAgentPanel: () => { picks = {}; }, agmStampList() {} }, `${cut("function agmRedrawList(model) {")}return agmRedrawList;`);
+  redraw({});
+  assert.deepEqual(picks, { r1: "a" });
+  assert.match(cut("function paintAgent("), /agmRedrawList\(model\);/);
+});
+
+/* `agmPinReply` на фальшивих пінах: відповідь «записана», лише коли вона є у файлі пінів. */
+function pinReply({ saves = true, readable = true } = {}) {
+  const disk = [], log = [];
+  let waits = 0, pending = null;
+  const i = SRC.indexOf("const PIN_SAVE_TRIES"), head = "async function agmPinReply(id, text, gone = () => false) {";
+  const fn = run({ currentTaskId: "t", encodeURIComponent, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner",
+    api: async () => { if (!readable) throw new Error("down"); return { comments: [{ id: "p", replies: [...disk] }] }; },
+    routePanelEvent: async (ev) => { log.push("reply"); if (saves) pending = { text: ev.text }; return { ok: true }; },
+    setTimeout: (done) => { waits += 1; if (waits === 3 && pending) disk.push(pending); done(); } }, `${SRC.slice(i, SRC.indexOf(head))}${cut(head)}return agmPinReply;`);
+  return { fn, log, waits: () => waits };
+}
+test("`agmPinReply`: `true` лише після запису; не записалось — `false`; піни не читаються — репліки не пишемо; `gone` кінчає очікування", async () => {
+  const ok = pinReply();
+  assert.deepEqual([await ok.fn("p", "так"), ok.waits()], [true, 3]);
+  const lost = pinReply({ saves: false });
+  assert.deepEqual([await lost.fn("p", "так"), lost.waits() >= 20], [false, true]);
+  const blind = pinReply({ readable: false });
+  assert.deepEqual([await blind.fn("p", "так"), blind.log], [false, []]);
+  const left = pinReply({ saves: false });
+  assert.deepEqual([await left.fn("p", "так", () => true), left.waits()], [false, 0]);
+});
