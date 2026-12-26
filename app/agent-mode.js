@@ -13,7 +13,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -776,8 +776,8 @@ export function createAgentMode({
       if (st.history) return historyHTML({ rows: st.chats, current: st.chatId, confirm: st.histConfirm, shown: st.histShown, now: now() }) + line;
       if (st.card) {
         const id = st.card.key.slice("local:".length), c = cardOf(st.card.key) || {};
-        const thread = arr(pinThread(id)), carried = new Set(st.chat.rows.flatMap((r) => arr(r.replies).map((x) => x.id)));
-        return ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(thread.filter((m) => !carried.has(m.id))) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id, thread, pictureTurn: c.picture?.turn ?? "" }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
+        const thread = arr(pinThread(id)), woven = threadInTurns(st.chat.rows, thread);      // нитка читається всередині ходів; інакше — вгорі
+        return ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(woven ? [] : thread) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id, thread: woven ? thread : null, pictureTurn: c.picture?.turn ?? "" }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
           + (c.state === "queued" ? waitRowHTML("clock", queuedBehind(c)) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }

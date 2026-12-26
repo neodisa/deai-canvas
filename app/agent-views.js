@@ -16,7 +16,7 @@ import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
-import { activity, shownOf, bridgeDenied, crashed, groupRows, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
+import { activity, shownOf, bridgeDenied, crashed, groupRows, isOpenCard, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
 import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
 import { limitNote } from "./limit-note.js";
 import { ringHTML } from "./agent-ring.js";
@@ -301,6 +301,14 @@ export const alwaysCount = (a) => arr(a?.tools).length + (Number(a?.commands) ||
 /** Репліки, які лежать у самому коментарі: дизайнера — його бульбашкою, агента — його текстом, чужі — з іменем. */
 export const threadHTML = (thread) => arr(thread).map((m) => (m.who === "me" ? ownWordsHTML(m.text)
   : `<div class="agc-msg agc-msg--agent">${m.who === "other" ? `<b>${esc(m.name)}</b> ` : ""}${esc(m.text)}</div>`)).join("");
+/**
+ * Чи читається нитка коментаря всередині ходів розмови картки. Так — коли хоч один хід поніс репліку з id, або коли ходи нового запису, а всі репліки людей
+ * мають id (перший хід ще нічого не ніс, і питання агента стоїть після нього). Старий журнал, репліки без id і картка без ходів — нитка вгорі.
+ */
+export function threadInTurns(rows, thread) {
+  const turns = arr(rows).filter((r) => r.kind === "user" && r.replies);
+  return turns.some((r) => r.replies.length) || (turns.length > 0 && arr(thread).every((m) => m.who === "agent" || m.id));
+}
 /** Картка, за яку агент ще не брався. */
 export const cardEmptyHTML = () => `<div class="agc-cardempty">${esc(tr("agkEmpty"))}</div>`;
 /** Рядок очікування: що зараз іде чи чекає; `action` — кнопка праворуч. */
@@ -458,9 +466,9 @@ export function messageHTML(row, ctx = {}) {
     case "user": { let heard = "";
     if (ctx.own) {                                               // розмова картки: лише нові слова; сам коментар уже стоїть першим
       const rest = arr(row.pins).filter((p) => p.id !== ctx.own);
-      /* Репліки, які поніс хід, стоять тут, на своєму місці в розмові, а не в нитці вгорі; кожна — раз, хоч би її ніс і наступний хід. */
+      /* Репліки, які поніс хід, стоять тут, на своєму місці в розмові (`ctx.heard`). */
       if (row.replies) {
-        heard = row.replies.filter((r) => !ctx.shown?.has(r.id)).map((r) => { ctx.shown?.add(r.id); return threadHTML([ctx.thread?.get(r.id) ?? { who: "me", text: r.text }]); }).join("");
+        heard = row.replies.map((r) => (ctx.heard ? ctx.heard(r) : threadHTML([{ who: "me", text: r.text }]))).join("");
         row = { ...row, text: row.rest };
       }
       if (!rest.length && !arr(row.context).length) return heard + ownWordsHTML(row.text);
@@ -491,7 +499,15 @@ export function messageHTML(row, ctx = {}) {
  */
 export function chatHTML(chat, { edited = [], conversation = null, results = true, own = null, pictureTurn = null, thread = null } = {}) {   // `results: false` — розмова картки: «повернуто в пачку» й «Повторити» там ні до чого, стан каже сама картка
   let userRow = null;
-  const byId = new Map(arr(thread).filter((m) => m.id).map((m) => [m.id, m])), shown = new Set();
+  /* Нитка виводиться в своєму порядку й кожне повідомлення раз: перед реплікою, яку поніс хід, — усе, що стоїть у нитці раніше й ще не виведене; решта — в кінці. */
+  const list = arr(thread), at = new Map(list.map((m, i) => [m.id, i]).filter(([id]) => id)), said = new Set();
+  let next = 0;
+  const through = (end) => { const part = list.slice(next, end); next = Math.max(next, end); return threadHTML(part); };
+  const heard = (r) => {
+    if (said.has(r.id)) return "";                                                  // ту саму репліку несе й наступний хід
+    said.add(r.id);
+    return at.has(r.id) ? through(at.get(r.id) + 1) : threadHTML([{ who: "me", text: r.text }]);   // прибрана з коментаря — те, що поніс хід
+  };
   const lastUser = [...chat.rows].reverse().find((r) => r.kind === "user");
   const mark = chat.turnOpen && edited.length ? new Set(edited) : null;
   const crash = crashed(chat);
@@ -500,7 +516,8 @@ export function chatHTML(chat, { edited = [], conversation = null, results = tru
   const tail = [...chat.rows].reverse().find((r) => !(r.kind === "turnEnd" && r.dup));
   const absorbed = crash && tail && tail.kind === "error" && tail.errKind === "process" ? tail : null;
   let deniedShown = false;                                                         // один рядок «міст не зміг спитати» на хід: після блоку «Деталі», де стоїть відмова
-  const out = groupRows(chat.rows).map((b) => {
+  const blocks = groupRows(chat.rows);
+  const out = blocks.map((b) => {
     if (b === absorbed) return "";
     if (b.kind === "details") {
       const denied = !deniedShown && b.rows.some(bridgeDenied);
@@ -510,8 +527,11 @@ export function chatHTML(chat, { edited = [], conversation = null, results = tru
     if (b.kind === "user") { userRow = b; deniedShown = false; }
     if (pictureTurn !== null && b.kind === "picture" && b.turn !== pictureTurn) return "";   // картка показує лише картинку останньої зміни
     if (!results && b.kind === "turnEnd" && !b.error && !b.cancelled) return "";
-    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation, own, thread: byId, shown });
+    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation, own, heard });
   });
+  /* Найновіше з нитки — в кінці, але запит ходу, що чекає відповіді, лишається останнім над полем. */
+  const ask = blocks.findIndex((b, i) => i > blocks.indexOf(lastUser) && isOpenCard(b));
+  out.splice(ask < 0 ? out.length : ask, 0, through(list.length));
   if (chat.turnOpen) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
   if (crash) out.push(crashCardHTML());
   return out.join("");
