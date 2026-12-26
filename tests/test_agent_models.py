@@ -142,6 +142,7 @@ class Probe(Base):
         self.assertEqual(m.view(), {'state': 'pending', 'list': []})
         self.assertTrue(m.wait(20))
         got = m.view()
+        self.assertTrue(m.wait(20))              # `check_s=0`: і цей `view()` пустив фонову перевірку — потік мусить добігти
         self.assertEqual(got, {'state': 'ready', 'list': [
             {'value': 'default', 'id': 'claude-sonnet-5-5', 'name': 'Sonnet 5.5', 'about': 'The usual choice', 'efforts': ['low', 'medium', 'high']},
             {'value': 'opus[1m]', 'id': 'claude-opus-5-6[1m]', 'name': 'Opus 5.6 · 1M', 'about': 'For long work', 'efforts': None}]})
