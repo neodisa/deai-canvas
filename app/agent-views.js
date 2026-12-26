@@ -159,7 +159,7 @@ export function modelMenuHTML(config, { models = null, answered = null } = {}) {
     list.push(chosen = { value: String(model.value), id: null, name, about: "", efforts: null });
   }
   const items = [{ type: "header", label: tr("agmSecModel") }];
-  for (const m of list) items.push({ type: "check", label: m.name, why: m.about, checked: m === chosen, attrs: `data-agm-act="config" data-config="model" data-value="${esc(m.value)}"` });
+  for (const m of list) items.push({ type: "check", label: m.name, checked: m === chosen, attrs: `data-agm-act="config" data-config="model" data-value="${esc(m.value)}"${m.about ? ` data-tip="${esc(m.about)}"` : ""}` });
   const offers = (v) => !chosen?.efforts || chosen.efforts.includes(v);
   const levels = EFFORTS.filter((v) => offers(v) || v === effort.value);
   if (levels.length) items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort") });

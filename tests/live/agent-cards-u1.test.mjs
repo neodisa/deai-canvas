@@ -132,13 +132,13 @@ const boxes = (page) => page.evaluate(() => {
 });
 const overlap = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
 
-test("4: на 280 під час ходу з обома відкладеними значеннями підписи цілі, ліва група — щонайбільше два ряди; довший підпис не налазить", async (t) => {
+test("4: на 280 під час ходу з обома відкладеними значеннями смуга — один ряд; довший підпис обрізається й не налазить", async (t) => {
   const { page } = await boot(browser, t, PORT_BASE + 300, "long");
   await openInside(page);
   await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).fill("почни");
   await page.locator(`${P} [data-agm-act="send"]`).click();
   await page.waitForSelector(`${P} [data-agm-act="cancel"]`, { timeout: 20000 });
-  for (const [menu, value] of [["mode", "auto"], ["model", "haiku"]]) {
+  for (const [menu, value] of [["mode", "auto"], ["model", "opus[1m]"]]) {
     await page.locator(`${P} [data-agm-menu="${menu}"]`).click();
     await page.locator(`#agc-menu-${menu} [data-value="${value}"]`).click();
     await page.waitForFunction((m) => document.querySelector(`#agent-panel [data-agm-menu="${m}"]`)?.dataset.tip?.includes("·"), menu);
@@ -153,12 +153,12 @@ test("4: на 280 під час ходу з обома відкладеними 
   const lines = (g) => new Set(g.left.map((x) => Math.round(x.t))).size;
   const g = await boxes(page);
   assert.ok(g.left.length >= 3 && g.right.length >= 2, JSON.stringify(g));
-  assert.ok(lines(g) <= 2, `ліва група — щонайбільше два ряди: ${JSON.stringify(g)}`);
+  assert.equal(lines(g), 1, `один ряд: ${JSON.stringify(g)}`);
   assert.equal(await page.evaluate(() => [...document.querySelectorAll("#agent-panel .ds-composer__bar .ds-btn__label")].filter((e) => e.scrollWidth > e.clientWidth).length), 0, "жоден підпис не обрізаний");
   clear(g);
   await page.evaluate(() => { document.querySelector('#agent-panel [data-agm-menu="model"] .ds-btn__label').textContent = "Дуже довга назва моделі, якої ще нема, і вона довша за всю панель агента"; });
   const long = await boxes(page);
-  assert.ok(lines(long) >= 2, `довший підпис переносить ряд: ${JSON.stringify(long)}`);
+  assert.equal(lines(long), 1, `довший підпис обрізається в тому ж ряду: ${JSON.stringify(long)}`);
   clear(long);
 });
 
@@ -234,17 +234,20 @@ test("7: на 280 під час ходу низ композера з кільц
   await page.locator("#agent-resize").focus();
   await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(400);
-  assert.equal((await bar(page)).modeWord, true, "без «Зупинити» режим зі словом");
+  assert.equal((await bar(page)).modeWord, false, "вузько режим — значок і без ходу");
   await ta.fill("два"); await send.click();
   await page.waitForSelector(`${P} [data-agm-act="cancel"]`, { timeout: 20000 });
   for (const [mode, word] of [["acceptEdits", "Правки"], ["manual", "Питати"], ["plan", "План"], ["auto", "Авто"]]) {
     await choose(page, "mode", mode);
-    for (const model of ["opus", "sonnet", "haiku", "fable"]) {
+    for (const model of ["opus[1m]", "default"]) {
       await choose(page, "model", model);
       const g = await bar(page);
       assert.ok(g.ring && g.stop, JSON.stringify(g));
       t.diagnostic(`${mode}/${model}: ряд ${g.barW}, кнопки ${g.w.map(([, w]) => w).join("+")}, проміжки ${g.gaps.join("/")}`);
-      assert.deepEqual([g.rows, g.cut, g.modeWord], [1, 0, false], `${mode}/${model}: ${JSON.stringify(g)}`);
+      /* Ряд один; «· 1M» — найдовша назва: у найтіснішому стані (кільце й «Зупинити») її обрізає трикрапка, а ціла — в підказці. */
+      assert.deepEqual([g.rows, g.modeWord], [1, false], `${mode}/${model}: ${JSON.stringify(g)}`);
+      if (model === "default") assert.equal(g.cut, 0, `звичайна назва ціла: ${JSON.stringify(g)}`);
+      else assert.match(await page.locator(`${P} [data-agm-menu="model"]`).getAttribute("data-tip"), /Opus 5\.6 · 1M/);
       assert.ok(g.name.startsWith(`Режим: ${word}`), g.name);
       assert.ok(g.tip.startsWith(word), g.tip);
     }

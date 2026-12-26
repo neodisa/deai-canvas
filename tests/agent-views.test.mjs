@@ -147,8 +147,10 @@ test("меню моделі з переліком: назви й другий р
   const h = modelMenuHTML(cfg({ model: "default", effort: null }), { models: LIST });
   assert.deepEqual(itemsOf(h, "model"), ["default", "opus[1m]", "haiku"]);
   assert.match(itemOf(h, "default"), /aria-checked="true"/);
-  assert.match(itemOf(h, "default"), /<span class="ds-menu__label">Sonnet 5\.6<span class="ds-menu__why">The usual choice<\/span><\/span>/);
-  assert.doesNotMatch(itemOf(h, "opus[1m]"), /ds-menu__why/);
+  assert.match(itemOf(h, "default"), /<span class="ds-menu__label">Sonnet 5\.6<\/span>/, "у рядку лише назва");
+  assert.match(itemOf(h, "default"), /data-tip="The usual choice"/, "англійське речення `claude` — у підказці рядка");
+  assert.doesNotMatch(h, /ds-menu__why/);
+  assert.doesNotMatch(itemOf(h, "opus[1m]"), /data-tip/);
   assert.match(h, /<span class="ds-btn__label">Sonnet 5\.6<\/span>/);
   const byId = modelMenuHTML(cfg({ model: "claude-opus-5-6[1m]" }), { models: LIST });
   assert.match(itemOf(byId, "opus[1m]"), /aria-checked="true"/);

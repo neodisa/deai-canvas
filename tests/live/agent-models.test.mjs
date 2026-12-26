@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { boot, openInside, field, send, P, ROOT } from "./_agent-kit.mjs";
+import { boot, openInside, field, send, addPin, persisted, P, ROOT } from "./_agent-kit.mjs";
 import { guardRealDeai } from "./_spaces-kit.mjs";
 
 const PORT_BASE = 30100;
@@ -56,7 +56,8 @@ test("1: перелік від `claude`: назви, другий рядок, в
   await page.waitForFunction(() => /5\.6/.test(document.querySelector("#agc-menu-model")?.textContent ?? ""), null, { timeout: 30000 });
   assert.deepEqual(await values(page), ["sonnet", "opus", "haiku"]);
   assert.deepEqual(await labels(page), ["Sonnet 5.6", "Opus 5.6", "Haiku 4.5"]);
-  assert.match(await menu(page).locator('[data-value="opus"]').innerText(), /Складні задачі/);
+  assert.doesNotMatch(await menu(page).innerText(), /Складні задачі/);
+  assert.equal(await menu(page).locator('[data-value="opus"]').getAttribute("data-tip"), "Складні задачі");
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowDown");
   assert.equal((await focused(page))?.value, "opus");
@@ -123,10 +124,62 @@ test("4: чужий текст лишається текстом; довга н�
   assert.equal(await page.locator(P).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, "панель не гортається вбік");
   const [b, p] = await Promise.all([send(page).boundingBox(), page.locator(P).boundingBox()]);
   assert.ok(b.x + b.width <= p.x + p.width + 1, "«↑» лишається в панелі");
-  const [mine, panel] = await Promise.all([trigger(page).boundingBox(), page.locator(P).boundingBox()]);      // смуга має право перенести кнопку в другий ряд, та не випустити за панель
+  const [mine, panel] = await Promise.all([trigger(page).boundingBox(), page.locator(P).boundingBox()]);      // довга назва обрізається у своєму ряду й не вилазить за панель
   assert.ok(mine.x >= panel.x && mine.x + mine.width <= panel.x + panel.width + 1, "кнопка моделі в межах панелі");
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "long-name-closed-1024-panel280.png") });
   assert.deepEqual(page.__errors, []);
+});
+
+/** Смуга композера: скільки в ній рядів, чи обрізана назва моделі й чи щось вилазить. */
+const bar = (page) => page.evaluate(() => {
+  const el = document.querySelector("#agent-panel .ds-composer__bar");
+  const seen = [...el.querySelectorAll("button")].filter((b) => b.offsetParent && !b.closest("[popover]"));
+  const label = el.querySelector('[data-agm-menu="model"] .ds-btn__label');
+  return { rows: new Set(seen.map((b) => Math.round(b.getBoundingClientRect().top + b.offsetHeight / 2))).size, over: el.scrollWidth - el.clientWidth,
+    cut: label.scrollWidth > label.clientWidth, acts: seen.map((b) => b.dataset.agmAct || b.dataset.agmMenu || "") };
+});
+const NAMES = ["Opus", "Opus 5.6", "Sonnet 5.6", "Haiku 4.5", "Fable 5.2", LONG];
+const WIDTHS = [280, 308, 560];
+async function measure(page, where) {
+  const out = [];
+  for (const w of WIDTHS) {
+    await page.evaluate((v) => document.documentElement.style.setProperty("--agent-w", `${v}px`), w);
+    await page.waitForTimeout(250);
+    for (const name of NAMES) {
+      await page.evaluate((n) => { document.querySelector('#agent-panel [data-agm-menu="model"] .ds-btn__label').textContent = n; }, name);
+      out.push({ where, w, name: name === LONG ? "long" : name, ...await bar(page) });
+    }
+  }
+  return out;
+}
+
+test("5: смуга композера — один ряд на 280, 308 і 560, з ходом і без, у «Чаті», «Картках» і відкритій картці", async (t) => {
+  const { page } = await open(t, PORT_BASE + 800, { turns: [[{ op: "text", chunks: ["one"] }], [{ op: "text", chunks: ["start"] }, { op: "wait" }]], models: LIST });
+  await page.waitForTimeout(1500);
+  const all = [...await measure(page, "chat")];
+  await field(page).fill("перший");
+  await send(page).click();
+  await page.locator(`${P} .agc-ring`).waitFor({ timeout: 30000 });
+  await page.waitForTimeout(800);
+  all.push(...await measure(page, "chat-ring"));
+  await field(page).fill("другий");
+  await send(page).click();
+  await page.locator(`${P} [data-agm-act="cancel"]`).waitFor({ timeout: 30000 });
+  await page.waitForTimeout(800);
+  all.push(...await measure(page, "chat-run"));
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  await page.waitForTimeout(500);
+  all.push(...await measure(page, "cards-run"));
+  await addPin(page, "Картка", 80);
+  await persisted(page, "Картка");
+  await page.locator(`${P} .ag-body .ag-it`).filter({ hasText: "Картка" }).locator("button.ag-t").click();
+  await page.locator(`${P} .agc-cardhead`).waitFor({ timeout: 30000 });
+  await page.waitForTimeout(800);
+  all.push(...await measure(page, "card"));
+  for (const m of all) t.diagnostic(`${m.where} ${m.w} ${m.name}: rows ${m.rows}, over ${m.over}, cut ${m.cut}`);
+  const tall = all.filter((m) => m.rows !== 1 || m.over > 0).map((m) => `${m.where} ${m.w} ${m.name}`);
+  assert.deepEqual(tall, [], "один ряд і нічого не вилазить");
+  assert.deepEqual(all.filter((m) => m.name !== "long" && m.cut).map((m) => `${m.where} ${m.w} ${m.name}`), [], "звичайна назва не обрізається");
 });
 
 test("знімки меню (лише з DEAI_SHOTS)", { skip: !SHOTS }, async (t) => {

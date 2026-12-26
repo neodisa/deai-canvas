@@ -36,10 +36,14 @@
 .ds-composer__bar [data-agm-mode="auto"]::after{content:"";flex:none;width:var(--ds-g-2);height:var(--ds-g-2);border-radius:50%;background:var(--ds-warn)}
 .agc-cwrap{flex:none;display:flex;flex-direction:column}
 .agc-host .agc-cwrap:has(.agc-queue){border-top:0}
-/* Вузько й під час ходу: «Зупинити» забирає місце в ряду, тож кнопка режиму лишає сам значок (назва — у підказці й `aria-label`). Без значка (чату ще нема) слово лишається. */
+/* Смуга композера — один ряд: коротшає лише кнопка моделі (трикрапка). Вузько кнопка режиму лишає сам значок (назва — у підказці й `aria-label`);
+   без значка (чату ще нема) слово лишається. */
+.agc-host .ds-composer__l{flex-wrap:nowrap}
+.agc-host .ds-composer__l>.ds-btn{flex:none}
+.agc-host .ds-composer__l>.ds-btn[data-agm-menu="model"]{flex:0 1 auto}
 .agc-host .agc-cwrap{container:agc-composer / inline-size}
-@container agc-composer (max-width:22.5rem){.ds-composer__bar:has([data-agm-act="cancel"]) [data-agm-mode]:not([data-agm-mode=""])>.ds-btn__label{display:none}
-  .ds-composer__bar:has([data-agm-act="cancel"]) .ds-composer__l>.ds-btn:not(.ds-btn--icon){padding-inline:var(--ds-g-2);gap:var(--ds-g-1)}}
+@container agc-composer (max-width:22.5rem){.ds-composer__bar [data-agm-mode]:not([data-agm-mode=""])>.ds-btn__label{display:none}
+  .ds-composer__bar .ds-composer__l>.ds-btn:not(.ds-btn--icon){padding-inline:var(--ds-g-2);gap:var(--ds-g-1)}}
 .agc-queue{display:grid;gap:var(--ds-g-1);margin:0 var(--ds-g-5);padding:var(--ds-g-2);border-radius:var(--ds-r-3) var(--ds-r-3) 0 0;background:var(--ds-bg-sunken);border:1px solid var(--ds-line-1);border-bottom:0;color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-queue__h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-3)}
 .agc-queue__n{color:var(--ds-fg-1);font-weight:var(--ds-fw-2)}
