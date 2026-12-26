@@ -5,7 +5,7 @@ import { cardsModel, waitingCount } from "../app/agent-cards.js";
 import { permissionCardHTML, errorText } from "../app/agent-views.js";
 import { notWaiting } from "../app/agent-chat-model.js";
 import { pinTones } from "../app/pin-tones.js";
-import { idOfKey, isTeamKey, setTeamComments, targetOf, teamRow, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
+import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, targetOf, teamRow, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
 import { setLang, t } from "../app/i18n.js";
 import { panelHTML, newUiState } from "../app/flow-edits-view.js";
 
@@ -205,4 +205,35 @@ test("поки коментарі перечитуються — рядок це
 
 test("відмови команди — словами, не кодом", () => {
   for (const code of ["team-one-at-a-time", "team-outside", "team-unavailable", "no-card"]) assert.notEqual(errorText(code), errorText("no-such-code"), code);
+});
+
+test("цілі нема у вікні — ОДНЕ свіже читання на запит: поки воно йде — «шукаю», далі коментар або «не знайдено»; все видно чи відповіджено — не читаємо", async () => {
+  let list = [ANNA], asked = 0, done = 0, finish, fail;
+  setTeamComments(() => ({ team: list }));
+  setTeamRefresh(() => { asked += 1; return new Promise((ok, no) => { finish = ok; fail = no; }); }, () => { done += 1; });
+  const card = (request, ids, extra = {}) => ask("comment_resolve", ids, { request, ...extra });
+  const tick = () => new Promise((r) => setImmediate(r));
+  card("seen", ["abc12345"]);
+  card("old", ["def67890"], { answered: "reject_once" });
+  assert.equal(asked, 0, "усе видно або вже відповіджено");
+  const first = card("q1", ["abc12345", "def67890"]);
+  assert.match(first, /<li title="def67890">Looking for the comment…<\/li>/);
+  assert.doesNotMatch(first, /not found/);
+  assert.deepEqual(options(first), ["reject_once"]);
+  card("q1", ["abc12345", "def67890"]);
+  assert.deepEqual([asked, done], [1, 0]);
+  list = [ANNA, BOB]; finish(); await tick();
+  assert.equal(done, 1, "перемалювати");
+  assert.deepEqual(options(card("q1", ["abc12345", "def67890"])), ["allow_once", "reject_once"]);
+  card("q2", ["fff00000"]);
+  fail(new Error("мережа")); await tick();
+  assert.match(card("q2", ["fff00000"]), /<li title="fff00000">Comment not found<\/li>/);
+  card("q2", ["fff00000"]);
+  assert.deepEqual([asked, done], [2, 2], "той самий запит удруге не читає");
+  setTeamRefresh(() => null, () => { done += 1; });
+  assert.match(card("q3", ["fff00000"]), /Comment not found/, "нема в кого питати (без шару) — без «шукаю»");
+  setTeamRefresh(() => { asked += 1; return Promise.resolve(); }, () => {});
+  card("q3", ["fff00000"]);
+  assert.equal(asked, 3, "шар зʼявився — тоді й питаємо");
+  setTeamRefresh(null, null); setTeamComments(null);
 });

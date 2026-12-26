@@ -134,10 +134,10 @@
       return Promise.all(jobs).then(function () {});
     };
     store.subscribe = function (f) { if (typeof f === 'function') subs.push(f); };
-    store.refresh = function () {
+    store.refresh = function (force) {        // `true` — повз знімок вкладки (агент питає про щойно доданий коментар)
       return Promise.all([
-        typeof local.refresh === 'function' ? local.refresh() : null,
-        team && typeof team.refresh === 'function' ? team.refresh() : null,
+        typeof local.refresh === 'function' ? local.refresh(force) : null,
+        team && typeof team.refresh === 'function' ? team.refresh(force) : null,
       ]).then(function () {});
     };
     /* Свіжість локальних (спека Б2.1): локальний адаптер живих оновлень не має, а агент пише в той самий файл

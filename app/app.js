@@ -41,7 +41,7 @@ import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
 import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
 import { cardsModel, cardChanges, waitingCount } from './agent-cards.js';
-import { idOfKey, isTeamKey, setTeamComments } from './agent-team-cards.js';
+import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh } from './agent-team-cards.js';
 import { createPoller } from './agent-poll.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
@@ -3813,6 +3813,14 @@ const agmPinReply = async (id, text) => (await routePanelEvent({ type: 'fe-reply
 /** Коментар команди за id — зі знімка, який вікно вже має (місцевий пін із тим самим id — не він). */
 const agmTeamComment = (id) => cmtSnap?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
 setTeamComments(() => ({ local: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) === 'local'), team: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) !== 'local') }));
+/** Ціль запиту, якої у вікні нема: одне читання сховищем шару, що на екрані, повз знімок вкладки; `null` — шару нема. Межа часу — щоб «Шукаю» не лишилось назавжди. */
+const agmTeamFresh = () => {
+  try {
+    const st = cmtLayer()?.store; if (typeof st?.refresh !== 'function') return null;
+    return Promise.race([Promise.resolve(st.refresh(true)), new Promise((r) => setTimeout(r, 10000))]);
+  } catch (e) { return null; }
+};
+setTeamRefresh(agmTeamFresh, () => agmPinsMoved());
 /** «Відповісти» картки команди: наявна панель «Коментарі», рядок цього коментаря й відкрите поле відповіді. */
 function agmTeamReply(id) {
   cmtQuery = ''; cmtSearching = false;

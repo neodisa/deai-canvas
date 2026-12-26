@@ -673,8 +673,9 @@
       load: function () { return cache; },
       /* Перечитування (його кличе «Огляд» при поверненні на нього). У межах TTL знімка мережі не торкається: компроміс —
          зміна колеги, що потрапила рівно в проміжок між перезавантаженнями рамки, зʼявиться до 2 хв із запізненням; решту
-         закриває realtime. Поза TTL (чи без знімка) — повне читання. */
-      refresh: function () { return fresh() ? Promise.resolve() : fetchAll(); },
+         закриває realtime. Поза TTL (чи без знімка) — повне читання;
+         `refresh(true)` читає завжди: запит агента про коментар, якого у вікні ще нема. */
+      refresh: function (force) { return force !== true && fresh() ? Promise.resolve() : fetchAll(); },
       /* Живі оновлення: CommentLayer підписується тут; realtime → fetchAll → emit. */
       subscribe: function (fn) { if (typeof fn === 'function') listeners.push(fn); },
       /* Власні save йдуть ЧЕРГОЮ: цільова звірка додає круг до бази, і без черги старіший запис міг би дійти після новішого й

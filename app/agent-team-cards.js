@@ -17,6 +17,18 @@ export const idOfKey = (k) => String(k).slice(String(k).indexOf(":") + 1);
 /** Звідки вікно бере коментарі, щоб назвати, кому агент пише (запит дозволу несе лише id). Ставить сторінка. */
 let read = null;
 export const setTeamComments = (fn) => { read = fn; };
+/** Ціль може бути молодшою за коментарі вікна (знімок вкладки живе 2 хв): раз на запит просимо свіже читання. `fresh` → проміс або `null`
+ *  (нема в кого питати), `after` — перемалювати. */
+let fresh = null, after = null;
+const looked = new Map();   // запит → чи читання ще йде
+export const setTeamRefresh = (read, done) => { fresh = read; after = done; };
+function look(request) {
+  const reading = fresh?.();
+  if (!reading) return;
+  looked.set(request, true);
+  const over = () => { looked.set(request, false); after?.(); };
+  reading.then(over, over);
+}
 /** Коротший за це початок id — лише повний id (`bin/inbox.py` `MIN_PREFIX`). */
 const MIN_PREFIX = 6;
 /** Кому піде відповідь чи закриття за `id` із запиту — те саме правило, що в сервера (`bin/inbox.py` `find_target`; парність тримає тест):
@@ -72,15 +84,17 @@ export function teamCommentHTML(c) {
 
 /** Запит написати команді чи закрити її коментарі (за інструментом): назва дії з числом, КОЖЕН коментар, якого це стосується, і слова — цілими
  *  й точно, як підуть. `blind` — хоч одного коментаря у вікні нема: куди це піде, не видно, тож дозволяти нічого (`answered` — лише історія). */
-export function teamRequestHTML(team, { tool = "", answered = false } = {}) {
+export function teamRequestHTML(team, { tool = "", answered = false, request = "" } = {}) {
   const lists = read?.() || {};
   const ids = arr(team.ids);
   const targets = ids.map((id) => ({ id, ...targetOf(id, lists, { closed: answered }) }));
   const blind = targets.some((x) => !x.comment);
+  if (blind && !answered && request && !looked.has(request)) look(request);
+  const looking = !answered && looked.get(request) === true;
   const close = /(^|__|\.)comment_resolve$/.test(str(tool));
   const head = !close ? tr("agmWhatTeam") : ids.length > 1 ? tr("agmWhatTeamCloseN", ids.length) : tr("agmWhatTeamClose");
   const whom = targets.map(({ id, kind, comment: c }) => {
-    if (!c) return `<li title="${esc(str(id))}">${esc(tr("agmTeamNotFound"))}</li>`;
+    if (!c) return `<li title="${esc(str(id))}">${esc(tr(looking ? "agmTeamLooking" : "agmTeamNotFound"))}</li>`;
     const who = kind === "local" ? tr("agkTargetLocal") : oneLine(c.author);
     return `<li>${who ? `<b>${esc(who)}</b> ` : ""}${esc(short(c.text, 60))}</li>`;
   }).join("");

@@ -336,6 +336,32 @@ test("10: коментарі ще не завантажились — лише �
   assert.deepEqual(db.writes, []);
 });
 
+test("11: коментар, доданий після знімка вікна, — «Шукаю коментар…», ОДНЕ читання, і звичайний запит, не чекаючи 2 хв", async (t) => {
+  const { page, db } = await boot(t, PORT_BASE + 950, { turns: [close(["team-z9"])] }, [row("team-a1", 1, "Шапка стрибає")]);
+  await item(page, "Шапка стрибає").waitFor({ timeout: 40000 });
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  let release, reads = 0;
+  const held = new Promise((r) => { release = r; });
+  await page.context().route(`**/${LIGA_SB_HOST}/rest/v1/comments?*`, async (route) => {
+    if (route.request().method() === "GET") { reads += 1; await held; }
+    return route.fallback();
+  });
+  db.comments.push(row("team-z9", 9, "Щойно доданий"));
+  await field(page).fill("закрий новий");
+  await send(page).click();
+  const card = page.locator(`${P} .agc-chat .agc-card--team`);
+  await card.waitFor({ timeout: 30000 });
+  const options = () => card.locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option));
+  await page.waitForFunction(() => /Шукаю коментар…/.test(document.querySelector("#agent-panel .agc-chat .agc-card--team")?.innerText ?? ""), null, { timeout: 5000 });
+  assert.deepEqual(await options(), ["reject_once"]);
+  assert.doesNotMatch(await card.innerText(), /не знайдено/);
+  release();
+  await card.locator('[data-option="allow_once"]').waitFor({ timeout: 8000 });
+  assert.match(await card.locator(".agc-team__whom").innerText(), /Щойно доданий/);
+  assert.equal(reads, 1);
+  assert.deepEqual(db.writes, []);
+});
+
 test("9: доручений коментар команди під пошуком — карткою або ніяк: поля, що пише в нитку команди, нема", async (t) => {
   const { page, db } = await boot(t, PORT_BASE + 800, "turn_text", [row("team-s", 1, "Підпис під графіком", { meta: { it: "it1", page: "holovna", assignee: "claude" } })]);
   await item(page, "Підпис під графіком").waitFor({ timeout: 40000 });

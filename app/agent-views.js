@@ -376,7 +376,7 @@ export function permissionCardHTML(row, conversation = null) {
   const what = own({ edit: "agmWhatEdit", run: "agmWhatRun", open: "agmWhatOpen", read: "agmWhatRead", search: "agmWhatSearch" }, row.what, "agmWhatOther");
   /* Відповідь вже в дорозі (`pending`): кнопок нема, підсумок покаже подія `.done`; другий клік не шле другий запит. */
   /* Запит написати команді: лише разовий дозвіл і відмова, а поки не видно всіх коментарів — сама відмова. */
-  const request = team ? teamRequestHTML(team, { tool: row.tool, answered: !!row.answered }) : null;
+  const request = team ? teamRequestHTML(team, { tool: row.tool, answered: !!row.answered, request: row.request }) : null;
   const offered = !team ? kinds : kinds.filter((k) => k === "reject_once" || k === "allow_once" && !request.blind);
   const buttons = row.answered === "pending" ? ""
     : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "reject_once" || row.answered === "cancelled" ? "agmDenied" : "agmAllowed"))}</span>`

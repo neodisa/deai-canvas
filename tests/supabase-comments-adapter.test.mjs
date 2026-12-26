@@ -819,6 +819,20 @@ test("знімок: після TTL — рівно одне читання (і з
   assert.equal(snapOf(st).t, w.clock, "вдале читання продовжує знімок");
 });
 
+test("знімок: refresh(true) читає базу й у межах TTL — коментар, молодший за знімок, видно одразу; refresh() знімка не чіпає", async () => {
+  const st = fakeStorage();
+  await world({ rows: [row("a")], storage: st }).create().ready;
+  const w = world({ rows: [row("a"), row("b")], storage: st });
+  const s = w.create();
+  await s.ready;
+  await s.refresh();
+  assert.equal(w.selectCalls().length, 0);
+  await s.refresh(true);
+  assert.equal(w.selectCalls().length, 1);
+  assert.deepEqual(plain(s.load().map((c) => c.id)), ["a", "b"]);
+  s.close();
+});
+
 test("знімок: інший канал чи інший хост url — окремі ключі, по одному читанню", async () => {
   const st = fakeStorage();
   const w = world({ rows: [row("a")], storage: st });

@@ -16,6 +16,12 @@ test("коментар команди — лише не місцевий; зап
   assert.match(fn("agmPinInfo"), /if \(team\) \{ const c = agmTeamComment\(id\);/);
 });
 
+test("свіже читання цілі запиту: сховище шару на екрані, повз знімок вкладки, з межею часу; потім перемальовка", () => {
+  assert.match(app, /const st = cmtLayer\(\)\?\.store; if \(typeof st\?\.refresh !== 'function'\) return null;/);
+  assert.match(app, /Promise\.race\(\[Promise\.resolve\(st\.refresh\(true\)\), new Promise\(\(r\) => setTimeout\(r, 10000\)\)\]\)/);
+  assert.match(app, /setTeamRefresh\(agmTeamFresh, \(\) => agmPinsMoved\(\)\);/);
+});
+
 test("тони пінів дістають місцеві id, рядок «не прочитались» — стан команди з відповіді сервера", () => {
   assert.match(fn("paintPinStates"), /local: all\.filter\(\(c\) => audOf\(c\) === 'local'\)\.map\(\(c\) => c\.id\)/);
   assert.match(fn("agmCardsData"), /team: q \|\| agentUi\.scope \? null : agm\.cards\(\)\?\.team, way: agm\.way\(\), teamItem/);
