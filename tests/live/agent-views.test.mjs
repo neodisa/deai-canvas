@@ -217,4 +217,24 @@ test("4: композер над острівцем лишається над н
   assert.deepEqual(page.__errors, []);
 });
 
+test("5: правка тексту нотатки флоу в картках закривається: Esc і ⌘Enter прибирають поле, фокус — на заголовку картки", async (t) => {
+  const env = await start(t, PORT_BASE + 400, "handshake");
+  const { page } = env;
+  writeFileSync(path.join(env.dirs.t1, "iterations", "it1", "flow-edits.json"), JSON.stringify({ version: 1, edits: [{ ...EDITS.edits[0], kind: "note", target: { flow: "a" }, text: "Перевірити заголовок", prev: undefined }] }));
+  await page.reload(); await waitBarReady(page, 15000);
+  await openInside(page);
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  const row = `${P} .ag-it[data-key="flow:fe_aaaaaa"]`;
+  for (const [v, key] of [["layout", "Escape"], ["flow", "Control+Enter"]]) {
+    await view(page, v);
+    await page.hover(row);
+    await page.click(`${row} [data-edit]`);
+    await page.waitForSelector(`${row} .ag-edit`);
+    await page.keyboard.press(key);
+    await page.waitForSelector(`${row} .ag-edit`, { state: "detached", timeout: 5000 });
+    assert.equal(await page.evaluate(() => document.activeElement?.matches(".ag-t") && document.activeElement.closest(".ag-it").dataset.key), "flow:fe_aaaaaa", v);
+  }
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

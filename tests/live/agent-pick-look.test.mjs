@@ -42,7 +42,7 @@ async function pickAll(page) {
     await page.locator('[data-agm-act="pick"]:visible').click();
     const b = await page.frameLocator("#frame").locator(sel).boundingBox();
     await page.mouse.click(b.x + Math.min(12, b.width / 2), b.y + b.height / 2);
-    await page.waitForFunction(([s, n]) => document.querySelectorAll(`${s} .ds-chip--item`).length === n, [PANEL, i + 1]);
+    await page.waitForFunction(([s, n]) => document.querySelectorAll(`${s} .ds-chip--item:not(.ds-chip--ro)`).length === n, [PANEL, i + 1]);
   }
 }
 const geometry = (page, scope) => page.evaluate((s) => {
@@ -58,10 +58,10 @@ const toIsland = async (page) => {
   await page.waitForTimeout(400);
 };
 
-test("1: кнопка місця — під полем; у панелі чипи на всю ширину по два; без чипів шапки нема", async (t) => {
+test("1: кнопка місця — під полем; у панелі чипи на всю ширину по два; без вибраного — лише чип екрана", async (t) => {
   const page = await open(t, 50100);
   const empty = await geometry(page, PANEL);
-  assert.ok(empty.head.height < 0.5, `без чипів шапка порожня й схована: ${empty.head.height}`);
+  assert.equal(empty.chips.length, 1, "крок 6: у шапці завжди чип екрана — і лише він");
   assert.ok(empty.place.top >= empty.field.bottom - 0.5, "кнопка місця — під полем");
   await pickAll(page);
   const g = await geometry(page, PANEL);

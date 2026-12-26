@@ -646,6 +646,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (save && draft === "") { editTa()?.focus({ preventScroll: true }); return; }   // порожній текст не зберігаємо: поле лишається
     const item = find(key);
     ui.editing = null; ui.editDraft = ""; ui.wantFocus = "card:" + key;
+    if (ui.cards) editTa()?.blur();                                                  // латка переліку лишає поле, в якому набирають: закрите поле фокус спершу віддає
     rerender();
     if (!save || (item && draft === str(item.title).trim())) return;                  // без змін — просто закрили
     const cut = key.indexOf(":"), source = item ? item.source : key.slice(0, cut);

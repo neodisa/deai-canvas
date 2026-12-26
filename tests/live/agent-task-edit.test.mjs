@@ -36,7 +36,8 @@ const lastToast = (page) => page.evaluate(() => window.__dcLastToast());
 const key = (k) => `#agent-panel .ag-it[data-key="${k}"]`;
 const pen = (k) => `${key(k)} [data-edit]`;
 const field = (k) => `${key(k)} .ag-edit`;
-const openPanel = async (page) => { await page.click(PILL); await page.waitForSelector("#agent-panel:not([hidden])"); };
+/* Крок 6: пілюля у «Флоу» відкриває агента там, де його лишили (як у «Макеті»); тут потрібна панель. */
+const openPanel = async (page) => { await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel")); await page.click(PILL); await page.waitForSelector("#agent-panel:not([hidden])"); };
 /** Дії картки видно лише при наведенні (`.ag-act{display:none}`): наводимо й тиснемо справжнім кліком. */
 const clickPen = async (page, k) => { await page.hover(key(k)); await page.click(pen(k)); await page.waitForSelector(field(k)); };
 async function open({ note = true, seed = true } = {}) {
@@ -65,7 +66,7 @@ test("1: ✎ на піні → поле з поточним текстом → C
     await until(() => readLocalComments(page).find((c) => c.id === pinId)?.text === "Підписка — кнопка завелика");
     await page.waitForSelector(field(k), { state: "detached" });
     assert.match(await page.locator(key(k)).innerText(), /кнопка завелика/);
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.key), k, "фокус повернувся на картку");
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".ag-it")?.dataset.key), k, "фокус повернувся на картку");   // крок 6: у «Флоу» перелік карток, фокус — на заголовку
     assert.deepEqual(page.__errors, []);
   } finally { await page.close(); }
 });
@@ -138,7 +139,7 @@ test("5: F2 на сфокусованій картці відкриває пол
   const { page } = await open({ seed: false });
   try {
     const k = "flow:fe_note01";
-    await page.locator(key(k)).focus();
+    await page.locator(`${key(k)} .ag-t`).focus();   // крок 6: картка переліку фокусується заголовком
     await page.keyboard.press("F2");
     await page.waitForSelector(field(k));
     assert.equal(await page.locator(".cv-ask").count(), 0, "оболонка F2 не бачила: вікно перейменування задачі не відкрилось");
