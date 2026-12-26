@@ -1,6 +1,6 @@
 # ICONS.md — the Deai Canvas icon set
 
-The rules every icon in Deai Canvas follows: the shell, the design system, the inspector, the flow tree and the commenter. A new icon is drawn by these rules. It is added as an object in `bin/icons-set.mjs` and given a name in `APP_NAMES` (or `COMMENTER_NAMES`). Then `node bin/icons.mjs` writes `app/icons.js` and `commenter/src/icons.js`, and `tests/icons-set.test.mjs` checks both files. The set has 84 objects and 91 drawings (8 of them rotated or mirrored from another).
+The rules every icon in Deai Canvas follows: the shell, the design system, the inspector, the flow tree and the commenter. A new icon is drawn by these rules. It is added as an object in `bin/icons-set.mjs` and given a name in `APP_NAMES` (or `COMMENTER_NAMES`). Then `node bin/icons.mjs` writes `app/icons.js` and `commenter/src/icons.js`, and `tests/icons-set.test.mjs` checks both files. The set has 85 objects and 92 drawings (8 of them rotated or mirrored from another).
 
 ## Origin
 

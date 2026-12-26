@@ -126,7 +126,7 @@ test("2: одне місце за раз — панель відкрита: ка
   await page.waitForSelector(`${P}:not([hidden])`);
   assert.equal(await page.locator(PERM).count(), 0, "над острівцем картки нема, поки панель відкрита");
   assert.equal(await page.locator(`${P} .agc-card--perm:not(:has(.agc-card__done))`).count(), 1, "картка в чаті");
-  await page.locator(`${P} [data-agm="tabs"] [data-value="work"]`).click();
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
   await page.locator(PERM).first().waitFor({ timeout: 5000 });
   assert.equal(await page.locator(PERM).count(), 1, "чат не на екрані (інша вкладка) — запит над острівцем, його видно");
   await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();

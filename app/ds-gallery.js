@@ -105,6 +105,7 @@ function segmentCases() {
     { component: "segment", variant: "text", state: "focus", html: segmentHTML({ label: "Mode", items: MODES, value: "layout" }).replace('aria-checked="true"', 'aria-checked="true" data-ds-force="focus"') },
     { component: "segment", variant: "why", state: "rest", html: segmentHTML({ label: "Mode", items: [MODES[0], MODES[1], { ...MODES[2], disabled: true, why: "one page" }], value: "layout" }) },
     { component: "segment", variant: "icons", state: "rest", html: segmentHTML({ label: "Device", items: DEVICES, value: "desktop" }) },
+    { component: "segment", variant: "full", state: "rest", html: segmentHTML({ label: "Tabs", size: "sm", full: true, items: [{ value: "cards", label: "Cards", badge: 3 }, { value: "chat", label: "Chat" }], value: "cards" }) },
     { component: "segment", variant: "sm", state: "rest", html: segmentHTML({ label: "Panel", size: "sm", items: [{ value: "c", label: "Comments" }, { value: "i", label: "Inspect" }], value: "c" }) },
   ];
 }
@@ -367,7 +368,7 @@ function replyCases() {
 function composerCases() {
   const field = (id, value = "") => replyFieldHTML({ id, value, placeholder: "Write to the agent", sendLabel: "Send", cancelLabel: "Stop", open: true });
   const chips = ["Add the cost", "Leftover", "Food"].map((label, i) => itemChipHTML({ label, pin: i + 1, agent: true, removeLabel: `Remove from the batch: ${label}` })).join("");
-  const mode = buttonHTML({ label: "Edits", icon: "pencil", kind: "ghost", size: "sm" }), model = buttonHTML({ label: "Sonnet 5.5", kind: "ghost", size: "sm" });
+  const mode = buttonHTML({ label: "Edits", icon: "pencil", kind: "ghost", size: "sm" }), model = buttonHTML({ label: "Sonnet", kind: "ghost", size: "sm" });
   const stop = buttonHTML({ label: "Stop", icon: "stop", iconOnly: true, kind: "line", size: "sm" });
   const send = (n) => (n ? buttonHTML({ label: String(n), icon: "up", kind: "primary", size: "sm", attrs: 'aria-label="Send 3"' }) : buttonHTML({ label: "Send", icon: "up", iconOnly: true, kind: "primary", size: "sm", disabled: true }));
   const head = buttonHTML({ label: "To the panel", icon: "dockpanel", iconOnly: true, kind: "ghost", size: "sm" }) + buttonHTML({ label: "Collapse", icon: "chevdown", iconOnly: true, kind: "ghost", size: "sm" });

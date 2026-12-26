@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { setLang } from "../app/i18n.js";
 import { errorLineHTML } from "../app/agent-views.js";
 import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
-import { createAgentMode, isStale, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
+import { cardNotesHTML } from "../app/agent-views.js";
+import { createAgentMode, isStale, BATCH_EVERY, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
 
 setLang("en");
 
@@ -32,7 +33,8 @@ function fake({ runtime = [{ state: "ready", ready: true }], way = "inside", cur
   return { client, calls, batch, replies, emit: (ev) => streamCb(ev), stopped: () => stopped, body: (route) => (calls.find((x) => x[0] === "post" && x[1] === route) || [])[2], count: (kind, route) => calls.filter((x) => x[0] === kind && x[1] === route).length };
 }
 const tick = () => new Promise((r) => setImmediate(r));
-const mk = (f, extra = {}) => createAgentMode({ client: f.client, task: "a", space: "S", sleep: async () => {}, ...extra });
+/* Більшість випадків — про чат: контролер тесту стартує з його вкладки (типова — «Картки», її перевіряють окремі випадки). */
+const mk = (f, extra = {}) => createAgentMode({ client: f.client, task: "a", space: "S", tab: "chat", sleep: async () => {}, ...extra });
 
 test("init: читає середовище, спосіб, чат і пачку; потік відкриває лише коли «Тут» і середовище готове", async () => {
   const f = fake();
@@ -119,34 +121,12 @@ test("F-2: хід у черзі без пачки й без тексту — о�
   assert.equal(f.count("post", "send"), 0, "після стирання теж нічого");
 });
 
-test("send з `noText` (торець капсули, C7): шле лише пачку, чернетка лишається в полі й не йде в запит; без пачки не шле, навіть коли є текст чи хід у черзі", async () => {
+test("відправка двічі підряд: другий клік, поки перший у дорозі, запиту не шле (`sending`)", async () => {
   const f = fake();
   const c = mk(f);
   await c.init();
-  c.setText("  draft that nobody sees  ");
-  await c.act("send", { noText: true });
-  assert.deepEqual(f.body("send"), { text: "", chat: "c1" }, "у запиті тексту нема");
-  assert.equal(c.state.text, "  draft that nobody sees  ", "чернетка не зникла й не обрізана");
-  const none = fake({ batch: { pending: [], turns: [] } });
-  const d = mk(none); await d.init(); d.setText("typed"); await d.act("send", { noText: true });
-  assert.equal(none.count("post", "send"), 0, "текст без пачки торець не відправляє");
-  const q = fake({ batch: { pending: [], turns: [{ state: "queued", pins: [] }] } });
-  const e = mk(q); await e.init(); await e.act("send", { noText: true });
-  assert.equal(q.count("post", "send"), 0, "хід у черзі торець знімає, а не «будить» відправкою");
-  const flag = fake({ batch: { pending: [], turns: [] } }); const g = mk(flag); await g.init(); g.setText("typed"); await g.act("send", { noText: "true" });
-  assert.equal(flag.body("send").text, "typed", "лише булевий `true`: рядок із dataset не вмикає обхід (без пачки текст іде як звичайний)");
-  const qt = fake({ batch: { pending: [], turns: [{ state: "queued", pins: ["p9"], reason: "slot" }] } }); const h = mk(qt); await h.init();
-  assert.deepEqual([h.queuedTurn()?.reason, h.queuedTurn()?.pins], ["slot", ["p9"]], "`queuedTurn` віддає хід у черзі для торця");
-  const noq = fake(); const k = mk(noq); await k.init();
-  assert.equal(k.queuedTurn(), null, "черги нема — `null`");
-});
-
-test("send з `noText` двічі підряд: другий клік, поки перший у дорозі, запиту не шле (`sending`)", async () => {
-  const f = fake();
-  const c = mk(f);
-  await c.init();
-  const first = c.act("send", { noText: true });
-  await c.act("send", { noText: true });
+  const first = c.act("send");
+  await c.act("send");
   await first;
   assert.equal(f.count("post", "send"), 1);
 });
@@ -238,13 +218,13 @@ test("спосіб: машинний маршрут із простором; «�
   assert.deepEqual(f.calls.find((x) => x[0] === "mpost" && x[1] === "way")[2], { space: "S", way: "outside" });
   assert.equal(f.stopped(), 1);
   const before = f.calls.length;
-  await c.act("tab", { value: "open" });
-  assert.equal(c.tab(), "open"); assert.equal(f.calls.length, before);
+  await c.act("tab", { value: "cards" });
+  assert.equal(c.tab(), "cards"); assert.equal(f.calls.length, before);
   await c.act("tab", { value: "__proto__" });
-  assert.equal(c.tab(), "chat", "невідома вкладка не стає станом");
-  await c.act("tab", { value: "open" });
+  assert.equal(c.tab(), "cards", "невідома вкладка (і стара «open») читається як «Картки»");
+  await c.act("tab", { value: "chat" });
   await c.act("way", { value: "inside" });
-  assert.equal(c.tab(), "chat");
+  assert.equal(c.tab(), "chat", "вертаючись у «Тут», дизайнер бачить вкладку, що була");
   assert.equal(f.calls.filter((x) => x[0] === "stream").length, 2);
 });
 
@@ -451,7 +431,7 @@ test("налаштування під час ходу (held:true): показа�
   await c.act("config", { config: "model", value: "sonnet" });
   assert.equal(c.state.error, null);
   assert.equal(c.state.chat.config.held.model, "sonnet");
-  assert.match(c.composerHTML(), /Sonnet 5\.5 · from the next turn/);
+  assert.match(c.composerHTML(), /Sonnet · from the next turn/);
   f.emit({ type: "config", sessionId: "s1", model: "sonnet", mode: "plan", effort: "high", held: {}, pending: {} });
   assert.doesNotMatch(c.composerHTML(), /from the next turn/, "сервер застосував: позначки нема");
   const g = fake({ replies: { config: { held: false } } });
@@ -489,42 +469,6 @@ test("чужий агент у вікні дизайнера: прапорець
   clock += POLL_MIN_MS;
   await c.poll();
   assert.equal(f.calls.length, n, "після dispose опиту нема");
-});
-
-test("нові піни після перемикання на «Тут» лягають у пачку один раз; × пін не повертає; «Зовні» і неготовий контролер нічого не додають", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let open = ["p1", "p2"];
-  const c = mk(f, { openPins: () => open });
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "контролер ще не завантажено");
-  await c.init();
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "що було відкритим на старті, пачка взяла сама");
-  open = ["p1", "p2", "p3"];
-  await c.reconcile();
-  assert.deepEqual(f.body("batch"), { add: ["p3"] });
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 1, "той самий набір вдруге не додається");
-  await c.act("batch-remove", { pin: "p1" });                     // × на чипі: пін лишається відкритим коментарем
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 2, "лише remove, повторного add нема");
-  open = ["p2", "p3"]; await c.reconcile();                       // p1 закрито
-  open = ["p1", "p2", "p3"]; await c.reconcile();                 // і відкрито знову: це новий пін для пачки
-  assert.deepEqual(f.calls.filter((x) => x[0] === "post" && x[1] === "batch").at(-1)[2], { add: ["p1"] });
-  await c.act("way", { value: "outside" });
-  open = [...open, "p8"]; await c.reconcile();
-  assert.ok(!f.calls.some((x) => x[0] === "post" && x[1] === "batch" && x[2].add && x[2].add.includes("p8")), "у «Зовні» піни в пачку не йдуть");
-});
-
-test("повернення в «Тут»: перелік відкритих пінів береться наново, без доливання того, що сервер уже взяв", async () => {
-  const f = fake({ way: "outside", batch: { pending: [], turns: [] } });
-  let open = ["p1"];
-  const c = mk(f, { openPins: () => open });
-  await c.init();
-  open = ["p1", "p2"];
-  await c.act("way", { value: "inside" });
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "p1 і p2 сервер додав сам при перемиканні");
 });
 
 test("history reload і reset перечитують пачку й перемальовують усі частини; історія чату скидається", async () => {
@@ -566,52 +510,17 @@ test("запис про чат на помилці process: рядок «аге�
   assert.equal((h.match(/data-agm-act="restart"/g) || []).length, 1);
 });
 
-test("знімок коментарів не живий (openPins дає null): ні додавання, ні базового переліку; перелік береться з першого живого знімка", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let open = null;
-  const c = mk(f, { openPins: () => open });
-  await c.init();
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0);
-  open = ["p1", "p2"];
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "перший живий знімок — це база, а не «нові піни»");
-  open = null; await c.reconcile();
-  open = ["p1", "p2"]; await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "знімок моргнув (null) і повернувся тим самим — пінів у пачку не доливаємо");
-  open = ["p1", "p2", "p3"]; await c.reconcile();
-  assert.deepEqual(f.body("batch"), { add: ["p3"] });
-});
-
-test("у «Зовні» нові піни не йдуть у пачку навіть після другого виклику; піни, що зʼявились між перемиканням на «Тут» і першим знімком, лягають у пачку", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let open = ["p1"];
-  const c = mk(f, { openPins: () => open });
-  await c.init();
-  await c.act("way", { value: "outside" });
-  await c.reconcile();
-  open = ["p1", "p2"]; await c.reconcile();
-  open = ["p1", "p2", "p3"]; await c.reconcile();
-  assert.equal(f.calls.filter((x) => x[0] === "post" && x[1] === "batch" && x[2].add).length, 0, "«Зовні»: жодного add");
-  open = ["p1"];
-  await c.act("way", { value: "inside" });
-  open = ["p1", "p9"];
-  await c.reconcile();
-  assert.deepEqual(f.calls.filter((x) => x[0] === "post" && x[1] === "batch" && x[2].add).at(-1)[2], { add: ["p9"] }, "базова лінія знята при перемиканні: пін після неї новий");
-});
-
-// ── читання на старті: паралельне, зі збоєм середовища окремо від чатів; повтор і «Перевірити знову» ──
 test("перше читання: середовище, чати й пачка йдуть паралельно; збій середовища не блокує чати й пачку (`loaded` — від них)", async () => {
   const order = [];
   const f = fake({ runtimeFails: true });
   const base = f.client;
   const slow = { ...base, machineGet: async (p) => { order.push("rt-start"); await new Promise((r) => setTimeout(r, 15)); order.push("rt-end"); return base.machineGet(p); },
     taskGet: async (t, p) => { order.push(p + "-start"); await new Promise((r) => setTimeout(r, 5)); order.push(p + "-end"); return base.taskGet(t, p); } };
-  const c = createAgentMode({ client: slow, task: "a", space: "S", sleep: async () => {} });
+  const c = createAgentMode({ client: slow, task: "a", space: "S", tab: "chat", sleep: async () => {} });
   await c.init();
   assert.equal(c.loaded(), true, "`loaded` не чекає проби середовища (A-I3)");
   await new Promise((r) => setTimeout(r, 40));                  // проба закінчується вже ПІСЛЯ init
-  assert.deepEqual(order.slice(0, 3), ["rt-start", "chats-start", "batch-start"], "всі три читання стартують разом, не по черзі");
+  assert.deepEqual(order.slice(0, 4), ["rt-start", "cards?rev=-start", "chats-start", "batch-start"], "усі читання стартують разом, не по черзі");
   assert.ok(order.indexOf("chats-start") < order.indexOf("rt-end") && order.indexOf("batch-start") < order.indexOf("rt-end"), "чати й пачка не чекають кінця читання середовища (I4: Promise.all)");
   assert.ok(order.indexOf("batch-start") < order.indexOf("chats-end"), "чати й пачка теж читаються разом, не по черзі");
   assert.equal(c.loaded(), true); assert.equal(c.pendingCount(), 1); assert.equal(c.way(), "inside");
@@ -962,22 +871,6 @@ test("контролер має ключ простір|задача; `isStale` 
   assert.equal(isStale(c, "S|a"), false); assert.equal(isStale(c, "S|b"), true); assert.equal(isStale(c, "T|a"), true); assert.equal(isStale(null, "S|a"), false);
 });
 
-test("перелік відкритих пінів — зі знімка, який змінився після створення контролера: знімок попередньої задачі не стає базою (інакше всі піни нової задачі «свіжі»)", async () => {
-  const f = fake({ batch: { pending: [], turns: [] } });
-  let mark = { snap: "old-task" };
-  let open = ["x1", "x2"];                                          // піни ПОПЕРЕДНЬОЇ задачі: знімок ще не оновився
-  const c = mk(f, { openPins: () => open, snapMark: () => mark });
-  await c.init();
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0);
-  mark = { snap: "new-task" }; open = ["p1", "p2"];               // рамка перезавантажилась: прийшов знімок нової задачі
-  await c.reconcile();
-  assert.equal(f.count("post", "batch"), 0, "перший свіжий знімок — база, а не 2 «нові» піни");
-  open = ["p1", "p2", "p3"];
-  await c.reconcile();
-  assert.deepEqual(f.body("batch"), { add: ["p3"] });
-});
-
 test("застарілий токен: подія `stale` — рядок «оновіть сторінку», потік закрито, картки збою нема; відправка відкриє потік наново", async () => {
   const f = fake();
   const c = mk(f);
@@ -1249,7 +1142,6 @@ test("F7: після `stale` контролер нічого не просить
   const n0 = f.calls.length;
   ids = ["x", "y"];
   await c.poll();
-  await c.reconcile();
   f.emit({ type: "turn", phase: "end", state: "done" });
   await tick(); await tick();
   c.setText("hi");
@@ -1336,7 +1228,6 @@ test("G2: `ui-token` на читанні пачки робить контрол�
   const n0 = f.calls.length;
   ids = ["x", "y"];
   await c.poll();
-  await c.reconcile();
   c.setText("hi");
   await c.act("send");
   assert.deepEqual(f.calls.slice(n0), []);
@@ -1653,4 +1544,1275 @@ test("B3a: розмову видалено — перелік меню «/» з�
   await c.init();
   await c.act("chat-delete");
   assert.deepEqual(c.state.chat.commands.map((x) => x.name), ["compact", "context"]);
+});
+
+/* ── картки (крок 1) ── */
+const cardBatch = (o = {}) => ({ pending: [], turns: [], handed: [], listener: "nobody", ...o });
+const posts = (f, route) => f.calls.filter((x) => x[0] === "post" && x[1] === route).map((x) => x[2]);
+
+test("типова вкладка — «Картки»; набране в полі чату її не ховає; повернутий текст теж веде в «Чат»", async () => {
+  const f = fake({ batch: cardBatch({ pending: ["p1"] }) });
+  const c = createAgentMode({ client: f.client, task: "a", space: "S", sleep: async () => {} });
+  await c.init();
+  assert.equal(c.tab(), "cards");
+  c.prefill("повернулось");
+  assert.equal(c.tab(), "chat");
+  const drafts = createDrafts();
+  drafts.set("S|a", "недописане");
+  const d = createAgentMode({ client: fake({ batch: cardBatch({ pending: ["p1"] }) }).client, task: "a", space: "S", key: "S|a", drafts, sleep: async () => {} });
+  assert.equal(d.tab(), "chat"); assert.equal(d.state.text, "недописане");
+});
+
+test("«↑»: cards/send з ключами, режимом, моделлю й зусиллям; подвійний натиск — один запит", async () => {
+  const f = fake({ chats: [{ id: "c1", mode: "plan", model: "opus", effort: "high", live: "idle" }], batch: cardBatch() });
+  const c = mk(f);
+  await c.init();
+  await Promise.all([c.act("card-send", { keys: ["local:p1"] }), c.act("card-send", { keys: ["local:p1"] })]);
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"], mode: "plan", model: "opus", effort: "high" }]);
+});
+
+test("«Віддати всі» шле те, що перелік показує з «↑»: другого відбору в клієнті нема (вже віддане пропускає сервер), а після відповіді пачка перечитується", async () => {
+  const f = fake({ batch: cardBatch() });
+  const c = mk(f);
+  await c.init();
+  f.batch.turns = [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }];
+  const gets = f.count("get", "batch");
+  await c.act("card-send", { keys: ["local:p1", "local:p3"] });
+  assert.deepEqual(posts(f, "cards/send").map((b) => b.cards), [["local:p1", "local:p3"]]);
+  assert.ok(f.count("get", "batch") > gets);
+});
+
+test("«Зовні»: cards/send без режиму й моделі", async () => {
+  const f = fake({ way: "outside", batch: cardBatch() });
+  const c = mk(f);
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"] }]);
+});
+
+test("відмова віддачі названа (примітка й сповіщення), рядок лишається відкритим; відповідь після зняття контролера нічого не малює", async () => {
+  const said = [];
+  const f = fake({ batch: cardBatch(), failOn: "cards/send", failCode: "no-card" });
+  const c = mk(f, { onSendError: (code) => said.push(code) });
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual(said, ["no-card"]);
+  assert.match(c.composerParts().note, /role="alert"/);
+  let drawn = 0;
+  const g = fake({ batch: cardBatch() });
+  const d = mk(g, { onChange: () => { drawn += 1; } });
+  await d.init();
+  const sending = d.act("card-send", { keys: ["local:p1"] });
+  d.dispose();
+  const at = drawn;
+  await sending;
+  assert.equal(drawn, at);
+  const late = [];
+  const h = fake({ batch: cardBatch(), failOn: "cards/send", failCode: "no-card" });
+  const e = mk(h, { onSendError: (code) => late.push(code) });
+  await e.init();
+  const failing = e.act("card-send", { keys: ["local:p1"] });
+  e.dispose();
+  await failing;
+  assert.deepEqual(late, [], "відмова для знятої задачі не кличе тост у новій");
+});
+
+test("×: cards/cancel за карткою; хід картки з черги чату не знімається: його × — на картці", async () => {
+  const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }] }) });
+  const c = mk(f);
+  await c.init();
+  await c.act("card-cancel", { key: "local:p1" });
+  await c.act("queue-cancel");
+  assert.deepEqual(posts(f, "cards/cancel"), [{ card: "local:p1" }]);
+  assert.equal(posts(f, "queue").length, 0);
+});
+
+test("новий пін сам у поле чату не лягає; видалений коментар вікно саме не знімає — хід спиняє сервер", async () => {
+  const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1" }] }) });
+  let ids = ["p1", "p2"], t = 0;
+  const c = mk(f, { pinIds: () => ids, now: () => (t += 10000) });
+  await c.init();
+  ids = ["p3"];
+  await c.poll(); await c.poll();
+  assert.deepEqual([posts(f, "batch").length, posts(f, "cards/cancel").length, typeof c.reconcile], [0, 0, "undefined"]);
+});
+
+test("«↑» на картці, в нитці якої зовнішній агент уже відповів: позначка ще у `handed`, але віддати можна — запит іде", async () => {
+  const f = fake({ way: "outside", batch: cardBatch({ handed: [{ card: "local:p1", taken: { by: { who: "a" }, at: 1, replies: 0 }, gone: false }] }) });
+  const c = mk(f);
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: ["local:p1"] }]);
+});
+
+test("натиск «↑», поки міняється спосіб, не мовчить: сказано, чому нічого не пішло", async () => {
+  const said = [];
+  const f = fake({ batch: cardBatch() });
+  const c = mk(f, { onSendError: (code) => said.push(code) });
+  await c.init();
+  const switching = c.act("way", { value: "outside" });
+  await c.act("card-send", { keys: ["local:p1"] });
+  await switching;
+  assert.deepEqual(said, ["way-changed"]);
+  assert.deepEqual(posts(f, "cards/send"), []);
+});
+
+test("poll(): збій читання пачки — `false` (єдиний знак для рідшого ритму), вдале читання й пропуск — `true`", async () => {
+  const f = fake();
+  let clock = 0, broken = false;
+  const get = f.client.taskGet.bind(f.client);
+  f.client.taskGet = async (task, route, ...rest) => { if (broken && route === "batch") throw Object.assign(new Error("net"), { code: "error" }); return get(task, route, ...rest); };
+  const c = mk(f, { now: () => clock });
+  await c.init();
+  clock += POLL_MIN_MS; assert.equal(await c.poll(), true);
+  assert.equal(await c.poll(), true);
+  broken = true; clock += POLL_MIN_MS; assert.equal(await c.poll(), false);
+  broken = false; clock += POLL_MIN_MS; assert.equal(await c.poll(), true);
+  c.dispose();
+});
+
+test("`listener` приймається рядком і `{state, who}`: у пачці лишаються стан і імʼя (невідоме — порожнє)", async () => {
+  for (const [sent, want] of [["busy", ["busy", ""]], [{ state: "listening", who: "Codex" }, ["listening", "Codex"]], [{ state: "busy", who: null }, ["busy", ""]], [undefined, ["nobody", ""]]]) {
+    const c = mk(fake({ batch: { pending: [], turns: [], listener: sent } }));
+    await c.init();
+    assert.deepEqual([c.batch().listener, c.batch().listenerWho], want);
+    c.dispose();
+  }
+});
+
+test("опит: перелік карток щоразу з `rev`; незмінений — пачка лише раз на BATCH_EVERY; змінений — пачка й перемальовка", async () => {
+  const f = fake();
+  let answer = { rev: "r1", cards: [], listener: { state: "nobody", who: null }, pins: "a" }, clock = 0;
+  const get = f.client.taskGet.bind(f.client), asked = [];
+  f.client.taskGet = async (task, route) => { if (!route.startsWith("cards?")) return get(task, route); asked.push(route); return route === `cards?rev=${answer.rev}` ? { rev: answer.rev, same: true } : answer; };
+  const parts = [];
+  const c = mk(f, { now: () => clock, onChange: (p) => parts.push(p.join("+")) });
+  await c.init();
+  assert.deepEqual([asked, c.cards().pins], [["cards?rev="], "a"]);
+  parts.length = 0;
+  const gets = () => f.count("get", "batch");
+  const g0 = gets();
+  for (let i = 0; i < BATCH_EVERY; i += 1) { clock += POLL_MIN_MS; assert.equal(await c.poll(), true); }
+  assert.deepEqual([asked.at(-1), gets() - g0, parts], ["cards?rev=r1", 1, []]);
+  answer = { ...answer, rev: "r2", pins: "b" };
+  clock += POLL_MIN_MS; await c.poll();
+  assert.deepEqual([c.cards().pins, gets() - g0, parts], ["b", 2, ["head+chat+composer"]]);
+  c.dispose();
+});
+
+test("застаріла відповідь переліку новішу не перетирає", async () => {
+  const f = fake();
+  const held = [];
+  const get = f.client.taskGet.bind(f.client);
+  let hold = false;
+  f.client.taskGet = (task, route) => (!route.startsWith("cards?") ? get(task, route) : hold ? new Promise((done) => held.push(done)) : Promise.resolve({ rev: "r0", cards: [], pins: "0" }));
+  let clock = 0;
+  const c = mk(f, { now: () => clock });
+  await c.init();
+  hold = true;
+  clock += POLL_MIN_MS; const a = c.poll();
+  await tick();
+  clock += POLL_MIN_MS; const b = c.poll();
+  await tick();
+  held[1]({ rev: "r2", cards: [], pins: "2" }); await b;
+  held[0]({ rev: "r1", cards: [], pins: "1" }); await a;
+  assert.equal(c.cards().pins, "2");
+});
+
+/* ── Відкрита картка ── */
+const withCards = (f, view, row = { id: "cc", card: "local:p1", sessionId: "s", live: "closed", pending: [] }) => {
+  const get = f.client.taskGet.bind(f.client);
+  f.client.taskGet = async (task, route) => (route.startsWith("cards/chat?") ? { chat: view.row === null ? null : row } : route.startsWith("cards?") ? { rev: view.rev ?? "r", cards: view.cards, pins: "a" } : get(task, route));
+  return f;
+};
+
+test("картка відкривається своєю розмовою з власною чернеткою; «назад» вертає розмову «Чату» й її чернетку", async () => {
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 3, text: "заголовок" })), pinThread: () => [{ name: "Агент", text: "питання?" }] });
+  await c.init();
+  c.setText("для чату");
+  await c.act("card-open", { key: "local:p1" });
+  assert.deepEqual([c.openedCard(), c.state.chatId, c.tab(), c.state.text, posts(f, "chat")], ["local:p1", "cc", "chat", "", [{ action: "open", chat: "cc" }]]);
+  assert.match(c.statusBarHTML(), /data-agm-act="card-close"[^]*заголовок/);
+  assert.match(c.bodyHTML(), /agc-user">заголовок<[^]*agc-msg--agent">питання\?/);
+  assert.equal(c.headHTML(), "", "історії розмов у картці нема");
+  c.setText("для картки");
+  await c.act("card-close");
+  assert.deepEqual([c.openedCard(), c.state.chatId, c.tab(), c.state.text], [null, "c1", "cards", "для чату"]);
+  await c.act("card-open", { key: "local:p1" });
+  assert.equal(c.state.text, "для картки");
+  c.dispose();
+});
+
+test("«↑» поля картки — `cards/say`, і в черзі та в роботі теж: сервер тримає слова, поле порожніє; пропущену картку — ні; закриту спершу відкриває знову", async () => {
+  const view = { cards: [{ card: "local:p1", state: "open" }], row: null };
+  const f = withCards(fake(), view);
+  const c = mk(f, { key: "S|a", newId: ids() });
+  await c.init();
+  await c.act("card-open", { key: "local:p1" });
+  assert.equal(c.state.chatId, null);
+  assert.match(c.bodyHTML(), /agc-cardempty/);
+  await c.act("menu-open");
+  await c.act("config", { config: "mode", value: "plan" });
+  c.setText("ще слово");
+  await c.act("send");
+  assert.deepEqual(posts(f, "cards/say"), [{ card: "local:p1", text: "ще слово", id: "say-00000001", author: "", mode: "plan" }]);
+  assert.deepEqual([c.state.text, posts(f, "chat").length, posts(f, "send").length], ["", 0, 0]);
+  let n = 1;
+  for (const state of ["queued", "working"]) {
+    view.cards = [{ card: "local:p1", state, next: "почекай" }]; view.rev = state;
+    await c.act("card-close"); await c.act("card-open", { key: "local:p1" });
+    c.setText("почекай");
+    assert.equal(c.canSendNow(), true, state);
+    await c.act("send");
+    assert.deepEqual([posts(f, "cards/say").length, c.state.text], [n += 1, ""], state);
+    assert.match(c.bodyHTML(), /agc-kept[^]*Queued:<\/b> почекай/, state);
+  }
+  view.cards = [{ card: "local:p1", state: "done" }]; view.rev = "done";
+  await c.act("card-close"); await c.act("card-open", { key: "local:p1" });
+  c.setText("і ще");
+  await c.act("send");
+  assert.deepEqual([posts(f, "cards/say").length, posts(f, "cards/send").length], [n + 1, 0], "закриту відкриває сервер");
+  f.replies["cards/say"] = { turns: [], skipped: { "local:p1": "taken" }, said: "note" };
+  c.setText("не лягло");
+  await c.act("send");
+  assert.equal(c.state.text, "не лягло");
+  c.dispose();
+});
+
+test("зі схованою панеллю, іншою вкладкою чи тостом запиту картка закривається сама", async () => {
+  for (const leave of [(c) => c.setShown(false), (c) => c.act("tab", { value: "chat" }), (c) => c.openChat("c1")]) {
+    const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] });
+    const c = mk(f);
+    await c.init();
+    c.setShown(true);
+    await c.act("card-open", { key: "local:p1" });
+    await leave(c);
+    assert.deepEqual([c.openedCard(), c.state.chatId], [null, "c1"]);
+    c.dispose();
+  }
+});
+
+test("запит агента в картці переліку: відповідь іде його розмові, повторна — ні; невдала повертає кнопки; «Завжди» за командою названо як є", async () => {
+  const perm = { type: "permission", request: "r1", chat: "cc", tool: "Bash", what: "run", target: "ls", options: ["allow_once", "allow_always", "reject_once"] };
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "waiting", on: "permission", request: perm }] });
+  const c = mk(f);
+  await c.init();
+  const html = c.askCardFor(perm);
+  assert.match(html, /data-option="allow_always" data-conversation="cc" data-tip="Always this exact command" aria-label="Always this exact command"[^]*>Always</);
+  assert.match(c.askCardFor({ ...perm, tool: "Edit", what: "edit" }), /data-tip="Always for this"/);
+  assert.match(c.askCardFor({ ...perm, tool: "mcp__a__b", what: "other", server: "a" }), /data-tip="Always for this"/);
+  assert.match(c.askCardFor({ ...perm, tool: "Task", what: "other" }), /data-tip="Always this exact command"/);
+  await c.act("card-answer", { act: "perm", request: "r1", conversation: "інша", option: "allow_once" });
+  assert.deepEqual(posts(f, "permission"), []);
+  const first = c.act("card-answer", { act: "perm", request: "r1", conversation: "cc", option: "allow_once" });
+  assert.doesNotMatch(c.askCardFor(perm), /data-agm-act/, "відповідь у дорозі — кнопок нема");
+  await c.act("card-answer", { act: "perm", request: "r1", conversation: "cc", option: "reject_once" });
+  await first;
+  assert.deepEqual(posts(f, "permission"), [{ chat: "cc", request: "r1", option: "allow_once" }]);
+  c.dispose();
+});
+
+test("питання з картки переліку без вибору не йде; з вибором — `answer`", async () => {
+  const ask = { type: "ask", request: "r2", chat: "cc", questions: [{ key: "q", label: "Q", options: [{ value: "a", label: "A" }], multi: false }] };
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "waiting", on: "question", request: ask }] });
+  const said = [];
+  const c = mk(f, { onSendError: (code) => said.push(code) });
+  await c.init();
+  assert.match(c.askCardFor(ask), /name="agc-q-list-r2-0"/);
+  await c.act("card-answer", { act: "ask-accept", request: "r2", conversation: "cc", answers: {} });
+  assert.deepEqual([posts(f, "answer"), said], [[], ["answer-incomplete"]]);
+  await c.act("card-answer", { act: "ask-accept", request: "r2", conversation: "cc", answers: { q: "a" } });
+  assert.deepEqual(posts(f, "answer"), [{ chat: "cc", request: "r2", action: "accept", answers: { q: "a" } }]);
+  c.dispose();
+});
+
+test("«↑» закритої картки спершу відкриває пін; × на словах і «Забрати» ідуть своїми маршрутами", async () => {
+  const view = { cards: [{ card: "local:p1", state: "done", unsent: "ще", chat: "cc" }] };
+  const f = withCards(fake(), view, { id: "cc", card: "local:p1", sessionId: "s", live: "closed", pending: [], always: { tools: ["Edit"], commands: 2 } });
+  const order = [];
+  const c = mk(f, { onReopen: async (id) => { order.push([id, posts(f, "cards/send").length]); view.cards = [{ card: "local:p1", state: "open", unsent: "ще", chat: "cc" }]; view.rev = "o"; return true; } });
+  await c.init();
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual([order, posts(f, "cards/send").length], [[["p1", 0]], 1]);
+  await c.act("drop-note", { key: "local:p1" });
+  await c.act("forget-always");
+  await c.act("card-open", { key: "local:p1" });
+  assert.match(c.bodyHTML(), /agc-kept[^]*ще[^]*data-agm-act="drop-note"[^]*“Always” permissions: 3[^]*data-agm-act="forget-chat"/);
+  await c.act("forget-chat");
+  assert.deepEqual([posts(f, "cards/drop-note"), posts(f, "cards/forget-always"), posts(f, "config")], [[{ card: "local:p1" }], [{}], [{ chat: "cc", configId: "always", value: [] }]]);
+  c.dispose();
+});
+
+test("«Чат» показує чергу лише своїх ходів: черга карток туди не потрапляє; без чату меню бере типові", async () => {
+  const f = fake({ batch: cardBatch({ turns: [{ id: "t1", state: "queued", card: "local:p1", pins: ["p1"], chat: "c1", reason: "task" }, { id: "t2", state: "queued", card: "local:p2", pins: ["p2"], chat: "c9", reason: "slot" }] }) });
+  const c = mk(f);
+  await c.init();
+  const parts = c.composerParts({});
+  assert.doesNotMatch(parts.queue, /agc-queue/);
+  c.dispose();
+});
+
+test("рядки під карткою: причина з часом, слова наступним ходом і недонесені з ×, непрочитана відповідь", () => {
+  const h = cardNotesHTML({ reason: "limit", resetsAt: 1766660400, next: "<далі>", unread: true }, { drop: "data-x" });
+  assert.match(h, /Limit reached · resets at \d\d:\d\d[^]*Queued:<\/b> &lt;далі&gt;[^]*data-x/);
+  assert.doesNotMatch(h, /has not read/);
+  assert.match(cardNotesHTML({ unread: true }), /has not read/);
+  assert.equal(cardNotesHTML({ reason: "constructor" }), "");
+});
+
+test("«Чат» чекає, поки робиться картка: рядок «Зараз: картка #n» із «Відкрити»; у «Картках» — ходи чату", async () => {
+  const f = withCards(fake({ batch: cardBatch({ turns: [{ id: "t1", state: "running", card: "local:p1", pins: ["p1"], chat: "cc" }, { id: "t2", state: "queued", chat: "c1", text: "потім це", pins: [] }] }) }), { cards: [{ card: "local:p1", n: 7, state: "working" }] });
+  const c = mk(f, { pinInfo: (ids) => ids.map((id) => ({ id, n: 7, text: "шапка" })) });
+  await c.init();
+  assert.match(c.bodyHTML(), /Now: card #7 “шапка”[^]*data-agm-act="card-open" data-key="local:p1"/);
+  assert.deepEqual(c.chatJobs(), [{ state: "queued", text: "потім це" }]);
+  c.dispose();
+});
+
+/* ── Зауваження ревʼю кроку 4 ── */
+const P1 = "local:p1";
+const late = () => { let open; const promise = new Promise((r) => { open = r; }); return { promise, open }; };
+/** Пін, що відкривається із запізненням: `cards` каже «done» ще `reads` читань після кнопки «Відкрити знову». */
+const slowPin = (view, after = { card: P1, state: "open" }, reads = 3) => {
+  let left = -1;
+  const onReopen = async () => { left = reads; return true; };
+  const wrap = (f) => {
+    const get = f.client.taskGet;
+    f.client.taskGet = async (task, route) => { if (route.startsWith("cards?") && left >= 0 && left-- === 0) { view.cards = [after]; view.rev = "opened"; } return get(task, route); };
+    return f;
+  };
+  return { onReopen, wrap };
+};
+
+test("B1: розмова картки відкривається лише карткою — з пілюлі, тоста, банера чи `chat-open`; «Чат» її не показує", async () => {
+  const perm = { space: "S", task: "a", chat: "cc", request: "r1", card: P1 };
+  for (const go of [(c) => c.openChat("cc"), (c) => c.act("chat-open", { chat: "cc" })]) {
+    for (const via of ["asks", "cards"]) {
+      const f = withCards(fake(), { cards: [{ card: P1, state: "waiting", chat: via === "cards" ? "cc" : null }] });
+      const c = mk(f);
+      await c.init();
+      if (via === "asks") c.setAsks([perm]);
+      await go(c);
+      for (let i = 0; i < 6; i++) await tick();
+      assert.deepEqual([c.openedCard(), c.state.chatId], [P1, "cc"], via);
+      await c.act("card-close");
+      assert.equal(c.state.chatId, "c1");
+      c.dispose();
+    }
+  }
+});
+
+test("B1: розмова, про яку перелік ще не знав, спершу перечитує картки", async () => {
+  const view = { cards: [], rev: "a" };
+  const f = withCards(fake(), view);
+  const c = mk(f);
+  await c.init();
+  view.cards = [{ card: P1, state: "waiting", chat: "cc" }]; view.rev = "b";
+  c.openChat("cc");
+  for (let i = 0; i < 8; i++) await tick();
+  assert.deepEqual([c.openedCard(), c.state.chatId], [P1, "cc"]);
+  c.dispose();
+});
+
+test("S5: що показує кнопка, те й іде: вибір картки без розмови не переживає появу розмови", async () => {
+  const view = { cards: [{ card: P1, state: "open" }], row: null };
+  const f = withCards(fake(), view);
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  await c.act("config", { config: "mode", value: "plan" });
+  view.row = undefined; view.cards = [{ card: P1, state: "open", chat: "cc" }]; view.rev = "n";
+  c.setText("перше"); await c.act("send");
+  assert.equal(c.state.chatId, "cc", "картка пішла за своєю новою розмовою");
+  c.setText("друге"); await c.act("send");
+  assert.deepEqual(posts(f, "cards/say").map((b) => [b.card, b.text]), [[P1, "перше"], [P1, "друге"]]);
+  c.dispose();
+});
+
+test("S6: повернутий із черги чату текст лягає в чернетку «Чату», не в поле картки", async () => {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  c.setText("для картки");
+  c.prefill("з черги");
+  assert.deepEqual([c.openedCard(), c.state.text], [P1, "для картки"]);
+  await c.act("card-close");
+  assert.equal(c.state.text, "з черги");
+  c.dispose();
+});
+
+test("пізнє відкриття розмови після виходу з картки нічого не перемикає", async () => {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+  const gate = late();
+  const post = f.client.taskPost;
+  f.client.taskPost = async (t, p, b) => { if (p === "chat") await gate.promise; return post(t, p, b); };
+  const c = mk(f);
+  await c.init();
+  const opening = c.act("card-open", { key: P1 });
+  for (let i = 0; i < 6; i++) await tick();
+  await c.act("card-close");
+  gate.open(); await opening;
+  assert.deepEqual([c.openedCard(), c.state.chatId], [null, "c1"]);
+  assert.ok(!f.calls.some((x) => x[0] === "stream" && x[1] === "cc"));
+  c.dispose();
+});
+
+test("вихід із картки, поки її відправка в дорозі: чужих полів не чіпає", async () => {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+  const gate = late();
+  const post = f.client.taskPost;
+  f.client.taskPost = async (t, p, b) => { if (p === "cards/send") await gate.promise; return post(t, p, b); };
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  c.setText("чатове");
+  await c.act("card-open", { key: P1 });
+  c.setText("картці");
+  const sending = c.act("send");
+  await c.act("card-close");
+  gate.open(); await sending;
+  assert.deepEqual([c.state.text, c.state.chatId], ["чатове", "c1"]);
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.state.text, "", "відправлене в картці не лишилось");
+  c.dispose();
+});
+
+test("`not-found` на вже відповіданому запиті — не помилка: кнопки не вертаються", async () => {
+  const perm = { type: "permission", request: "r1", chat: "cc", tool: "Bash", what: "run", target: "ls", options: ["allow_once", "reject_once"] };
+  const f = withCards(fake({ failOn: "permission", failCode: "not-found" }), { cards: [{ card: P1, state: "waiting", on: "permission", request: perm }] });
+  const said = [];
+  const c = mk(f, { onSendError: (x) => said.push(x) });
+  await c.init();
+  await c.act("card-answer", { act: "perm", request: "r1", conversation: "cc", option: "allow_once" });
+  assert.deepEqual(said, []);
+  assert.doesNotMatch(c.askCardFor(perm), /data-agm-act/);
+  c.dispose();
+});
+
+test("ще не віддана картка переходить у свою нову розмову на опиті; після `allow_always` «Завжди» перечитано", async () => {
+  const view = { cards: [{ card: P1, state: "open" }], row: null, rev: "a" };
+  const row = { id: "cc", card: P1, sessionId: "s", live: "closed", pending: [], always: { tools: [], commands: 0 } };
+  const f = withCards(fake(), view, row);
+  let clock = 0;
+  const c = mk(f, { now: () => clock });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.state.chatId, null);
+  view.row = undefined; view.rev = "b";
+  view.cards = [{ card: P1, state: "waiting", on: "permission", chat: "cc", request: { type: "permission", request: "r1", chat: "cc", tool: "Edit", what: "edit", target: "a.css", options: ["allow_once", "allow_always"] } }];
+  clock += POLL_MIN_MS; await c.poll();
+  assert.equal(c.state.chatId, "cc");
+  row.always = { tools: ["Edit"], commands: 0 };
+  await c.act("card-answer", { act: "perm", request: "r1", conversation: "cc", option: "allow_always" });
+  assert.match(c.bodyHTML(), /“Always” permissions: 1/);
+  c.dispose();
+});
+
+/* ───── перелік моделей і хто відповів ───── */
+const MODEL_LIST = (name) => ({ state: "ready", list: [{ value: "opus", id: "claude-opus-5-6", name, about: "", efforts: null }] });
+
+test("перелік моделей приходить із `chats` і з `cards`; останній прочитаний — на кнопці, і зміна переліку карток перемальовує композер", async () => {
+  const f = fake({ chats: [{ id: "c1", model: "opus" }] });
+  const orig = f.client.taskGet;
+  let cards = { rev: "1", cards: [], models: { state: "pending", list: [] } };
+  f.client.taskGet = async (t, p) => {
+    if (p === "chats") return { ...(await orig(t, p)), models: { state: "pending", list: [] } };
+    if (p.startsWith("cards")) return cards;
+    return orig(t, p);
+  };
+  const painted = [];
+  let clock = 0;
+  const c = mk(f, { now: () => (clock += 5000), onChange: (parts) => painted.push(...parts) });
+  await c.init();
+  assert.match(c.composerHTML(), /<span class="ds-btn__label">Opus<\/span>/, "переліку ще нема — псевдонім");
+  cards = { rev: "2", cards: [], models: MODEL_LIST("Opus 5.6") };
+  painted.length = 0;
+  await c.poll();
+  assert.ok(painted.includes("composer"));
+  assert.match(c.composerHTML(), /<span class="ds-btn__label">Opus 5\.6<\/span>/);
+});
+
+test("хто відповів: з рядка чату, а кінець ходу — новіший за нього; кнопка лишається тим, що вибрано", async () => {
+  const f = fake({ chats: [{ id: "c1", model: "opus", answered: { id: "claude-opus-5-5", name: "Opus 5.5" } }] });
+  const c = mk(f);
+  await c.init();
+  assert.match(c.composerHTML(), /data-tip="Answered: Opus 5\.5"/);
+  f.emit({ type: "turn", phase: "start", id: "t1" });
+  f.emit({ type: "turn", phase: "end", id: "t1", state: "done", results: {}, model: { id: "claude-opus-5-6", name: "Opus 5.6" } });
+  assert.match(c.composerHTML(), /data-tip="Answered: Opus 5\.6"/);
+  assert.match(c.composerHTML(), /<span class="ds-btn__label">Opus<\/span>/);
+  f.emit({ type: "turn", phase: "start", id: "t2" });
+  f.emit({ type: "turn", phase: "end", id: "t2", state: "failed", results: {}, model: null });
+  assert.match(c.composerHTML(), /data-tip="Answered: Opus 5\.6"/, "хід без відповіді нічого не стирає");
+});
+
+test("картка команди: «Відповісти» й «Закрити» — лише в «Агент зробив» і лише поки коментар відкритий; закритий коментар агент не відкриває знову", async () => {
+  const view = { cards: [{ card: "team:t1", state: "made" }], row: null };
+  const f = withCards(fake(), view);
+  let status = "open";
+  const reopened = [];
+  const c = mk(f, { teamComment: () => ({ id: "t1", text: "x", status }), onReopen: async (id) => { reopened.push(id); return true; } });
+  await c.init();
+  await c.act("card-open", { key: "team:t1" });
+  const buttons = () => ["card-team-reply", "card-resolve"].map((a) => c.bodyHTML().includes(`data-agm-act="${a}"`));
+  assert.deepEqual(buttons(), [true, true]);
+  status = "resolved";
+  assert.deepEqual(buttons(), [false, false]);
+  status = "open";
+  view.cards = [{ card: "team:t1", state: "open" }]; view.rev = "o";
+  await c.act("cards-reload");
+  assert.deepEqual(buttons(), [false, false]);
+  view.cards = [{ card: "team:t1", state: "done" }]; view.rev = "d";
+  await c.act("cards-reload");
+  await c.act("card-send", { keys: ["team:t1"] });
+  assert.deepEqual(reopened, []);
+  c.dispose();
+});
+
+test("«Повторити»: один запит на читання, перелік питаємо, доки сервер читає, — і перестаємо", async () => {
+  let reads = 2;
+  const f = withCards(fake(), { cards: [], row: null });
+  const c = mk(f);
+  await c.init();
+  const get = f.client.taskGet.bind(f.client), post = f.client.taskPost.bind(f.client);
+  let posts = 0, gets = 0;
+  f.client.taskPost = async (task, path, body) => { if (path === "cards/team-again") { posts += 1; return { reading: true }; } return post(task, path, body); };
+  f.client.taskGet = async (task, path) => {
+    if (!String(path).startsWith("cards?")) return get(task, path);
+    gets += 1; reads -= 1;
+    return { rev: `v${gets}`, cards: [], pins: "a", team: { state: "unavailable", at: 1, ...(reads > 0 ? { reading: true } : {}) } };
+  };
+  await c.act("cards-reload");
+  assert.deepEqual([posts, gets], [1, 2]);
+  c.dispose();
+});
+
+/* ── Відповідь із рядка переліку чекає запису нитки ── */
+/* ── «Чат», поки робиться картка ── */
+test("повідомлення з «Чату» за карткою в роботі стоїть у розмові бульбашкою «у черзі» з ×; рядка черги над полем тоді нема", async () => {
+  const batch = cardBatch({ turns: [{ id: "t1", state: "running", card: P1, pins: ["p1"], chat: "cc" }, { id: "t2", state: "queued", chat: "c1", reason: "task", text: "чи всюди однаково?", pins: [] }] });
+  const f = withCards(fake({ batch }), { cards: [{ card: P1, n: 1, state: "working" }] });
+  const c = mk(f, { pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "шапка" })) });
+  await c.init();
+  assert.match(c.bodyHTML(), /agc-user">чи всюди однаково\?<[^]*Queued[^]*data-agm-act="queue-cancel"[^]*Now: card #1/i);
+  assert.match(c.bodyHTML(), /aria-label="Remove from the queue"|data-agm-act="queue-cancel"[^>]*aria-label="[^"]+"/);
+  assert.doesNotMatch(c.composerParts({}).queue, /agc-queue/);
+  await c.act("queue-cancel");
+  assert.deepEqual(posts(f, "queue"), [{ cancel: true, chat: "c1" }]);
+  c.dispose();
+});
+
+/* ── Картинки «було / стало» на картці ── */
+const PIC = { turn: "t-000000000002", it: "it1", page: "", before: "chg-t-000000000002-b.jpg", after: "chg-t-000000000002-a0.jpg", box: { w: 200, h: 100, y: 0 } };
+
+test("відкрита картка показує картинку лише свого останнього ходу; `pictureOff` — жодної", async () => {
+  const view = { cards: [{ card: P1, state: "done", chat: "cc", picture: PIC }] };
+  const f = withCards(fake(), view);
+  const c = mk(f);
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  for (const id of ["t-000000000001", "t-000000000002"]) for (const ev of [{ type: "user", text: "go", turn: id }, { type: "turn", phase: "start", id }, { type: "turn", phase: "end", id, results: {} }]) f.emit(ev);
+  for (const turn of ["t-000000000001", "t-000000000002"]) f.emit({ type: "picture", seq: turn.endsWith("1") ? 1 : 2, task: "a", turn, total: 1, pins: 1, it: "it1", page: "", before: `chg-${turn}-b.jpg`, after: `chg-${turn}-a0.jpg`, box: { w: 200, h: 100 } });
+  assert.deepEqual([...c.bodyHTML().matchAll(/<section class="agc-shot" data-turn="([^"]+)"/g)].map((m) => m[1]), [PIC.turn]);
+  view.cards = [{ card: P1, state: "done", chat: "cc", pictureOff: "chat" }]; view.rev = "b";
+  await c.act("card-close"); await c.act("card-open", { key: P1 });
+  for (const ev of [{ type: "user", text: "go", turn: PIC.turn }, { type: "turn", phase: "start", id: PIC.turn }, { type: "turn", phase: "end", id: PIC.turn, results: {} }]) f.emit(ev);
+  f.emit({ type: "picture", seq: 1, task: "a", turn: PIC.turn, total: 1, pins: 1, it: "it1", page: "", before: PIC.before, after: PIC.after, box: PIC.box });
+  assert.doesNotMatch(c.bodyHTML(), /agc-shot/);
+  c.dispose();
+});
+
+test("віддача картки: знімок «було» готується першим піном до запиту; `sent` дістає хід із `picture`, інакше й на збої — `null`", async () => {
+  for (const [reply, fail, want] of [[{ turns: [{ id: "t-1", chat: "cc", card: P1, picture: true }] }, null, ["t-1", "cc"]],
+    [{ turns: [{ id: "t-1", chat: "cc", card: P1, picture: false }] }, null, [null, "cc"]],
+    [{ turns: [{ id: "t-1", chat: "cc", card: "local:p2", picture: true }] }, null, [null, "cc"]],
+    [null, "cards/", [null, undefined]]]) {
+    for (const way of ["card-send", "send"]) {
+      const log = [];
+      const route = way === "send" ? "cards/say" : "cards/send";
+      const f = withCards(fake({ failOn: fail && route, replies: reply ? { [route]: reply } : {} }), { cards: [{ card: P1, state: "open" }, { card: "local:p2", state: "open" }], row: null });
+      const post = f.client.taskPost;
+      f.client.taskPost = async (t, p, b) => { if (p === route) log.push("post"); return post(t, p, b); };
+      const turnShot = { sendingCard: (id) => { log.push(["before", id]); return { sent: (turn, chat) => log.push(["sent", turn?.id ?? null, chat]) }; }, sending: () => null, cancelled: () => {} };
+      const c = mk(f, { turnShot, key: "S|a" });
+      await c.init();
+      if (way === "send") { await c.act("card-open", { key: P1 }); c.setText("x"); await c.act("send"); }
+      else await c.act("card-send", { keys: [P1, "local:p2"] });
+      assert.deepEqual(log, [["before", "p1"], "post", ["sent", ...want]], `${way} ${fail ?? reply.turns[0].card + reply.turns[0].picture}`);
+      c.dispose();
+    }
+  }
+});
+
+
+test("вихід із картки, поки відправка в дорозі: чернетка «Чату», що починається так само, лишається цілою", async () => {
+  const gate = late();
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+  const post = f.client.taskPost;
+  f.client.taskPost = async (t, p, b) => { if (p === "cards/say") await gate.promise; return post(t, p, b); };
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  c.setText("так і ще");
+  await c.act("card-open", { key: P1 });
+  c.setText("так");
+  const sending = c.act("send");
+  for (let i = 0; i < 6; i++) await tick();
+  await c.act("card-close");
+  gate.open(); await sending;
+  assert.equal(c.state.text, "так і ще");
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.state.text, "", "відправлене в картці не лишилось");
+  c.dispose();
+});
+
+test("після «Завжди» з відкритої картки дозволи перечитано — з кнопки розмови й з картки запиту", async () => {
+  const perm = { type: "permission", request: "r1", chat: "cc", tool: "Edit", what: "edit", target: "a.css", options: ["allow_once", "allow_always"] };
+  for (const act of ["perm", "card-answer"]) {
+    const counted = {};
+    for (const option of ["allow_once", "allow_always"]) {
+      const f = withCards(fake(), { cards: [{ card: P1, state: "waiting", on: "permission", chat: "cc", request: perm }] });
+      const c = mk(f);
+      await c.init();
+      await c.act("card-open", { key: P1 });
+      let reads = 0;
+      const get = f.client.taskGet;
+      f.client.taskGet = async (t, r) => { if (r.startsWith("cards/chat?")) reads += 1; return get(t, r); };
+      f.emit({ ...perm, seq: 1 });
+      await c.act(act, act === "perm" ? { request: "r1", option } : { act: "perm", request: "r1", conversation: "cc", option });
+      counted[option] = reads;
+      c.dispose();
+    }
+    assert.ok(counted.allow_always > counted.allow_once, `${act} ${JSON.stringify(counted)}`);
+  }
+});
+
+
+test("рядок черги над полем ховається лише там, де бульбашка на екрані: «Картки» й острівець його мають", async () => {
+  const batch = cardBatch({ turns: [{ id: "t1", state: "running", card: P1, pins: ["p1"], chat: "cc" }, { id: "t2", state: "queued", chat: "c1", reason: "task", text: "чи всюди однаково?", pins: [] }] });
+  const f = withCards(fake({ batch }), { cards: [{ card: P1, n: 1, state: "working" }] });
+  const c = mk(f);
+  await c.init();
+  const row = (o) => (c.composerParts(o)?.queue || "").includes("agc-queue");
+  await c.act("tab", { value: "cards" });
+  assert.equal(row(), true, "«Картки»");
+  await c.act("tab", { value: "chat" });
+  assert.equal(row(), false, "«Чат»");
+  assert.equal(row({ place: "island" }), true, "острівець");
+  c.dispose();
+});
+
+
+
+/* ── Слова картці: один виклик `cards/say` ── */
+function ids() { let n = 0; return () => `say-${String(++n).padStart(8, "0")}`; }
+const SAY = (more = {}) => ({ cards: [{ card: P1, state: "waiting", on: "words", ...more }], row: null });
+/** Контролер і те, що він каже назовні: тости, перечитування шару. */
+async function sayer(f, extra = {}) {
+  const said = [], fresh = [];
+  const c = mk(f, { key: "S|a", newId: ids(), author: () => "Оля", onSendError: (code, always) => said.push([code, always === true]), onSaid: () => fresh.push(1), ...extra });
+  await c.init();
+  return { c, said, fresh };
+}
+const bodies = (f) => posts(f, "cards/say").map((b) => [b.text, b.id]);
+
+test("рядок: набране йде одним `cards/say` із `id` і автором, «Тут» і «Зовні» однаково; поле порожніє, шар перечитано, перемальовка є", async () => {
+  for (const way of ["inside", "outside"]) {
+    const f = withCards(fake({ way }), SAY());
+    let paints = 0;
+    const { c, said, fresh } = await sayer(f, { onChange: () => { paints += 1; } });
+    const before = paints;
+    assert.equal(await c.act("card-say", { key: P1, text: "так" }), true);
+    assert.deepEqual([posts(f, "cards/say"), posts(f, "cards/send"), c.cardDraft(P1), fresh, said], [[{ card: P1, text: "так", id: "say-00000001", author: "Оля" }], [], "", [1], []], way);
+    assert.ok(paints > before, "після відповіді — перемальовка");
+    c.dispose();
+  }
+});
+
+test("те саме слово двічі поспіль — два `id`; відмова — текст і `id` лишаються; змінений текст — новий `id`", async () => {
+  const f = withCards(fake({ failOn: "cards/say", failCode: "pin-unsaved", failTimes: 2 }), SAY());
+  const { c, said } = await sayer(f);
+  await c.act("card-say", { key: P1, text: "ні" });
+  assert.deepEqual([c.cardDraft(P1), said], ["ні", [["pin-unsaved", true]]], "одне повідомлення, хоч би що на екрані");
+  await c.act("card-say", { key: P1 });
+  await c.act("card-say", { key: P1 });
+  await c.act("card-say", { key: P1, text: "ні" });
+  assert.deepEqual(bodies(f), [["ні", "say-00000001"], ["ні", "say-00000001"], ["ні", "say-00000001"], ["ні", "say-00000002"]]);
+  const g = withCards(fake({ failOn: "cards/say", failCode: "x", failTimes: 1 }), SAY());
+  const two = await sayer(g);
+  await two.c.act("card-say", { key: P1, text: "ні" });
+  await two.c.act("card-say", { key: P1, text: "ні, не так" });
+  assert.deepEqual(bodies(g).map((b) => b[1]), ["say-00000001", "say-00000002"]);
+  c.dispose(); two.c.dispose();
+});
+
+test("`id` переживає новий контролер тієї ж задачі: відповіді не було — повтор іде з тим самим", async () => {
+  const drafts = createDrafts({ storage: mkStore() });
+  const f = withCards(fake({ failOn: "cards/say", failCode: "error", failTimes: 1 }), SAY());
+  const a = await sayer(f, { drafts });
+  await a.c.act("card-say", { key: P1, text: "так" });
+  a.c.dispose();
+  const b = await sayer(f, { drafts, newId: () => "say-new-0000" });
+  await b.c.act("card-say", { key: P1 });
+  assert.deepEqual(bodies(f).map((x) => x[1]), ["say-00000001", "say-00000001"]);
+  b.c.dispose();
+});
+
+test("поки слова йдуть, картка зайнята для всіх виходів; дописане за цей час лишається, відправлене — зникає", async () => {
+  const gate = late();
+  const f = withCards(fake(), SAY({ state: "open" }));
+  const post = f.client.taskPost;
+  f.client.taskPost = async (t, p, b) => { if (p === "cards/say") await gate.promise; return post(t, p, b); };
+  const { c } = await sayer(f);
+  const going = c.act("card-say", { key: P1, text: "вісім" });
+  for (let i = 0; i < 6; i++) await tick();
+  assert.equal(await c.act("card-say", { key: P1 }), null, "другий Enter");
+  await c.act("card-send", { keys: [P1] });
+  await c.act("card-open", { key: P1 });
+  await c.act("send");
+  await c.act("card-draft", { key: P1, text: "вісім і дев'ять" });
+  assert.equal(c.state.text, "вісім і дев'ять", "поле відкритої картки — та сама чернетка");
+  gate.open(); await going;
+  assert.deepEqual([posts(f, "cards/say").length, posts(f, "cards/send"), c.cardDraft(P1), c.state.text], [1, [], "і дев'ять", "і дев'ять"]);
+  c.dispose();
+});
+
+test("черга записів шару: віддача чекає на неї; не дочекались чи вона впала — `pin-unsaved`, нічого не йде", async () => {
+  const gate = late();
+  const f = withCards(fake(), SAY());
+  const { c } = await sayer(f, { settled: () => gate.promise });
+  const going = c.act("card-say", { key: P1, text: "так" });
+  for (let i = 0; i < 6; i++) await tick();
+  assert.equal(posts(f, "cards/say").length, 0);
+  gate.open(); await going;
+  assert.equal(posts(f, "cards/say").length, 1);
+  for (const settled of [() => new Promise(() => {}), async () => { throw new Error("x"); }]) {
+    const g = withCards(fake(), SAY());
+    const x = await sayer(g, { settled, settleMs: 5 });
+    assert.equal(await x.c.act("card-say", { key: P1, text: "так" }), false);
+    assert.deepEqual([posts(g, "cards/say"), x.said, x.c.cardDraft(P1)], [[], [["pin-unsaved", true]], "так"]);
+    x.c.dispose();
+  }
+  c.dispose();
+});
+
+test("задачу змінили: під час черги — нічого не йде; під час виклику — без тосту, а вдале все одно знімає чернетку", async () => {
+  for (const [stage, fail] of [["settle", false], ["call", false], ["call", true]]) {
+    const gate = late();
+    const drafts = createDrafts();
+    const f = withCards(fake(fail ? { failOn: "cards/say", failCode: "no-card" } : {}), SAY());
+    const post = f.client.taskPost;
+    f.client.taskPost = async (t, p, b) => { if (p === "cards/say" && stage === "call") await gate.promise; return post(t, p, b); };
+    const x = await sayer(f, { drafts, ...(stage === "settle" ? { settled: () => gate.promise } : {}) });
+    const going = x.c.act("card-say", { key: P1, text: "так" });
+    for (let i = 0; i < 6; i++) await tick();
+    x.c.dispose(); gate.open(); await going;
+    assert.deepEqual([posts(f, "cards/say").length, x.said, x.fresh, drafts.get(`S|a|${P1}`)], [stage === "settle" ? 0 : 1, [], [], stage === "call" && !fail ? "" : "так"], `${stage} ${fail}`);
+  }
+});
+
+test("спосіб саме перемикають — не йде; зайнята картка з `note` без `kept` — `card-busy`, а репліка в нитці — пішла", async () => {
+  const f = withCards(fake(), SAY());
+  const x = await sayer(f);
+  x.c.state.waying = true;
+  assert.equal(await x.c.act("card-say", { key: P1, text: "так" }), false);
+  assert.deepEqual([posts(f, "cards/say"), x.said], [[], [["way-changed", true]]]);
+  x.c.state.waying = false;
+  f.replies["cards/say"] = { turns: [], skipped: { [P1]: "busy" }, said: "note" };
+  assert.equal(await x.c.act("card-say", { key: P1 }), false);
+  f.replies["cards/say"] = { turns: [], skipped: { [P1]: "busy" }, said: "reply" };
+  assert.equal(await x.c.act("card-say", { key: P1 }), true);
+  assert.equal(x.c.cardDraft(P1), "");
+  x.c.dispose();
+});
+
+test("«↑» без слів на картці, чий пін агент закрив: пін спершу відкрито й записано", async () => {
+  const view = { cards: [{ card: P1, state: "done" }], row: null };
+  const f = withCards(fake(), view);
+  const said = [];
+  const c = mk(f, { onReopen: async () => true, onSendError: (x) => said.push(x) });
+  await c.init();
+  await c.act("card-send", { keys: [P1] });
+  assert.deepEqual([said, posts(f, "cards/send")], [["pin-unsaved"], []]);
+  c.dispose();
+});
+
+test("рядок черги: під переліком розмов бульбашки нема — рядок є", async () => {
+  const batch = cardBatch({ turns: [{ id: "t1", state: "running", card: P1, pins: ["p1"], chat: "cc" }, { id: "t2", state: "queued", chat: "c1", reason: "task", text: "чи всюди?", pins: [] }] });
+  const c = mk(withCards(fake({ batch }), { cards: [{ card: P1, n: 1, state: "working" }] }));
+  await c.init();
+  await c.act("history");
+  assert.equal(c.state.history, true);
+  assert.equal((c.composerParts({})?.queue || "").includes("agc-queue"), true);
+  c.dispose();
+});
+
+test("картинка картки — лише «Тут»: у «Зовні» знімка «було» не готуємо", async () => {
+  const log = [];
+  const turnShot = { sendingCard: () => { log.push("before"); return { sent() {} }; }, sending: () => null, cancelled: () => {} };
+  const { c } = await sayer(withCards(fake({ way: "outside" }), SAY()), { turnShot });
+  await c.act("card-say", { key: P1, text: "так" });
+  assert.deepEqual(log, []);
+  c.dispose();
+});
+
+test("самі пропуски — не слова; `way-changed` перечитує спосіб; після віддачі перечитано пачку", async () => {
+  const f = withCards(fake(), SAY());
+  const x = await sayer(f);
+  assert.equal(await x.c.act("card-say", { key: P1, text: "  \n" }), false);
+  assert.equal(posts(f, "cards/say").length, 0);
+  const batches = () => f.calls.filter((c) => c[0] === "get" && c[1] === "batch").length;
+  const before = batches();
+  await x.c.act("card-say", { key: P1, text: "так" });
+  assert.ok(batches() > before, "пачка");
+  x.c.dispose();
+  const g = withCards(fake({ failOn: "cards/say", failCode: "way-changed" }), SAY());
+  const y = await sayer(g);
+  const chats = () => g.calls.filter((c) => c[0] === "get" && c[1] === "chats").length;
+  const was = chats();
+  await y.c.act("card-say", { key: P1, text: "так" });
+  assert.ok(chats() > was, "спосіб перечитано");
+  y.c.dispose();
+});
+
+/* ── Репліка, яку несе хід, стоїть у розмові картки раз ── */
+const HEARD = (replies, rest = "") => ({ type: "user", text: [...replies.map((r) => r.text), rest].filter(Boolean).join("\n"), turn: "t", card: P1, pins: [{ id: "p1", n: 1, text: "заголовок" }], replies, rest });
+async function opened(events, thread) {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "заголовок" })), pinThread: () => thread });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  for (const ev of events) f.emit(ev);
+  const html = c.bodyHTML();
+  c.dispose();
+  return [...html.matchAll(/<div class="agc-user">([^<]*)<|<div class="agc-msg agc-msg--agent">(?:<b>([^<]*)<\/b> )?(?:<p[^>]*>)?([^<]*)/g)].map((m) => (m[1] !== undefined ? `me:${m[1]}` : `${m[2] ?? "agent"}:${m[3]}`));
+}
+const ME = (id, text) => ({ id, who: "me", name: "Ви", text }), BOT = (id, text) => ({ id, who: "agent", name: "Агент", text });
+
+test("репліка, з якої почався хід, і пізніше слово того ж ходу — по одній, у порядку; коментар-запит стоїть перший", async () => {
+  const thread = [BOT("q", "Який?"), ME("r1", "вісім")];
+  assert.deepEqual(await opened([HEARD([{ id: "r1", text: "вісім" }], "і ще")], thread), ["me:заголовок", "agent:Який?", "me:вісім", "me:і ще"]);
+});
+
+test("той самий текст двічі навмисно — дві бульбашки; хід, що повторив недослухане, другої не додає; нитка довша за перенесене лишає своє", async () => {
+  const thread = [ME("r0", "давнє"), ME("r1", "ні"), ME("r2", "ні")];
+  assert.deepEqual(await opened([HEARD([{ id: "r1", text: "ні" }]), HEARD([{ id: "r1", text: "ні" }, { id: "r2", text: "ні" }])], thread), ["me:заголовок", "me:давнє", "me:ні", "me:ні"]);
+});
+
+test("репліка іншої людини — з іменем і раз; прибрана з коментаря — те, що поніс хід; другий хід після відповіді агента — нижче неї", async () => {
+  const thread = [{ id: "o1", who: "other", name: "Анна", text: "я теж" }, ME("r2", "друге")];
+  const events = [HEARD([{ id: "o1", text: "я теж" }, { id: "gone", text: "стерте" }]), { type: "text", id: "m", text: "Зроблено" }, HEARD([{ id: "r2", text: "друге" }])];
+  assert.deepEqual(await opened(events, thread), ["me:заголовок", "Анна:я теж", "me:стерте", "agent:Зроблено", "me:друге"]);
+});
+
+test("відкрита картка бере набране в її рядку, коли своєї чернетки нема; свою не перетирає", async () => {
+  for (const [kept, want] of [["", "з рядка"], ["з картки", "з картки"]]) {
+    const f = withCards(fake(), { cards: [{ card: P1, state: "working", chat: "cc" }] });
+    const taken = [];
+    const c = mk(f, { key: "S|a", takeRowDraft: (k) => { taken.push(k); return "з рядка"; } });
+    await c.init();
+    if (kept) await c.act("card-draft", { key: P1, text: kept });
+    await c.act("card-open", { key: P1 });
+    assert.deepEqual([c.state.text, c.cardDraft(P1), taken], [want, want, kept ? [] : [P1]]);
+    c.dispose();
+  }
+});
+
+test("два кола й третє питання читаються розмовою: репліка стоїть у своєму ході, все раніше з нитки — перед нею, найновіше — в кінці", async () => {
+  const thread = [BOT("q1", "перше?"), ME("a1", "так"), BOT("q2", "друге?"), ME("a2", "ні"), BOT("q3", "третє?")];
+  const said = (text) => ({ type: "text", id: text, text });
+  const events = [HEARD([]), said("один")];
+  assert.deepEqual(await opened(events, thread.slice(0, 1)), ["me:заголовок", "agent:один", "agent:перше?"], "перший хід: лише слова піна, питання — в кінці");
+  events.push(HEARD([{ id: "a1", text: "так" }]), said("два"));
+  assert.deepEqual(await opened(events, thread.slice(0, 3)), ["me:заголовок", "agent:один", "agent:перше?", "me:так", "agent:два", "agent:друге?"]);
+  events.push(HEARD([{ id: "a2", text: "ні" }]), said("три"));
+  assert.deepEqual(await opened(events, thread), ["me:заголовок", "agent:один", "agent:перше?", "me:так", "agent:два", "agent:друге?", "me:ні", "agent:три", "agent:третє?"]);
+});
+
+/* Порядок у самій розмітці: чим що стоїть відносно запиту, «Працює…» й картинки. */
+async function markup(events, thread, card = { state: "working" }) {
+  const f = withCards(fake(), { cards: [{ card: P1, chat: "cc", ...card }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "заголовок" })), pinThread: () => thread });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  for (const ev of events) f.emit(ev);
+  const html = c.bodyHTML();
+  c.dispose();
+  return html;
+}
+const inOrder = (html, ...marks) => {
+  const at = marks.map((m) => html.indexOf(m));
+  assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), `${marks.join(" < ")}: ${at.join(",")}`);
+};
+
+test("поки хід іде: питання й репліка, написана під час роботи, — після слів ходу, перед «Працює…»; запит, що чекає, лишається останнім над полем", async () => {
+  const thread = [BOT("q1", "перше?"), ME("a1", "так"), BOT("q2", "друге?"), ME("late", "і ще це")];
+  const events = [{ type: "turn", phase: "start", id: "t" }, HEARD([{ id: "a1", text: "так" }]), { type: "text", id: "m", text: "роблю" }];
+  inOrder(await markup(events, thread), "перше?", ">так<", "роблю", "друге?", "і ще це", 'class="agc-work"');
+  for (const ask of [{ type: "permission", request: "r1", what: "run", target: "ls", options: ["allow_once"] }, { type: "ask", request: "r1", questions: [{ key: "k", label: "що?", options: [] }] }]) {
+    const html = await markup([...events, ask], thread);
+    inOrder(html, "роблю", "друге?", "і ще це", 'data-request="r1"');
+    assert.ok(!html.includes('class="agc-work"'), "поки запит чекає, «Працює…» нема");
+    assert.equal(html.split("друге?").length, 2, "раз");
+  }
+});
+
+test("старий журнал і репліки без id лишають нитку вгорі, як було", async () => {
+  const thread = [BOT("q1", "перше?"), { who: "me", name: "Ви", text: "так" }];
+  const old = { type: "user", text: "так", turn: "t", card: P1, pins: [{ id: "p1", n: 1, text: "заголовок" }] };
+  for (const events of [[old, { type: "text", id: "m", text: "слова" }], [HEARD([]), { type: "text", id: "m", text: "слова" }]]) {
+    const html = await markup(events, thread);
+    inOrder(html, "перше?", ">так<", "слова");
+    assert.equal(html.split("перше?").length, 2, "нитка раз");
+  }
+  const gone = HEARD([{ id: "gone", text: "стерте" }]);                       // прибрану репліку несе й наступний хід — вона теж раз
+  assert.equal((await markup([gone, gone], thread)).split("стерте").length, 2);
+});
+
+test("мішані старі й нові ходи, чужий між репліками; картинка «Що змінилось» лишається зі своїм ходом", async () => {
+  const thread = [{ who: "me", name: "Ви", text: "давнє без id" }, BOT("q1", "перше?"), { id: "o1", who: "other", name: "Анна", text: "а я проти" }, ME("a1", "так"), BOT("q2", "друге?")];
+  const old = { type: "user", text: "", turn: "t0", card: P1, pins: [{ id: "p1", n: 1, text: "заголовок" }] };
+  const events = [old, { type: "text", id: "m0", text: "давній хід" }, { ...HEARD([{ id: "a1", text: "так" }]), turn: PIC.turn }, { type: "text", id: "m1", text: "новий хід" }, { type: "turn", phase: "end", id: PIC.turn, results: {} },
+    { type: "picture", seq: 1, task: "a", turn: PIC.turn, total: 1, pins: 1, it: "it1", page: "", before: PIC.before, after: PIC.after, box: PIC.box }];
+  const html = await markup(events, thread, { state: "done", picture: PIC });
+  inOrder(html, "давній хід", "давнє без id", "перше?", "а я проти", ">так<", "новий хід", PIC.before, "друге?");
+});
+
+/* ───── відкрита картка КОМАНДИ: два кола «репліка колеги → слова дизайнера» ───── */
+test("картка команди: нитка колеги — один раз у своєму блоці, слова дизайнера — по одному в своїх ходах, запит останній; місцевий пін із тим самим id сюди не вплітається", async () => {
+  const key = "team:p1";
+  const comment = { id: "p1", author: "Колега", text: "комент", status: "open", replies: [{ id: "c1", author: "Колега", text: "репліка-один" }, { id: "c2", author: "Колега", text: "репліка-два" }] };
+  const f = withCards(fake(), { cards: [{ card: key, state: "working", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", teamComment: () => comment, pinThread: () => [ME("x", "чужа-місцева")] });
+  await c.init();
+  await c.act("card-open", { key });
+  const turn = (id, text) => [{ type: "turn", phase: "start", id }, { type: "user", text, turn: id, card: key, pins: [] }, { type: "text", id: `a-${id}`, text: `агент-${id}` }];
+  for (const ev of [...turn("t1", "слова-перші"), { type: "turn", phase: "end", id: "t1", results: {} }, ...turn("t2", "слова-другі"), { type: "permission", request: "r9", what: "run", target: "ls", options: ["allow_once"] }]) f.emit(ev);
+  const html = c.bodyHTML();
+  inOrder(html, "комент", "репліка-один", "репліка-два", "слова-перші", "агент-t1", "слова-другі", "агент-t2", 'data-request="r9"');
+  for (const word of ["репліка-один", "репліка-два", "слова-перші", "слова-другі"]) assert.equal(html.split(word).length, 2, word);
+  assert.ok(!html.includes("чужа-місцева"));
+  assert.ok(!html.includes('class="agc-work"'));
+  c.dispose();
+});
+
+/* ── «Зовні»: лише перелік ── */
+const listedOnly = (c) => [c.openedCard(), c.tab(), c.historyOpen()];
+
+test("«Зовні»: вкладка «Чат» і відкрита картка закриваються, набране лишається; «Тут» вертає ту вкладку, що була", async () => {
+  for (const from of ["chat", "card"]) {
+    const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+    const c = mk(f, { key: "S|a", tab: from === "chat" ? "chat" : "cards" });
+    await c.init();
+    if (from === "card") await c.act("card-open", { key: P1 });
+    c.setText("набране");
+    await c.act("way", { value: "outside" });
+    assert.deepEqual(listedOnly(c), [null, "cards", false], from);
+    await c.act("way", { value: "inside" });
+    assert.equal(c.tab(), from === "chat" ? "chat" : "cards", from);
+    if (from === "card") { await c.act("card-open", { key: P1 }); assert.equal(c.state.text, "набране"); }
+    else assert.equal(c.state.text, "набране");
+    c.dispose();
+  }
+});
+
+test("«Зовні» на завантаженні з набраним у «Чаті» — перелік; `way-changed` з відкритої картки чи з «↑» переліку — теж", async () => {
+  const drafts = createDrafts();
+  drafts.set("S|a", "набране");
+  const a = mk(fake({ way: "outside" }), { key: "S|a", tab: "cards", drafts });
+  await a.init();
+  assert.deepEqual(listedOnly(a), [null, "cards", false]);
+  await a.act("way", { value: "inside" });
+  assert.deepEqual([a.tab(), a.state.text], ["chat", "набране"]);
+  a.dispose();
+  for (const act of [["card-say", { key: P1, text: "так" }], ["card-send", { keys: [P1] }]]) {
+    const f = withCards(fake({ failOn: act[0] === "card-say" ? "cards/say" : "cards/send", failCode: "way-changed" }), SAY());
+    const get = f.client.taskGet.bind(f.client);
+    let way = "inside";
+    f.client.taskGet = async (t, p) => { const v = await get(t, p); return p === "chats" ? { ...v, way } : v; };
+    const { c } = await sayer(f);
+    if (act[0] === "card-say") await c.act("card-open", { key: P1 }); else await c.act("tab", { value: "chat" });
+    way = "outside";
+    await c.act(...act);
+    assert.deepEqual([c.way(), ...listedOnly(c)], ["outside", null, "cards", false], act[0]);
+    c.dispose();
+  }
+});
+
+/* ── Картка, що не відкрилась ── */
+const ROW = { id: "cc", card: P1, sessionId: "s", mode: "plan", model: "opus", effort: "high", live: "closed", pending: [] };
+
+test("`cards/chat` відмовив: помилка видна одразу тостом і не виринає потім у «Чаті»; другий клік відкриває", async () => {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] }, ROW);
+  const get = f.client.taskGet.bind(f.client);
+  let down = true;
+  f.client.taskGet = async (t, p) => { if (down && p.startsWith("cards/chat?")) { const e = new Error("x"); e.code = "boom"; throw e; } return get(t, p); };
+  const toasts = [], painted = [];
+  const c = mk(f, { key: "S|a", tab: "cards", onSendError: (code, always) => toasts.push([code, always]), onChange: (parts) => painted.push(parts) });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  assert.deepEqual([c.openedCard(), toasts, c.state.error], [null, [["boom", true]], null]);
+  down = false;
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.openedCard(), P1);
+  c.dispose();
+});
+
+test("`chat open` відмовив: помилка на екрані, картка не каже «ще не брався», «↑» несе налаштування її розмови, опит пробує ще раз", async () => {
+  const f = withCards(fake({ failOn: "chat", failCode: "boom", failTimes: 2 }), { cards: [{ card: P1, state: "open", chat: "cc" }] }, ROW);
+  const get = f.client.taskGet.bind(f.client);
+  f.client.taskGet = async (t, p) => (p === "cards?rev=r" ? { rev: "r", same: true } : get(t, p));          // перелік не міняється: повтор іде не через нього
+  let clock = 0;
+  const painted = [];
+  const c = mk(f, { key: "S|a", now: () => (clock += 10000), onChange: (parts) => painted.push(parts.includes("chat") ? c.bodyHTML() : "") });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.openedCard(), P1);
+  assert.match(painted.findLast(Boolean), /agc-turn--err/, "помилку намальовано, а не лише записано в стані");
+  assert.match(c.bodyHTML(), /agc-turn--err|agc-err/);
+  assert.doesNotMatch(c.bodyHTML(), /agc-cardempty/);
+  assert.deepEqual([c.composerParts({}) !== null, c.state.chatId], [true, null]);
+  await c.act("card-draft", { key: P1, text: "так" });
+  await c.act("send");
+  assert.deepEqual([posts(f, "cards/say")[0].mode, posts(f, "cards/say")[0].model, posts(f, "cards/say")[0].effort], ["plan", "opus", "high"]);
+  await c.poll();
+  assert.equal(c.state.chatId, "cc", "повтор удався");
+  assert.doesNotMatch(c.bodyHTML(), /agc-turn--err/);
+  c.dispose();
+});
+
+test("розмова картки, що чекає, називається карткою, а не «Без назви»", async () => {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "waiting", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "Заголовок зробити більшим" })) });
+  await c.init();
+  setLang("uk");
+  c.setAsks([{ space: "S", task: "a", chat: "cc", card: P1, request: "r1", type: "permission" }]);
+  assert.match(c.composerParts({}).queue + c.composerParts({}).top, /Картка «Заголовок зробити більшим» чекає на вашу відповідь/);
+  c.setAsks([{ space: "S", task: "a", chat: "nameless", request: "r2", type: "permission" }]);
+  assert.match(c.composerParts({}).queue + c.composerParts({}).top, /Розмова «Без назви» чекає/);
+  setLang("en");
+  c.dispose();
+});
+
+test("довгі слова й зайнята картка мають свій текст відмови, а набране лишається в полі", async () => {
+  for (const code of ["note-too-long", "card-busy"]) {
+    const lines = errorLineHTML(code);
+    assert.notEqual(lines, errorLineHTML("unknown-code"), code);
+    const f = withCards(fake(code === "card-busy" ? { replies: { "cards/say": { said: "note", turns: [], skipped: { [P1]: "live" } } } } : { failOn: "cards/say", failCode: code }), SAY());
+    const { c, said } = await sayer(f);
+    await c.act("card-say", { key: P1, text: "довгі слова" });
+    assert.deepEqual([said.map((x) => x[0]), c.cardDraft(P1)], [[code], "довгі слова"]);
+    c.dispose();
+  }
+});
+
+/* ── Жоден запит задачі не чекає без імені ── */
+const ASK = (chat, card, n = chat) => ({ space: "S", task: "a", chat, request: `r-${n}`, type: "permission", ...(card ? { card } : {}) });
+const P2 = "local:p2";
+async function two() {
+  const view = { cards: [{ card: P1, state: "waiting", chat: "cc", n: 1 }, { card: P2, state: "waiting", chat: "dd", n: 2 }] };
+  const f = withCards(fake({ chats: [{ id: "c1", title: "Моя" }, { id: "c2", title: "Інша" }] }), view);
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: id === "p2" ? "Друга картка" : "Перша картка" })) });
+  await c.init();
+  return { f, c };
+}
+const lineOf = (html) => /agc-elsewhere__t">([^<]*)<[^]*?data-chat="([^"]*)"/.exec(html)?.slice(1) ?? null;
+
+test("відкрита картка називає запит іншої картки й розмови; свій — на екрані, тож рядка нема", async () => {
+  const { c } = await two();
+  setLang("uk");
+  await c.act("card-open", { key: P1 });
+  c.setAsks([ASK("cc", P1)]);
+  assert.equal(lineOf(c.composerParts({}).queue), null);
+  c.setAsks([ASK("cc", P1), ASK("dd", P2), ASK("c2")]);
+  assert.deepEqual(lineOf(c.composerParts({}).queue), ["Картка «Друга картка» чекає на вашу відповідь", "dd"], "один рядок — про найдавніший");
+  c.setAsks([ASK("c1")]);
+  assert.deepEqual(lineOf(c.composerParts({}).queue), ["Розмова «Моя» чекає на вашу відповідь", "c1"], "розмова «Чату», з якої відкрили картку");
+  setLang("en");
+  c.dispose();
+});
+
+test("«Картки»: запит розмови «Чату», зокрема поточної, і картки без показаного рядка називає рядок; показаний під рядком — ні", async () => {
+  const { c } = await two();
+  setLang("uk");
+  await c.act("tab", { value: "cards" });
+  c.setAsks([ASK("cc", P1)]);
+  assert.equal(c.askLine(["cc"]), "");
+  assert.deepEqual(lineOf(c.askLine([])), ["Картка «Перша картка» чекає на вашу відповідь", "cc"], "рядок картки сховано пошуком");
+  c.setAsks([ASK("cc", P1), ASK("c1")]);
+  assert.deepEqual(lineOf(c.askLine(["cc"])), ["Розмова «Моя» чекає на вашу відповідь", "c1"]);
+  await c.act("way", { value: "outside" });
+  assert.equal(c.askLine([]), "", "«Зовні» рядка не має");
+  setLang("en");
+  c.dispose();
+});
+
+test("перелік розмов закриває чат: запит поточної розмови теж названо; зміна запитів перемальовує «Картки»", async () => {
+  const painted = [];
+  const { c } = await two();
+  await c.act("history");
+  c.setAsks([ASK("c1")]);
+  assert.ok(lineOf(c.composerParts({}).queue), "поточна розмова схована переліком");
+  c.dispose();
+  const f = fake();
+  const d = mk(f, { onChange: (p) => painted.push(p.join()) });
+  await d.init();
+  d.setAsks([ASK("c1")]);
+  painted.length = 0;
+  d.setAsks([ASK("c2"), ASK("c1")]);
+  assert.ok(painted.some((p) => p.includes("head")), "перелік перемальовано");
+  d.dispose();
+});
+
+test("«Відкрити» з рядка на «Картках» веде в ту розмову й ставить фокус у поле", async () => {
+  const { c } = await two();
+  await c.act("tab", { value: "cards" });
+  c.openAsk("c1");
+  await tick();
+  assert.deepEqual([c.tab(), c.state.chatId, c.state.focus], ["chat", "c1", ".ds-reply__ta"]);
+  c.dispose();
+});
+
+/* ── Картка, що не відкривається знову й знову ── */
+async function stuck(extra = {}) {
+  const env = { fail: true, opens: 0, clock: 0, row: { card: P1, state: "open", chat: "cc", n: 1 }, posts: [] };
+  const f = withCards(fake(), { cards: [env.row] }, ROW);
+  const get = f.client.taskGet.bind(f.client), post = f.client.taskPost.bind(f.client);
+  f.client.taskGet = async (t, p) => (p.startsWith("cards?") ? { rev: String(env.clock), cards: [{ ...env.row }], pins: "a" } : get(t, p));
+  f.client.taskPost = async (t, p, b) => {
+    env.posts.push([p, b]);
+    if (p === "chat" && b.chat === "cc") { env.opens += 1; if (env.fail) throw Object.assign(new Error(), { code: "process" }); }
+    if (p === "config") await env.during?.();
+    return post(t, p, b);
+  };
+  const c = mk(f, { key: "S|a", now: () => env.clock, ...extra });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  const polls = async (n) => { for (let i = 0; i < n; i += 1) { env.clock += 10000; await c.poll(); } };
+  return { env, c, polls };
+}
+
+test("картка, що не відкривається: три спроби й досить; рядок помилки стоїть; клік і зміна її рядка в переліку починають наново", async () => {
+  const { env, c, polls } = await stuck();
+  await polls(30);
+  assert.equal(env.opens, 3);
+  assert.match(c.bodyHTML(), /agc-turn--err/);
+  await c.act("card-open", { key: P1 });
+  await polls(30);
+  assert.equal(env.opens, 6, "клік");
+  await c.act("chat-open", { chat: "cc" });                         // тост чи рядок про запит ведуть у ту саму відкриту картку
+  await polls(30);
+  assert.equal(env.opens, 9, "перехід у неї ж");
+  env.row.state = "returned";
+  await polls(30);
+  assert.equal(env.opens, 12, "рядок змінився");
+  env.row.state = "open"; env.fail = false;
+  await polls(3);
+  assert.equal(c.state.chatId, "cc");
+  c.dispose();
+});
+
+test("вибір режиму й моделі, зроблений до того, як картка відкрилась, лягає в розмову після вдалого повтору", async () => {
+  const { env, c, polls } = await stuck();
+  await c.act("config", { config: "mode", value: "edit" });
+  await c.act("config", { config: "model", value: "sonnet" });
+  await c.act("config", { config: "mode", value: "default" });
+  assert.equal(env.posts.filter(([p]) => p === "config").length, 0, "розмови ще нема");
+  env.fail = false;
+  env.during = () => { env.during = null; return c.act("config", { config: "effort", value: "low" }); };   // вибір, поки попередні ще пишуться
+  await polls(1);
+  env.posts.splice(env.posts.findIndex(([p, b]) => p === "config" && b.configId === "effort"), 1);
+  assert.deepEqual(env.posts.filter(([p]) => p === "config").map(([, b]) => [b.chat, b.configId, b.value]), [["cc", "mode", "default"], ["cc", "model", "sonnet"]]);
+  const config = c.composerParts({}).left;
+  assert.match(config, /sonnet/i);
+  await polls(3);
+  assert.equal(env.posts.filter(([p]) => p === "config").length, 2, "раз");
+  c.dispose();
+});
+
+test("запит, чия картка стоїть над острівцем, рядком не дублюється; картки нема — рядок є", async () => {
+  let above = null;
+  const f = withCards(fake({ chats: [{ id: "c1", title: "Моя" }] }), { cards: [] });
+  const c = mk(f, { key: "S|a", onIsland: () => above });
+  await c.init();
+  setLang("uk");
+  c.setAsks([ASK("c1")]);
+  await c.act("tab", { value: "cards" });
+  above = "c1";
+  assert.equal(c.askLine([]), "");
+  await c.act("history");
+  assert.equal(c.composerParts({}).queue.includes("agc-elsewhere"), false, "і під переліком розмов");
+  above = "інша";
+  assert.ok(lineOf(c.composerParts({}).queue));
+  await c.act("history-back");
+  above = null;
+  assert.equal(lineOf(c.askLine([]))?.[1], "c1");
+  setLang("en");
+  c.dispose();
+});
+
+test("розмова без назви називається першими словами першого повідомлення; нема й їх — «Без назви»", async () => {
+  const turns = [{ id: "t1", state: "running", chat: "n1", pins: [], text: "зроби кнопку більшою, а заголовок прибери зовсім, будь ласка" }, { id: "t2", state: "queued", chat: "n1", pins: [], text: "потім" },
+    { id: "t3", state: "running", chat: "n3", pins: ["p9"], text: "" }];
+  const f = fake({ chats: [{ id: "c1", title: "" }], batch: { pending: [], turns } });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "слова піна" })) });
+  await c.init();
+  setLang("uk");
+  await c.act("tab", { value: "cards" });
+  const name = (chat) => { c.setAsks([ASK(chat)]); return lineOf(c.askLine([]))[0]; };
+  assert.equal(name("n1"), "Розмова «зроби кнопку більшою, а заголовок прибе…» чекає на вашу відповідь");
+  assert.equal(name("n3"), "Розмова «слова піна» чекає на вашу відповідь");
+  assert.equal(name("n2"), "Розмова «Без назви» чекає на вашу відповідь");
+  f.emit({ type: "user", text: "перше повідомлення", turn: "u1" });
+  f.emit({ type: "user", text: "друге", turn: "u2" });
+  assert.equal(name("c1"), "Розмова «перше повідомлення» чекає на вашу відповідь");
+  setLang("en");
+  c.dispose();
+});
+
+const QA = (chat, request = "q1", extra = {}) => ({ type: "ask", request, chat, message: "Що?", questions: [{ key: "q0", label: "Котрий?", multi: false, custom: true, options: [{ value: "a", label: "А" }] }], ...extra });
+
+test("недозаповнена відповідь на питання — одна на запит, у контролері; забувається, коли запит відповіли чи забрали", async () => {
+  const card = { card: "cc", chat: "c1", state: "waiting", request: QA("c1") };
+  const f = withCards(fake(), { cards: [card] });
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  await c.act("tab", { value: "cards" });
+  const typed = { "q0|v|a": true, "q0|c": "своє" };
+  assert.equal(c.answersOf("c1", "q1"), null);
+  c.keepAnswers("c1", "q1", typed);
+  assert.deepEqual(c.answersOf("c1", "q1"), typed);
+  assert.equal(c.answersOf("c2", "q1"), null, "id `q1` є в кожній розмові");
+  c.keepAnswers("c1", "q1", {});
+  assert.equal(c.answersOf("c1", "q1"), null, "стерте — забуте");
+
+  c.keepAnswers("c1", "q1", typed);                                  // відповіли з картки переліку
+  await c.act("card-answer", { act: "ask-decline", conversation: "c1", request: "q1" });
+  assert.equal(c.answersOf("c1", "q1"), null);
+
+  const g = withCards(fake(), { cards: [{ ...card, request: QA("c1", "q2") }] });
+  const d = mk(g, { key: "S|a" });
+  await d.init();
+  await d.act("tab", { value: "cards" });
+  d.setAsks([ASK("c1", undefined, "q2")].map((a) => ({ ...a, request: "q2" })));
+  d.keepAnswers("c1", "q2", typed);
+  d.setAsks([]);                                                     // запит забрали
+  assert.equal(d.answersOf("c1", "q2"), null);
+  d.keepAnswers("c1", "q2", typed);                                  // опитування ще не бачило запиту — набране не чіпає
+  d.setAsks([]);
+  assert.deepEqual(d.answersOf("c1", "q2"), typed);
+  c.dispose(); d.dispose();
+});
+
+test("той самий id з іншим питанням набраного не отримує", async () => {
+  const view = { cards: [{ card: "cc", chat: "c1", state: "waiting", request: QA("c1") }] };
+  const f = withCards(fake(), view);
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  await c.act("tab", { value: "cards" });
+  c.keepAnswers("c1", "q1", { "q0|c": "своє" });
+  view.cards[0].request = QA("c1", "q1", { message: "Інше?" });
+  await c.act("cards-reload");
+  assert.equal(c.answersOf("c1", "q1"), null);
+  c.dispose();
 });

@@ -71,6 +71,7 @@ class Host:
         self.lock = threading.Lock()
         self.ways = {}
         self.external = False
+        self.nofile = False                             # файла пінів задачі нема (git перемкнув гілку)
         self.renames = {}                               # задача → нова назва теки (імітація перейменування)
         self.gone = set()                               # задачі, теки яких уже нема
 
@@ -85,10 +86,19 @@ class Host:
         self.reads.append(len(self.syncs))              # скільки автосинків було до цього читання: кінець ходу читає ПІСЛЯ синку
         return list(self.pins)
 
+    def read_pins_checked(self, space, task):
+        return None if getattr(self, 'unreadable', False) else self.read_pins(space, task)
+
+    def pins_there(self, space, task):
+        return not self.nofile
+
+    def read_team(self, space, task):
+        return 'off'
+
     def mcp_servers(self, space):
         return []
 
-    def system_prompt(self, space, task):
+    def system_prompt(self, space, task, team=False):
         return 'agent mode'
 
     def skills_line(self, space):
@@ -160,6 +170,12 @@ class BridgeServer:
 
 
 class Base(unittest.TestCase):
+    def no_worker_left(self, before):
+        left = [t for t in threading.enumerate() if t not in before and t.name.startswith('agent-events-')]
+        for t in left:
+            t.join(2)
+        self.assertEqual([t.name for t in left if t.is_alive()], [], 'потік подій пережив свій хаб і завадить іншим тестам')
+
     def make(self, scenario='turn_text', log=False, **kw):
         home = tempfile.mkdtemp(prefix='hub-')
         self.addCleanup(shutil.rmtree, home, True)
@@ -171,6 +187,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.bridge.stop)
         self.hub = agent_hub.Hub(home=home, runtime=self.runtime, host=self.host, index=agent_store.ChatIndex(home),
                                  defaults=agent_store.Defaults(home), **dict({'tick_s': 3600, 'canvas_port': lambda: self.bridge.port}, **kw))
+        self.addCleanup(self.no_worker_left, set(threading.enumerate()))     # зареєстровано раніше — біжить після `shutdown`
         self.addCleanup(self.hub.shutdown)
         return self.hub
 
@@ -763,7 +780,7 @@ class Slots(Base):
         free = []
         real = agent_batch.BatchStore.queue
 
-        def spy(store, chat, text, sealed=()):
+        def spy(store, chat, text, sealed=(), **kw):
             got = []
 
             def probe():                                   # інший потік: замок хаба тримає той, хто зараз у `queue`, тож узяти його не вдасться
@@ -775,7 +792,7 @@ class Slots(Base):
             th.start()
             th.join(5)
             free.extend(got)
-            return real(store, chat, text, sealed)
+            return real(store, chat, text, sealed, **kw)
         with mock.patch.object(agent_batch.BatchStore, 'queue', spy):
             t = hub.send('s', 't', 'go')
         self.assertEqual(free, [False], 'store.queue іде під замком хаба: інший потік його не бере')
@@ -1332,6 +1349,28 @@ class Stops(Base):
         self.assertFalse(os.path.exists(path))
         self.assertEqual((e.dropped, self.events_threads()), (1, []))
 
+    def test_shutdown_between_adding_a_start_thread_and_starting_it(self):
+        hub = self.make('turn_text')
+        Real, errors, ran, closers = threading.Thread, [], [], []
+
+        def close():
+            try:
+                hub.shutdown()
+            except Exception as ex:  # noqa: BLE001
+                errors.append(ex)
+
+        class Slow(Real):
+            def start(self):
+                closers.append(Real(target=close))       # вимкнення приходить саме тут: потік ще не стартував
+                closers[0].start()
+                closers[0].join(0.3)
+                super().start()
+
+        with mock.patch.object(agent_hub.threading, 'Thread', lambda *a, **kw: Slow(*a, **kw) if kw.get('name') == 'probe' else Real(*a, **kw)):
+            hub._spawn(lambda: ran.append(1), (), 'probe')
+        closers[0].join(10)
+        self.assertEqual((errors, ran, closers[0].is_alive()), ([], [1], False))
+
     def test_shutdown_waits_for_every_events_worker_to_exit(self):
         hub = self.make()
         e = hub._entry('s', 't', hub.new_chat('s', 't')['id'])
@@ -1537,7 +1576,7 @@ class TaskMove(Base):
         return [os.path.realpath(m['msg']) for m in self.log_lines() if m['kind'] == 'cwd']
 
     def argvs(self):
-        return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        return [scenarios.without_standing_rule(m['msg']) for m in self.log_lines() if m['kind'] == 'argv']
 
     def one_turn_then_rename(self, hub):
         t1 = hub.send('s', 't', 'one')
@@ -1607,6 +1646,7 @@ class TaskMove(Base):
         hub = self.make('long')
         t1 = hub.send('s', 't', 'one')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
+        self.assertTrue(wait_for(self.argvs))                             # підробка пише свій argv сама: «Стоп» до того лишив би перелік порожнім
         d = self.host.task_dir('s', 't')
         t2 = hub.send('s', 't', 'two')                                   # чекає задачу
         self.host.gone.add('t')                                          # теку задачі прибрано, поки хід чекав
@@ -1632,37 +1672,13 @@ class Way(Base):
         hub.set_way('s', 'outside')
         self.assertEqual(hub.batch_view('s', 't')['pending'], [])
 
-    def test_to_inside_takes_open_agent_pins(self):
+    def test_neither_the_switch_nor_the_first_look_puts_a_pin_into_the_chat(self):
         hub = self.make()
-        self.host.pins = [pin('c-1'), pin('c-2', status='resolved')]
+        self.host.pins = [pin('c-1'), pin('c-2')]
+        self.assertEqual(hub.batch_view('s', 't')['pending'], [], 'перший перегляд задачі')
         hub.set_way('s', 'outside')
         hub.set_way('s', 'inside')
-        self.assertEqual(hub.store(self.host.task_dir('s', 't')).snapshot()['pending'], ['c-1'])       # сам перехід, не перший перегляд задачі
-
-    def test_to_inside_does_not_take_back_a_pin_the_agent_already_asked_about(self):
-        hub = self.make()
-        st = hub.store(self.host.task_dir('s', 't'))
-        st.add(['c-1', 'c-2'])
-        t = st.queue('a', 'x')
-        st.mark_running(t['id'], {'c-1': 'fix', 'c-2': 'fix'})
-        st.finish(t['id'], [pin('c-1', agent_last=True), pin('c-2')], 'done')       # c-1: агент спитав; c-2: «назад» у пачку
-        hub.set_way('s', 'outside')
-        self.host.pins = [pin('c-1', agent_last=True), pin('c-2'), pin('c-3')]
-        hub.set_way('s', 'inside')
-        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-3'], 'c-2 лишився під «Зовні» звичайним відкритим, c-1 про питання агента')
-
-    def test_the_first_batch_view_in_inside_adopts_old_open_pins_once(self):
-        hub = self.make()
-        self.host.pins = [pin('c-1'), pin('c-2'), pin('c-3', status='resolved')]
-        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-1', 'c-2'])
-        hub.store(self.host.task_dir('s', 't')).remove(['c-1'])                    # × на чипі
-        self.assertEqual(hub.batch_view('s', 't')['pending'], ['c-2'], 'вдруге не усиновлює')
-
-    def test_batch_view_adopts_nothing_in_outside(self):
-        hub = self.make()
-        hub.set_way('s', 'outside')
-        self.host.pins = [pin('c-1')]
-        self.assertEqual(hub.batch_view('s', 't')['pending'], [])
+        self.assertEqual(hub.batch_view('s', 't')['pending'], [], 'перехід «Зовні» → «Тут»')
 
     def test_same_way_changes_nothing(self):
         hub = self.make()
@@ -2015,8 +2031,9 @@ class StreamJson(Base):
         row = hub.chats('s', 't')[0]
         self.assertEqual(row['live'], 'waiting')
         self.assertEqual([(p['type'], p['target'] if 'target' in p else None) for p in row['pending']][0][0], 'permission')
-        evs = [e for e in hub.ring('s', 't', row['id']).since(0) if e['type'] == 'permission']
-        self.assertEqual(row['pending'][0]['request'], evs[0]['request'], 'тіло картки те саме, що несла подія')
+        seen = lambda: [e for e in hub.ring('s', 't', row['id']).since(0) if e['type'] == 'permission']
+        self.assertTrue(wait_for(seen), 'картка чату видна раніше, ніж робочий потік поклав подію в кільце')
+        self.assertEqual(row['pending'][0]['request'], seen()[0]['request'], 'тіло картки те саме, що несла подія')
         hub.cancel('s', 't')
         self.assertTrue(wait_for(lambda: hub.busy() == 0))
         self.assertEqual(hub.chats('s', 't')[0]['pending'], [])
@@ -2099,7 +2116,7 @@ class StreamJson(Base):
         hub = self.make('turn_text')
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
-        argv = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0]
+        argv = scenarios.without_standing_rule([m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0])
         self.assertEqual(argv[argv.index('--settings') + 1], agent_stream.HOOKS_OFF)
         deps = hub._chat_of(hub._entry('s', 't', hub.current_chat('s', 't'))).deps
         self.assertEqual((deps.canvas_port(), deps.hooks_off()), (self.bridge.port, True))
@@ -2110,7 +2127,7 @@ class StreamJson(Base):
         hub.hooks_off = lambda space: seen.append(space) or False                 # шов плану A5: метод перевизначається (за простором)
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(self.finished('s', 't', t1['id']))
-        argv = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0]
+        argv = scenarios.without_standing_rule([m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][0])
         self.assertNotIn('--settings', argv)
         self.assertEqual(set(seen), {'s'}, 'шов отримує простір чату, а не нічого')
 

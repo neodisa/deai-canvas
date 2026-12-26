@@ -305,5 +305,107 @@ class NeverAlways(Base):
         self.assertEqual(ix.update(a['id'], always=['ExitPlanMode', 'Edit'])['always'], ['Edit'])
 
 
+
+class CardChats(Base):
+    def make(self, card='local:c-1'):
+        ix = st.ChatIndex(self.home)
+        return ix, ix.create('s', 't', 'claude', mode='acceptEdits', card=card)
+
+    def test_a_card_chat_is_not_in_the_list_of_chats(self):
+        ix, row = self.make()
+        chat = ix.create('s', 't', 'claude', mode='acceptEdits')
+        other = ix.create('s', 'x', 'claude', mode='acceptEdits', card='local:c-1')
+        self.assertEqual([r['id'] for r in ix.list('s', 't')], [chat['id']])
+        self.assertEqual({k: r['id'] for k, r in ix.cards('s', 't').items()}, {'local:c-1': row['id']})
+        self.assertEqual(ix.get(row['id'])['card'], 'local:c-1')
+        self.assertNotIn('card', chat)
+        self.assertEqual(ix.cards('s', 'x')['local:c-1']['id'], other['id'])
+
+    def test_a_key_that_is_not_a_card_is_refused(self):
+        for bad in ('c-1', 'flow:1', 'local:a b', 5):
+            with self.assertRaises(ValueError):
+                self.make(bad)
+
+    def test_what_a_card_chat_remembers_is_checked(self):
+        ix, row = self.make()
+        last = {'turn': 't-1', 'result': 'back', 'reason': 'limit', 'words': 'w', 'at': 5}
+        note = {'reason': 'auth', 'resetsAt': None, 'at': 5}
+        ix.update(row['id'], seen=2, turns=1, last=last, note=note)
+        got = ix.get(row['id'])
+        self.assertEqual((got['seen'], got['turns'], got['last'], got['note']), (2, 1, last, note))
+        ix.update(row['id'], note=None)
+        self.assertNotIn('note', ix.get(row['id']))
+        for bad in ({'seen': -1}, {'seen': True}, {'turns': '1'}, {'last': dict(last, result='x')}, {'last': dict(last, reason='x')},
+                    {'last': dict(last, words='w' * 281)}, {'last': dict(last, extra=1)}, {'last': dict(last, turn=5)}, {'last': dict(last, at=-1)},
+                    {'note': dict(note, reason='failed')}, {'note': dict(note, resetsAt='soon')}, {'note': dict(note, at=None)}):
+            ix.update(row['id'], **bad)
+            self.assertNotIn(next(iter(bad)), ix.get(row['id']), bad)
+
+    def test_junk_written_into_a_card_row_is_dropped_on_read(self):
+        ix, row = self.make()
+        rows = ix._all()
+        rows[0].update(seen=-1, turns='2', last={'turn': 't'}, note=5)
+        ix._save(rows)
+        self.assertEqual(set(ix.get(row['id'])) & {'seen', 'turns', 'last', 'note'}, set())
+
+    def test_an_ordinary_chat_takes_none_of_it(self):
+        ix = st.ChatIndex(self.home)
+        chat = ix.create('s', 't', 'claude', mode='acceptEdits')
+        got = ix.update(chat['id'], seen=1, turns=1, card='local:c-1')
+        self.assertEqual(set(got) & {'card', 'seen', 'turns'}, set())
+        self.assertEqual(set(ix.get(chat['id'])) & {'card', 'seen', 'turns'}, set())
+        rows = ix._all()
+        rows[0].update(seen=3)
+        ix._save(rows)
+        self.assertNotIn('seen', ix.get(chat['id']), 'чужий файл: без ключа картки її полів нема')
+
+
+class ClearNotes(unittest.TestCase):
+    def test_one_write_and_a_newer_note_stays(self):
+        with tempfile.TemporaryDirectory() as home:
+            index = st.ChatIndex(home)
+            ids = [index.create('s', 't', 'claude', mode='plan', card=f'local:c-{i}')['id'] for i in range(3)]
+            old, new = {'reason': 'limit', 'resetsAt': None, 'at': 1}, {'reason': 'auth', 'resetsAt': None, 'at': 2}
+            for i in ids:
+                index.update(i, note=old)
+            index.update(ids[2], note=new)
+            with mock.patch.object(index, '_save', wraps=index._save) as save:
+                index.clear_notes({ids[0]: old, ids[1]: old, ids[2]: old})
+                index.clear_notes({ids[0]: old})
+            self.assertEqual(save.call_count, 1)
+            self.assertEqual([index.get(i).get('note') for i in ids], [None, None, new])
+
+
+class TypedWords(unittest.TestCase):
+    def test_a_row_keeps_a_list_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as home:
+            index = st.ChatIndex(home)
+            i = index.create('s', 't', 'claude', mode='plan', card='local:c-1')['id']
+            for bad in ('words', [''], [5], ['a' * st.TYPED_MAX, 'b'], []):
+                index.update(i, typed=['ok'])
+                index.update(i, typed=bad)
+                self.assertNotIn('typed', index.get(i), repr(bad)[:40])
+            index.add_typed(i, 'a' * (st.TYPED_MAX - 2))
+            index.add_typed(i, 'b')
+            self.assertEqual([len(x) for x in index.get(i)['typed']], [st.TYPED_MAX - 2, 1])
+            index.add_typed(i, 'c')                                   # понад межу: наявне лишається
+            self.assertEqual([len(x) for x in index.get(i)['typed']], [st.TYPED_MAX - 2, 1])
+            index.drop_typed(i, 1)
+            self.assertEqual(index.get(i)['typed'], ['b'])
+            index.drop_typed(i, 5)
+            self.assertNotIn('typed', index.get(i))
+            index.drop_typed(i, 1)
+            index.add_typed('nope', 'x')
+            index.drop_typed('nope', 1)
+
+
+class AlwaysKept(unittest.TestCase):
+    def test_tools_and_commands_have_their_own_room(self):
+        names = [f'T{i}' for i in range(60)]
+        commands = ['cmd:%064x' % i for i in range(210)]
+        got = st.clean_always(commands + names)
+        self.assertEqual((len([n for n in got if n.startswith('cmd:')]), len([n for n in got if n.startswith('T')])), (200, 50))
+
+
 if __name__ == '__main__':
     unittest.main()

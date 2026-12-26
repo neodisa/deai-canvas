@@ -192,6 +192,101 @@ class Run(unittest.TestCase):
             json.dump({'mcpServers': {'deai_perm': {'command': sys.executable, 'args': ['-B', stub], 'env': env}}}, f)
         return ['--mcp-config', cfg, '--permission-prompt-tool', 'mcp__deai_perm__approve']
 
+    # ---------- перелік моделей (`initialize`) ----------
+
+    def ask(self, p, rid='r-1'):
+        p.stdin.write(json.dumps({'type': 'control_request', 'request_id': rid, 'request': {'subtype': 'initialize', 'hooks': None}}) + '\n')
+        p.stdin.flush()
+
+    def read_json(self, p):
+        guard = threading.Timer(10, p.kill)
+        guard.start()
+        try:
+            return json.loads(p.stdout.readline())
+        finally:
+            guard.cancel()
+
+    def test_initialize_answers_the_models_and_is_not_a_turn(self):
+        p = self.spawn('turn_text')
+        self.ask(p)
+        got = self.read_json(p)
+        self.assertEqual((got['type'], got['response']['subtype'], got['response']['request_id']), ('control_response', 'success', 'r-1'))
+        body = got['response']['response']
+        self.assertEqual([m['value'] for m in body['models']], ['default', 'opus[1m]'])
+        self.assertIn('[1m]', body['models'][1]['resolvedModel'])
+        self.assertEqual(body['account']['email'], 'ACCOUNT-MARKER@example.invalid')
+        self.assertEqual([r for r in self.rows() if r['kind'] == 'user'], [])
+        self.assertEqual([r['msg']['request_id'] for r in self.rows() if r['kind'] == 'control'], ['r-1'])
+        lines = self.turn(p)                                   # після запиту хід грається як завжди
+        self.assertEqual(lines[0]['subtype'], 'init')
+        self.assertEqual(lines[-1]['type'], 'result')
+
+    def test_initialize_answers_what_the_scenario_lists(self):
+        p = self.spawn({'turns': [], 'models': [{'value': 'x'}]})
+        self.ask(p)
+        self.assertEqual(self.read_json(p)['response']['response']['models'], [{'value': 'x'}])
+
+    def test_another_control_request_is_a_bad_input(self):
+        p = self.spawn('turn_text')
+        p.stdin.write(json.dumps({'type': 'control_request', 'request_id': 'r', 'request': {'subtype': 'set_model'}}) + '\n')
+        p.stdin.flush()
+        self.assertEqual(p.wait(10), 1)
+
+    def test_the_bad_probe_answers(self):
+        def first(mode):
+            p = self.spawn({'turns': [], 'probe': mode})
+            self.ask(p)
+            return p
+        p = first('error')
+        got = self.read_json(p)['response']
+        self.assertEqual((got['subtype'], got['request_id']), ('error', 'r-1'))
+        p = first('wrong_id')
+        self.assertNotEqual(self.read_json(p)['response']['request_id'], 'r-1')
+        p = first('bad_entries')
+        models = self.read_json(p)['response']['response']['models']
+        self.assertTrue(models)
+        self.assertEqual(models, ['opus', {}, {'value': '--model'}, {'value': 'a b'}, {'value': 'ok', 'resolvedModel': 'not an id'}])
+        p = first('garbage')
+        self.assertRaises(ValueError, self.read_json, p)
+        p = first('exit')
+        self.assertEqual((p.stdout.readline(), p.wait(10)), ('', 0))
+        p = first('huge')
+        guard = threading.Timer(20, p.kill)
+        guard.start()
+        self.addCleanup(guard.cancel)
+        self.assertGreater(len(p.stdout.read(16 * 1024 * 1024 + 8)), 16 * 1024 * 1024)
+
+    def test_the_probe_that_never_answers_and_the_one_that_ignores_the_end_of_stdin(self):
+        p = self.spawn({'turns': [], 'probe': 'silent'})
+        self.ask(p)
+        self.assertEqual(select.select([p.stdout], [], [], 0.5)[0], [])
+        p.stdin.close()
+        self.assertEqual(p.wait(10), 0)
+        p = self.spawn({'turns': [], 'probe': 'ignore_term'})
+        self.ask(p)
+        time.sleep(0.3)
+        p.stdin.close()
+        p.send_signal(signal.SIGTERM)
+        self.assertRaises(subprocess.TimeoutExpired, p.wait, 1)
+
+    def test_the_probe_that_leaves_a_child_on_stdout(self):
+        p = self.spawn({'turns': [], 'probe': 'child'})
+        self.ask(p)
+        self.assertEqual(p.wait(10), 0)
+        child = [r['msg'] for r in self.rows() if r['kind'] == 'child'][0]
+        self.addCleanup(self.kill_pid, child)
+        os.kill(child, 0)
+        self.assertEqual(select.select([p.stdout], [], [], 0.3)[0], [])          # труба відкрита: EOF нема
+
+    def test_answer_model_names_the_rows_with_a_subagent_and_a_synthetic_one(self):
+        p = self.spawn({'turns': [[{'op': 'text', 'chunks': ['hi']}]], 'answer_model': 'claude-opus-5-6'}, ['--model', 'opus'])
+        rows = [o for o in self.turn(p) if o['type'] == 'assistant']
+        main = [o['message']['model'] for o in rows if not o['parent_tool_use_id']]
+        self.assertEqual([m for m in main if m != '<synthetic>'], ['claude-opus-5-6'])
+        self.assertIn('<synthetic>', main)
+        self.assertEqual([o['message']['model'] for o in rows if o['parent_tool_use_id']], ['claude-haiku-4-5-20251001'])
+        self.assertEqual(rows[-1]['message']['model'], 'claude-haiku-4-5-20251001')       # побічні рядки — після головного: фільтр мусить їх відкинути
+
     def test_the_shapes_of_a_plain_turn(self):
         p = self.spawn('turn_text', ['--include-partial-messages', '--model', 'haiku', '--permission-mode', 'manual'])
         lines = self.turn(p)

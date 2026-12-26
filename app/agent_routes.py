@@ -26,7 +26,8 @@ SSE_PING_S = 15.0
 SSE_WAIT_S = 1.0
 CODES = {'not-found': 404, 'no-chat': 404, 'busy': 409, 'limit': 429, 'empty': 400, 'bad-config': 400, 'bad-option': 400, 'bad-answer': 400,
          'bad-way': 400, 'bad-skill': 400, 'bad-hooks': 400, 'skills-full': 400, 'bad-context': 400, 'context-count': 400, 'context-element': 400, 'context-total': 400, 'bad-request': 400, 'runtime-not-ready': 409, 'updating': 409, 'process': 502, 'auth': 401,
-         'stale': 409, 'too-large': 413}
+         'stale': 409, 'too-large': 413, 'card-chat': 409, 'pins-unreadable': 503, 'bad-card': 400, 'no-card': 404, 'cards-unreadable': 503, 'cards-unwritable': 503, 'way-changed': 409, 'note-too-long': 400,
+         'pin-unsaved': 503, 'team-unavailable': 503, 'team-one-at-a-time': 400, 'team-outside': 409}
 
 
 def new_token():
@@ -80,7 +81,21 @@ def post(hub, runtime, space, task, path, body):
 def _post(hub, runtime, space, task, path, b):
     chat = _s(b, 'chat', 64)
     if path == 'send':
-        return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **({'context': b['context']} if b.get('context') is not None else {}))}
+        return {'turn': hub.send(space, task, _s(b, 'text', agent_batch.USER_TEXT_MAX), chat or None, **{k: b[k] for k in ('context', 'screen') if b.get(k) is not None})}
+    if path == 'cards/send':
+        return hub.send_cards(space, task, b.get('cards'), _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32), _s(b, 'note', agent_batch.USER_TEXT_MAX + 1))   # довше за межу вузол відхиляє, а не ріже
+    if path == 'cards/say':
+        return hub.say(space, task, _s(b, 'card', 64), _s(b, 'text', agent_batch.USER_TEXT_MAX + 1), _s(b, 'id', 65), _s(b, 'author', 200),
+                       _s(b, 'mode', 32), _s(b, 'model', 64), _s(b, 'effort', 32))
+    if path == 'cards/drop-note':
+        return hub.drop_note(space, task, _s(b, 'card', 64))
+    if path == 'cards/cancel':
+        card = b.get('card')
+        if (card is None) == (b.get('all') is not True):               # рівно одне: `card` або `all: true`
+            raise agent_hub.HubError('bad-request')
+        if card is not None and not isinstance(card, str):
+            raise agent_hub.HubError('bad-request')
+        return {'cancelled': hub.cancel_card(space, task, card)}
     if path == 'picture':
         return hub.picture(space, task, chat, _s(b, 'turn', 40), _s(b, 'side', 8), b.get('dataUrl'), b.get('meta'))
     if path == 'cancel':
@@ -97,7 +112,7 @@ def _post(hub, runtime, space, task, path, b):
                 raise agent_hub.HubError('bad-request')              # не список імен пінів: 400, а не збій
         st = hub.store(hub._task_dir(space, task))
         if 'add' in b:
-            return {'pending': st.add(b['add'])}
+            return {'pending': st.add(b['add'], hub.host.read_pins(space, task))}
         if 'remove' in b:
             return {'pending': st.remove(b['remove'])}
         raise agent_hub.HubError('not-found')
@@ -115,7 +130,12 @@ def _post(hub, runtime, space, task, path, b):
             return {}
         raise agent_hub.HubError('not-found')
     if path == 'config':
-        return {'held': hub.config(space, task, chat, _s(b, 'configId', 32), _s(b, 'value', 64))}
+        key = _s(b, 'configId', 32)
+        return {'held': hub.config(space, task, chat, key, b.get('value') if key == 'always' else _s(b, 'value', 64))}
+    if path == 'cards/team-again':
+        return hub.reread_team(space, task)
+    if path == 'cards/forget-always':
+        return {'cleared': hub.forget_card_always(space, task)}
     if path == 'permission':
         hub.answer_permission(space, task, chat, _s(b, 'request', 64), _s(b, 'option', 32))
         return {}
@@ -189,16 +209,24 @@ def get_turn(hub, space, task, chat, turn):
         return CODES.get(e.code, 500), {'error': e.code}
 
 
-def get(hub, runtime, space, task, path, fresh=False, chat=''):
+def get(hub, runtime, space, task, path, fresh=False, chat='', rev='', card=''):
     """GET `/api/agent/<path>` (крім `events`) → `(status, dict)`. `runtime?fresh=1` — повторна перевірка без кешу."""
     try:
         if path == 'runtime':
-            return 200, runtime.snapshot(fresh=fresh)
+            state = runtime.snapshot(fresh=fresh)
+            if fresh and hub is not None:          # «перевірити ще раз» — і перелік моделей
+                hub.models_view(fresh=True)
+            return 200, state
         if path == 'chats':
             return 200, {'chats': hub.chats(space, task), 'current': hub.current_chat(space, task), 'way': hub.way(space), 'commands': agent_events.opening_commands(),
+                         'defaults': hub.new_chat_options(), 'models': hub.models_view(),
                          'ownCompactOff': hub.own_compaction_off(space)}   # B3a: меню «/» живе й до першого чату
         if path == 'batch':
             return 200, hub.batch_view(space, task)
+        if path == 'cards':
+            return 200, hub.cards_view(space, task, rev)
+        if path == 'cards/chat':
+            return 200, {'chat': hub.card_chat(space, task, card)}
         if path == 'asks':
             return 200, {'asks': hub.asks()}
         if path == 'context':

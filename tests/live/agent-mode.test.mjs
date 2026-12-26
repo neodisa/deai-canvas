@@ -2,7 +2,7 @@
  * Режим агента «Тут» (A3, панель) проти ПІДРОБНОГО `claude` з A1 (stream-json): жодного справжнього `claude` чи мережі. Кожен тест піднімає ізольовану
  * машину (`startServer(…, { spaces })`: тимчасові `HOME` і `DEAI_HOME`, інакше шов `DEAI_AGENT_CLAUDE_CMD` ігнорується й під ногами був би справжній
  * `~/.deai`) і відкриває `/app/` звичайного простору з однією задачею.
- *   1 хід: поле без плейсхолдера, «Відправити» вимкнено без тексту → текст → «Працює…» → відповідь сценарію, службові рядки в «Деталях»
+ *   1 хід: у порожньому полі «Напишіть агенту», «Відправити» вимкнено без тексту → текст → «Працює…» → відповідь сценарію, службові рядки в «Деталях»
  *   2 дозвіл: ЦИКЛ по всіх картках сценарію `perm_two_writes` (їх кілька підряд): лише запропоновані кнопки, кожну закрито, хід завершено
  *   3 питання: картка → вибір варіанта (переживає перемальовку чату) → «Відповісти» → картка закрита
  *   4 спосіб і вкладки: «Зовні» ховає чат, вкладка «Відкриті» показує картки правок, «Чат» повертає; «Огляд» не має способів зовсім
@@ -26,7 +26,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
 import { VIEW, guardRealDeai, quietAgentsOffer, stop, waitBarReady } from "./_spaces-kit.mjs";
-import { COUNTER, MODE, MOCKUP, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
+import { addToChat, toChat, COUNTER, MODE, MOCKUP, P, ROOT, addPin, batchOf, boot as bootKit, field, goTask, openInside, openInsideRaw, persisted, send } from "./_agent-kit.mjs";
 
 const TURN_PORT_BASE = 40000;
 const PERM_PORT_BASE = 40100;
@@ -43,10 +43,10 @@ test.before(async () => { browser = await chromium.launch(); });
 test.after(async () => { await browser?.close(); });
 const boot = (...a) => bootKit(browser, ...a);
 
-test("1: хід — поле без плейсхолдера, «Відправити» вмикається текстом, відповідь сценарію в чаті, службові рядки згорнуті", async (t) => {
+test("1: хід — порожнє поле каже «Напишіть агенту», «Відправити» вмикається текстом, відповідь сценарію в чаті, службові рядки згорнуті", async (t) => {
   const { page } = await boot(t, TURN_PORT_BASE, "turn_text");
   await openInside(page);
-  assert.equal(await field(page).getAttribute("placeholder"), null, "підказок у полі нема: лише aria-label");
+  assert.equal(await field(page).getAttribute("placeholder"), "Напишіть агенту");
   assert.ok(await field(page).getAttribute("aria-label"));
   assert.equal(await send(page).isDisabled(), true, "без тексту й пачки відправка вимкнена");
   // Меню налаштувань видно ДО першого ходу й до створення чату (F-2); перше відкриття меню створює чат рівно один раз, ходу при цьому нема
@@ -126,24 +126,29 @@ test("3: питання — картка з двома питаннями (од�
   assert.deepEqual(page.__errors, []);
 });
 
-test("4: «Зовні» ховає чат, вкладка «Відкриті» показує картки, «Чат» повертає; в «Огляді» способів нема", async (t) => {
+test("4: «Зовні» ховає чат і вкладки; у «Тут» вкладка «Картки» показує картки без поля, «Чат» повертає; у «Огляді» ті самі способи й композер", async (t) => {
   const { page } = await boot(t, WAY_PORT_BASE, "turn_text");
   await openInside(page);
   assert.equal(await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).getAttribute("aria-checked"), "true");
-  await page.click(`${P} [data-agm="tabs"] [data-value="open"]`);
-  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "open");
-  assert.equal(await page.locator(`${P} [data-agm="composer"]`).isVisible(), false, "на вкладці «Відкриті» композера не видно");
+  await page.click(`${P} [data-agm="tabs"] [data-value="cards"]`);
+  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "cards");
+  assert.equal(await field(page).isVisible(), false, "на «Картках» поля нема");
+  assert.equal(await page.locator(`${P} [data-agm-menu="mode"]`).isVisible(), true, "режим і модель лишаються внизу");
   assert.equal(await page.locator(`${P} .ag-body`).isVisible(), true);
   await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
-  await page.waitForSelector(`${P} [data-agm="composer"]`, { state: "visible" });
+  await field(page).waitFor({ state: "visible" });
   await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);
   await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="composer"]') && !document.querySelector('#agent-panel [data-agm="tabs"]'));
   assert.equal(await page.locator(`${P} .ag-body`).isVisible(), true, "«Зовні» — звичайна панель правок");
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
   await page.waitForSelector(`${P} [data-agm="composer"]`);
+  const tab = await page.locator("#agent-panel").getAttribute("data-agc-tab");
   await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
-  assert.equal(await page.locator(`${P} [data-agm="composer"]`).count(), 0, "в «Огляді» агента «Тут» нема");
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(`${P} [data-agm="ways"]`).count(), 1, "крок 6: спосіб той самий у всіх видах");
+  assert.equal(await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).count(), 1, "і композер «Тут»");
+  assert.equal(await page.locator("#agent-panel").getAttribute("data-agc-tab"), tab, "вкладка та сама, що в «Макеті»");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -243,7 +248,7 @@ test("8: перемикання задачі — чат попередньої �
   assert.deepEqual(page.__errors, []);
 });
 
-test("9: пін, залишений у «Тут», сам лягає в пачку (чип із ×); × лишає його відкритим коментарем і вдруге не додає; на острівці він не «чекає агента»", async (t) => {
+test("9: пін, залишений у «Тут», сам у поле чату не лягає; «Додати в чат» ставить чип із ×; × лишає його відкритим коментарем і вдруге не додає", async (t) => {
   const { page } = await boot(t, CHIPS_PORT_BASE, "turn_text");
   await openInside(page);
   const chips = page.locator(`${P} [data-agm-act="batch-remove"]`);
@@ -251,25 +256,27 @@ test("9: пін, залишений у «Тут», сам лягає в пачк
   const box = await page.locator("#frame").boundingBox();
   const h1 = await page.locator("#frame").contentFrame().locator("h1").boundingBox();
   await addPin(page, "Перша правка", Math.round(h1.y - box.y + h1.height / 2));      // клік по заголовку макета: пін має елемент, до якого прив'язується
-  await chips.first().waitFor({ timeout: 15000 });
+  await persisted(page, "Перша правка");
+  await page.waitForTimeout(1500);
+  assert.equal(await chips.count(), 0, "сам у поле пін не лягає");
+  await addToChat(page, "Перша правка");
   /* Carry-over 14: маркер піна в рамці є — це НЕ прогалина A3. Шар коментатора живе в shadow-DOM (`[data-comment-layer]`), тому `querySelectorAll` зі сторінки його не бачить, а локатор Playwright бачить.
      Маркера нема лише в піна, поставленого в порожнє місце сторінки (без елемента, до якого прив'язати), — так само й поза режимом «Тут»; решта цього тесту ставить саме такі піни. */
   await page.locator("#frame").contentFrame().locator("[data-comment-layer] .pin:not(.draft)").first().waitFor({ state: "attached", timeout: 10000 });
   await addPin(page, "Друга правка", 160);
-  await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 2, null, { timeout: 15000 });
+  await persisted(page, "Друга правка");
+  await addToChat(page, "Друга правка");
   assert.equal((await batchOf(page)).length, 2, "сервер тримає обидва піни в пачці");
   assert.match((await chips.first().getAttribute("aria-label")), /Перша правка/);   // B2a: × — окрема кнопка чипа (номер-бульбашка, початок тексту й ×), текст чипа в її назві
-  assert.match((await page.locator(`${P} [data-agm-act="send"]`).getAttribute("aria-label")), /2$/, "число пачки всередині кнопки");
-  assert.equal((await page.locator(`${P} [data-agm-act="send"] .ds-btn__label`).textContent()).trim(), "2");
-  /* B2a: у «Тут» число пачки — торець «↑ N» капсули, але лише коли композера не видно; поки видно (панель, вкладка «Чат») число в кнопці композера, торця й числа пілюлі нема. */
-  const counter = (want, timeout = 10000) => page.waitForFunction(([sel, w]) => document.querySelector(sel)?.textContent.trim() === w, ['#hud [data-island="send"] .ds-island__send-n', want], { timeout });
-  assert.equal(await page.locator('#hud [data-island="send"]').count(), 0, "композер у панелі видно: торця нема, число в його кнопці");
+  assert.equal(await page.locator(`${P} [data-agm-act="send"]`).getAttribute("aria-label"), "Відправити", "числа на «↑» нема: піни видно чипами");
+  assert.equal(await page.locator(`${P} [data-agm-act="send"] .ds-btn__label`).count(), 0);
+  assert.equal(await page.locator('#hud [data-island="send"]').count(), 0, "панель відкрита — торця нема");
   await chips.first().click();                                   // × на першому чипі
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 1);
   assert.equal((await batchOf(page)).length, 1);
-  await page.click(`${P} [data-agm="tabs"] [data-value="open"]`);
+  await page.click(`${P} [data-agm="tabs"] [data-value="cards"]`);
   await page.waitForFunction(() => document.querySelectorAll('#agent-panel .ag-it[data-src="pin"]').length === 2);
-  await counter("1");                                            // пін знято з пачки: торець лічить те, що лишилось у пачці
+  assert.match(await page.locator(`${P} [data-card-all]`).textContent(), /2/, "знятий чип лишається карткою з «↑»: віддати можна обидві");
   await page.waitForTimeout(1500);
   assert.equal((await batchOf(page)).length, 1, "× не відміняється наступним знімком коментарів");
   await persisted(page, "Друга правка");
@@ -342,7 +349,7 @@ test("13b: довга розмова, перезавантаження з від
   assert.deepEqual(page.__errors, []);
 });
 
-test("13c: чат тримає місце читача: угорі він лишається після вкладки «Відкриті» й перемальовки за нею, унизу — лишається внизу, хоч поле під ним росте (ревʼю H, K-3)", async (t) => {
+test("13c: чат тримає місце читача: угорі він лишається після вкладки «Картки» й перемальовки за нею, унизу — лишається внизу, хоч поле під ним росте (ревʼю H, K-3)", async (t) => {
   const para = (n) => ({ op: "text", chunks: [`Абзац ${n}: ` + "довгий рядок відповіді агента ".repeat(14)] });
   const { page } = await boot(t, PERM_PORT_BASE, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: FAKE_DOC({ turns: [Array.from({ length: 30 }, (_, i) => para(i + 1))] }) });
   await openInside(page);
@@ -351,7 +358,7 @@ test("13c: чат тримає місце читача: угорі він лиш
   const at = () => page.evaluate(() => { const c = document.querySelector('#agent-panel [data-agm="chat"]'); return { top: Math.round(c.scrollTop), left: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight), h: c.clientHeight }; });
   const tab = (v) => page.locator(`${P} [data-agm="tabs"] [data-value="${v}"]`).click();
   const away = async () => {
-    await tab("open"); await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="chat"]').clientHeight);
+    await tab("cards"); await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="chat"]').clientHeight);
     await page.evaluate(() => window.__dcAgmChat());                              // агент пише далі, поки вкладка чужа
     await tab("chat"); await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="chat"]').clientHeight > 0); await page.waitForTimeout(300);
   };
@@ -457,18 +464,17 @@ test("10: середовище не готове — «Тут» не вимкн�
   assert.deepEqual(page.__errors, []);
 });
 
-test("11: фокус чи скоуп у «Тут» вмикає вкладку статусу — вибір піна в макеті показує його картку без ручного перемикання", async (t) => {
+test("11: фокус чи скоуп у «Тут» вмикає «Картки» — вибір піна в макеті показує його картку без ручного перемикання", async (t) => {
   const { page } = await boot(t, CHIPS_PORT_BASE, "turn_text");
   await openInside(page);
   await addPin(page, "Скоуп-пін", 60);
-  await page.locator(`${P} [data-agm-act="batch-remove"]`).first().waitFor({ timeout: 15000 });
   await persisted(page, "Скоуп-пін");
   await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
   await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="tabs"] [data-value="chat"]')?.getAttribute("aria-checked") === "true");
   const id = await page.evaluate(() => window.__dcCmtSnap()?.comments?.find((c) => /Скоуп-пін/.test(c.text))?.id);
   assert.ok(id, "пін у знімку коментарів оболонки");
   await page.evaluate((pin) => document.querySelector("#frame").contentWindow.eval(`parent.postMessage({ type: "dc-comments", ev: "select", id: ${JSON.stringify(pin)} }, location.origin)`), id);   // той самий лист, що шле шар коментатора при виборі піна
-  await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="tabs"] [data-value="open"]')?.getAttribute("aria-checked") === "true", null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="tabs"] [data-value="cards"]')?.getAttribute("aria-checked") === "true", null, { timeout: 8000 });
   await page.waitForSelector(`${P} .ag-it[data-src="pin"]`, { timeout: 8000 });
   assert.deepEqual(page.__errors, []);
 });
@@ -484,6 +490,8 @@ test("12: збій завантаження чатів — картка з «П�
   assert.equal(await page.locator(`${P} [data-agm="composer"]`).count(), 0, "без чатів поля нема");
   await page.unroute(/\/t\/[^/]+\/api\/agent\/chats/);
   await again.click();
+  await page.waitForSelector(`${P} [data-agm="tabs"]`, { timeout: 20000 });
+  await toChat(page);
   await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
 });
 
@@ -536,7 +544,9 @@ test("18: непослана чернетка переживає «Огляд» 
   await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
   await field(page).fill("чернетка, яку не послано");
   await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(500);
+  assert.equal(await field(page).inputValue(), "чернетка, яку не послано", "в «Огляді» чернетка в тому самому полі");
   await page.click(MODE("layout"));
   await openInside(page);
   assert.equal(await field(page).inputValue(), "чернетка, яку не послано", "після «Огляду» чернетка на місці");
@@ -559,15 +569,15 @@ test("19: клавіатурний фокус на сегменті вкладо
   const mark = () => page.evaluate(() => { window.__oldSeg = document.activeElement; });
   const repainted = () => page.waitForFunction(() => window.__oldSeg && !window.__oldSeg.isConnected, null, { timeout: 8000 });   // шапку перемальовано: старий вузол знято з DOM
   await mark();
-  await page.keyboard.press("ArrowRight");
-  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "open", null, { timeout: 8000 });
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "cards", null, { timeout: 8000 });
   await repainted();
-  assert.equal(await onSegment("open"), true, "після ArrowRight фокус на пункті «Відкриті»");
+  assert.equal(await onSegment("cards"), true, "після ArrowLeft фокус на пункті «Картки»");
   await mark();
   await page.keyboard.press("ArrowRight");
-  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "work", null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector("#agent-panel")?.dataset.agcTab === "chat", null, { timeout: 8000 });
   await repainted();
-  assert.equal(await onSegment("work"), true, "і далі по ArrowRight");
+  assert.equal(await onSegment("chat"), true, "і назад на «Чат»");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -598,14 +608,13 @@ test("20: фокус на кнопці меню переживає перема�
   assert.deepEqual(page.__errors, []);
 });
 
-test("21: композиція IME, що не скінчилась (поле зняли), не глушить композер після «Огляду» (C-M2)", async (t) => {
+test("21: композиція IME, що не скінчилась (поле зняли), не глушить композер після «Зовні» й назад (C-M2; види поле вже не знімають)", async (t) => {
   const { page } = await boot(t, ISO_PORT_BASE, "turn_text");
   await openInside(page);
   await field(page).focus();
   await page.evaluate(() => document.querySelector("#agent-panel .ds-reply__ta").dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
-  await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
-  await page.click(MODE("layout"));
+  await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);                                    // поле знімають посеред композиції
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="composer"]'), null, { timeout: 10000 });
   await openInside(page);
   await field(page).fill("hi");
   assert.equal(await send(page).isDisabled(), false);
@@ -680,7 +689,7 @@ test("25: два швидкі Enter дають рівно один запит se
   assert.deepEqual(page.__errors, []);
 });
 
-test("26: у «Зовні» потік не відкривається й опитування пачки після першого читання нема", async (t) => {
+test("26: у «Зовні» потік не відкривається; читаються лише перелік карток і пачка", async (t) => {
   const { page, context } = await boot(t, WAY_PORT_BASE, "turn_text");
   await context.addInitScript(() => { window.__es = 0; const E = window.EventSource; window.EventSource = class extends E { constructor(...a) { super(...a); window.__es += 1; } }; });
   await page.reload();
@@ -695,21 +704,24 @@ test("26: у «Зовні» потік не відкривається й опи
   // опит пачки живе на `paintClaude` (його викликає зміна стану Claude чи лист каналу бейджа): б'ємо в нього явно, інакше без зміни стану опит не настає ніколи
   await page.evaluate(() => { const ch = new BroadcastChannel("deai-canvas-badge"); ch.postMessage("tick"); setTimeout(() => ch.close(), 1000); });
   await page.waitForTimeout(3500);
-  assert.deepEqual(reqs, [], "жодного запиту до агента в «Зовні»");
+  assert.deepEqual(reqs.filter((r) => !/^GET \/t\/t1\/api\/agent\/(batch|cards)$/.test(r)), [], "у «Зовні» з агентських — лише читання переліку карток і пачки");
   assert.equal(await page.evaluate(() => window.__es), es, "нових EventSource нема");
   assert.deepEqual(page.__errors, []);
 });
 
-test("27: в «Огляді» запитів до /api/agent/ нема", async (t) => {
+test("27: «Огляд» не питає агента частіше, ніж «Макет», і нічого нового", async (t) => {
   const { page } = await boot(t, WAY_PORT_BASE, "turn_text");
-  await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
-  await page.waitForTimeout(600);
+  await openInside(page);
+  await page.waitForTimeout(1500);
   const reqs = agentReqs(page);
-  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
-  await page.waitForTimeout(6500);
-  const ASKS = "GET /api/agent/asks";                              // опит запитів A4 (тост і бейдж): єдиний маршрут агента, дозволений в «Огляді»
-  assert.deepEqual(reqs.filter((r) => r !== ASKS), [], "в «Огляді» контролер не живе й агента не питають, крім опиту запитів");
+  const window_ = async () => { const n = reqs.length; await page.waitForTimeout(12000); return reqs.slice(n); };
+  const layout = await window_();
+  await page.click(MODE("overview"));
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(1500);
+  const overview = await window_();
+  assert.deepEqual(overview.filter((r) => !layout.includes(r) && r !== "GET /api/agent/asks"), [], "нових маршрутів нема");
+  assert.ok(overview.length <= layout.length + 2, `не частіше: ${JSON.stringify(layout)} проти ${JSON.stringify(overview)}`);
   assert.deepEqual(page.__errors, []);
 });
 
@@ -794,7 +806,7 @@ test("31: вибір пункту меню режиму з клавіатури 
 });
 
 test("32: текст, що саме відправляється, не стає чернеткою: перемкнули в «Огляд» і назад посеред відправки — поле порожнє, повідомлення одне", async (t) => {
-  const { page } = await boot(t, SWITCH_PORT_BASE, "slow_turn");
+  const { page } = await boot(t, SWITCH_PORT_BASE, "slow_turn", ["t1", "t2"]);
   await openInside(page);
   await field(page).fill("перше");
   let release; const gate = new Promise((r) => { release = r; });
@@ -805,9 +817,15 @@ test("32: текст, що саме відправляється, не стає 
   const until = Date.now() + 8000;
   while (!held && Date.now() < until) await page.waitForTimeout(50);
   assert.equal(held, true, "запит відправки утримано: відправка триває");
+  const midway = await field(page).inputValue();
   await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(500);
+  assert.equal(await field(page).inputValue(), midway, "посеред відправки «Огляд» показує те саме поле, що «Макет»");
   await page.click(MODE("layout"));
+  await goTask(page, "t2");                                           // контролер задачі знімається й створюється знову: чернетку читають зі сховища
+  await goTask(page, "t1");
+  assert.equal(await field(page).inputValue(), "", "відправлюваний текст не став чернеткою");
   release();                                                        // маршрут лишається: після `gate` він лише пропускає запити
   await openInside(page);
   await page.waitForSelector(`${P} .agc-user`, { timeout: 20000 });
@@ -914,12 +932,12 @@ test("35: меню режиму, відкрите з клавіатури, по�
   assert.deepEqual(page.__errors, []);
 });
 
-test("36: смуга статусів у «Тут» вміщується в панель: усі три лічильники ненульові, сегмент у межах вмісту панелі, жоден підпис не обрізано (J2)", async (t) => {
+test("36: дві вкладки в «Тут» вміщуються в панель: лічильник карток ненульовий, сегмент у межах вмісту панелі, жоден підпис не обрізано (J2)", async (t) => {
   const { page } = await boot(t, MENU_PORT_BASE, "turn_text");
   await openInside(page);
   await page.evaluate(async () => {                                  // справжня розмітка смуги з лічильниками у два знаки (гірший випадок), справжній CSS панелі
     const m = await import("/app/agent-views.js");
-    document.querySelector("#agent-panel .agc-statusbar").innerHTML = m.statusHTML({ tab: "chat", counts: { open: 12, work: 12, done: 12 } });
+    document.querySelector("#agent-panel .agc-statusbar").innerHTML = m.statusHTML({ tab: "chat", counts: { count: 12 } });
   });
   const m = await page.evaluate(() => {
     const panel = document.querySelector("#agent-panel");
@@ -931,51 +949,49 @@ test("36: смуга статусів у «Тут» вміщується в па
       labelClipped: [...i.querySelectorAll("span")].some((x) => x.scrollWidth > x.clientWidth + 0.5) }));
     return { panelL: pr.left, panelR: pr.right, innerL: br.left + parseFloat(cs.paddingLeft), innerR: br.right - parseFloat(cs.paddingRight), segL: sr.left, segR: sr.right, segW: sr.width, items };
   });
-  assert.deepEqual(m.items.map((i) => i.badge), [null, "12", "12", "12"], "лічильники трьох вкладок ненульові (у «Чат» його нема)");
+  assert.deepEqual(m.items.map((i) => i.badge), ["12", null], "лічильник у «Картках»; у «Чат» його нема");
   assert.ok(m.segL >= m.innerL - 0.5 && m.segR <= m.innerR + 0.5, `сегмент у межах вмісту панелі: ${JSON.stringify({ segL: m.segL, segR: m.segR, innerL: m.innerL, innerR: m.innerR })}`);
   assert.ok(m.segL >= m.panelL && m.segR <= m.panelR, "і в межах самої панелі");
   for (const i of m.items) assert.ok(i.sw <= i.cw + 0.5 && !i.labelClipped, `підпис «${i.value}» не обрізано: ${JSON.stringify(i)}`);
   assert.deepEqual(page.__errors, []);
 });
 
-test("37: пошук, набраний на вкладці «Чат», показує результат: першу вкладку статусів зі збігами (відкриті, в роботі, готові); без збігів — відкриті; очищення назад не вертає (J3)", async (t) => {
+test("37: пошук, набраний на вкладці «Чат», переносить на «Картки» (і показує збіг із «Готових»); без збігів — теж «Картки»; очищення назад не вертає (J3)", async (t) => {
   const { page } = await boot(t, CHIPS_PORT_BASE, "turn_text");
   await openInside(page);
   const tabOn = (v) => page.waitForFunction((x) => document.querySelector(`#agent-panel [data-agm="tabs"] [data-value="${x}"]`)?.getAttribute("aria-checked") === "true", v, { timeout: 8000 });
-  const chips = page.locator(`${P} [data-agm-act="batch-remove"]`);
   await addPin(page, "Альфа-пін", 60);
-  await chips.first().waitFor({ timeout: 15000 });
+  await persisted(page, "Альфа-пін");
   await addPin(page, "Омега-пін", 160);
-  await page.waitForFunction(() => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === 2, null, { timeout: 15000 });
-  await persisted(page, "Альфа-пін"); await persisted(page, "Омега-пін");
-  await page.click(`${P} [data-agm="tabs"] [data-value="open"]`);
+  await persisted(page, "Омега-пін");
+  await page.click(`${P} [data-agm="tabs"] [data-value="cards"]`);
   const omega = page.locator(`${P} .ag-it[data-src="pin"]`).filter({ hasText: "Омега-пін" });
   await omega.waitFor({ timeout: 8000 });
   await omega.hover();
   await omega.locator("[data-close]").click();                       // «Омега» закрито: вона готова, «Альфа» відкрита
-  await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="tabs"] [data-value="done"] .ds-badge')?.textContent.trim() === "1", null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm="tabs"] [data-value="cards"] .ds-badge')?.textContent.trim() === "1", null, { timeout: 8000 });
   await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
   await tabOn("chat");
   await page.click(`${P} [data-ag="search"]`);
   await page.locator(`${P} .ag-q`).fill("Альфа");
-  await tabOn("open");
+  await tabOn("cards");
   await page.locator(`${P} .ag-it[data-src="pin"]`).filter({ hasText: "Альфа-пін" }).waitFor({ timeout: 8000 });
   assert.equal(await page.locator(`${P} .ag-q`).evaluate((e) => document.activeElement === e), true, "поле пошуку лишилось у фокусі: набір триває");
   await page.locator(`${P} .ag-q`).press("Escape");                  // очищення запиту
   await page.waitForTimeout(300);
-  await tabOn("open");
+  await tabOn("cards");
   await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
   await tabOn("chat");
   await page.click(`${P} [data-ag="search"]`);
   await page.locator(`${P} .ag-q`).fill("Омега");
-  await tabOn("done");
+  await tabOn("cards");
   await page.locator(`${P} .ag-it[data-src="pin"]`).filter({ hasText: "Омега-пін" }).waitFor({ timeout: 8000 });
   await page.locator(`${P} .ag-q`).press("Escape");
   await page.click(`${P} [data-agm="tabs"] [data-value="chat"]`);
   await tabOn("chat");
   await page.click(`${P} [data-ag="search"]`);
   await page.locator(`${P} .ag-q`).fill("нічого-такого");
-  await tabOn("open");                                               // збігів нема ніде: відкриті
+  await tabOn("cards");                                               // збігів нема ніде: все одно «Картки»
   assert.deepEqual(page.__errors, []);
 });
 

@@ -53,6 +53,7 @@
      (`body.with-insp …`). На відміну від лівої панелі, рейки в цієї немає —
      вона або є цілком, або її нема в DOM зовсім (`inspectHTML` віддає `''`). */
   --insp-w:308px;
+  --agent-w:var(--insp-w);   /* ширина панелі «Агент»; обирає людина (`panel-resize.js`) */
   /* Семантична шкала z-index замість 100/90/200/300 «на око»: порядок
      читається з імен, і новий шар не треба вгадувати числом. */
   --z-canvas:1; --z-panel:20; --z-widget:60; --z-bar:100;
@@ -1294,6 +1295,15 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
   transition:background var(--dur) var(--ease)}
 #panel-resize:hover::after,#panel-resize:focus-visible::after,body.panel-dragging #panel-resize::after{background:var(--sel)}
 #panel-resize:focus-visible{outline:none}
+body.with-agent{--insp-w:var(--agent-w)}
+#agent-resize{display:none;position:fixed;top:var(--h-top);bottom:0;right:calc(var(--insp-w) - 4px);width:8px;
+  cursor:col-resize;z-index:calc(var(--z-panel) + 1);touch-action:none}
+#agent-resize::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:2px;background:transparent;
+  transition:background var(--dur) var(--ease)}
+#agent-resize:hover::after,#agent-resize:focus-visible::after,#agent-resize:active::after{background:var(--sel)}
+#agent-resize:focus-visible{outline:none}
+body.with-agent #agent-resize{display:block}
+body.with-agent.home-open #agent-resize,html.cv-clean #agent-resize{display:none}
 body.panel-dragging{user-select:none}
 body.panel-dragging .panel{transition:none}
 /* Плашка пошуку в макеті (0.40, `app/find-bar.js`): справа вгорі над сценою; зсувається лівіше правих панелей. */
@@ -2797,6 +2807,10 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-top .am-slot{color:var(--hi)}
 .ag-title{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-search{flex:1;min-width:0;display:flex;align-items:center;height:28px;padding:0 9px;border-radius:var(--r-sm);background:var(--s1);border:1px solid var(--line2)}
+.ag-top--search{padding:0 6px}
+.ag-top--search>:not(.ag-search){display:none}
+.ag-search>.ico{flex:none;margin-right:6px;color:var(--dim)}
+.ag-search .ag-ib{width:22px;height:22px;margin-right:-6px}
 .ag-q{flex:1;min-width:0;border:0;background:none;color:var(--hi);outline:none;font:inherit;font-size:12.5px}
 .ag-q::placeholder{color:var(--dim)}
 .ag-ib{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer}
@@ -2885,11 +2899,6 @@ body.with-panel.with-agent .cv-stage,
 body.with-panel.with-agent .cv-canvas,body.with-panel.with-agent #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-agent .cv-stage,
 body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-collapsed.with-agent #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
-/* Вузьке вікно: капсула острівця стоїть по центру вікна й заходить на лівий край панелі — кнопка вибору переїздить праворуч, перед «Модель». */
-@media (max-width:899px){
-  .agc-host .ds-composer__l{margin-inline-start:auto}
-  .agc-host .ds-composer__l:not(:empty)+.ds-composer__r{margin-inline-start:0}
-}
 .insp.ag{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--s2);overflow:visible}
 /* Бейдж об'єкта на полотні: біля лівого верхнього кута вузла (`translate(-30%,-55%)` від кута); бурштинова рамка — є відповідь, якої чекають. */
 .fv-obadges{position:absolute;inset:0;pointer-events:none}

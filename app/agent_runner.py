@@ -67,6 +67,14 @@ class ChatSpec:
     always: tuple = ()                    # «Завжди для цього»: імена інструментів; вузол агента (A2) дописує їх у індекс чатів і подає назад при відновленні
     ctx: str = ''                        # підпис контексту простору, який розмові вже сказано (D2); порожній — нічого не казали
     items: dict | None = None             # що розмові сказано про кожен пункт контексту (`context_launch.merge`); `None` — не записано
+    team: bool = False                    # розмова командної картки: команді без «так» дизайнера не йде нічого
+
+    def __post_init__(self):
+        self.mode = self.allowed_mode(self.mode)
+
+    def allowed_mode(self, mode):
+        """У командній картці `auto` стає `acceptEdits`: інакше claude дозволяв би сам те, про що мають питати."""
+        return 'acceptEdits' if self.team and mode == 'auto' else mode
 
 
 @dataclasses.dataclass
@@ -85,6 +93,7 @@ class Deps:
     interrupt_wait_s: float = agent_proc.INTERRUPT_WAIT_S
     environ: object = None          # шов тестів; типово os.environ
     bridge_script: object = None    # шлях до `bin/deai-permission-mcp.py`; типово з репозиторію
+    level: object = lambda model, effort: effort   # (модель, рівень) -> рівень для `--effort` чи None: якого модель не має, того не передаємо
 
 
 def classify_result(res, rate=None):
@@ -167,9 +176,11 @@ class Chat:
         self._lock = threading.RLock()
         self._bridge = agent_bridge.Waits()
         self._secret = agent_bridge.Secret()
+        self._lent = frozenset()                  # «Завжди», дані в інших розмовах карток задачі: діють тут, але не зберігаються й claude не кажуться
         self._always = set(spec.always or ())  # «Завжди для цього»: імена інструментів; переживає перезапуск процесу, а через `ChatSpec.always` — і закриття чату
         self._want = {}                       # нові значення налаштувань: застосуються при наступному запуску процесу
         self._used = {}                       # прапори поточного процесу
+        self._left_plan = False               # у цьому процесі план прийнято: він уже не в тому режимі, з яким запущений, і наступний хід бере новий
         self._stream = None
         self._ctx = None                  # контекст, з яким запущено поточний процес
         self._next_ctx = None             # `(контекст,)`, прочитаний перед перезапуском
@@ -317,10 +328,15 @@ class Chat:
         script = self.deps.bridge_script or os.path.join(ROOT, 'bin', 'deai-permission-mcp.py')
         perm = {'command': sys.executable, 'args': ['-B', script],
                 'env': {'DEAI_PORT': str(self.deps.canvas_port()), 'DEAI_CHAT': self.spec.chat_id, 'DEAI_BRIDGE_SECRET': self._secret.new()}}
+        servers = self.deps.mcp_servers()
+        env['DEAI_AGENT_RUNNER'] = '1'    # оболонка агента успадковує: `bin/inbox.py` з неї стає перед тими самими дверима, що й сервер `deai`
+        if self.spec.team:                # двері Deai до команди зачинені і в процесі `claude`, і в його сервері `deai`
+            env['DEAI_TEAM_READONLY'] = '1'
+            servers = [dict(x, env=[*x['env'], {'name': 'DEAI_TEAM_READONLY', 'value': '1'}]) if x.get('name') == agent_policy.AUTO_SERVER else x for x in servers]
         cfg_path = os.path.join(self.deps.home, 'agent', 'run', self.spec.chat_id + '.mcp.json')
         stream = None
         try:
-            agent_stream.write_private_json(cfg_path, agent_stream.mcp_config(self.deps.mcp_servers(), perm))
+            agent_stream.write_private_json(cfg_path, agent_stream.mcp_config(servers, perm))
             with self._lock:
                 self._cfg_path = cfg_path     # ОДРАЗУ після запису: збій далі не лишає файл із живим секретом
             used = self._flags_for()
@@ -333,9 +349,11 @@ class Chat:
             if ctx and ctx['block']:
                 prompt = agent_stream.cap_prompt(prompt) + '\n\n' + ctx['block']
             resume = self.spec.session_id
-            flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=used['effort'], resume=resume,
+            flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=self.deps.level(used['model'], used['effort']), resume=resume,
                                              hooks_off=off, auto_compact=used['autoCompact'] != 'off', append_prompt=prompt,
-                                             allow=ctx['allow'] if ctx else (), deny=ctx['deny'] if ctx else ())
+                                             allow=ctx['allow'] if ctx else (),
+                                             deny=[*(ctx['deny'] if ctx else ()), *(agent_policy.TEAM_WRITES if self.spec.team else ())],
+                                             ask=agent_policy.TEAM_ASK if self.spec.team else agent_policy.TEAM_WORD_TOOLS)
             log = os.path.join(self.deps.home, 'logs', f'agent-{self.spec.chat_id}.log')
             holder = []
             stream = agent_stream.Stream(list(argv) + flags, env, self.spec.task_dir, log, lambda o: self._on_line(holder[0], o),
@@ -351,6 +369,7 @@ class Chat:
                     raise Superseded()
                 old, self._stream, self._used = self._stream, stream, used
                 self._ctx = ctx
+                self._left_plan = False
                 self._last_event = time.monotonic()
             if old is not None:               # процес, якого ніхто вже не веде, не лишаємо жити
                 self._stop_in_worker(old)
@@ -428,6 +447,8 @@ class Chat:
         (лише коли значення справді змінилось). Під час ходу — відкласти до його кінця (`mode` змінив би політику посеред ходу). → `{'held': bool}`.
         Хибне значення — `ValueError('bad-config')`."""
         self._check_config(config_id, value)
+        if config_id == 'mode':
+            value = self.spec.allowed_mode(value)
         with self._lock:
             if self.state in ('running', 'waiting', 'starting'):
                 self.held[config_id] = value
@@ -435,10 +456,18 @@ class Chat:
             else:
                 held = False
                 self._want[config_id] = value
+                self.held.pop(config_id, None)    # пізніший вибір завжди перемагає: відкладене (напр. з процесу, що впав) його не перепише
         self._emit('config', self._config_payload())
         if not held:
             self._restart_if_changed()
         return {'held': held}
+
+    def drop_effort(self):
+        """Рівень міркування — знову типовий (модель, яку щойно вибрали, названого не має); застосується тим самим шляхом, що й вибір моделі."""
+        with self._lock:
+            self.spec.effort = None
+            self._want.pop('effort', None)
+            self.held.pop('effort', None)
 
     def _hooks_now(self):
         """Чи вимкнені хуки зараз: що б не сталося з читанням вибору — вимкнені (будь-яка непевність означає «вимкнені»). Викликається ПОЗА `_lock` і
@@ -449,8 +478,8 @@ class Chat:
             return True
 
     def _changed(self):
-        """Бажане значення відрізняється від прапорів живого процесу."""
-        return any(self._want.get(k, self._used.get(k)) != self._used.get(k) for k in CONFIG_KEYS)
+        """Бажане значення відрізняється від прапорів живого процесу, або в ньому прийнято план."""
+        return self._left_plan or any(self._want.get(k, self._used.get(k)) != self._used.get(k) for k in CONFIG_KEYS)
 
     def _restart_if_changed(self):
         """Простій процес із чужими прапорами (модель, режим, рівень міркування чи хуки) зупиняється; новий запуститься з `--resume` на наступному ході."""
@@ -524,7 +553,8 @@ class Chat:
             if isinstance(sid, str) and agent_stream.VALUE_RE.fullmatch(sid):        # id, що став би прапором чи пробілом, не замінює добрий
                 self.spec.session_id = sid
             self.spec.mode = used['mode']
-            if used.get('model') and isinstance(model, str) and used['model'] in model:      # записуємо лише підтверджене
+            asked = used.get('model')                   # `default` прапора не має; `opus[1m]` — це та сама родина з вікном
+            if asked and isinstance(model, str) and (asked == 'default' or asked.split('[')[0] in model):      # записуємо лише підтверджене
                 self.spec.model = used['model']
             if used.get('effort'):
                 self.spec.effort = used['effort']
@@ -783,6 +813,7 @@ class Chat:
             with self._lock:
                 if self.state in ('running', 'waiting'):
                     self.state = 'idle'
+                    self._want.update(self.held)      # у тому ж замку: хід, що стартує щойно «вільний», уже бачить відкладене
             self._emit('state', {'state': 'idle'})
         self._apply_held()
 
@@ -809,11 +840,13 @@ class Chat:
         req = agent_policy.parse_request(payload)
         with self._lock:
             stopped = self._cancelled and self.state in ('running', 'waiting')
-            always = frozenset(self._always)
+            always = frozenset(self._always) | self._lent
+            plan = self._used.get('mode', self.spec.mode) == 'plan' and not self._left_plan   # з чим запущено процес, що питає; прийнятий план — вже не план
             readonly, readable, answered = (tuple(self._ctx[k]) for k in ('held', 'folders', 'answered')) if self._ctx else ((), (), ())
         if stopped:                           # «Стоп» уже натиснуто, SIGINT ще в дорозі: нова картка нікому не потрібна
             return agent_policy.deny(agent_policy.STOP_MESSAGE)
-        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered)
+        d = agent_policy.decide(req, task_dir=self.spec.task_dir, always=always, readonly=readonly, readable=readable, answered=answered, plan=plan,
+                                team_card=self.spec.team)
         if d['route'] == 'deny':
             return agent_policy.deny(d['message'])
         if d['route'] == 'auto':
@@ -859,6 +892,16 @@ class Chat:
         """`time.monotonic()` останнього рядка від процесу (чи його запуску): для правила «агент мовчить» (спека A8a)."""
         return self._last_event
 
+    def lend(self, names):
+        """Позичені дозволи на цей хід: набір ЗАМІНЮЄТЬСЯ, тож прибрана розмова забирає свої з собою. У `always()` вони не входять."""
+        with self._lock:
+            self._lent = frozenset(n for n in names if agent_policy.shared_always(n))
+
+    def forget_always(self):
+        """Забрати свої «Завжди для цього»: наступний запит процесу вже питає дизайнера. Позичене замінює хаб (`lend`)."""
+        with self._lock:
+            self._always.clear()
+
     def always(self):
         """Імена інструментів, дозволених «Завжди для цього» в цьому чаті (вузол агента зберігає їх в індексі чатів)."""
         with self._lock:
@@ -869,27 +912,39 @@ class Chat:
         self._cas_state('waiting', 'running', guard=lambda: not self._bridge.pending())
 
     def answer_permission(self, key, kind):
-        """`kind`: `allow_once | allow_always | reject_once`. Невідомий вид — `PolicyError('bad-option')`, запит лишається відкритим."""
+        """`kind`: `allow_once | allow_always | reject_once`. Невідомий вид — `PolicyError('bad-option')`, запит лишається відкритим.
+        → режим, у якому піде розмова після прийнятого плану (його треба записати в індекс), інакше `None`.
+
+        Прийнятий план виводить `claude` з режиму плану, а в який саме — не задокументовано, тож наступне повідомлення запускає процес наново з
+        явним `--permission-mode`: як відкладений вибір (`held`), без вибору дизайнера це `DEFAULT_MODE`. Вибраний ним інший режим лишається."""
         if kind not in agent_policy.BUTTON_KINDS:
             raise agent_policy.PolicyError('bad-option')
         w = self._bridge.get(key, 'permission')
         if w is None:
             raise KeyError(key)
         req = w.meta['req']
-        if kind == 'allow_always' and (not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']) or req['tool_name'] in agent_policy.NEVER_ALWAYS):
+        if kind == 'allow_always' and (kind not in w.meta['payload']['options'] or not agent_policy.TOOL_NAME_RE.fullmatch(req['tool_name']) or req['tool_name'] in agent_policy.NEVER_ALWAYS):
             kind = 'allow_once'               # «Завжди» лише для імені, що годиться в правило й не є виходом з плану; інакше — дозвіл на раз
-        if kind == 'allow_once':
-            body = agent_policy.allow(req['input'])
-        elif kind == 'allow_always':
-            body = agent_policy.allow_always(req['input'], req['tool_name'])
-        else:
+        if kind == 'reject_once':
             body = agent_policy.deny(agent_policy.DECLINE_MESSAGE)
-        if not self._bridge.answer(key, body):
-            raise KeyError(key)
+        else:                             # «Завжди» теж лише дозвіл на цей виклик: список тримає Deai й відповідає сам, тож його можна забрати
+            body = agent_policy.allow(req['input'])
+        mode = None
+        with self._lock:                  # разом: кінець ходу, що застосовує відкладене, не пройде між відповіддю й зміною режиму
+            if not self._bridge.answer(key, body):
+                raise KeyError(key)
+            if req['tool_name'] == 'ExitPlanMode' and kind != 'reject_once' and self._used.get('mode') == 'plan':
+                self._left_plan = True
+                if self.held.get('mode') in (None, 'plan'):
+                    self.held['mode'] = agent_policy.DEFAULT_MODE
+                mode = self.held['mode']
+        if mode:
+            self._emit('config', self._config_payload())
         if kind == 'allow_always':
             with self._lock:
-                self._always.add(req['tool_name'])        # правило — лише після того, як відповідь справді прийнято
+                self._always.add(agent_policy.always_key(req))     # правило — лише після того, як відповідь справді прийнято
         self._done(key, 'permission', kind)
+        return mode
 
     def answer_question(self, key, action, answers=None):
         """`action`: `accept` (з `answers`), `decline` чи `cancel` (питання пропущено). Хибна відповідь — `PolicyError`, питання лишається відкритим."""

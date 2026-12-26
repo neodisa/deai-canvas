@@ -6,7 +6,7 @@
  */
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { placeEl } from "./ds-place.js";
+import { placeEl, PLACE_PAD } from "./ds-place.js";
 
 export const MENU_TYPES = Object.freeze(["item", "check", "radio", "header", "sep"]);
 export const MENU_SIDES = Object.freeze(["above", "below"]);
@@ -23,7 +23,8 @@ function itemHTML(it) {
     + (radio && it.group != null ? ` data-group="${esc(it.group)}"` : "")
     + (it.disabled ? ' aria-disabled="true"' : "")
     + (it.attrs ? ` ${it.attrs}` : "") + ">"
-    + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : it.icon ? ico(it.icon, 16) : "")
+    + (check ? `<span class="ds-menu__check">${ico("check", 16)}</span>` : "")
+    + (it.icon ? ico(it.icon, 16) : "")
     + `<span class="ds-menu__label">${esc(it.label)}${it.why ? `<span class="ds-menu__why">${esc(it.why)}</span>` : ""}</span>`
     + (it.kbd ? `<kbd class="ds-menu__kbd">${esc(it.kbd)}</kbd>` : "")
     + "</button>";
@@ -174,6 +175,47 @@ export function attachMenu(trigger, menu, { onSelect = () => {} } = {}) {
       trigger.removeAttribute("popovertarget");
     },
   };
+}
+
+/** Оновити пункти ВІДКРИТОГО меню з `html` (розмітка, в якій є те саме меню, намальоване наново), не закриваючи його. Пункт із тим самим `data-config` і `data-value`
+ *  лишається тим самим вузлом, а вузол у фокусі не переставляється — переставляються інші довкола нього; рядок під рукою лишається на місці, доки меню
+ *  вміщується у вікні. Пункт у фокусі зник — фокус на вибраний. `attachMenu` читає пункти щоразу наново, тож більше нічого не треба. */
+export function patchMenu(menu, html) {
+  const doc = menu.ownerDocument;
+  const parsed = doc.createElement("template");
+  parsed.innerHTML = html;
+  const fresh = parsed.content.querySelector(`[id="${menu.id}"]`);
+  if (!fresh || menu.innerHTML === fresh.innerHTML) return;
+  const held = menu.contains(doc.activeElement) ? doc.activeElement : null;
+  const was = held ? held.getBoundingClientRect().top : 0;
+  const keyOf = (el) => (el.dataset.value === undefined ? null : `${el.dataset.config ?? ""}\n${el.dataset.value}`);
+  const old = new Map([...menu.children].filter((el) => keyOf(el) !== null).map((el) => [keyOf(el), el]));
+  const next = [...fresh.children].map((el) => {
+    const same = old.get(keyOf(el));
+    if (!same) return el;
+    for (const { name } of [...same.attributes]) if (!el.hasAttribute(name)) same.removeAttribute(name);
+    for (const { name, value } of [...el.attributes]) same.setAttribute(name, value);
+    same.innerHTML = el.innerHTML;
+    return same;
+  });
+  for (const el of [...menu.children]) if (!next.includes(el)) el.remove();
+  const at = next.indexOf(held);
+  if (at < 0) {                                          // тримати під рукою нічого: меню ставимо наново біля його кнопки, уже з новою висотою
+    menu.append(...next);
+    menu.style.maxHeight = "";
+    const anchor = doc.querySelector(`[popovertarget="${menu.id}"]`);
+    if (anchor) placeEl(menu, anchor, { side: menu.getAttribute("data-side") ?? undefined });
+    if (held) (menu.querySelector('[aria-checked="true"]') ?? menu.querySelector(ITEMS))?.focus({ preventScroll: true });
+    return;
+  }
+  for (const el of next.slice(0, at)) menu.insertBefore(el, held);
+  held.after(...next.slice(at + 1));
+  menu.style.maxHeight = "";
+  const vh = doc.defaultView.innerHeight, moved = held.getBoundingClientRect().top - was;
+  const top = Math.max(PLACE_PAD, parseFloat(menu.style.top) - moved);
+  menu.style.top = `${Math.round(top)}px`;
+  if (top + menu.offsetHeight > vh - PLACE_PAD) menu.style.maxHeight = `${Math.round(vh - PLACE_PAD - top)}px`;    // нижче вікна меню не росте: решта гортається
+  menu.scrollTop += held.getBoundingClientRect().top - was;
 }
 
 /* ───── Меню з пошуком ─────

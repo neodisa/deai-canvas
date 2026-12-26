@@ -153,7 +153,8 @@ class Harness:
         return [r for r in rows if kind is None or r['kind'] == kind]
 
     def argvs(self):
-        return [r['msg'] for r in self.records('argv')]
+        """Прапори запусків БЕЗ сталого правила «спитай про відповідь і закриття»: воно є в кожній розмові, і його перевіряє `TeamConversation`."""
+        return [scenarios.without_standing_rule(r['msg']) for r in self.records('argv')]
 
     def flag(self, name, n=-1):
         a = self.argvs()[n]
@@ -757,6 +758,79 @@ def fake_bridge_answers(h):
     return {r['kind'].split(':', 1)[1]: r['msg'] for r in h.records() if r['kind'].startswith('bridge:')}
 
 
+class TeamConversation(unittest.TestCase):
+    """Процес розмови командної картки: прапорець, правила запуску, режим, «Завжди»."""
+
+    def spec(self, **kw):
+        return ar.ChatSpec(chat_id='a-00000000000a', space='s1', task='t1', task_dir='x', team=True, **kw)
+
+    def run_one(self, scenario='handshake', spec=None, **kw):
+        h = start_turn(self, scenario, spec=spec, **kw)
+        self.assertTrue(wait_for(lambda: h.argvs()))
+        return h
+
+    def cfg(self, h):
+        with open(h.flag('--mcp-config')) as f:
+            return json.load(f)['mcpServers']
+
+    def test_the_launch_carries_the_flag_the_four_deny_rules_and_asks_for_commands(self):
+        h = self.run_one(spec=self.spec())
+        said = json.loads(h.flag('--settings'))['permissions']
+        self.assertEqual(said, {'deny': list(agent_policy.TEAM_WRITES), 'ask': ['Bash', 'Monitor']})
+        self.assertEqual(self.cfg(h)['deai']['env'], {'DEAI_PORT': '1', 'DEAI_TEAM_READONLY': '1'})
+        self.assertNotIn('DEAI_TEAM_READONLY', self.cfg(h)['deai_perm']['env'])
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertIn('DEAI_TEAM_READONLY', h.records('env')[0]['msg'])
+        self.assertNotIn('--strict-mcp-config', h.argvs()[0])
+
+    def test_any_other_conversation_shuts_the_door_too_and_asks_about_the_two_team_tools(self):
+        h = self.run_one()
+        self.assertTrue(h.wait_kind('turn_end'))
+        argv = h.records('argv')[0]['msg']
+        said = json.loads(argv[argv.index('--settings') + 1])['permissions']
+        self.assertEqual(said, {'ask': ['mcp__deai__comment_reply', 'mcp__deai__comment_resolve']})     # власний дозвіл дизайнера не відповість за нього
+        self.assertEqual(self.cfg(h)['deai']['env'], {'DEAI_PORT': '1'})
+        keys = h.records('env')[0]['msg']
+        self.assertIn('DEAI_AGENT_RUNNER', keys, 'оболонка агента успадковує: `bin/inbox.py` з неї стає перед тими самими дверима')
+        self.assertNotIn('DEAI_TEAM_READONLY', keys)
+
+    def test_auto_mode_becomes_accept_edits(self):
+        h = self.run_one(spec=self.spec(mode='auto'))
+        self.assertEqual(h.flag('--permission-mode'), 'acceptEdits')
+        self.assertTrue(h.wait_kind('turn_end'))
+        self.assertTrue(wait_for(lambda: h.chat.state == 'idle'))
+        h.chat.set_config('mode', 'auto')
+        time.sleep(0.2)
+        self.assertIsNotNone(h.chat._stream, 'той самий режим — без перезапуску')
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.go('again')
+        self.assertTrue(h.wait_kind('turn_end', 2))
+        self.assertEqual(h.flag('--permission-mode'), 'plan')
+
+    def test_a_command_is_asked_again_after_an_answer_of_always(self):
+        h = start_turn(self, 'long', spec=self.spec(always=('mcp__figma__get_file',)))
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        for n, ask in enumerate(({'tool_name': 'Bash', 'input': {'command': 'npm test'}}, {'tool_name': 'mcp__figma__get_file', 'input': {}})):
+            th, box = ask_async(h, secret, ask)
+            self.assertTrue(wait_for(lambda: h.chat.pending()))
+            self.assertEqual(h.chat.pending()[0]['options'], ['allow_once', 'reject_once'])
+            h.chat.answer_permission(h.chat.pending()[0]['request'], 'allow_always')
+            th.join(3)
+            self.assertEqual(box['r']['behavior'], 'allow')
+            self.assertEqual(h.of('permission.done')[n]['outcome'], 'allow_once')
+        self.assertEqual(h.chat.always(), ['mcp__figma__get_file'])
+        h.chat._fail('process')
+
+    def test_a_write_to_the_team_is_refused_at_the_bridge(self):
+        h = start_turn(self, 'long', spec=self.spec())
+        self.assertTrue(h.wait_kind('line', 2))
+        out = bounded_ask(h, h.chat._secret._value, {'tool_name': 'mcp__deai__comment_reply', 'input': {'id': 'c-1', 'task': 't1', 'text': 'x'}})
+        self.assertEqual(out, {'behavior': 'deny', 'message': agent_policy.TEAM_CARD_MESSAGE})
+        h.chat._fail('process')
+
+
 class SpaceContext(unittest.TestCase):
     """Контекст простору на запуску процесу й між ходами (план D2)."""
 
@@ -1286,15 +1360,25 @@ class Asks(unittest.TestCase):
         h.chat.answer_permission(c['request'], 'allow_always')
         self.assertTrue(h.wait_kind('turn_end'))
         body = fake_bridge_answers(h)['toolu_1']['body']
-        self.assertEqual(body['updatedPermissions'], [{'type': 'addRules', 'rules': [{'toolName': 'Write'}], 'behavior': 'allow', 'destination': 'session'}])
+        self.assertNotIn('updatedPermissions', body, '«Завжди» тримає Deai, а не сесія claude: інакше не забрати')
         self.assertEqual(len(h.of('permission')), 1, 'другий Write пішов за правилом сесії, не питаючи')
-        h.chat.set_config('mode', 'plan')                                   # перезапуск процесу: правило сесії Claude Code зникло, правило моста лишилось
+        h.chat.set_config('mode', 'auto')                                   # перезапуск процесу: правило моста лишилось
         self.assertTrue(wait_for(lambda: h.chat._stream is None))
         h.deps.launch_argv = lambda: scenarios.seam_argv(scenarios.write_scenario(h.home, 'perm_write'), h.log)
         h.go('again')
         self.assertTrue(h.wait_kind('turn_end', 2))
         self.assertEqual(len(h.of('permission')), 1, '«Завжди для цього» тримає міст у межах чату')
         self.assertEqual(fake_bridge_answers(h)['toolu_1']['body']['behavior'], 'allow')
+
+    def test_in_plan_mode_an_allowed_edit_asks_again(self):
+        h = start_turn(self, 'perm_write')
+        h.chat.answer_permission(card(h)['request'], 'allow_always')
+        self.assertTrue(h.wait_kind('turn_end'))
+        h.chat.set_config('mode', 'plan')
+        self.assertTrue(wait_for(lambda: h.chat._stream is None))
+        h.go('again')
+        self.assertTrue(wait_for(lambda: len(h.of('permission')) == 2))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'reject_once')
 
     def test_allow_always_does_not_cover_a_path_outside_the_task(self):
         h = start_turn(self, 'perm_write')
@@ -2455,7 +2539,24 @@ class ReviewFixes(unittest.TestCase):
         h.chat._bridge.answer = real
         h.chat.answer_permission(key, 'allow_always')
         th.join(3)
-        self.assertEqual(h.chat.always(), ['Fancy_Tool-1'])
+        self.assertRegex(' '.join(h.chat.always()), '^cmd:[0-9a-f]{64}$')       # інструмент невідомий: дозвіл — на рівно цей вхід
+
+    def test_always_on_a_command_holds_for_that_text_only_and_keeps_no_text(self):
+        h = start_turn(self, 'long')
+        self.assertTrue(h.wait_kind('line', 2))
+        secret = h.chat._secret._value
+        bash = lambda command: {'tool_name': 'Bash', 'input': {'command': command}}  # noqa: E731
+        th, box = ask_async(h, secret, bash('echo SECRET-TOKEN'))
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'allow_always')
+        th.join(3)
+        self.assertEqual(h.chat.always(), [agent_policy.always_key(dict(bash('echo SECRET-TOKEN'), tool_use_id=None))])
+        self.assertEqual(bounded_ask(h, secret, bash('echo SECRET-TOKEN'))['behavior'], 'allow')
+        th, box = ask_async(h, secret, bash('echo other'))
+        self.assertTrue(wait_for(lambda: h.chat.pending()))
+        h.chat.answer_permission(h.chat.pending()[0]['request'], 'reject_once')
+        th.join(3)
+        self.assertEqual(box['r']['behavior'], 'deny')
 
     # ---------- 7. картка після власного .done ----------
 

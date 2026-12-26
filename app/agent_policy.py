@@ -5,6 +5,7 @@
 контексту; усе інше (і шляхи поза задачею з позначкою) доходить до людини.
 `AskUserQuestion` не йде крізь файлову політику: це картка питання.
 """
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,8 @@ EDIT_TOOLS = frozenset({'Write', 'Edit', 'MultiEdit', 'NotebookEdit'})
 READ_TOOLS = frozenset({'Read', 'Glob', 'Grep', 'LS', 'NotebookRead'})
 RUN_TOOLS = frozenset({'Bash', 'BashOutput', 'KillShell'})
 OPEN_TOOLS = frozenset({'WebFetch', 'WebSearch'})
+#: Запис «Завжди» для команди: відбиток, а не текст (у командах бувають секрети).
+COMMAND_KEY_RE = re.compile(r'cmd:[0-9a-f]{64}')
 QUESTION_TOOL = 'AskUserQuestion'
 TARGET_MAX = 200
 TEXT_MAX = 4000
@@ -40,9 +43,114 @@ STOP_MESSAGE = 'Stopped by the designer'
 READONLY_MESSAGE = 'This folder is part of the space context and is read only: read it, never edit it. Write your changes inside the task folder.'
 UNREACHABLE_MESSAGE = 'Deai could not ask the designer'
 
+#: Розмова командної картки: чим агент міг би написати команді через Deai. Відмова і тут, і правилом запуску.
+TEAM_WRITES = ('mcp__deai__comment_reply', 'mcp__deai__comment_resolve', 'mcp__deai__flow_edit', 'mcp__deai__publish')
+#: Команди тієї розмови claude мусить питати, хоч би що дозволяли режим чи власні правила дизайнера (правило `ask` запуску).
+TEAM_ASK = ('Bash', 'Monitor')
+TEAM_CARD_MESSAGE = ('This card is a team comment: nothing is written to the team from here. Change the files and say what you did in your last message; '
+                     'the designer answers and closes the comment.')
+#: Відповідь і закриття, що самі кажуть «це командний коментар» (`team`): без слова двері Deai команді нічого не напишуть (`serve.ProjectComments`).
+TEAM_WORD_TOOLS = TEAM_WRITES[:2]
+TEAM_WORDS_MAX = 2000           # слова, що йдуть команді, дизайнер бачить цілими; довші повертаються агентові ще до питання
+TEAM_IDS_MAX = 50
+TEAM_SHORTEN_MESSAGE = (f'Nothing was asked and nothing written: name 1 to {TEAM_IDS_MAX} comment ids and give the words for the team as plain text of at most '
+                        f'{TEAM_WORDS_MAX} characters, without control or invisible characters, so that the designer sees all of it. Shorten and call again.')
+
 
 class PolicyError(ValueError):
     pass
+
+
+def keyed_by_name(name):
+    """Для цих інструментів «Завжди» — про інструмент: правки, читання, веб і MCP (що вони роблять, людина знає з назви; правкам і читанню
+    межу тримає `decide`)."""
+    return isinstance(name, str) and (name in EDIT_TOOLS | READ_TOOLS | OPEN_TOOLS or tool_parts(name)[0] is not None)
+
+
+def _asks_each_time(name):
+    """У командній картці: команди, невідомі інструменти й чужі сервери MCP — щоразу питання, без «Завжди»."""
+    return not keyed_by_name(name) or tool_parts(name)[0] not in (None, AUTO_SERVER)
+
+
+#: Захищені шляхи Claude Code: https://code.claude.com/docs/en/permission-modes, розділ «Protected paths» (переліки взято звідти). Там `claude` сам
+#: питає перед кожним записом, хоч які правила дозволу; тут питає Deai, і «Завжди» на це не відповідає. Винятків сторінки (`.claude/worktrees`,
+#: памʼять) не беремо: зайве питання дешевше. `.git/config` самої задачі виконує команди під час `git add` самого канваса.
+PROTECTED_DIRS = ('.git', '.config/git', '.vscode', '.idea', '.husky', '.cargo', '.devcontainer', '.yarn', '.mvn', '.claude')
+PROTECTED_FILES = frozenset((
+    '.gitconfig', '.gitmodules', '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin',
+    '.zlogout', '.profile', '.envrc', '.npmrc', '.yarnrc', '.yarnrc.yml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', 'bunfig.toml', '.bunfig.toml',
+    '.bazelrc', '.bazelversion', '.bazeliskrc', '.pre-commit-config.yaml', 'lefthook.yml', 'lefthook.yaml', '.lefthook.yml', '.lefthook.yaml',
+    'gradle-wrapper.properties', 'maven-wrapper.properties', '.devcontainer.json', '.ripgreprc', 'pyrightconfig.json', '.mcp.json', '.claude.json',
+    'remote-settings.json'))
+
+
+def _protected_name(path, root):
+    """Чи є в шляху захищена тека чи файл. Частини над текою задачі не рахуються (вона сама може лежати, наприклад, під `.claude`); регістр
+    диск не розрізняє."""
+    if path == root or path.startswith(root + os.sep):
+        path = path[len(root):]
+    parts = [p.casefold() for p in path.split(os.sep) if p not in ('', '.')]
+    text = '/' + '/'.join(parts) + '/'
+    return any(f'/{d}/' in text for d in PROTECTED_DIRS) or bool(parts) and parts[-1] in PROTECTED_FILES
+
+
+def _protected_edit(req, task_dir):
+    """Правка захищеного шляху — як його названо і куди він веде насправді (посилання в `.git` теж рахується)."""
+    if req['tool_name'] not in EDIT_TOOLS:
+        return False
+    for p in _paths(req):
+        full = resolve_path(p, task_dir)
+        if _protected_name(full, task_dir.rstrip(os.sep)):
+            return True
+        real = _real_in_time(full)                   # диск мовчить — виклик і так «поза задачею», а це вже питання
+        if real and _protected_name(real, os.path.realpath(task_dir)):
+            return True
+    return False
+
+
+def _says_team(req):
+    """Виклик, що сам називає себе командним (`team` — будь-що, крім `false`): будь-який інструмент `deai`, а відповідь і закриття — і під чужим
+    імʼям сервера (так наш міг назвати дизайнер)."""
+    server, tool = tool_parts(req['tool_name'])
+    ours = server == AUTO_SERVER or server is not None and f'mcp__{AUTO_SERVER}__{tool}' in TEAM_WORD_TOOLS
+    return ours and req['input'].get('team', False) is not False
+
+
+def _team_request(req):
+    """`{ids, text}` для картки дозволу — кому й які слова, окремо й цілими; `None` — показати цілими не вийде."""
+    name, inp = req['tool_name'], req['input']
+    reply = name == TEAM_WORD_TOOLS[0]
+    ids, words = [inp.get('id')] if reply else inp.get('ids'), inp.get('text' if reply else 'reason')
+    if not (isinstance(ids, list) and 0 < len(ids) <= TEAM_IDS_MAX and all(isinstance(i, str) and i and clean_text(i, 64) == i for i in ids)):
+        return None
+    if not (isinstance(words, str) and clean_text(words, TEAM_WORDS_MAX) == words):
+        return None
+    return {'ids': list(ids), 'text': words}
+
+
+def always_key(req):
+    """Що запамʼятовує «Завжди для цього»: для відомого (`keyed_by_name`) — інструмент; для решти (`Bash`, `Monitor`, усе, що claude отримає
+    потім) — відбиток рівно цього входу, без розбору й префіксів. Не входять `description` (підпис) і `timeout`: прав вони не міняють, а claude пише їх
+    щоразу наново."""
+    name = req['tool_name']
+    if keyed_by_name(name):
+        return name
+    body = json.dumps([name, {k: v for k, v in req['input'].items() if k not in ('description', 'timeout')}], sort_keys=True)
+    return 'cmd:' + hashlib.sha256(body.encode('ascii')).hexdigest()
+
+
+def shared_always(entry):
+    """Чи діє запис «Завжди» в інших картках задачі: правки й читання (межу теки задачі тримає `decide`), інструменти `deai`, та сама
+    команда. Веб, чужі сервери й `publish` (виходить назовні) лишаються в розмові, де їх дозволили."""
+    return isinstance(entry, str) and (COMMAND_KEY_RE.fullmatch(entry) is not None or entry in EDIT_TOOLS | READ_TOOLS
+                                       or tool_parts(entry)[0] == AUTO_SERVER and tool_parts(entry)[1] != 'publish')
+
+
+def always_summary(entries):
+    """`{tools: [імена], commands: скільки}` — для екрана: чи є що забирати. Самих команд тут нема й не може бути."""
+    entries = set(entries or ())
+    commands = {n for n in entries if COMMAND_KEY_RE.fullmatch(n)}
+    return {'tools': sorted(n for n in entries if keyed_by_name(n)), 'commands': len(commands)}
 
 
 def clean_text(s, cap=TEXT_MAX):
@@ -91,6 +199,7 @@ def resolve_path(path, task_dir):
 
 
 PATH_KEYS = ('file_path', 'notebook_path', 'path')
+BLANKS = ''.join(c for c in map(chr, range(0x3001)) if c.isspace()) + '\ufeff'      # `\ufeff` — пробіл для JavaScript, не для Python
 PATTERN_TOOLS = frozenset({'Glob'})      # у `Grep` `pattern` — регулярка по ВМІСТУ, а не місце: місце в `path`
 GLOB_KEYS = {'Glob': 'pattern', 'Grep': 'glob'}      # де в інструмента лежить glob
 BRACE_RE = re.compile(r'\{([^{}]*)\}')
@@ -100,9 +209,11 @@ BRIDGE = 'bridge'                       # чиї потоки читання д�
 
 
 def _paths(req):
+    """Шляхи виклику. Пробіли по краях інструмент може обрізати сам, тож такий шлях стоїть тут двічі: як записано і без них —
+    межі й заборони міряють обидва прочитання."""
     inp = req['input']
     out = [inp[k] for k in PATH_KEYS if isinstance(inp.get(k), str) and inp[k]]
-    return out
+    return list(dict.fromkeys(p for raw in out for p in (raw, raw.strip(BLANKS))))
 
 
 def _variants(glob):
@@ -128,8 +239,8 @@ def _leaves(glob):
 
 
 def _spellings(glob):
-    """Glob як записаний і без зворотних косих — так його прочитає той, хто знімає екранування."""
-    return dict.fromkeys((glob, glob.replace('\\', '')))
+    """Glob як записаний, без пробілів по краях і без зворотних косих — так його прочитає той, хто їх обрізає чи знімає екранування."""
+    return dict.fromkeys(s for g in (glob, glob.strip(BLANKS)) for s in (g, g.replace('\\', '')))
 
 
 def _climbs(glob):
@@ -336,11 +447,11 @@ def _context_call(req, task_dir, readonly, readable, answered):
     return 'read' if all(project(t) for t in targets) else None
 
 
-def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None):
+def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None, plan=False, team_card=False):
     """`{'route': 'auto'|'question'|'card'|'deny', …}`. `readonly` — теки контексту, які не редагують: правка в них — `deny` (раніше за
     «Завжди»). `readable` — ті з них, які зараз можна читати без питань: читання лише з них — `auto`. `answered` — ті, чий диск
     відповів для цього запуску (типово всі `readable`): лише їх диск тут і питають. Решта: `auto` — інструмент `deai` зі списку чи «Завжди для цього» цього чату
-    (лише для виклику в межах задачі); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
+    (лише для виклику в межах задачі; у режимі плану — не для правок і не для того, що дозволено за точним входом); `question` — `AskUserQuestion` (розбране питання в `ask`); решта — `card` для людини."""
     always = frozenset(always or ())          # рядок не має стати перевіркою підрядка
     answered = readable if answered is None else answered
     silent = tuple(d for d in (*readonly, *readable) if d not in answered)
@@ -352,27 +463,33 @@ def decide(req, *, task_dir, always=(), readonly=(), readable=(), answered=None)
         return {'route': 'deny', 'message': READONLY_MESSAGE}
     if touches == 'read':
         return {'route': 'auto', 'why': 'context'}
+    if team_card and name in TEAM_WRITES:
+        return {'route': 'deny', 'message': TEAM_CARD_MESSAGE}
+    says = _says_team(req)
+    team = None
+    if says and name in TEAM_WORD_TOOLS:
+        team = _team_request(req)
+        if team is None:
+            return {'route': 'deny', 'message': TEAM_SHORTEN_MESSAGE}
+    once = says or team_card and _asks_each_time(name) or _protected_edit(req, task_dir)
     server, tool = tool_parts(name)
-    if server == AUTO_SERVER and tool in AUTO_TOOLS:
+    if server == AUTO_SERVER and tool in AUTO_TOOLS and not once:
         return {'route': 'auto', 'why': 'deai'}
-    if name in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
+    held = plan and (name in EDIT_TOOLS or not keyed_by_name(name))
+    if not (held or once) and always_key(req) in always and name not in NEVER_ALWAYS and not is_outside(req, task_dir, silent):
         return {'route': 'auto', 'why': 'always'}
-    return {'route': 'card', 'card': describe(req, task_dir, silent)}
+    card = describe(req, task_dir, silent)
+    if once:
+        card['options'] = [k for k in card['options'] if k != 'allow_always']
+    if team:
+        card['team'] = team
+    return {'route': 'card', 'card': card}
 
 
 # ---------- відповіді мосту: рівно ОДИН текстовий блок MCP, без `structuredContent` ----------
 
 def allow(updated_input):
     return {'behavior': 'allow', 'updatedInput': updated_input}
-
-
-def allow_always(updated_input, tool_name):
-    """Дозволити й додати правило сесії для інструмента. Лише `destination: "session"`: інші місця пишуть у файли налаштувань дизайнера."""
-    if tool_name in NEVER_ALWAYS:
-        raise PolicyError('bad-request')
-    body = allow(updated_input)
-    body['updatedPermissions'] = [{'type': 'addRules', 'rules': [{'toolName': tool_name}], 'behavior': 'allow', 'destination': 'session'}]
-    return body
 
 
 def deny(message):

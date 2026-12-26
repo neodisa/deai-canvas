@@ -170,6 +170,7 @@ class Normaliser:
         self.set_task_dir(task_dir)
         self._buf = None                    # [тип, id повідомлення, список шматків]
         self._tools = {}
+        self.quiet_tools = False             # рядки інструментів без виводу (розмова командної картки)
         self._streamed = {'text': False, 'thought': False}      # дельти цього виду вже показано: повний блок `assistant` не дублюємо
         self._used = None                   # токенів у контексті за останнім повідомленням агента
         self._size = None
@@ -260,7 +261,7 @@ class Normaliser:
         if not isinstance(res, (dict, list)):
             res = {}                                              # копію робить `_clean` нижче: джерело (стан пінів у хабі) потім міняється, а подія вже лежить у кільці
         ev = {'type': 'turn', 'phase': 'end', 'stopReason': p.get('stopReason'), 'error': p.get('error'), 'cancelled': bool(p.get('cancelled')),
-              'id': p.get('id'), 'state': p.get('state'), 'results': res}
+              'id': p.get('id'), 'state': p.get('state'), 'results': res, 'model': p.get('model')}
         for k in ('usage', 'cost', 'denials', 'contextWindow', 'stamps'):
             if k in p:
                 ev[k] = p[k]
@@ -396,7 +397,7 @@ class Normaliser:
 
     def _emit_tool(self, st, tail):
         self._emit({'type': 'tool', 'id': st['id'], 'kind': st['kind'], 'title': st['title'], 'status': st['status'], 'locations': list(st['locations']),
-                    'fold': st['fold'], 'tail': tail})
+                    'fold': st['fold'], 'tail': '' if self.quiet_tools else tail})
 
     def _user(self, o):
         m = o.get('message') if isinstance(o.get('message'), dict) else {}

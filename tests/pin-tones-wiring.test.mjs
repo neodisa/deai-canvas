@@ -90,16 +90,16 @@ test("номер піна — той самий, що в знімку (`n`) і �
 
 test("оболонка: тони «Тут» ідуть у `setPinState` разом зі старими; без агента «Тут» — порожні списки; зміна пачки перемальовує піни", () => {
   const p = fn(APP, "paintPinStates");
-  assert.match(p, /const tones = agm && agm\.way\(\) === 'inside' \? pinTones\(\{ pending: agm\.state\.batch\.pending, turns: agm\.state\.batch\.turns, last: agm\.state\.batch\.last \}\) : \{ batch: \[\], work: \[\], done: \[\] \};/);
+  assert.match(p, /const tones = agm && agm\.way\(\) === 'inside' \? pinTones\(\{ pending: agm\.state\.batch\.pending, turns: agm\.state\.batch\.turns, last: agm\.state\.batch\.last, local: all\.filter\(\(c\) => audOf\(c\) === 'local'\)\.map\(\(c\) => c\.id\) \}\) : \{ batch: \[\], work: \[\], done: \[\] \};/);
   assert.match(p, /L\.setPinState\(\{ fresh: \[\.\.\.fresh\], ask, selected: cmtSel, \.\.\.tones \}\)/);
   assert.match(fn(APP, "agmPaintParts"), /if \(ps\.has\('head'\)\) \{ paintIsland\(\); agentBadges\(\); paintAgent\(true\); paintPinStates\(\); \}/);
 });
 
 test("пачка в контролері агента тримає `last`: сервер віддає в `turns` лише живі ходи, завершений — окремо; без нього «зроблено» не зʼявилось би ніколи", () => {
   assert.match(AGM, /const lastOf = \(b\) => \(b\.last && typeof b\.last === "object" && !Array\.isArray\(b\.last\) \? b\.last : null\);/);
-  assert.match(AGM, /const batchFrom = \(b\) => \(\{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\), last: lastOf\(b\) \}\);/);
+  assert.match(AGM, /const batchFrom = \(b\) => \(\{[^\n]*\n[^\n]*last: lastOf\(b\) \}\);/);
   assert.match(AGM, /if \(!disposed && my === batchSeq\) st\.batch = batchFrom\(b\);/, "опит пачки бере `last`");
-  assert.match(AGM, /st\.chats = arr\(c\.chats\);\n    st\.batch = \{ pending: arr\(b\.pending\), turns: arr\(b\.turns\), external: b\.external === true, edited: arr\(b\.edited\) \};\n    st\.batch\.last = lastOf\(b\);/, "перше завантаження теж бере `last`");
+  assert.match(AGM, /st\.chats = arr\(c\.chats\);\n    st\.batch = batchFrom\(b\);/, "перше завантаження теж бере `last`");
   assert.match(AGM, /l: b\.last \? \[b\.last\.id, b\.last\.state, b\.last\.results \?\? null, b\.last\.pins \?\? null\] : null/, "підпис пачки бачить завершення ходу, його результати й піни (F-9)");
 });
 

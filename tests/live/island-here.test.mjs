@@ -54,6 +54,23 @@ async function pinsOnTitle(page, texts, from = 0) {
   const y = Math.round(h1.y - box.y + h1.height / 2);
   for (const [i, text] of texts.entries()) { await addPin(page, text, y, 500 + (from + i) * 150); await persisted(page, text); }
 }
+/** Піни в поле чату (те саме, що «Додати в чат» на картках): один хід із кількома пінами; торець натомість віддав би по ходу на картку. */
+async function intoChat(page, re) {
+  const ids = (await pinsOf(page)).filter((c) => re.test(String(c.text))).map((c) => c.id);
+  const status = await page.evaluate(async (add) => (await fetch("/t/t1/api/agent/batch", { method: "POST", headers: { "Content-Type": "application/json", "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "" }, body: JSON.stringify({ add }) })).status, ids);
+  assert.equal(status, 200);
+  await page.reload();                                             // пачку, змінену поза вікном, воно бере при завантаженні
+  await waitBarReady(page, 15000);
+  await chooseInside(page);
+  await page.waitForSelector(CAP, { timeout: 20000 });             // картки рахуються, щойно прийшов знімок коментарів
+}
+/** Відправка з композера над острівцем: порожнє поле й чипи; композер після неї закрито. */
+async function sendFromComposer(page) {
+  await page.locator(COUNTER).click();
+  await page.locator(`${TOP} .ds-chip`).first().waitFor({ timeout: 15000 });
+  await page.locator(`${TOP} ${FIELD}`).press("Enter");
+  await page.locator(COUNTER).click();
+}
 const SH = "document.querySelector('#frame').contentDocument.querySelector('[data-comment-layer]').shadowRoot";
 const GUARD = 500;   // `GUARD_MS` карток запитів
 /** F-14: чекаємо, поки картка перестала їхати: прямокутник незмінний два кадри поспіль (а не сліпий `GUARD*2`); охорону `GUARD_MS` від останнього зсуву тримає оболонка, тож клік після цього ще й витримує її. */
@@ -101,10 +118,15 @@ async function row(page, n, dict, spec) {
   const nameRe = spec.word === dict.agTitle ? new RegExp(`^${esc(dict.agTitle)}$`) : new RegExp(`^${esc(dict.agTitle)}: ${esc(spec.word)}`);
   assert.match(await label(page), nameRe, `${at}: назва пілюлі ${nameRe}`);
   if (dict === DICT.en) assert.doesNotMatch(await label(page), /[А-Яа-яІіЇїЄє]/, `${at}: англійською назва без українських літер`);
+  /* Торець лічить картки зі знімка коментарів: закритий агентом пін доходить до вікна трохи пізніше за слово стану. */
+  await page.waitForFunction(([q, want]) => (document.querySelector(q)?.querySelector(".ds-island__send-n")?.textContent.trim() ?? null) === want, [CAP, spec.cap?.text ?? null], { timeout: 15000 }).catch(() => {});
   const c = await cap(page);
   if (spec.cap === null) assert.equal(c, null, `${at}: торця нема`);
   else { assert.ok(c, `${at}: торець є`); assert.equal(c.text, spec.cap.text, `${at}: число на торці`); assert.equal(c.primary, spec.cap.primary, `${at}: primary`); assert.equal(c.pressed, spec.cap.pressed ?? null, `${at}: aria-pressed (полий = true)`); }
+  if (spec.menu) await page.waitForSelector('#hud [data-act="cmtmenu"]', { timeout: 5000 }).catch(() => {});
   assert.equal(await menuOn(page), spec.menu, `${at}: меню режимів ${spec.menu ? "є" : "нема"}`);
+  /* Тони пінів малює наступний кадр після слова пілюлі (виміряно ~25 мс), тож їх, як і торець, спершу дочікуємось; звіряння нижче — те саме, повне. */
+  for (let i = 0; i < 50; i++) { const now = await tones(page); if (["batch", "work", "done", "ask", "plain"].every((k) => count(now, k) === (spec.pins[k] ?? 0))) break; await page.waitForTimeout(100); }
   const t = await tones(page);
   /* F-14: ВЕСЬ список тонів — нулі теж: зайвий тон (ask там, де його нема; піни без тону) ловиться, а не лише відсутній названий. */
   const whole = Object.fromEntries(["batch", "work", "done", "ask", "plain"].map((k) => [k, count(t, k)]));
@@ -122,6 +144,7 @@ async function eightStates(t, dict, lang) {
   await chooseInside(page);
   await row(page, 1, dict, { word: dict.agTitle, cap: null, menu: false, pins: {} });
   await pinsOnTitle(page, ["Правка 1", "Правка 2", "Правка 3"]);
+  await intoChat(page, /Правка [123]/);
   await armAim(page);                                                      // «коментарі відкриті» таблиці — приціл (C4): після пінів він знятий, меню режимів показується, лише коли приціл озброєно
   await row(page, 2, dict, { word: dict.agTitle, cap: { text: "3", primary: true }, menu: true, pins: { batch: 3 } });
   await armAim(page);
@@ -129,19 +152,21 @@ async function eightStates(t, dict, lang) {
   await page.locator(`${TOP} ${FIELD}`).waitFor({ timeout: 10000 });
   assert.equal(await page.getAttribute(PILL, "aria-pressed"), "true", "стан 3: пілюля натиснута");
   assert.equal(await cap(page), null, "стан 3: торця нема (відправка — в композері)");
-  assert.equal(await page.locator(`${TOP} .ds-chip`).count(), 3, "стан 3: чипи #1–#3 у композері");
+  assert.equal(await page.locator(`${TOP} .ds-chip:not(.ds-chip--ro)`).count(), 3, "стан 3: чипи #1–#3 у композері");
+  assert.equal(await page.locator(`${TOP} .ds-chip--ro`).count(), 1, "і чип екрана (ia.md, правило 8)");
   assert.equal(count(await tones(page), "batch"), 3, "стан 3: три пустих піни");
   await page.locator(`${TOP} ${FIELD}`).fill("пиши");
   await page.locator(`${TOP} ${FIELD}`).press("Enter");                   // відправка з композера
   await page.locator(COUNTER).click();
   await row(page, 4, dict, { word: dict.islWordWorking, cap: null, menu: false, pins: { work: 3 } });
   await pinsOnTitle(page, ["Правка 4", "Правка 5"], 3);
+  await intoChat(page, /Правка [45]/);
   await armAim(page);
-  await row(page, 5, dict, { word: dict.islWordWorking, cap: { text: "2", primary: true, pressed: "false" }, menu: true, pins: { work: 3, batch: 2 } });
-  await page.locator(CAP).click();                                         // у чергу
-  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true", CAP, { timeout: 15000 });   // торець стає полим, коли сервер прийняв чергу
-  await row(page, 6, dict, { word: dict.islWordWorking, cap: { text: "2", primary: false, pressed: "true" }, menu: true, pins: { work: 3, batch: 2 } });
-  assert.match(await page.getAttribute(CAP, "aria-label"), new RegExp(`${dict.islSendQueuedLabel(2).split(":")[0]}`), "стан 6: назва торця — «у черзі»");
+  await row(page, 5, dict, { word: dict.islWordWorking, cap: { text: "2", primary: true }, menu: true, pins: { work: 3, batch: 2 } });
+  assert.equal(await page.getAttribute(CAP, "aria-label"), dict.agkAll(2), "стан 5: назва торця — «Віддати всі · 2»");
+  await sendFromComposer(page);                                            // пачка з поля стає в чергу
+  if (!(await page.evaluate(() => window.__dcCmtAim()))) await armAim(page);
+  await row(page, 6, dict, { word: dict.islWordWorking, cap: null, menu: true, pins: { work: 3, batch: 2 } });   // у черзі віддавати вже нічого
   assert.deepEqual(page.__errors, []);
 }
 
@@ -152,7 +177,8 @@ async function doneState(t, dict, lang) {
   if (lang !== "uk") await setLangTo(page, lang);
   await chooseInside(page);
   await pinsOnTitle(page, ["Правка 1", "Правка 2", "Правка 3"]);
-  await page.locator(CAP).click();                                         // «↑ 3» на торці: відправка
+  await intoChat(page, /Правка [123]/);
+  await sendFromComposer(page);
   const until = Date.now() + 20000;
   while (count(await tones(page), "work") < 3 && Date.now() < until) await page.waitForTimeout(150);
   assert.equal(count(await tones(page), "work"), 3, "стан 7: перед закриттям усі три піни в роботі (цикл не мовчки вийшов за часом)");
@@ -161,6 +187,9 @@ async function doneState(t, dict, lang) {
   const r = mcpCall(server, "comment_resolve", { ids, reason: "готово" });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   fake.release();
+  /* Хід уже скінчився, а знімок пінів ще не перечитано — торець на мить знову лічив би їх: чекаємо самих пінів. */
+  const closed = Date.now() + 15000;
+  while (count(await tones(page), "done") < 3 && Date.now() < closed) await page.waitForTimeout(150);
   await row(page, 7, dict, { word: dict.islWordDone, cap: null, menu: false, pins: { done: 3 } });
   assert.deepEqual(page.__errors, []);
 }
@@ -192,7 +221,8 @@ async function waitingState(t, dict, lang) {
   if (lang !== "uk") await setLangTo(page, lang);
   await chooseInside(page);
   await pinsOnTitle(page, ["Правка 1", "Правка 2", "Правка 3"]);
-  await page.locator(CAP).click();
+  await intoChat(page, /Правка [123]/);
+  await sendFromComposer(page);
   await page.locator(PERM).first().waitFor({ timeout: 25000 });
   const first = (await pinsOf(page)).find((c) => String(c.text).includes("Правка 1"));
   const r = mcpCall(server, "comment_reply", { id: String(first.id).slice(0, 8), text: "Уточніть, будь ласка" });

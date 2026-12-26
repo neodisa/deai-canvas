@@ -94,6 +94,8 @@
   height:var(--_h);padding:var(--_pad);border-radius:calc(var(--ds-r-2) + var(--_pad));background:var(--ds-bg-sunken);
   box-shadow:inset 0 0 0 1px var(--ds-line-1)}
 .ds-seg--sm{--_h:var(--ds-h-2)}
+.ds-seg--full{display:flex;width:100%}
+.ds-seg--full>.ds-seg__item{flex:1 1 auto;justify-content:center;min-width:0}
 .ds-seg__thumb{position:absolute;z-index:0;top:var(--_pad);left:0;width:0;height:var(--_in);border-radius:var(--ds-r-2);
   background:var(--ds-bg-raised);box-shadow:var(--ds-e-1),inset 0 0 0 1px var(--ds-line-1);
   transition:transform calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out),width calc(var(--ds-d-2)*var(--ds-move)) var(--ds-ease-out)}
@@ -114,6 +116,9 @@
   font-family:var(--ds-font);font-size:var(--ds-fs-3);line-height:var(--ds-lh-3);letter-spacing:var(--ds-tr-3)}
 .ds-menu[popover]{position:fixed;inset:auto;margin:0;overflow:visible;
   transition:opacity var(--ds-d-1) var(--ds-ease-in),transform var(--ds-d-1) var(--ds-ease-in),display var(--ds-d-1) allow-discrete,overlay var(--ds-d-1) allow-discrete}
+/* меню з чужими назвами й другим рядком (перелік моделей): не ширше за вузьке вікно, довге переноситься, а вище за вікно — гортається */
+.ds-menu[popover][data-scroll]{--_max:320px;max-width:min(var(--_max),calc(100% - var(--ds-g-8)));max-height:calc(100% - var(--ds-g-8));overflow-y:auto;overscroll-behavior:contain}
+.ds-menu[data-scroll] .ds-menu__label{overflow-wrap:anywhere}
 .ds-menu[popover]:not(:popover-open){opacity:0}
 .ds-menu:popover-open{opacity:1;transform:none;transition-duration:var(--ds-d-2);transition-timing-function:var(--ds-ease-out)}
 @starting-style{.ds-menu:popover-open{opacity:0;transform:translateY(calc(var(--_lift)*var(--ds-move)))}}
@@ -481,6 +486,11 @@
 .ds-composer__bar{display:flex;align-items:center;gap:var(--ds-g-3)}
 .ds-composer__l,.ds-composer__r{display:flex;align-items:center;gap:var(--ds-g-1);min-width:0}
 .ds-composer__r{flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto}
+/* вузька панель: ліва група переноситься, права стоїть цілою; кнопка, ширша за всю групу, стискається трикрапкою */
+.ds-composer__l{flex-wrap:wrap}
+.ds-composer__l:not(:empty)+.ds-composer__r{flex:none}
+.ds-composer__l>.ds-btn{max-width:100%;min-width:0}
+.ds-composer__l>.ds-btn>.ds-btn__label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ds-composer__bar .ds-btn{border-radius:var(--ds-r-full)}
 
 /* Посилені кольори системи (`forced-colors`): градієнта в тексті нема (колір дає система), а що трималось на тіні й заливці — справжні рамки: шов торців

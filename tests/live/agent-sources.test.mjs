@@ -75,7 +75,8 @@ test("1: пін, поставлений у «Макеті» (G — приціл)
   const c = await waitComment(page, /Кнопка мала/);
   assert.equal(c._aud ?? "local", "local", "канал фікстури локальний: пін агента");
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1);
-  assert.equal((await page.locator(`${PILL} .ds-island__tally`).textContent()).trim(), "1", "пігулка рахує пін ще до відкриття панелі");
+  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "1", null, { timeout: 15000 });   // пін лічить торець ще до відкриття панелі
+  assert.equal(await page.locator(`${PILL} .ds-island__tally`).count(), 0, "число — лише в одному місці");
   await pillClick(page);                                                  // 0.42: панель відкриває пілюля
   const card = page.locator('#agent-panel .ag-it[data-src="pin"]');
   assert.equal(await card.count(), 1);
@@ -83,10 +84,13 @@ test("1: пін, поставлений у «Макеті» (G — приціл)
   assert.deepEqual((await items(page)).filter((k) => k.startsWith("pin:")), [`pin:${c.id}`]);
   await act(card.first(), "[data-close]");
   await page.waitForSelector('#agent-panel [data-ag="fold-done"]');
-  assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 0, "закритий пін схований у складеній «Готово»");
+  assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1, "щойно закритий пін видно й під складеними «Готовими»");
   assert.deepEqual(await srcs(page), { flow: 0, pin: 1, team: 0, tuner: 0 }, "закритий пін лишається в джерелі: його видно в «Готово»");
   await page.click('#agent-panel [data-ag="fold-done"]');
   assert.equal(await page.locator('#agent-panel .ag-it[data-src="pin"]').count(), 1);
+  await page.click('#agent-panel [data-ag="fold-done"]');
+  await page.waitForFunction(() => document.querySelectorAll('#agent-panel .ag-it[data-src="pin"]').length === 0);   // складку бачили розгорнутою: тепер закритий пін схований
+  await page.click('#agent-panel [data-ag="fold-done"]');
   await waitStatus(page, c.id, "resolved");
   await act(page.locator('#agent-panel .ag-it[data-src="pin"]').first(), "[data-reopen]");
   await page.waitForFunction(() => !document.querySelector('#agent-panel [data-ag="fold-done"]'));
@@ -132,7 +136,8 @@ test("3: відповідь агента на пін → картка awaiting, 
   await page.reload();
   await page.waitForSelector("#flow-root .fv-node");
   await page.waitForSelector('#hud .ds-island[data-state="waiting"]');                    // «Чекає»: відповідь агента помітна на пігулці ще до відкриття панелі
-  assert.equal(await page.locator(`${PILL} .ds-island__tally`).count(), 0, "пін з відповіддю чекає дизайнера, а не агента: у «Зовні» числа нема (B3a)");
+  /* Крок 6: у «Флоу» пілюля рахує за тим самим правилом, що в «Макеті» (спосіб «Тут»: картки, що чекають на дизайнера). */
+  assert.equal((await page.locator(`${PILL} .ds-island__tally`).first().textContent()).trim(), "1", "картка з відповіддю агента чекає на дизайнера");
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
   assert.equal(await card.count(), 1);
@@ -263,7 +268,10 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   const s = await srcs(page);
   const total = s.flow + s.pin + s.team + s.tuner;
   assert.ok(total >= 2, JSON.stringify(s));
-  assert.equal(Number((await page.locator(`${PILL} .ds-island__tally`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
+  /* Крок 6: у «Флоу» число пілюлі — за правилом «Макета» (спосіб «Тут»): лише картки, що чекають на дизайнера; відкриті піни й пакет тюнера не чекають. */
+  await page.waitForSelector(`${PILL} .ds-island__tally`, { state: "detached", timeout: 15000 });
+  /* Відкриті піни тоді несе торець відправки «↑ N» (прототип v6): два піни, пакет тюнера не відправляється. */
+  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "2", null, { timeout: 15000 });
   await pillClick(page);
   assert.equal(await page.locator("#agent-panel .ag-it").count(), total);
   await post("/api/tuner", { action: "clear" });

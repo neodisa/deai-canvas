@@ -967,7 +967,7 @@ def cmd_resolve(a, rp=None):
                   f'{json.dumps(reason, ensure_ascii=False)}')
             continue
         try:
-            pc.resolve(task, tid, p['id'], reason, iteration=n)
+            pc.resolve(task, tid, p['id'], reason, iteration=n, **({'team': True} if getattr(a, 'team', False) else {}))
             print(f'✓ {p["id"][:8]} закрито (проєкт{"," + it_tag if it_tag else ""}): «{reason}»')
         except Exception as e:  # noqa: BLE001 — кожен пін звітує сам за себе
             print(f'✗ {p["id"][:8]}: {pc.label} не прийняв ({_say(e)})')
@@ -1070,7 +1070,7 @@ def cmd_reply(a):
         print('[dry-run] нічого не записано')
         return 0
     try:
-        done = pc.reply(task, tid, found['id'], text)
+        done = pc.reply(task, tid, found['id'], text, **({'team': True} if getattr(a, 'team', False) else {}))
     except Exception as e:  # noqa: BLE001
         print(f'✗ {short}: {pc.label} не прийняв ({_say(e)})')
         return 1
@@ -1162,18 +1162,19 @@ def build_parser():
     return ap, rp
 
 
-def main(argv=None):
+def main(argv=None, team=False):
     # Простір, який `resolve_task` фіксує на потоці, не сміє пережити команду (`main()` кличуть
     # і в процесі — тести, інші скрипти).
     try:
-        return _main(argv)
+        return _main(argv, team)
     finally:
         spaces.clear_request_space()
 
 
-def _main(argv):
+def _main(argv, team=False):
     ap, rp = build_parser()
     a = ap.parse_args(argv)
+    a.team = team is True      # лише виклик з коду (`mcp_tools`, після згоди дизайнера): прапорця в оболонки нема
     if a.cmd == 'resolve':
         if not a.reason.strip():
             rp.error('--reason порожній: напиши, що зроблено')

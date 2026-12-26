@@ -1,5 +1,6 @@
 // Т-Б15: панель «Агент» — чиста модель, розмітка рядком і маршрутизація подій (без DOM; живий рендер — tests/live/flow-edits-view.test.mjs).
 import assert from "node:assert/strict";
+import { cardsModel } from "../app/agent-cards.js";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,7 @@ import { t, DICT, setLang } from "../app/i18n.js";
 import { ICONS, ico } from "../app/icons.js";
 import {
   panelModel, summaryOf, summaryOfSources, clockOf, withdrawnMap, nodesOf, diffOf, checksFor, newUiState, panelHTML, renderAgentPanel, bindAgentPanel,
-  routePanelEvent, toastKeyFor, tabCounts, tabOfKey, tabForSearch, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
+  routePanelEvent, toastKeyFor, showTarget, replyEventFor, TOAST_KEYS, OWNER_AUTHOR,
 } from "../app/flow-edits-view.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -690,6 +691,29 @@ test("bind: Enter у полі — fe-reply/fe-why з обрізаним текс
   assert.equal(typeof dispose, "function");
 });
 
+test("bind: поле картки (`ui.cardDraft`) веде чернетку контролера — набір і «Скасувати» йдуть у `onDraft`, відправка поле не чистить", () => {
+  const on = {};
+  const el = { addEventListener: (type, f) => { (on[type] ??= []).push(f); }, removeEventListener() {}, contains: () => true };
+  const ui = newUiState();
+  ui.model = MP([PIN({ state: "awaiting" })]);
+  const events = [], drafted = [];
+  ui.cardDraft = () => "";
+  ui.onDraft = (key, text) => { drafted.push([key, text]); return true; };
+  bindAgentPanel(el, { ui, onEvent: (ev) => events.push(ev), rerender() {} });
+  const send = { disabled: false }, foot = { inert: false };
+  const field = { dataset: { replyFor: "pin:p1" }, removeAttribute() {}, setAttribute() {}, contains: () => false, ownerDocument: { activeElement: null },
+    querySelector: (s) => (s === ".ds-reply__ta" ? ta : s === ".ds-reply__foot" ? foot : send) };
+  const ta = { value: "ні", style: {}, scrollHeight: 18, ownerDocument: { defaultView: { getComputedStyle: () => ({ maxHeight: "158px" }) } },
+    removeAttribute() {}, toggleAttribute() {}, focus() {}, matches: (s) => s === ".ds-reply__ta", closest: (s) => (s === ".ds-reply" ? field : s === ".ds-reply__ta" ? ta : null), blur() {} };
+  const fire = (type, ev) => { for (const f of on[type] ?? []) f(ev); };
+  fire("input", { target: ta });
+  fire("keydown", { key: "Enter", target: ta, preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual([events.map((e) => e.text), ta.value, ui.drafts["pin:p1"]], [["ні"], "ні", undefined], "поле чистить лише прийнята відповідь");
+  fire("click", { target: { closest: (s) => (s === ".ds-reply" ? field : s === "[data-reply-act]" ? { dataset: { replyAct: "cancel" } } : null) } });
+  assert.deepEqual([drafted, ta.value, ui.drafts["pin:p1"]], [[["pin:p1", "ні"], ["pin:p1", ""]], "", undefined]);
+  assert.match(HT(MP([PIN({ state: "awaiting" })]), Object.assign(newUiState(), { cardDraft: () => "з картки" })), /data-open[^>]*><textarea[^>]*>з картки</, "перелік малюється з чернетки картки");
+});
+
 /* ═══ Правка власних завдань агента (✎, подвійний клік, F2) ═══ */
 const NOTE = (id, patch = {}) => E(id, { kind: "note", flow: "f1", target: { flow: "f1" }, prev: null, ...patch });
 const cardOf = (html, key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`)) ?? "";
@@ -719,7 +743,7 @@ test("panelHTML: ✎ рівно на картках «так» — нотатк�
   for (const k of no) { assert.ok(cardOf(html, k) !== "", "картка є: " + k); assert.ok(!hasPen(html, k), k); }
   assert.equal((html.match(/data-edit="/g) ?? []).length, yes.length);
   const pen = ico("pencil", 14), label = t("cmtEdit");
-  assert.ok(cardOf(html, "pin:p1").includes(`<button class="ag-ib" type="button" data-edit="pin:p1" title="${label}" aria-label="${label}">${pen}</button>`));
+  assert.ok(cardOf(html, "pin:p1").includes(`<button class="ag-ib" type="button" data-fk="data-edit:pin:p1" data-edit="pin:p1" title="${label}" aria-label="${label}">${pen}</button>`));
 });
 
 test("panelHTML: порядок кнопок — на піні ✎ після ✓; на нотатці ✎ перед ↶", () => {
@@ -922,33 +946,53 @@ test("слоти «Тут»: lead стоїть у шапці перед пошу
   assert.doesNotMatch(HT(ALL(), Object.assign(newUiState(), { lead: 5, statusHTML: null })), /LEAD|agc-statusbar/, "не рядок — слот ігнорується");
 });
 
-test("вкладки: відкриті — нові й ті, що чекають; в роботі — лише працює; готові — лише готові (розгорнуті); порожня — «нічого»", () => {
-  const m = ALL();
-  const open = HT(m, Object.assign(newUiState(), { tab: "open" }));
-  assert.match(open, /data-it="e1"/); assert.match(open, /data-it="e4"/); assert.doesNotMatch(open, /data-it="e2"/); assert.doesNotMatch(open, /data-it="e5"/, "працює — не «відкрита»");
-  const done = HT(m, Object.assign(newUiState(), { tab: "done" }));
-  assert.match(done, /data-it="e2"/); assert.match(done, /data-it="e3"/); assert.doesNotMatch(done, /data-it="e1"/);
-  const work = HT(m, Object.assign(newUiState(), { tab: "work" }));
-  assert.match(work, /data-it="e5"/); assert.doesNotMatch(work, /data-it="e1"|data-it="e4"|data-it="e2"/);
-  const none = HT(M([E("e1", { status: "new" })]), Object.assign(newUiState(), { tab: "work" }));
-  assert.doesNotMatch(none, /data-it=/);
-  assert.match(none, new RegExp(t("agNone")));
+/* ── Режим агента: перелік карток (`ui.cards`) ── */
+const pinItem = (id, state = "new", extra = {}) => ({ key: "pin:" + id, source: "pin", id, n: 3, at: 1, type: "pin", state, title: id, where: "#3", flow: "", nodes: [], edge: null, diff: null,
+  thread: [], last: "", askFirst: false, canUndo: false, canHistory: false, canEdit: state !== "done", canClose: state !== "done", canReopen: state === "done", canTakeBack: false, canReset: false,
+  overridden: false, edit: null, page: "", haystack: id, ...extra });
+const cardsOf = (items, { cards = [], pending = [], recent = null } = {}, ui = {}) => {
+  const model = panelModel({ sources: [{ source: "pin", items }], checks: [], lookup: L, me: "Я" });
+  const state = Object.assign(newUiState(), { cardsWay: "inside", tab: "cards" }, ui);
+  state.cards = cardsModel({ sections: model.sections, cards, pending, recent });
+  return HT(model, state);
+};
+const rowOfHtml = (html, id) => html.slice(html.indexOf(`data-it="${id}"`)).split(/<div class="(?:ag-it|ag-sec|ag-all)|<button class="ag-fold/)[0];
+
+test("картки: групи з заголовками, «↑» лише у відкритих, «Віддати всі · N» — рівно вони", () => {
+  const h = cardsOf([pinItem("a"), pinItem("b"), pinItem("w", "awaiting"), pinItem("d", "done")]);
+  const at = (x) => h.indexOf(x);
+  assert.ok(at('data-key="sec:waiting"') < at('data-it="w"') && at('data-it="w"') < at('data-key="sec:open"') && at('data-key="sec:open"') < at('data-it="a"'));
+  assert.match(rowOfHtml(h, "a"), /data-card-send="local:a"[^>]*aria-label="Віддати агенту: коментар 3"/);
+  assert.doesNotMatch(rowOfHtml(h, "w"), /data-card-send/);
+  assert.match(h, /data-card-all>[\s\S]*Віддати всі · 2</);
+  assert.doesNotMatch(h, /data-it="d"/, "«Готові» згорнуті");
+  assert.doesNotMatch(cardsOf([pinItem("a")], {}, { tab: "chat" }), /data-card-all/);
+  assert.doesNotMatch(cardsOf([pinItem("w", "awaiting")]), /data-card-all/, "віддавати нічого");
 });
 
-test("лічильники смуги: відкриті, в роботі, готові", () => {
-  assert.deepEqual(tabCounts(ALL()), { open: 2, work: 1, done: 2 });
+test("картки: хід картки — × і «зупинити», чатовий — без кнопки; запит — у самій картці; «Додати в чат» лише в «Тут»", () => {
+  const card = (id, state, extra = {}) => ({ card: `local:${id}`, state, ...extra });
+  const h = cardsOf([pinItem("q"), pinItem("r"), pinItem("c"), pinItem("k")], { cards: [card("q", "queued"), card("r", "working"), card("c", "working", { via: "chat" }), card("k", "waiting", { on: "permission", request: { request: "r1", type: "permission", chat: "c7" } })] }, { askHTML: (q) => `<i data-asked="${q.chat}"></i>` });
+  assert.match(rowOfHtml(h, "q"), /data-card-cancel="local:q"[^>]*aria-label="Прибрати з черги: коментар 3"/);
+  assert.match(rowOfHtml(h, "q"), /#3 · у черзі/);
+  assert.match(rowOfHtml(h, "r"), /aria-label="Зупинити: коментар 3"/);
+  assert.doesNotMatch(rowOfHtml(h, "c"), /data-card-cancel|data-card-send/);
+  assert.match(rowOfHtml(h, "k"), /<i data-asked="c7">/);
+  assert.match(cardsOf([pinItem("a")]), /data-card-tochat="a"(?![^>]*disabled)/);
+  assert.match(cardsOf([pinItem("a")], { pending: ["a"] }), /data-card-tochat="a" disabled title="Уже в чаті"/);
+  assert.doesNotMatch(cardsOf([pinItem("a")], {}, { cardsWay: "outside" }), /data-card-tochat/);
 });
 
-test("вкладка картки: нові й ті, що чекають, — «відкриті»; працює — «в роботі»; закриті — «готові»; чужий ключ — null", () => {
-  const m = ALL();
-  assert.deepEqual(["flow:e1", "flow:e4", "flow:e5", "flow:e2", "flow:e3", "flow:nope", "nope"].map((k) => tabOfKey(m, k)), ["open", "open", "work", "done", "done", null, null]);
+test("картки: щойно закрита видна при згорнутій складці; набрана відповідь не зникає разом із карткою", () => {
+  assert.match(cardsOf([pinItem("d", "done")], { recent: new Set(["pin:d"]) }), /data-it="d"/);
+  const typed = cardsOf([pinItem("d", "done")], {}, { drafts: { "pin:d": "ще ось це" } });
+  assert.match(rowOfHtml(typed, "d"), /ds-reply__ta[^>]*>ще ось це</);
+  assert.doesNotMatch(cardsOf([pinItem("e", "done")]), /data-it="e"/);
 });
 
-test("вкладка для пошуку з «Чату»: перша зі збігами — відкриті, в роботі, готові; збігів нема — відкриті", () => {
-  assert.equal(tabForSearch(ALL()), "open");
-  assert.equal(tabForSearch(M([E("e5", { status: "working" }), E("e2", { status: "done" })])), "work", "відкритих нема: в роботі раніше за готові");
-  assert.equal(tabForSearch(M([E("e2", { status: "done" })])), "done");
-  assert.equal(tabForSearch(M([])), "open", "збігів нема ніде: відкриті");
+test("картки: назви з диска екрануються в рядку, ключах і підписах", () => {
+  const h = cardsOf([pinItem('x"><img>', "new", { title: "<b>t</b>", where: "<i>w</i>", n: 3 })]);
+  assert.doesNotMatch(h, /<img>|<b>t<\/b>|<i>w<\/i>/);
 });
 
 test("пін у пачці «Тут» не рахується «очікує агента» (острівець), але лишається в списку й не дає «чисто»", () => {
@@ -962,4 +1006,31 @@ test("пін у пачці «Тут» не рахується «очікує а�
   const only = mk(item("a", true));
   assert.equal(only.counts.open, 0); assert.equal(only.empty, null, "є що показати — «чисто» не пишемо");
   assert.equal(summaryOfSources([{ source: "pin", items: [item("a", true)] }], [], null, L, t).open, 0);
+});
+
+test("картки: готовий рядок із картинкою несе мініатюру поруч зі словами агента; без неї чи не в «Готових» — нема", () => {
+  const item = (state) => ({ key: "pin:p1", id: "p1", source: "pin", n: 1, state, title: "кнопка", where: "Головна", last: "зробив", thread: [], haystack: "" });
+  const model = panelModel([], [], {}, t);
+  const html = (state, picture) => panelHTML(model, t, { ...newUiState(), tab: "cards", doneOpen: true, thumbHTML: (r) => (r.picture ? `<b class="THUMB">${r.picture.turn}</b>` : ""),
+    cards: { groups: state === "done" ? [] : [{ id: "open", rows: [{ item: item(state), key: "local:p1", state, picture }] }], done: state === "done" ? [{ item: item(state), key: "local:p1", state, picture }] : [], sendKeys: [] } });
+  assert.match(html("done", { turn: "t-1" }), /<div class="ag-done"><div class="ag-say">зробив<\/div><b class="THUMB">t-1<\/b><\/div>/);
+  assert.doesNotMatch(html("done", null), /ag-done|THUMB/);
+  assert.doesNotMatch(html("open", { turn: "t-1" }), /THUMB/);
+});
+
+test("картки: щойно готовий рядок із ключем має поле відповіді під словами; давній, командний і правка — ні; із чернеткою — має", () => {
+  const item = (key, source) => ({ key, id: key.slice(4), source, n: 1, state: "done", title: "кнопка", where: "Головна", last: "зробив", thread: [], haystack: "" });
+  const model = panelModel([], [], {}, t);
+  const html = (row, source = "pin", drafts = {}) => panelHTML(model, t, { ...newUiState(), tab: "cards", doneOpen: true, drafts,
+    cards: { groups: [], done: [{ item: item("pin:p1", source), state: "done", ...row }], sendKeys: [], count: 0 } });
+  assert.match(html({ key: "local:p1", recent: true }), /class="ag-say">зробив<\/div>[^]*ds-reply__ta/);
+  assert.doesNotMatch(html({ key: "local:p1", recent: false }), /ds-reply__ta/);
+  assert.doesNotMatch(html({ key: null, recent: true }, "team"), /ds-reply__ta/);
+  assert.match(html({ key: "local:p1", recent: false }, "pin", { "pin:p1": "набране" }), /ds-reply__ta/);
+});
+
+test("рядок «… чекає на вашу відповідь» стоїть під переліком карток, над «Віддати всі»", () => {
+  const model = { sections: { awaiting: [], queue: [], done: [], checks: [], orphans: 0 }, counts: {}, empty: "", scope: null, markState: "idle" };
+  const html = panelHTML(model, t, { ...newUiState(), tab: "cards", cards: { groups: [], done: [], sendKeys: ["pin:p1"] }, elsewhereHTML: '<div class="agc-elsewhere">X</div>' });
+  assert.match(html, /<\/div><div class="agc-elsewhere">X<\/div><div class="ag-all">/);
 });

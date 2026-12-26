@@ -546,3 +546,140 @@ test("uploadShot: збій мережі, ok:false, відповідь без url
     assert.equal(await s.uploadShot("p1", "data:image/jpeg;base64,AA=="), null);
   }
 });
+
+test("refresh без змін у файлі нікого не сповіщає (шар не перемальовується); зміна чи прибрана відповідь — сповіщає раз", async () => {
+  const server = fakeServer([pin("a"), pin("b")]);
+  const s = await store(server);
+  let told = 0;
+  s.subscribe(() => { told += 1; });
+  await s.refresh(); await s.refresh(); await s.refresh();
+  assert.equal(told, 0);
+  server.rows = [pin("a", { replies: [{ id: "r1", author: "agent", text: "?", ts: "08.09.2026 10:01", agent: true }] }), pin("b")];
+  await s.refresh(); await s.refresh();
+  assert.equal(told, 1);
+  assert.equal(s.load()[0].replies.length, 1);
+});
+
+test("`settled` чекає запис, поставлений у чергу цієї миті", async () => {
+  const server = fakeServer([pin("a")]);
+  const s = await store(server);
+  const real = globalThis.fetch;
+  let open;
+  const gate = new Promise((done) => { open = done; });
+  globalThis.fetch = async (url, opts) => { if (opts?.method === "POST") await gate; return real(url, opts); };
+  const saving = s.save([...s.load(), pin("b")]);
+  let settled = false;
+  const waiting = s.settled().then(() => { settled = true; });
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false, "запис ще йде");
+  open();
+  await Promise.all([saving, waiting]);
+  assert.ok(server.rows.some((c) => c.id === "b"), "на мить `settled` файл уже з піном");
+});
+
+/* Сервер із відбитком файла: `POST` із застарілим `rev` — 409 без запису. `meanwhile(n)` — чужий запис між читанням і `POST` номер `n`. */
+function revServer(initial, meanwhile = () => {}) {
+  const state = { rows: initial.map((c) => ({ ...c })), rev: 1, posts: [] };
+  globalThis.fetch = async (url, opts) => {
+    if (!opts || opts.method !== "POST") {
+      const copy = JSON.parse(JSON.stringify(state.rows));
+      const rev = String(state.rev);
+      return { ok: true, status: 200, json: async () => ({ comments: copy, rev }) };
+    }
+    const body = JSON.parse(opts.body);
+    state.posts.push(body.rev);
+    meanwhile(state.posts.length, state);
+    if (body.rev !== undefined && body.rev !== String(state.rev)) return { ok: false, status: 409, json: async () => ({ error: "stale" }) };
+    state.rows = body.comments;
+    state.rev += 1;
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  return state;
+}
+const foreign = (state, n) => { state.rows = [...state.rows.filter((c) => c.id !== "a"), pin("a", { replies: [...(state.rows.find((c) => c.id === "a")?.replies ?? []), { id: `r${n}`, author: "AI", agent: true, text: "так", ts: "25.12.2026 12:00" }] })]; state.rev += 1; };
+
+for (const [name, times, posts] of [["раз", 1, ["1", "2"]], ["двічі", 2, ["1", "2", "3"]], ["щоразу", 99, ["1", "2", "3", "4", undefined]]]) {
+  test(`файл змінився між читанням і записом (${name}): злиття наново проти тієї самої бази; чужа репліка й свій пін у файлі`, async () => {
+    const server = revServer([pin("a")], (n, state) => { if (n <= times) foreign(state, n); });
+    const s = await store(server);
+    await s.save([...s.load(), pin("b")]);
+    assert.deepEqual(server.posts, posts);
+    assert.ok(server.rows.some((c) => c.id === "b"), "свій пін");
+    const got = (server.rows.find((c) => c.id === "a").replies ?? []).map((r) => r.id);
+    const last = Math.min(times, posts.length);
+    /* Пʼятий запис іде без `rev`: репліку, дописану між його читанням і записом, він перетирає — не гірше, ніж було. */
+    assert.deepEqual(got.sort(), Array.from({ length: times > 4 ? 4 : last }, (_, i) => `r${i + 1}`));
+  });
+}
+
+test("`remove` так само: відмова за `rev` — читає наново й прибирає лише назване", async () => {
+  const server = revServer([pin("a"), pin("b")], (n, state) => { if (n === 1) foreign(state, n); });
+  const s = await store(server);
+  await s.remove(["b"]);
+  assert.deepEqual(server.posts, ["1", "2"]);
+  assert.deepEqual(server.rows.map((c) => [c.id, (c.replies ?? []).map((r) => r.id)]), [["a", ["r1"]]]);
+});
+
+test("інша відмова запису — не привід писати вдруге", async () => {
+  const server = revServer([pin("a")]);
+  const s = await store(server);
+  const real = globalThis.fetch;
+  let posts = 0;
+  globalThis.fetch = async (url, opts) => { if (opts?.method !== "POST") return real(url, opts); posts += 1; return { ok: false, status: 500, json: async () => ({}) }; };
+  await assert.rejects(s.save([...s.load(), pin("b")]));
+  assert.equal(posts, 1);
+});
+
+/* Наосліп не пишемо: відповідь не 2xx — не «пінів нема»; невдале читання на повторі чи в адаптері, що файла ще не бачив, — невдалий запис. */
+function flaky(initial, meanwhile) {
+  const state = revServer(initial, meanwhile);
+  const real = globalThis.fetch;
+  state.gets = 0;
+  state.fails = () => false;          // `fails(n)` — чи відповідає читання номер `n` статусом 500
+  globalThis.fetch = async (url, opts) => {
+    if (opts?.method !== "POST" && state.fails(++state.gets)) return { ok: false, status: 500, json: async () => ({ error: "boom" }) };
+    return real(url, opts);
+  };
+  return state;
+}
+const ids = (server) => server.rows.map((c) => c.id).sort();
+
+test("читання повтору відповіло 500 — запис невдалий, чужий пін цілий; наступний вдалий запис доносить свій", async () => {
+  const server = flaky([pin("a"), pin("z")], (n, st) => { if (n === 1) { st.rows = [...st.rows, pin("foreign")]; st.rev += 1; } });
+  const s = await store(server);
+  const list = [...s.load(), pin("mine")];
+  server.fails = (n) => n === 3;                  // 1 — старт, 2 — злиття, 3 — повтор після 409
+  await assert.rejects(s.save(list));
+  assert.deepEqual([ids(server), server.posts], [["a", "foreign", "z"], ["1"]]);
+  await s.save(list);
+  assert.deepEqual(ids(server), ["a", "foreign", "mine", "z"]);
+});
+
+test("перше читання злиття впало, а файл уже читали — пишемо як раніше; відповідь не 2xx не читається як порожній файл", async () => {
+  const server = flaky([pin("a")]);
+  const s = await store(server);
+  server.fails = (n) => n === 2;
+  await s.save([...s.load(), pin("b")]);
+  assert.deepEqual([ids(server), server.posts], [["a", "b"], [undefined]]);
+});
+
+test("файл ще не читали (старт упав): ні `save`, ні `remove` наосліп не пишуть; коли читання оживає — пін доходить", async () => {
+  const server = flaky([pin("a"), pin("z")]);
+  server.fails = () => true;
+  const s = await store(server);
+  assert.deepEqual(s.load(), []);
+  await assert.rejects(s.save([pin("mine")]));
+  await assert.rejects(s.remove(["a"]));
+  assert.deepEqual(server.posts, []);
+  server.fails = () => false;
+  await s.save([pin("mine")]);
+  assert.deepEqual(ids(server), ["a", "mine", "z"]);
+});
+
+test("`refresh` на відповідь не 2xx відмовляє й памʼять вкладки не спорожнює", async () => {
+  const server = flaky([pin("a")]);
+  const s = await store(server);
+  server.fails = () => true;
+  await assert.rejects(s.refresh());
+  assert.deepEqual(s.load().map((c) => c.id), ["a"]);
+});

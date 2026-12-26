@@ -37,6 +37,7 @@ SCENARIOS = {
     'perm_slow': {'turns': [[write_tool(), {'op': 'sleep', 's': 1.5}, text('ok')]]},
     'slow_abort': {'int_delay': 0.6, 'turns': [[text('x'), {'op': 'wait'}]]},
     'denials': {'denials': True, 'turns': [[text('x')]]},
+    'mute': {'turns': [[{'op': 'thinking', 'text': 'hmm'}]]},          # хід без жодного слова
     'two_turns': {'turns': [[text('one')], [text('two')]]},
     'perm_write': {'turns': [[write_tool(), text('ok')]]},
     'perm_two_writes': {'turns': [[write_tool('toolu_1'), write_tool('toolu_2', path='<TASK>/b.css'), text('ok')]]},
@@ -46,6 +47,7 @@ SCENARIOS = {
     'perm_two_turns': {'turns': [[write_tool('toolu_1'), text('one')], [write_tool('toolu_2', path='<TASK>/b.css'), text('two')]]},
     'ask': {'turns': [[{'op': 'ask', 'id': 'toolu_q', 'questions': QUESTIONS}, text('ok')]]},
     'long': {'turns': [[text('start'), {'op': 'wait'}], [text('after')]]},
+    'long_second': {'turns': [[text('one')], [text('start'), {'op': 'wait'}]]},     # перший хід дає кільце контексту, другий тримає «Зупинити»
     'long_perm': {'turns': [[write_tool(), {'op': 'wait'}], [text('after')]]},
     'crash': {'turns': [[text('x'), {'op': 'crash'}]]},
     'no_result': {'turns': [[text('x'), {'op': 'no_result'}]]},
@@ -84,6 +86,20 @@ def hook_calls(space):
     return {'turns': [[{'op': 'spawn_http', 'path': '/api/autosync', 'body': {}, 'tag': 'autosync'},
                        {'op': 'spawn_http', 'path': '/api/agent-state/claude/prompt/' + space, 'body': {'session_id': 'hook-sess'}, 'tag': 'beat'},
                        text('Done.')]]}
+
+
+def without_standing_rule(argv):
+    """Прапори запуску без сталого правила «спитай про відповідь і закриття»: воно є в кожній розмові, і його перевіряє `TeamConversation`."""
+    if '--settings' not in argv:
+        return argv
+    i = argv.index('--settings') + 1
+    said = json.loads(argv[i])
+    rules = said.get('permissions', {})
+    if rules.get('ask') == ['mcp__deai__comment_reply', 'mcp__deai__comment_resolve']:
+        del rules['ask']
+    if not rules:
+        said.pop('permissions', None)
+    return argv[:i - 1] + argv[i + 1:] if not said else argv[:i] + [json.dumps(said, separators=(',', ':'))] + argv[i + 1:]
 
 
 def write_scenario(dirpath, name_or_dict):

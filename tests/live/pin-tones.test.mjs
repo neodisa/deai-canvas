@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { FAKE, ROOT as KIT_ROOT, addPin, boot as bootKit, openInside, persisted, send } from "./_agent-kit.mjs";
+import { addToChat, FAKE, ROOT as KIT_ROOT, addPin, boot as bootKit, openInside, persisted, send } from "./_agent-kit.mjs";
 
 const PORT_BASE = 48300;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -184,6 +184,7 @@ test("Б1: пачка (контур) → хід іде (чорнило і кра
   const onH1 = Math.round(h1.y - box.y + h1.height / 2);          // пін у порожньому місці сторінки маркера не має: клікаємо по заголовку макета
   await addPin(page, "Перша правка", onH1);
   await persisted(page, "Перша правка");
+  await addToChat(page, "Перша правка");                            // сам у пачку пін не лягає: «Додати в чат»
   await page.waitForFunction(() => [...document.querySelector("#frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")].some((p) => p.classList.contains("batch")), null, { timeout: 15000 });
   const batchN = (await frameTones(page))[0][0];
   await send(page).click();
@@ -197,6 +198,8 @@ test("Б1: пачка (контур) → хід іде (чорнило і кра
   await page.waitForFunction(() => [...document.querySelector("#frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")].some((p) => p.classList.contains("done")), null, { timeout: 40000 });
   assert.equal((await frameTones(page))[0][0], batchN, "номер на галочці той самий");
   await addPinFar(page, "Друга правка", onH1);                      // нова пачка: це ще не відправка — галочка лишається
+  await persisted(page, "Друга правка");
+  await addToChat(page, "Друга правка");
   await page.waitForFunction(() => [...document.querySelector("#frame").contentDocument.querySelector("[data-comment-layer]").shadowRoot.querySelectorAll(".pin")].some((p) => p.classList.contains("batch")), null, { timeout: 15000 });
   assert.ok((await frameTones(page)).some(([, c]) => c === "done"), "галочка живе до відправки");
   await send(page).click();                                       // наступна відправка: новий хід — і галочка зникає (закритий пін знову не малюється)

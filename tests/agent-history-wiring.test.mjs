@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { panelHTML, newUiState } from "../app/flow-edits-view.js";
 import { openAsks } from "../app/agent-chat-model.js";
-import { pickedStillValid, printsOf } from "../app/island-cards.js";
+import { printsOf } from "../app/island-cards.js";
 
 const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 
@@ -18,7 +18,7 @@ test("кнопка режиму агента стоїть у шапці між �
 
 test("оболонка: шапка бере кнопку в контролера, кнопка й Escape ведуть у нього", () => {
   assert.match(src, /agentUi\.tail = agm \? agm\.headHTML\(\) : '';/);
-  assert.match(src, /const sig = `\$\{agentUi\.lead\}\|\$\{agentUi\.statusHTML\}\|\$\{agentUi\.tab\}\|\$\{agentUi\.tail\}\|\$\{agentUi\.ctxHTML\}`;/);
+  assert.match(src, /const sig = `\$\{agentUi\.lead\}\|\$\{agentUi\.statusHTML\}\|\$\{agentUi\.tab\}\|\$\{agentUi\.tail\}\|\$\{agentUi\.ctxHTML\}\|\$\{agentUi\.elsewhereHTML\}\|\$\{agmCardSig\(\)\}\|\$\{JSON\.stringify\(agmScreen\(\)\)\}`;/);
   assert.match(src, /agentCards\.addEventListener\('click', \(e\) => \{ if \(agm && e\.target\.closest\?\.\('\[data-agm-act="history"\]'\)\) agm\.act\('history'\); \}\);/);
   assert.match(src, /if \(e\.key !== 'Escape' \|\| !agm\?\.historyOpen\(\) \|\| composerEl\.contains\(e\.target\)\) return;/);
 });
@@ -79,32 +79,20 @@ test("поле композера, про яке просить контроле
 const agmAtEnd = new Function("el", `${fnSrc("agmAtEnd").split("\n")[0]}\nreturn agmAtEnd(el);`);
 function chatPanel() {
   const ask = (q) => ({ kind: "ask", request: "r1", answered: null, message: q, questions: [] });
-  const panel = { picks: {}, hist: false, html: "", scrollTop: 0, scrollHeight: 0, clientHeight: 0, dataset: {}, querySelectorAll: () => [], querySelector: () => (panel.hist ? {} : null),
-    set innerHTML(v) { panel.picks = {}; panel.hist = v === "hist"; } };
+  const panel = { filled: 0, hist: false, html: "", scrollTop: 0, scrollHeight: 0, clientHeight: 0, dataset: {}, querySelectorAll: () => [], querySelector: () => (panel.hist ? {} : null),
+    set innerHTML(v) { panel.hist = v === "hist"; } };
   const model = { open: false, chat: { rows: [ask("Колір?")] }, chatId: "c1" };
   const agm = { historyOpen: () => model.open, bodyHTML: () => (model.open ? "hist" : "chat"), state: { get chatId() { return model.chatId; }, get chat() { return model.chat; } } };
-  const given = { agm, agentHost: { querySelector: () => panel }, agmKeptAsks: null, agmPainted: null, agmLeft: null, agmAtEnd, agmCards: {}, agmStampCards: () => {}, attachPictures: () => {}, agmSides: new Map(), agmShotView: () => ({}), agmFocusKey: () => null, agmRefocus: () => {}, openAsks, printsOf, pickedStillValid,
-    snapshotAsks: () => ({ ...panel.picks }), restoreAsks: (_el, snap) => { if (!panel.hist) panel.picks = { ...panel.picks, ...snap }; } };      // у переліку карток нема: повертати вибір нікуди
+  const given = { agm, agentHost: { querySelector: () => panel }, agmPainted: null, agmLeft: null, agmAtEnd, agmCards: {}, agmStampCards: () => {}, attachPictures: () => {}, agmSides: new Map(), agmShotView: () => ({}), agmFocusKey: () => null, agmRefocus: () => {}, openAsks, printsOf,
+    agmFillAnswers: () => { panel.filled += 1; } };
   const scope = new Proxy(given, { has: (t, k) => typeof k === "string" && (k in t || !(k in globalThis)), get: (t, k) => t[k] });
   const paint = new Function("__s", `with (__s) { ${fnSrc("agmPaintChat")}\nreturn agmPaintChat; }`)(scope);
-  return { panel, model, ask, paint: (open = model.open) => { model.open = open; paint(); return panel.picks; } };
+  return { panel, model, ask, paint: (open = model.open) => { model.open = open; paint(); return panel.filled; } };
 }
-const PICK = { "r1|q|v|red": true };
-
-test("вибране в картці питання повертається, коли перелік розмов закрили", () => {
+test("кожне малювання чату виставляє в картках питань набране з контролера", () => {
   const p = chatPanel();
-  p.paint(); p.panel.picks = { ...PICK };
-  p.paint(true); p.paint(true);
-  assert.deepEqual(p.paint(false), PICK);
-});
-
-test("збережений вибір не переходить у чужу картку: інша розмова чи інший зміст під тим самим id", () => {
-  for (const change of [(p) => { p.model.chatId = "c2"; }, (p) => { p.model.chat = { rows: [p.ask("Видалити все?")] }; }]) {
-    const p = chatPanel();
-    p.paint(); p.panel.picks = { ...PICK };
-    p.paint(true); change(p);
-    assert.deepEqual(p.paint(false), {});
-  }
+  assert.equal(p.paint(), 1);
+  assert.equal(p.paint(true), 2);
 });
 
 /* Одне правило місця: інша розмова — з кінця; та сама — там, де читали. */

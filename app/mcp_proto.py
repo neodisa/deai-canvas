@@ -5,13 +5,19 @@
 - 2025-11-25 і 2025-06-18: `initialize` → `notifications/initialized` → `tools/list` / `tools/call`; `ping`.
 
 Ера запиту: `server/discover` — нова; `initialize`, `ping` — стара; решта — нова, коли в `_meta` є версія, інакше стара (лише після
-`initialize`). Сповіщення не мають відповіді; невідомі — ігноруються. stdlib, Python 3.9.
+`initialize`). Сповіщення не мають відповіді; невідомі — ігноруються.
+
+Інструмент, що чекає (`tools.waiting`), працює у власному потоці, щоб не тримати `ping`, скасування й інші виклики: `notifications/cancelled` і кінець
+вводу його будять, `notifications/progress` іде, коли клієнт дав `progressToken`, а відповідь, яку не вдалось віддати, інструмент дізнається
+(`Waiting.on_undelivered`). stdlib, Python 3.9.
 """
 import json
+import threading
 
 MODERN = '2026-07-28'
 LEGACY = ('2025-11-25', '2025-06-18')
 META_VERSION = 'io.modelcontextprotocol/protocolVersion'
+META_CLIENT = 'io.modelcontextprotocol/clientInfo'
 META_CAPS = 'io.modelcontextprotocol/clientCapabilities'
 META_SERVER = 'io.modelcontextprotocol/serverInfo'
 PARSE_ERROR = -32700
@@ -40,6 +46,48 @@ def _result(mid, result):
     return {'jsonrpc': '2.0', 'id': mid, 'result': result}
 
 
+#: Скільки після кінця вводу чекати на потоки, що чекають.
+JOIN_S = 10
+
+
+class Waiting:
+    """Один виклик інструмента, що чекає: `cancelled` — клієнт скасував чи пішов; `token` — `progressToken` клієнта (нема — повідомлень не шлемо);
+    `client` — `clientInfo.name`, яким клієнт назвався (чи `None`)."""
+
+    def __init__(self, token=None, send=None, client=None):
+        self.cancelled = threading.Event()
+        self.token = token
+        self.client = client
+        self._send, self._undo, self._n = send, [], 0
+
+    def progress(self, message):
+        if self.token is None:
+            return
+        self._n += 1
+        self._send({'jsonrpc': '2.0', 'method': 'notifications/progress',
+                    'params': {'progressToken': self.token, 'progress': self._n, 'message': message}})
+
+    def on_undelivered(self, fn):
+        """`fn()` — коли відповідь цього виклику клієнтові не дісталась."""
+        self._undo.append(fn)
+
+    def undelivered(self):
+        for fn in self._undo:
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 — повернути нема як: тримача врятує перевірка, чи він живий
+                pass
+
+
+def _client_name(info):
+    name = info.get('name') if isinstance(info, dict) else None
+    return name if isinstance(name, str) else None
+
+
+def _key(mid):
+    return type(mid).__name__, mid                      # `1` і `"1"` — різні запити
+
+
 class Server:
     """`tools` — обʼєкт з `list()` → `[опис інструмента]` і `call(name, arguments)` → `(результат, is_error)` або `KeyError` для
     невідомого інструмента. `результат` — `{'text': str, 'data': обʼєкт | None, 'image'?: {'data': base64, 'mimeType'}}`."""
@@ -49,6 +97,7 @@ class Server:
         self.instructions = instructions
         self.tools = tools
         self.initialized = False
+        self.client = None
 
     def handle_line(self, line):
         """Рядок від клієнта → рядок відповіді або `None` (сповіщення, порожній рядок)."""
@@ -61,7 +110,19 @@ class Server:
         reply = self.handle(msg)
         return None if reply is None else dumps(reply)
 
-    def handle(self, msg):
+    def waits(self, msg):
+        """Чи це виклик інструмента, що чекає."""
+        if not (isinstance(msg, dict) and msg.get('method') == 'tools/call' and isinstance(msg.get('params'), dict)):
+            return False
+        mid = msg.get('id')
+        return isinstance(mid, (str, int)) and not isinstance(mid, bool) and msg['params'].get('name') in getattr(self.tools, 'waiting', ())
+
+    def client_of(self, params):
+        """Хто кличе: у новій ері клієнт називає себе в `_meta` кожного запиту, у старій — в `initialize`."""
+        meta = params.get('_meta')
+        return (_client_name(meta.get(META_CLIENT)) if isinstance(meta, dict) else None) or self.client
+
+    def handle(self, msg, waiting=None):
         if not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0' or not isinstance(msg.get('method'), str):
             mid = msg.get('id') if isinstance(msg, dict) else None
             return _error(mid if isinstance(mid, (str, int)) else None, INVALID_REQUEST, 'Invalid Request')
@@ -77,14 +138,15 @@ class Server:
         if not isinstance(params, dict):
             return _error(mid, INVALID_PARAMS, 'params must be an object')
         try:
-            return self._dispatch(mid, method, params)
+            return self._dispatch(mid, method, params, waiting)
         except Exception as e:  # noqa: BLE001 — сервер не падає з трасуванням у stdout
             return _error(mid, INTERNAL_ERROR, f'Internal error: {type(e).__name__}')
 
-    def _dispatch(self, mid, method, params):
+    def _dispatch(self, mid, method, params, waiting=None):
         if method == 'initialize':
             want = params.get('protocolVersion')
             self.initialized = True
+            self.client = _client_name(params.get('clientInfo'))
             return _result(mid, {'protocolVersion': want if want in LEGACY else LEGACY[0], 'capabilities': {'tools': {}},
                                  'serverInfo': dict(self.info), 'instructions': self.instructions})
         if method == 'ping':
@@ -114,8 +176,11 @@ class Server:
         name, args = params.get('name'), params.get('arguments', {})
         if not isinstance(name, str) or not isinstance(args, dict):
             return _error(mid, INVALID_PARAMS, 'tools/call needs "name" and an object "arguments"')
+        who = self.client_of(params)
+        if who and hasattr(self.tools, 'client'):          # хто бере картку без чекання (`comment_take`); чекання бере імʼя з `Waiting`
+            self.tools.client = who[:60]
         try:
-            out, is_error = self.tools.call(name, args)
+            out, is_error = self.tools.call(name, args) if waiting is None else self.tools.call(name, args, waiting)
         except KeyError:
             return _error(mid, INVALID_PARAMS, f'Unknown tool: {name}')
         res = {'content': [{'type': 'text', 'text': out['text']}]}
@@ -144,10 +209,61 @@ class Server:
 
 
 def serve_stdio(server, rfile, wfile):
-    """Цикл stdio: рядок → відповідь; кінець вводу — вихід. `wfile` — лише для MCP (журнал — у stderr)."""
-    for raw in rfile:
-        line = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else raw
-        out = server.handle_line(line)
-        if out is not None:
-            wfile.write(out + '\n')
-            wfile.flush()
+    """Цикл stdio: рядок → відповідь; кінець вводу — вихід. `wfile` — лише для MCP (журнал — у stderr). Виклики, що чекають, — у своїх потоках;
+    пише завжди один за раз."""
+    lock, live = threading.Lock(), {}
+
+    def write(text):
+        wfile.write(text + '\n')
+        wfile.flush()
+
+    def send(msg):
+        with lock:
+            write(dumps(msg))
+
+    def run(msg, waiting):
+        try:
+            reply = server.handle(msg, waiting)
+            with lock:
+                lost = waiting.cancelled.is_set()            # скасоване не відповідаємо: клієнт цієї відповіді вже не чекає
+                if not lost and reply is not None:
+                    write(dumps(reply))
+            if lost:
+                waiting.undelivered()                        # без замка: повернення — запит до канваса, а інші повідомлення не чекають
+        except Exception:  # noqa: BLE001 — клієнт закрив вихід
+            waiting.undelivered()
+        finally:
+            live.pop(_key(msg['id']), None)
+
+    try:
+        for raw in rfile:
+            line = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else raw
+            try:
+                msg = json.loads(line)
+            except (ValueError, RecursionError):
+                msg = None
+            if isinstance(msg, dict) and msg.get('method') == 'notifications/cancelled' and 'id' not in msg:
+                params = msg.get('params')
+                rid = params.get('requestId') if isinstance(params, dict) else None
+                entry = live.get(_key(rid)) if isinstance(rid, (str, int)) else None
+                if entry:
+                    entry[0].cancelled.set()
+                continue
+            if server.waits(msg):
+                meta = msg['params'].get('_meta')
+                token = meta.get('progressToken') if isinstance(meta, dict) else None
+                waiting = Waiting(token if isinstance(token, (str, int)) else None, send, server.client_of(msg['params']))
+                thread = threading.Thread(target=run, args=(msg, waiting), daemon=True)
+                live[_key(msg['id'])] = (waiting, thread)
+                thread.start()
+                continue
+            out = server.handle_line(line)
+            if out is not None:
+                with lock:
+                    write(out)
+    finally:
+        left = list(live.values())
+        for waiting, _thread in left:
+            waiting.cancelled.set()
+        for _waiting, thread in left:
+            thread.join(JOIN_S)

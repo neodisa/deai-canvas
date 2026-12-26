@@ -41,7 +41,7 @@ test("модель карток: чат на екрані → їх нема; л�
   assert.match(p, /scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
   assert.match(p, /const chatVisible = agentOpen && agm\?\.tab\(\) === 'chat' && !agm\.historyOpen\(\);/, "картки в чаті, коли чат на екрані (панель на вкладці «Чат», не перелік розмов), а не щоразу, коли панель відкрита");
   assert.match(p, /islandCards\(\{ rows: inside \? openAsks\(agm\.state\.chat\) : \[\], chatVisible, allowed: inside, scope, prev: islCardsIds \}\)/);
-  assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsPrints = new Map\(\); islCardsSaid = new Set\(\); islCardsKept = null; \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
+  assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope; islCardsIds = \[\]; islCardsAt = new Map\(\); islCardsPrints = new Map\(\); islCardsSaid = new Set\(\); \}/, "інша задача чи чат: попередні картки зникають одразу, нові — як новачки");
 });
 
 test("клік: лише через `clickGuard` з ПОТОЧНИМИ задачею й чатом, живим рядком запиту і ВІКОМ картки; потім воротар відповіді; утримання — лише коли запит справді йде", () => {
@@ -50,7 +50,7 @@ test("клік: лише через `clickGuard` з ПОТОЧНИМИ зада�
   const b = m[1];
   assert.match(b, /clickGuard\(\{ act: el\.dataset\.agmAct, request, onCard: list\?\.dataset\.scope, now: scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
   assert.match(b, /const row = agm\.state\.chat\.byId\.get\(`\$\{kind\}:\$\{request\}`\);/);
-  assert.match(b, /row, at: Date\.now\(\), shownAt: islCardsAt\.get\(`\$\{kind\}:\$\{request\}`\), until: islCardsGuardUntil, shown: islCardsPrints\.get\(`\$\{kind\}:\$\{request\}`\) \?\? ''/, "F-4: клік звіряється з відбитком НАМАЛЬОВАНОГО запиту; нема відбитка — порожній рядок, тож відмова");
+  assert.match(b, /row, at: Date\.now\(\), since: Number\(el\.dataset\.since\), shownAt: islCardsAt\.get\(`\$\{kind\}:\$\{request\}`\), until: islCardsGuardUntil, shown: islCardsPrints\.get\(`\$\{kind\}:\$\{request\}`\) \?\? ''/, "F-4: клік звіряється з відбитком НАМАЛЬОВАНОГО запиту; нема відбитка — порожній рядок, тож відмова");
   const iGuard = b.indexOf("if (!g.ok) return;"), iGate = b.indexOf("answerGate("), iHold = b.indexOf("islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS)"), iDisp = b.indexOf("agmDispatch(el)");
   assert.ok(iGuard !== -1 && iGuard < iGate && iGate < iHold && iHold < iDisp, "порядок: охоронець → воротар відповіді → утримання → відправка");
   assert.match(b, /answerGate\(\{ act: el\.dataset\.agmAct, row, answers: readAnswers\(card\) \}\)/);
@@ -61,10 +61,8 @@ test("клік: лише через `clickGuard` з ПОТОЧНИМИ зада�
 
 test("перемальовка карток: форма питання (радіо, прапорці, текст «Інше») і фокус переживають її; набір і вік карток ведуться на кожен малюнок", () => {
   const p = fn("paintIslandCards");
-  assert.match(p, /const here = scopeChanged \? \{\} : snapshotAsks\(islCards\);/);
   assert.match(p, /const fk = scopeChanged \? null : cardFocusKey\(document\.activeElement, islCards\);/);
-  assert.match(p, /restoreAsks\(islCards, picked\);/);
-  assert.ok(p.indexOf("snapshotAsks(islCards)") < p.indexOf("islCards.innerHTML = html") && p.indexOf("islCards.innerHTML = html") < p.indexOf("restoreAsks(islCards, picked)"), "знімок ДО перемальовки, повернення — ПІСЛЯ");
+  assert.ok(p.indexOf("islCards.innerHTML = html") < p.indexOf("agmFillAnswers();"), "набране з контролера — ПІСЛЯ перемальовки");
   assert.match(p, /const same = cardRefocus\(islCards, fk\);/);
   assert.match(p, /\(same \?\? islandEl\.querySelector\('\[data-island="agent"\]\[data-act="agent"\]'\)\)\?\.focus\(\{ preventScroll: true \}\);/);
   assert.match(p, /const changed = changedIds\(islCardsPrints, model\.rows\);/, "F-4: запит із тим самим ключем, але іншим змістом (id знову `r1` після `reset`), — змінений");
@@ -102,7 +100,7 @@ test("панель і вкладка міняють, де картки: відк
 test("пілюля: запит чекає → слово «Чекає» і бурштинова крапка; «Зупинено» запит не затирає; крапка — той самий модель карток", () => {
   const p = fn("paintIslandAgent");
   assert.match(p, /const cards = paintIslandCards\(\);/);
-  assert.match(p, /const waits = cards\.show \|\| !!agm\?\.asking\?\.\(\);[\s\S]*const state = waits && state0 !== 'stopped' \? 'waiting' : state0;/);
+  assert.match(p, /const waits = cards\.show \|\| !!agm\?\.asking\?\.\(\);[\s\S]*const state = waits && state0 !== 'stopped' \? 'waiting' : busy \? 'working' : state0;/);
   assert.match(p, /alert: sum\.redDot, wait: waits, chips/);
 });
 
@@ -164,21 +162,10 @@ test("F-5: інша задача чи чат — НЕ переносимо ні 
   const p = fn("paintIslandCards");
   const sc = p.indexOf("const scopeChanged = scope !== islCardsScope;"), rs = p.indexOf("if (scopeChanged) {");
   assert.ok(sc > 0 && rs > sc, "зміну області визначено ДО скидання стану");
-  assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope;[^}]*islCardsKept = null; \}/, "зміна області знімає й збережену форму");
-  assert.match(p, /const here = scopeChanged \? \{\} : snapshotAsks\(islCards\);/, "форма старих карток нових не торкається");
+  assert.match(p, /if \(scopeChanged\) \{ islCardsScope = scope;[^}]*\}/, "зміна області скидає стан карток");
   assert.match(p, /const fk = scopeChanged \? null : cardFocusKey\(document\.activeElement, islCards\);/, "фокус старої картки в нову не переходить");
   assert.match(p, /const focusLeft = scopeChanged && islCards\.contains\(document\.activeElement\);/);
   assert.match(p, /\} else if \(focusLeft\) islandEl\.querySelector\('\[data-island="agent"\]\[data-act="agent"\]'\)\?\.focus\(\{ preventScroll: true \}\);/, "фокус зі старих карток — на пілюлю, не на body");
   assert.ok(p.indexOf("const focusLeft") < p.indexOf("islCards.innerHTML = html"), "фокус запамʼятовується ДО перемальовки");
 });
 
-test("F-7: поки картки сховані (панель відкрилась, інша вкладка), останній знімок форми цієї області лежить; картки тієї ж області повертають його; усе, що змінилось, відкидається; інша область його скидає", () => {
-  const p = fn("paintIslandCards");
-  assert.match(src, /islCardsKept = null[,;]/, "стан оголошено");
-  assert.match(p, /const had = Object\.keys\(here\)\.length > 0;/);
-  assert.match(p, /if \(!html && had && !scopeChanged && inside && openAsks\(agm\.state\.chat\)\.length\) islCardsKept = \{ picked: here, prints: prevPrints \};/, "зберігаємо, коли картки зникають, а запити ще відкриті");
-  assert.match(p, /const picked = html && !had && islCardsKept \? pickedStillValid\(\{ picked: islCardsKept\.picked, prints: islCardsKept\.prints, now: islCardsPrints \}\) : here;/, "повертаємо лише те, що ще те саме (відбиток запиту не змінився)");
-  assert.match(p, /if \(html\) islCardsKept = null;/, "один раз");
-  assert.ok(p.indexOf("const prevPrints = islCardsPrints;") > 0 && p.indexOf("const prevPrints") < p.indexOf("islCardsPrints = printsOf(model.rows);"), "відбитки ДО оновлення");
-  assert.ok(p.indexOf("islCardsKept = {") < p.indexOf("islCards.innerHTML = html") && p.indexOf("islCards.innerHTML = html") < p.indexOf("restoreAsks(islCards, picked)"), "знімок береться з вузла ДО його перепису");
-});
