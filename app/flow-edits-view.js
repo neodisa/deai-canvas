@@ -404,7 +404,7 @@ export function panelHTML(model, t, ui) {
   const s = model.sections;
   const status = typeof ui.statusHTML === "string" && ui.statusHTML ? `<div class="agc-statusbar">${ui.statusHTML}</div>` : "";
   const parts = [];
-  if (ui.cards) return `${top}${ctx}${scope}${status}<div class="ag-body">${cardsBodyHTML(model, t, ui)}</div>${allHTML(t, ui)}`;
+  if (ui.cards) return `${top}${ctx}${scope}${status}<div class="ag-body">${cardsBodyHTML(model, t, ui)}</div>${ui.elsewhereHTML || ""}${allHTML(t, ui)}`;
   if (model.empty) parts.push(`<div class="ag-empty">${agentMarkSlot(model.empty === "clean" ? "done" : "idle", 26, "agent-empty")}<span>${esc(t(model.empty === "clean" ? "agEmpty" : "agNone"))}</span></div>`);
   if (s.awaiting.length) parts.push(`<div class="ag-sec">${esc(t("agAwaiting"))}</div>`, ...s.awaiting.map((i) => cardHTML(i, t, ui)));
   if (s.queue.length) {

@@ -3662,7 +3662,7 @@ function paintAgent(force = false) {
   const model = agentModel();
   agmHead(model);
   if (agm) agmAdoptDrafts();
-  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}|${agentUi.ctxHTML}|${agmCardSig()}|${JSON.stringify(agmScreen())}`;
+  const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}|${agentUi.ctxHTML}|${agentUi.elsewhereHTML}|${agmCardSig()}|${JSON.stringify(agmScreen())}`;
   if (!force && agentPainted === model && agmHeadSig === sig) return;
   agentPainted = model;
   agmHeadSig = sig;
@@ -3866,6 +3866,11 @@ function agmAnnounce() {
   if (!lines.length) return;
   agLive.textContent = lines.join('. ');
 }
+/** «Картки»: запит, якого нема під жодним показаним рядком (розмова «Чату», картка під пошуком), називає рядок над низом панелі. */
+function agmAskLine() {
+  const rows = (agentUi.cards?.groups ?? []).flatMap((g) => g.rows).filter((r) => r.state === 'ask' && r.ask && agm.askCardFor(r.ask));
+  return agm.askLine(rows.map((r) => r.askChat));
+}
 /** Шапка: вкладки способу — у шапку панелі (`ui.lead`), смуга статусів — під нею (`ui.statusHTML`), вкладка фільтрує картки (`ui.tab`). */
 function agmHead(model) {
   const inside = !!agm && agm.way() === 'inside';
@@ -3876,6 +3881,7 @@ function agmHead(model) {
   agentUi.notesHTML = !listed ? null : (r) => cardNotesHTML(r, { drop: `data-card-drop="${esc(r.key)}"` });
   agentUi.alwaysHTML = listed && agm.way() === 'inside' ? alwaysHTML(alwaysCount(agm.cards()?.always), 'data-ag="forget-always"') : '';
   agentUi.jobsHTML = listed && agm.way() === 'inside' ? agm.chatJobs().map((j) => waitRowHTML(j.state === 'running' ? 'comment' : 'clock', t(j.state === 'running' ? 'agkNowChat' : 'agkQueuedChat', j.text))).join('') : '';
+  agentUi.elsewhereHTML = listed ? agmAskLine() : '';
   agentUi.thumbHTML = (r) => pictureThumbHTML(r.picture, currentTaskId, r.item.n, t);
   agentUi.cardsWay = agm ? agm.way() : undefined;
   if (agm) agm.setCounts({ count: agentUi.cards?.count ?? 0 });
@@ -4687,6 +4693,11 @@ agentCards.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.repeat && e.key === 'Enter' && e.target.closest?.('.agc-card--team [data-option="allow_once"]')) e.preventDefault();
 }, true);
+/* «Відкрити» з рядка про запит під переліком карток (такий самий рядок композера веде `agmOnClick`). */
+agentCards.addEventListener('click', (e) => {
+  const b = e.target.closest?.('.agc-elsewhere [data-agm-act="chat-open"]');
+  if (b && agm && !agentHost.contains(b) && !composerEl.contains(b)) agm.openAsk(b.dataset.chat);
+});
 /* «Назад» з відкритої картки: фокус вертається на її заголовок у переліку. */
 function agmCloseCard() {
   const k = agm?.openedCard();

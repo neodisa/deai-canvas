@@ -1028,3 +1028,9 @@ test("картки: щойно готовий рядок із ключем ма�
   assert.doesNotMatch(html({ key: null, recent: true }, "team"), /ds-reply__ta/);
   assert.match(html({ key: "local:p1", recent: false }, "pin", { "pin:p1": "набране" }), /ds-reply__ta/);
 });
+
+test("рядок «… чекає на вашу відповідь» стоїть під переліком карток, над «Віддати всі»", () => {
+  const model = { sections: { awaiting: [], queue: [], done: [], checks: [], orphans: 0 }, counts: {}, empty: "", scope: null, markState: "idle" };
+  const html = panelHTML(model, t, { ...newUiState(), tab: "cards", cards: { groups: [], done: [], sendKeys: ["pin:p1"] }, elsewhereHTML: '<div class="agc-elsewhere">X</div>' });
+  assert.match(html, /<\/div><div class="agc-elsewhere">X<\/div><div class="ag-all">/);
+});

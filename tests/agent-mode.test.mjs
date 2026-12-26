@@ -2605,3 +2605,127 @@ test("довгі слова й зайнята картка мають свій �
     c.dispose();
   }
 });
+
+/* ── Жоден запит задачі не чекає без імені ── */
+const ASK = (chat, card, n = chat) => ({ space: "S", task: "a", chat, request: `r-${n}`, type: "permission", ...(card ? { card } : {}) });
+const P2 = "local:p2";
+async function two() {
+  const view = { cards: [{ card: P1, state: "waiting", chat: "cc", n: 1 }, { card: P2, state: "waiting", chat: "dd", n: 2 }] };
+  const f = withCards(fake({ chats: [{ id: "c1", title: "Моя" }, { id: "c2", title: "Інша" }] }), view);
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: id === "p2" ? "Друга картка" : "Перша картка" })) });
+  await c.init();
+  return { f, c };
+}
+const lineOf = (html) => /agc-elsewhere__t">([^<]*)<[^]*?data-chat="([^"]*)"/.exec(html)?.slice(1) ?? null;
+
+test("відкрита картка називає запит іншої картки й розмови; свій — на екрані, тож рядка нема", async () => {
+  const { c } = await two();
+  setLang("uk");
+  await c.act("card-open", { key: P1 });
+  c.setAsks([ASK("cc", P1)]);
+  assert.equal(lineOf(c.composerParts({}).queue), null);
+  c.setAsks([ASK("cc", P1), ASK("dd", P2), ASK("c2")]);
+  assert.deepEqual(lineOf(c.composerParts({}).queue), ["Картка «Друга картка» чекає на вашу відповідь", "dd"], "один рядок — про найдавніший");
+  c.setAsks([ASK("c1")]);
+  assert.deepEqual(lineOf(c.composerParts({}).queue), ["Розмова «Моя» чекає на вашу відповідь", "c1"], "розмова «Чату», з якої відкрили картку");
+  setLang("en");
+  c.dispose();
+});
+
+test("«Картки»: запит розмови «Чату», зокрема поточної, і картки без показаного рядка називає рядок; показаний під рядком — ні", async () => {
+  const { c } = await two();
+  setLang("uk");
+  await c.act("tab", { value: "cards" });
+  c.setAsks([ASK("cc", P1)]);
+  assert.equal(c.askLine(["cc"]), "");
+  assert.deepEqual(lineOf(c.askLine([])), ["Картка «Перша картка» чекає на вашу відповідь", "cc"], "рядок картки сховано пошуком");
+  c.setAsks([ASK("cc", P1), ASK("c1")]);
+  assert.deepEqual(lineOf(c.askLine(["cc"])), ["Розмова «Моя» чекає на вашу відповідь", "c1"]);
+  await c.act("way", { value: "outside" });
+  assert.equal(c.askLine([]), "", "«Зовні» рядка не має");
+  setLang("en");
+  c.dispose();
+});
+
+test("перелік розмов закриває чат: запит поточної розмови теж названо; зміна запитів перемальовує «Картки»", async () => {
+  const painted = [];
+  const { c } = await two();
+  await c.act("history");
+  c.setAsks([ASK("c1")]);
+  assert.ok(lineOf(c.composerParts({}).queue), "поточна розмова схована переліком");
+  c.dispose();
+  const f = fake();
+  const d = mk(f, { onChange: (p) => painted.push(p.join()) });
+  await d.init();
+  d.setAsks([ASK("c1")]);
+  painted.length = 0;
+  d.setAsks([ASK("c2"), ASK("c1")]);
+  assert.ok(painted.some((p) => p.includes("head")), "перелік перемальовано");
+  d.dispose();
+});
+
+test("«Відкрити» з рядка на «Картках» веде в ту розмову й ставить фокус у поле", async () => {
+  const { c } = await two();
+  await c.act("tab", { value: "cards" });
+  c.openAsk("c1");
+  await tick();
+  assert.deepEqual([c.tab(), c.state.chatId, c.state.focus], ["chat", "c1", ".ds-reply__ta"]);
+  c.dispose();
+});
+
+/* ── Картка, що не відкривається знову й знову ── */
+async function stuck(extra = {}) {
+  const env = { fail: true, opens: 0, clock: 0, row: { card: P1, state: "open", chat: "cc", n: 1 }, posts: [] };
+  const f = withCards(fake(), { cards: [env.row] }, ROW);
+  const get = f.client.taskGet.bind(f.client), post = f.client.taskPost.bind(f.client);
+  f.client.taskGet = async (t, p) => (p.startsWith("cards?") ? { rev: String(env.clock), cards: [{ ...env.row }], pins: "a" } : get(t, p));
+  f.client.taskPost = async (t, p, b) => {
+    env.posts.push([p, b]);
+    if (p === "chat" && b.chat === "cc") { env.opens += 1; if (env.fail) throw Object.assign(new Error(), { code: "process" }); }
+    if (p === "config") await env.during?.();
+    return post(t, p, b);
+  };
+  const c = mk(f, { key: "S|a", now: () => env.clock, ...extra });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  const polls = async (n) => { for (let i = 0; i < n; i += 1) { env.clock += 10000; await c.poll(); } };
+  return { env, c, polls };
+}
+
+test("картка, що не відкривається: три спроби й досить; рядок помилки стоїть; клік і зміна її рядка в переліку починають наново", async () => {
+  const { env, c, polls } = await stuck();
+  await polls(30);
+  assert.equal(env.opens, 3);
+  assert.match(c.bodyHTML(), /agc-turn--err/);
+  await c.act("card-open", { key: P1 });
+  await polls(30);
+  assert.equal(env.opens, 6, "клік");
+  await c.act("chat-open", { chat: "cc" });                         // тост чи рядок про запит ведуть у ту саму відкриту картку
+  await polls(30);
+  assert.equal(env.opens, 9, "перехід у неї ж");
+  env.row.state = "returned";
+  await polls(30);
+  assert.equal(env.opens, 12, "рядок змінився");
+  env.row.state = "open"; env.fail = false;
+  await polls(3);
+  assert.equal(c.state.chatId, "cc");
+  c.dispose();
+});
+
+test("вибір режиму й моделі, зроблений до того, як картка відкрилась, лягає в розмову після вдалого повтору", async () => {
+  const { env, c, polls } = await stuck();
+  await c.act("config", { config: "mode", value: "edit" });
+  await c.act("config", { config: "model", value: "sonnet" });
+  await c.act("config", { config: "mode", value: "default" });
+  assert.equal(env.posts.filter(([p]) => p === "config").length, 0, "розмови ще нема");
+  env.fail = false;
+  env.during = () => { env.during = null; return c.act("config", { config: "effort", value: "low" }); };   // вибір, поки попередні ще пишуться
+  await polls(1);
+  env.posts.splice(env.posts.findIndex(([p, b]) => p === "config" && b.configId === "effort"), 1);
+  assert.deepEqual(env.posts.filter(([p]) => p === "config").map(([, b]) => [b.chat, b.configId, b.value]), [["cc", "mode", "default"], ["cc", "model", "sonnet"]]);
+  const config = c.composerParts({}).left;
+  assert.match(config, /sonnet/i);
+  await polls(3);
+  assert.equal(env.posts.filter(([p]) => p === "config").length, 2, "раз");
+  c.dispose();
+});

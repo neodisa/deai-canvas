@@ -272,3 +272,24 @@ test("тост про запит: агент задачі на екрані — 
 test("мертвого ключа «Відкрити чат» у словнику нема", () => {
   assert.doesNotMatch(readFileSync(new URL("../app/i18n.js", import.meta.url), "utf8"), /\bagkOpenChat:/);
 });
+
+test("«Картки»: рядок про запит рахує показаними лише розмови, чия картка запиту стоїть під рядком", () => {
+  let got = null;
+  const row = (askChat, ask = { chat: askChat }) => ({ state: "ask", ask, askChat });
+  const agentUi = { cards: { groups: [{ rows: [row("a"), row("broken"), { state: "working", ask: null, askChat: null }] }] } };
+  const out = run({ agentUi, agm: { askCardFor: (a) => (a.chat === "a" ? "<div>" : ""), askLine: (shown) => { got = shown; return "L"; } } }, `${cut("function agmAskLine() {")}return agmAskLine();`);
+  assert.deepEqual([out, got], ["L", ["a"]]);
+  assert.match(cut("function agmHead(model) {"), /agentUi\.elsewhereHTML = listed \? agmAskLine\(\) : '';/);
+  assert.match(SRC, /\$\{agentUi\.elsewhereHTML\}[^\n]*agmCardSig/);
+});
+
+test("клік «Відкрити» в рядку панелі веде в розмову; кнопка композера йде своїм шляхом", () => {
+  let listen = null;
+  const i = SRC.indexOf("agentCards.addEventListener('click', (e) => {\n  const b = e.target.closest?.('.agc-elsewhere"), j = SRC.indexOf("\n});\n", i) + 5;
+  assert.ok(i >= 0, "слухач рядка");
+  const did = [];
+  const host = { contains: (el) => el.inHost };
+  run({ agentCards: { addEventListener: (t, fn) => { listen = fn; } }, agentHost: host, composerEl: host, agm: { openAsk: (c) => did.push(c) } }, SRC.slice(i, j));
+  for (const inHost of [false, true]) listen({ target: { closest: () => ({ inHost, dataset: { chat: "c7" } }) } });
+  assert.deepEqual(did, ["c7"]);
+});

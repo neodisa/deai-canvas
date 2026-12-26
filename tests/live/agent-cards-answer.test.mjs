@@ -354,4 +354,25 @@ test("14: два кола й третє питання читаються роз
   assert.deepEqual(page.__errors, []);
 });
 
+test("15: запит розмови «Чату» на «Картках» називає рядок над низом; «Відкрити» веде до нього, тоста нема", { timeout: 180000 }, async (t) => {
+  const page = await done(t, 1500, "perm_write");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  const box = page.locator(`${P} [data-agm="composer"] .ds-reply__ta`);
+  await box.fill("зроби");
+  await box.press("Enter");
+  await page.locator(`${P} .agc-card--perm`).waitFor({ timeout: 30000 });
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  const line = page.locator(`${P} .ag-cards .agc-elsewhere`);
+  await line.waitFor({ timeout: 20000 });
+  assert.match(await line.innerText(), /чекає на вашу відповідь/);
+  await page.waitForTimeout(6000);
+  assert.equal(await page.locator(".ds-toast").count(), 0, "панель сама називає запит");
+  if (process.env.LINE_SHOT) await page.screenshot({ path: process.env.LINE_SHOT });
+  await line.locator("button").click();
+  await page.locator(`${P} .agc-card--perm`).waitFor({ timeout: 20000 });
+  assert.equal(await page.locator(`${P} .agc-elsewhere:visible`).count(), 0, "запит на екрані — рядка нема");
+  assert.equal(await box.evaluate((el) => el === document.activeElement), true, "фокус у полі");
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

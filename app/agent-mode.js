@@ -14,7 +14,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, elsewhereHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -44,6 +44,8 @@ export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 
 /** Стеля тіла маршруту (`agent_routes.BODY_MAX`; рівність пінить тест). */
 const BODY_MAX = 64 * 1024;
+/** Стільки разів картка без розмови пробує відкритись сама. */
+const OPEN_TRIES = 3;
 
 export function createAgentMode({
   client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, settled = async () => {}, settleMs = 3000, author = () => "", onSaid = () => {}, newId = () => crypto.randomUUID(), takeRowDraft = () => "", snapMark = null, now = () => Date.now(),
@@ -82,9 +84,11 @@ export function createAgentMode({
   const answered = new Set();
   const askKey = (a) => `${a && a.chat}/${a && a.request}`;
   const titleOf = (chatId) => String(st.chats.find((c) => c && c.id === chatId)?.title || "");
-  /** Запит іншої розмови ЦІЄЇ задачі (перший): чужі задачі й простори ведуть тост і бейдж оболонки. */
-  const elsewhere = () => {
-    const a = st.asks.find((x) => x && x.space === space && x.task === task && typeof x.chat === "string" && x.chat !== st.chatId);
+  /** Відкриті запити ЦІЄЇ задачі (чужі задачі й простори ведуть тост і бейдж оболонки). */
+  const taskAsks = () => st.asks.filter((x) => x && x.space === space && x.task === task && typeof x.chat === "string");
+  /** Перший (найдавніший) запит задачі, якого самого на екрані нема: `shown` — розмови, чиї запити видно. */
+  const elsewhere = (shown = new Set([st.chatId])) => {
+    const a = taskAsks().find((x) => !shown.has(x.chat));
     if (!a) return null;
     const card = a.card || cardOfChat(a.chat);                                     // розмова картки називається її коментарем
     return card ? { chat: a.chat, card: true, title: keyPin(card)?.text || (cardNumber(card) ? `#${cardNumber(card)}` : "") } : { chat: a.chat, title: titleOf(a.chat) };
@@ -99,6 +103,8 @@ export function createAgentMode({
   const cardConfig = (card) => ({ ...(st.chat.config || configOf(card.row) || noChat()), ...(st.chatId ? {} : card.choice) });   // розмова, що не відкрилась, має свої налаштування в `card.row`
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   /** Свої повідомлення «Чату», що чекають за карткою в роботі: вони стоять у розмові, а не рядком над полем. */
+  /** Розмови, чиї запити видно в композерному виді: розмова на екрані; під переліком розмов — жодна. */
+  const onScreen = () => new Set(st.history ? [] : [st.chatId]);
   const behindCard = () => (!st.card && running()?.card ? chatTurns().filter(ofScreen) : []);
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
@@ -108,10 +114,10 @@ export function createAgentMode({
     if (st.card) {
       const config = cardConfig(st.card);
       return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, config, pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
-        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: keyPin(st.card.key)?.n ?? cardOf(st.card.key)?.n ?? "", team: isTeamKey(st.card.key) } };
+        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: keyPin(st.card.key)?.n ?? cardOf(st.card.key)?.n ?? "", team: isTeamKey(st.card.key) }, other: elsewhere(onScreen()) };
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
-    return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(onScreen()), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q), quietQueue: place !== "island" && st.tab === "chat" && !st.history && behindCard().length > 0,
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), screen: screen(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
@@ -267,7 +273,7 @@ export function createAgentMode({
   const cardOfChat = (id) => (id && (st.asks.find((a) => a && a.space === space && a.task === task && a.chat === id && a.card)?.card || arr(st.cards?.cards).find((c) => c && c.chat === id)?.card)) || null;
   /** Розмова картки буває на екрані лише відкритою карткою: «Чат» її не показує, хоч би як просили. */
   async function showCard(k) {
-    if (st.card?.key === k) { st.tab = "chat"; changed(); return; }
+    if (st.card?.key === k) { st.card.failed = null; st.tab = "chat"; changed(); return; }
     await controller.act("card-open", { key: k });
   }
   /** Чи записано зроблене з піном: перелік карток сервера перестав бачити старе (`stale`). `false` — не записалось. */
@@ -285,15 +291,33 @@ export function createAgentMode({
     if (!await onReopen(k.slice("local:".length))) return "no-card";                 // коментаря вже нема
     return await written(k, (c) => c.state === "done") ? "" : "pin-unsaved";         // є, та відкритим не записався
   }
+  /** Вибране на картці, доки розмова не відкривалась, лягає в неї: останнє слово дизайнера перемагає. Відмову видно тостом. */
+  async function applyChoice(card) {
+    while (Object.keys(card.choice).length) {                                   // поки пишемо, розмови ще нема: новий вибір теж лягає сюди
+      const choice = Object.entries(card.choice);
+      card.choice = {};
+      for (const [configId, value] of choice) {
+        try { await client.taskPost(task, "config", { chat: card.row.id, configId, value }); card.row = { ...card.row, [configId]: value }; }
+        catch (e) { if (e?.code === "ui-token") throw e; try { onSendError(e?.code || "error", true); } catch { /* не валить */ } }
+      }
+    }
+  }
   /** Показати розмову картки: вона стає тією, що на екрані; картку, яку ще не віддавали, — порожньою. */
   async function showCardChat() {
     const card = st.card;
     if (!card?.row) return;
     await client.taskPost(task, "chat", { action: "open", chat: card.row.id });   // піднімає процес; поточною розмова картки не стає
     if (st.card !== card) return;
+    await applyChoice(card);
+    if (st.card !== card) return;
     openedChats.add(card.row.id);
     st.chatId = card.row.id;
     await openStream();
+  }
+  /** Картка без розмови: прочитати її й відкрити. Невдачу рахуємо — після `OPEN_TRIES` опит більше не просить, доки не зміниться рядок картки в переліку чи дизайнер не клацне. */
+  async function tryCardChat(card) {
+    await guard(async () => { if (!card.row) await readCardRow(card); await showCardChat(); });
+    if (st.card === card && !st.chatId && st.error) card.failed = { n: (card.failed?.n ?? 0) + 1, row: JSON.stringify(cardOf(card.key)) };
   }
   async function openCard(k) {
     if (typeof k !== "string" || st.way !== "inside" || !usable() || st.switching || st.sending) return;
@@ -314,7 +338,7 @@ export function createAgentMode({
       st.text = key ? drafts.get(textKey()) : "";
       st.tab = "chat";
       switchTo(null);
-      await guard(showCardChat);
+      await tryCardChat(card);
       st.focus = FIELD;
       if (st.error) changed();
     } finally { st.switching = false; }
@@ -437,7 +461,7 @@ export function createAgentMode({
     const opts = Object.fromEntries(["mode", "model", "effort"].map((n) => [n, config.held?.[n] ?? config[n]]).filter(([, v]) => typeof v === "string" && v));
     try { await say(card.key, opts); } finally {
       st.sending = false;
-      if (st.card === card && !st.chatId) await guard(async () => { await readCardRow(card); await showCardChat(); });
+      if (st.card === card && !st.chatId) { card.failed = null; card.row = null; await tryCardChat(card); }
       changed();
     }
   }
@@ -714,12 +738,13 @@ export function createAgentMode({
     setCounts(c) { st.counts = c || {}; },
     /** Відкриті запити всієї машини (опит оболонки `GET asks`): з них — банер про іншу розмову цієї задачі. */
     setAsks(list) {
-      const before = elsewhere()?.chat, asked = JSON.stringify([...controller.askingChats()].sort());
+      const seen = () => JSON.stringify([[...controller.askingChats()].sort(), taskAsks().map((x) => x.chat)]);
+      const before = elsewhere()?.chat, asked = seen();
       const named = new Set(arr(list).map(askKey));
       for (const k of answered) if (!named.has(k)) answered.delete(k);
       st.asks = arr(list).filter((a) => !answered.has(askKey(a)));
       if (elsewhere()?.chat !== before) { changed(["composer"]); if (st.history) refreshHistory(); }
-      if (JSON.stringify([...controller.askingChats()].sort()) !== asked) changed(["head"]);
+      if (seen() !== asked) changed(["head"]);                                   // рядок під переліком карток живе в шапковій частині
     },
     /** Хто в цій задачі чекає відповіді: спершу розмова на екрані, далі інша (для слова й кліку пілюлі). `null` — ніхто. */
     asking() {
@@ -727,6 +752,10 @@ export function createAgentMode({
       const a = elsewhere();
       return a ? { chat: a.chat, here: false } : null;
     },
+    /** «Картки»: рядок про запит, якого нема під жодним показаним рядком переліку (`shown` — розмови показаних запитів). */
+    askLine: (shown) => (st.way === "inside" ? elsewhereHTML(elsewhere(new Set(shown))) : ""),
+    /** «Відкрити» з того рядка: та розмова чи картка, і фокус у її поле. */
+    openAsk(id) { if (id === st.chatId && !st.card) st.focus = FIELD; controller.openChat(id); },
     /** Відкрити названу розмову (тост «Відкрити», клік пілюлі): до першого читання — запамʼятати, потім виконати. */
     openChat(id) {
       if (!st.loaded) { st.wanted = id; return; }
@@ -769,8 +798,9 @@ export function createAgentMode({
         if (moved || !st.cards || ++polls % BATCH_EVERY === 0) await readBatch();
       } catch (e) { swallow(e); return false; }
       /* Картка без розмови на екрані: вона зʼявилась у переліку або не відкрилась минулого разу. */
-      const again = !!st.card && !st.chatId && !st.switching && (moved || !!st.error) && !!(st.card.row || cardOf(st.card.key)?.chat);
-      if (again) await guard(async () => { await readCardRow(st.card); await showCardChat(); });
+      if (st.card?.failed && st.card.failed.row !== JSON.stringify(cardOf(st.card.key))) st.card.failed = null;
+      const again = !!st.card && !st.chatId && !st.switching && (st.card.failed ? st.card.failed.n < OPEN_TRIES : moved || !!st.error) && !!(st.card.row || cardOf(st.card.key)?.chat);
+      if (again) await tryCardChat(st.card);
       if (moved || again || sigOf(st.batch) !== before) changed(["head", "chat", "composer"]);   // пачка міняє й чат: позначка «змінено після відправки» живе в ньому
       else if (st.batch.external !== ext) changed(["head", "composer"]);   // чужий агент з'явився чи зник: підказка торця капсули (рядок голови) і композера міняються разом
       return true;
