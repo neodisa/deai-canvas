@@ -1335,6 +1335,7 @@ class ListRepliesTest(RepliesBase):
             got = self.fn('list')(self.ctx(), chan)
             self.assertEqual([c['id'] for c in got], ['a'], how)
             self.assertNotIn('replies', got[0], how)
+            self.assertFalse(getattr(got, 'replies_unread', False), how)      # нема таблиці — не збій: відповідей просто нема
 
     def test_any_failure_of_the_replies_request_keeps_the_comments(self):
         chan = self.chan()
@@ -1346,6 +1347,7 @@ class ListRepliesTest(RepliesBase):
             got = self.fn('list')(self.ctx(), chan)
             self.assertEqual([c['id'] for c in got], ['a'], status)
             self.assertNotIn('replies', got[0], status)
+            self.assertTrue(getattr(got, 'replies_unread', False), status)
 
     def test_a_network_failure_and_an_oversize_answer_of_the_replies_keep_the_comments(self):
         chan = self.chan()
@@ -1355,10 +1357,12 @@ class ListRepliesTest(RepliesBase):
         got = self.fn('list')(self.ctx(), chan)
         self.assertEqual([c['id'] for c in got], ['a'])
         self.assertNotIn('replies', got[0])
+        self.assertTrue(got.replies_unread)
         self.api.overrides.clear()
         self.breaks_network_for_replies()
         got = self.fn('list')(self.ctx(), chan)
         self.assertEqual([c['id'] for c in got], ['a'])
+        self.assertTrue(got.replies_unread)
 
     def test_the_comments_failure_is_still_an_error_and_replies_are_not_asked_for(self):
         self.api.no_table = 'PGRST205'
@@ -1681,6 +1685,7 @@ class BudgetTest(RepliesBase):
         self.assertEqual([c['id'] for c in got], ['a'])
         self.assertNotIn('replies', got[0])
         self.assertEqual([r['path'] for r in self.api.requests], [TABLE], 'залишок < REPLIES_MIN_S: запиту до відповідей нема')
+        self.assertTrue(got.replies_unread)
 
     def test_list_still_asks_for_replies_when_enough_is_left(self):
         self.tight()

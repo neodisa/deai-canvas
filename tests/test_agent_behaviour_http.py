@@ -188,7 +188,8 @@ class Chat(Machine):
     def rows(self, kind):
         try:
             with open(self.log, encoding='utf-8') as f:
-                return [json.loads(x)['msg'] for x in f if x.strip() and json.loads(x)['kind'] == kind]
+                out = [json.loads(x)['msg'] for x in f if x.strip() and json.loads(x)['kind'] == kind]
+                return [scenarios.without_standing_rule(a) for a in out] if kind == 'argv' else out
         except FileNotFoundError:
             return []
 

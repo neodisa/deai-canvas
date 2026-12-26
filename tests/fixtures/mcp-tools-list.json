@@ -307,6 +307,10 @@
      "type": "string",
      "maxLength": 4000,
      "description": "Your question to the designer, or the answer they asked for."
+    },
+    "team": {
+     "type": "boolean",
+     "description": "Only when an answer told you to: this is a team comment, and in the canvas the designer is asked."
     }
    },
    "additionalProperties": false,
@@ -344,6 +348,10 @@
     "reason": {
      "type": "string",
      "description": "What you changed, in a sentence the designer reads."
+    },
+    "team": {
+     "type": "boolean",
+     "description": "Only when an answer told you to: this is a team comment, and in the canvas the designer is asked."
     }
    },
    "additionalProperties": false,

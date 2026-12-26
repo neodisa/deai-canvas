@@ -14,13 +14,23 @@ from atomic_io import atomic_write_json
 
 CARDS_FILE = '.dc-agent-cards.json'
 LISTEN_S = 6                            # запит не старший за це — хтось слухає (агент питає кожні 2 с)
-KEY_RE = re.compile(r'local:([\w.-]{1,64})')
+KEY_RE = re.compile(r'(local|team):([\w.-]{1,64})')
+
+
+def _key(key):
+    return KEY_RE.fullmatch(key) if isinstance(key, str) else None
+
+
+def kind_of(key):
+    """Чий пін названо ключем: `local` (файл задачі) чи `team` (командний коментар); не ключ — `None`."""
+    m = _key(key)
+    return m.group(1) if m else None
 
 
 def pin_of(key):
-    """Id піна з ключа `local:<id>`; не ключ — `None`."""
-    m = KEY_RE.fullmatch(key) if isinstance(key, str) else None
-    return m.group(1) if m else None
+    """Id піна з ключа `local:<id>` чи `team:<id>`; не ключ — `None`."""
+    m = _key(key)
+    return m.group(2) if m else None
 
 
 class Unreadable(OSError):
@@ -64,7 +74,7 @@ def read(task_dir):
         return None
     if not isinstance(d, dict) or not isinstance(d.get('handed'), dict):
         return None
-    handed = {k: _entry(v) for k, v in d['handed'].items() if pin_of(k)}
+    handed = {k: _entry(v) for k, v in d['handed'].items() if kind_of(k) == 'local'}       # «Зовні» — лише локальні
     handed = {k: v for k, v in handed.items() if v}
     seq = d['seq'] if _int(d.get('seq')) else 0
     return {'handed': handed, 'seq': max([seq] + [v['n'] for v in handed.values()])}
@@ -115,7 +125,7 @@ def holder_name(mark):
     return ' '.join(agent_policy.clean_text(name, 60).split()) or None if isinstance(name, str) else None
 
 
-def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
+def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None, team=False):
     """Стан картки, ніде не записаний: виводиться щоразу. Перше, що підходить: живий хід (`live` — `{state: 'queued' | 'working', place, wait, ask}`);
     пін закрито; позначка віддачі зовнішньому агентові (`mark`, `gone` — тримача вже нема); агент відповів останнім; минулий хід скінчився без
     результату (`ended` — `{result, reason, at}`); картку зняли з черги (`note` — `{reason, resetsAt, at}`); відкрита."""
@@ -129,7 +139,10 @@ def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
         return {'state': 'done'}
     rs = pin.get('replies')
     last = rs[-1] if isinstance(rs, list) and rs else None
-    asked = isinstance(last, dict) and last.get('agent') is True
+    asked = not team and isinstance(last, dict) and last.get('agent') is True      # командну картку агент не питає: у тред він не пише
+    if ended and ended['result'] == 'made' and not (note and note['at'] >= ended['at']):
+        # «Зроблено» тримається, доки коментар той самий: інший текст чи нова відповідь — картка знову відкрита
+        return {'state': 'made' if ended.get('same', True) else 'open'}
     if mark:
         if not mark.get('taken'):
             return {'state': 'handed', 'since': mark['at']}

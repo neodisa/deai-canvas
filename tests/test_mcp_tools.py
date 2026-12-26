@@ -105,7 +105,7 @@ class Specs(unittest.TestCase):
 
     def test_field_descriptions_stay_light(self):
         total = sum(len(s['description']) for t in self.tools for s in t['inputSchema']['properties'].values())
-        self.assertLessEqual(total, 2600, 'all field descriptions together')
+        self.assertLessEqual(total, 2700, 'all field descriptions together')
 
     def test_description_budgets(self):
         topics = {name for name, _path in agents_md.topics()}

@@ -364,9 +364,9 @@ def client_config(ctx):
 
 
 def _replies_rows(ctx, query, limit, deadline):
-    """Рядки таблиці `comment_replies` за запитом або `None` на БУДЬ-ЯКИЙ збій (нема таблиці, HTTP, мережа, завелика чи не-списокова
-    відповідь) і коли до `deadline` лишилося менше `REPLIES_MIN_S` (тоді запит і не йде): відповіді додаткові, викликач без них
-    обходиться й ніколи не кидає через них."""
+    """Рядки таблиці `comment_replies` за запитом; таблиці нема — `[]` (відповідей у такому сховищі просто нема). `None` — не прочитали: HTTP,
+    мережа, завелика чи не-списокова відповідь, і коли до `deadline` лишилося менше `REPLIES_MIN_S` (тоді запит і не йде): відповіді додаткові,
+    викликач без них обходиться й ніколи не кидає через них."""
     if _left(deadline) < REPLIES_MIN_S:
         return None
     try:
@@ -374,9 +374,14 @@ def _replies_rows(ctx, query, limit, deadline):
     except Exception:  # noqa: BLE001 — `_ResponseError`, мережа: див. docstring
         return None
     if not 200 <= status < 300:
-        return None
+        return [] if _classify(status, payload, _key(ctx), True)[0] == 'no-schema' else None
     rows = _json(payload)
     return rows if isinstance(rows, type([])) else None
+
+
+class _Comments(type([])):      # `list` тут — функція ролі
+    """Коментарі, чиї відповіді прочитати не вдалось: перелік той самий, а `replies_unread` каже, що порожні треди тут нічого не означають."""
+    replies_unread = True
 
 
 def list(ctx, channel):  # noqa: A001 — імʼя функції ролі
@@ -398,6 +403,8 @@ def list(ctx, channel):  # noqa: A001 — імʼя функції ролі
     replies = _replies_rows(ctx, f'project_id=eq.{_quote(channel)}&order=created_at.asc,id.asc'
                                  f'&select=id,comment_id,author,text,ts,edited_ts,agent&limit={MAX_ROWS * REPLIES_PER_COMMENT + 1}',
                             MAX_BODY, dl)
+    if replies is None:
+        return _Comments(comments)
     if replies:
         by_id = {c['id']: c for c in comments if isinstance(c, dict) and isinstance(c.get('id'), str)}
         for r in replies:
