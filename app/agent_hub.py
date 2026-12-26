@@ -1559,7 +1559,11 @@ class Hub:
         if turn.get('card') and sent:                    # у розмові картки — слова дизайнера від минулого ходу, а не складений промпт
             new = [] if team else agent_batch.replies_to_send(sent[0], e.row.get('seen') or 0)
             said['card'] = turn['card']
-            lines = new + [agent_policy.clean_text(t, agent_batch.USER_TEXT_MAX) for t in e.typed or ()]
+            typed = [agent_policy.clean_text(t, agent_batch.USER_TEXT_MAX) for t in e.typed or ()]
+            lines = new + typed
+            # репліки — з id (вікно показує кожну раз, не порівнюючи тексти; без id вона лишається тільки в нитці), набране — окремо
+            said['replies'] = [{'id': i, 'text': t} for i, t in zip(agent_batch.reply_ids(sent[0], e.row.get('seen') or 0, len(new)), new) if i and t]
+            said['rest'] = '\n'.join(t for t in typed if t)
             said['parts'] = [t for t in lines if t]                 # межі повідомлень: переказ прибирає лише ціле
             said['text'] = '\n'.join(said['parts'])
         if turn.get('context'):

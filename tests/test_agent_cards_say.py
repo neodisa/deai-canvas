@@ -485,6 +485,17 @@ class Route(hh.Http):
         self.assertEqual(self.call('POST', url, {'comments': [{'id': 'c'}]})[0], 200)
         self.assertEqual(self.call('GET', url)[1]['comments'], [{'id': 'c'}])
 
+    def test_a_pins_file_that_does_not_parse_is_empty_with_a_revision_a_post_may_replace(self):
+        path, url = os.path.join(self.a_dir, '.dc-local-comments.json'), '/t/a/api/local-comments'
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{broken')
+        self.addCleanup(os.remove, path)
+        st, d = self.call('GET', url)
+        self.assertEqual((st, d['comments']), (200, []))
+        self.assertTrue(d['rev'])
+        self.assertEqual(self.call('POST', url, {'comments': [{'id': 'a'}], 'rev': d['rev']})[0], 200)
+        self.assertEqual(self.call('GET', url)[1]['comments'], [{'id': 'a'}])
+
     def test_a_post_waits_for_the_write_lock(self):
         from atomic_io import WRITE_LOCK
         path = os.path.join(self.a_dir, '.dc-local-comments.json')

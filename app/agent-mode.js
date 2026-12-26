@@ -14,7 +14,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -46,7 +46,7 @@ export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
-  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, settled = async () => {}, settleMs = 3000, author = () => "", onSaid = () => {}, newId = () => crypto.randomUUID(), snapMark = null, now = () => Date.now(),
+  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, settled = async () => {}, settleMs = 3000, author = () => "", onSaid = () => {}, newId = () => crypto.randomUUID(), takeRowDraft = () => "", snapMark = null, now = () => Date.now(),
   tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), screen = () => null, warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
@@ -299,6 +299,8 @@ export function createAgentMode({
       const card = { key: k, row: null, back: st.card ? st.card.back : st.chatId, choice: {} };
       if (!await guard(async () => { await Promise.all([readCardRow(card), loadCards()]); return true; })) return;
       if (key) drafts.set(textKey(), st.text);
+      /* Набране в рядку, який ще не відповідь картці (вона в роботі чи в черзі), — та сама чернетка: інакше набране в картці мовчки заступило б його. */
+      if (key && !drafts.get(draftKey(k))) { const typed = takeRowDraft(k); if (typed) drafts.set(draftKey(k), typed); }
       st.card = card;
       st.text = key ? drafts.get(textKey()) : "";
       st.tab = "chat";
@@ -784,8 +786,9 @@ export function createAgentMode({
         const id = idOfKey(st.card.key), c = cardOf(st.card.key) || {};
         const theirs = isTeamKey(st.card.key);
         const said = theirs ? teamComment(id) : null;          // що з коментарем зараз — знає саме вікно: закритому кнопки не пропонуємо
-        const words = theirs ? teamCommentHTML(said) + (c.state === "made" && said && said.status !== "resolved" ? teamMadeHTML(id, { opened: true }) : "") : ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id));
-        return words + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id, pictureTurn: c.picture?.turn ?? "" }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
+        const thread = arr(pinThread(id)), woven = !theirs && threadInTurns(st.chat.rows, thread);   // нитка піна читається всередині ходів; інакше — вгорі. Нитка команди — лише в її блоці (місцевий пін із тим самим id — не вона)
+        const words = theirs ? teamCommentHTML(said) + (c.state === "made" && said && said.status !== "resolved" ? teamMadeHTML(id, { opened: true }) : "") : ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(woven ? [] : thread);
+        return words + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id, thread: woven ? thread : null, pictureTurn: c.picture?.turn ?? "" }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
           + (c.state === "queued" ? waitRowHTML("clock", queuedBehind(c)) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }

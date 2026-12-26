@@ -262,4 +262,96 @@ test("11: друга сторінка тримає свій запис, поки
   assert.ok(posts.length >= 2, "відмова 409 і повтор");
 });
 
+const bubbles = async (page) => (await page.locator(`${P} .agc-user`).allInnerTexts()).map((x) => x.trim());
+const open = async (page) => { await rowOf(page).locator("button.ag-t").click(); await page.locator(`${P} .agc-cardhead`).waitFor({ timeout: 20000 }); };
+const own = (page) => page.locator(`${P} [data-agm="composer"] .ds-reply__ta`);
+
+test("12: відповідь на питання з відкритої картки стоїть у розмові раз — одразу й після перезавантаження; те саме слово вдруге — друга", { timeout: 180000 }, async (t) => {
+  const page = await asked(t, 1200);
+  await open(page);
+  await own(page).fill("вісім");
+  await own(page).press("Enter");
+  await until(page, async () => (await replies(page)).includes("вісім"));
+  await page.locator(`${P} .agc-user`).filter({ hasText: "вісім" }).first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(3000);
+  assert.deepEqual(await bubbles(page), ["Альфа", "вісім"]);
+  if (process.env.CARD_SHOT) await page.screenshot({ path: process.env.CARD_SHOT });
+  await page.reload();
+  await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await open(page);
+  await page.waitForTimeout(3000);
+  assert.deepEqual(await bubbles(page), ["Альфа", "вісім"]);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("13: картка в роботі — набране в її рядку стоїть у полі відкритої картки", { timeout: 180000 }, async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 200, "long");
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  await addPin(page, "Альфа", 80);
+  await persisted(page, "Альфа");
+  await rowOf(page).locator("[data-card-send]").click();
+  await page.waitForTimeout(3000);
+  await thread(page, [{ id: "r1", author: "AI", agent: true, text: "Який?", ts: "25.12.2026 12:00" }]);
+  await field(page).fill("набране в рядку");
+  await field(page).blur();
+  await open(page);
+  await own(page).waitFor({ timeout: 20000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await own(page).inputValue(), "набране в рядку");
+  assert.deepEqual(page.__errors, []);
+});
+
+const talk = async (page) => (await page.locator(`${P} [data-agm="chat"] :is(.agc-user, .agc-msg--agent)`).allInnerTexts()).map((x) => x.trim().replace(/(питання\?)[^]*/, "$1"));
+const gap = (page) => page.locator(`${P} [data-agm="chat"]`).evaluate((el) => ({ over: el.scrollHeight - el.clientHeight, left: el.scrollHeight - el.scrollTop - el.clientHeight }));
+const atEnd = async (page, when) => { const g = await gap(page); assert.ok(g.left < 48, `${when}: не в кінці (${JSON.stringify(g)})`); };
+/** Питання агента в нитку піна й свіжа сторінка з відкритою панеллю (у готової картки поля в рядку нема, тож не `thread`). */
+async function ask(page, id, text) {
+  const rows = await comments(page);
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");                  // нитка впорядкована за часом: питання — «зараз», як у агента
+  const ts = `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  rows[0].replies = [...(rows[0].replies ?? []), { id, author: "AI", agent: true, text: `${text}\n${"Поясніть, будь ласка, докладніше. ".repeat(4)}`, ts }];
+  await comments(page, rows);
+  await page.reload();
+  await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+}
+
+test("14: два кола й третє питання читаються розмовою; чат не стрибає вгору, коли репліка стає в свій хід", { timeout: 240000 }, async (t) => {
+  const page = await done(t, 1400, "two_turns");
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await rowOf(page).locator("[data-card-send]").click();
+  await page.waitForTimeout(4000);
+  await ask(page, "q1", "Перше питання?");
+  await open(page);
+  const reply = async (text) => {
+    await own(page).fill(text);
+    await own(page).press("Enter");
+    await until(page, async () => (await replies(page)).includes(text));
+    await page.locator(`${P} .agc-user`).filter({ hasText: text }).waitFor({ timeout: 20000 });
+    await page.waitForTimeout(4000);
+    await atEnd(page, text);
+  };
+  await reply("перша відповідь");
+  await ask(page, "q2", "Друге питання?");
+  await open(page);
+  await atEnd(page, "друге питання");
+  await reply("друга відповідь");
+  await ask(page, "q3", "Третє питання?");
+  await open(page);
+  await page.waitForTimeout(3000);
+  const said = await talk(page);
+  const order = ["Перше питання?", "перша відповідь", "Друге питання?", "друга відповідь", "Третє питання?"];
+  assert.deepEqual(said.filter((x) => order.includes(x)), order, said.join(" | "));
+  assert.equal(said.at(-1), "Третє питання?", said.join(" | "));
+  assert.ok(said.indexOf("one") >= 0 && said.indexOf("one") < said.indexOf("Перше питання?"), said.join(" | "));
+  assert.ok(said.indexOf("two") > said.indexOf("перша відповідь") && said.indexOf("two") < said.indexOf("Друге питання?"), said.join(" | "));
+  assert.ok((await gap(page)).over > 0, "чат довший за панель — перевірка прокрутки справжня");
+  await atEnd(page, "третє питання");
+  console.log(said.join(" | "));
+  if (process.env.TALK_SHOT) { await page.setViewportSize({ width: 1280, height: 1000 }); await page.waitForTimeout(500); await page.screenshot({ path: process.env.TALK_SHOT }); }
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

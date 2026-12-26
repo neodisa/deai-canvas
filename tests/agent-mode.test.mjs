@@ -2374,3 +2374,124 @@ test("самі пропуски — не слова; `way-changed` перечи�
   assert.ok(chats() > was, "спосіб перечитано");
   y.c.dispose();
 });
+
+/* ── Репліка, яку несе хід, стоїть у розмові картки раз ── */
+const HEARD = (replies, rest = "") => ({ type: "user", text: [...replies.map((r) => r.text), rest].filter(Boolean).join("\n"), turn: "t", card: P1, pins: [{ id: "p1", n: 1, text: "заголовок" }], replies, rest });
+async function opened(events, thread) {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "заголовок" })), pinThread: () => thread });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  for (const ev of events) f.emit(ev);
+  const html = c.bodyHTML();
+  c.dispose();
+  return [...html.matchAll(/<div class="agc-user">([^<]*)<|<div class="agc-msg agc-msg--agent">(?:<b>([^<]*)<\/b> )?(?:<p[^>]*>)?([^<]*)/g)].map((m) => (m[1] !== undefined ? `me:${m[1]}` : `${m[2] ?? "agent"}:${m[3]}`));
+}
+const ME = (id, text) => ({ id, who: "me", name: "Ви", text }), BOT = (id, text) => ({ id, who: "agent", name: "Агент", text });
+
+test("репліка, з якої почався хід, і пізніше слово того ж ходу — по одній, у порядку; коментар-запит стоїть перший", async () => {
+  const thread = [BOT("q", "Який?"), ME("r1", "вісім")];
+  assert.deepEqual(await opened([HEARD([{ id: "r1", text: "вісім" }], "і ще")], thread), ["me:заголовок", "agent:Який?", "me:вісім", "me:і ще"]);
+});
+
+test("той самий текст двічі навмисно — дві бульбашки; хід, що повторив недослухане, другої не додає; нитка довша за перенесене лишає своє", async () => {
+  const thread = [ME("r0", "давнє"), ME("r1", "ні"), ME("r2", "ні")];
+  assert.deepEqual(await opened([HEARD([{ id: "r1", text: "ні" }]), HEARD([{ id: "r1", text: "ні" }, { id: "r2", text: "ні" }])], thread), ["me:заголовок", "me:давнє", "me:ні", "me:ні"]);
+});
+
+test("репліка іншої людини — з іменем і раз; прибрана з коментаря — те, що поніс хід; другий хід після відповіді агента — нижче неї", async () => {
+  const thread = [{ id: "o1", who: "other", name: "Анна", text: "я теж" }, ME("r2", "друге")];
+  const events = [HEARD([{ id: "o1", text: "я теж" }, { id: "gone", text: "стерте" }]), { type: "text", id: "m", text: "Зроблено" }, HEARD([{ id: "r2", text: "друге" }])];
+  assert.deepEqual(await opened(events, thread), ["me:заголовок", "Анна:я теж", "me:стерте", "agent:Зроблено", "me:друге"]);
+});
+
+test("відкрита картка бере набране в її рядку, коли своєї чернетки нема; свою не перетирає", async () => {
+  for (const [kept, want] of [["", "з рядка"], ["з картки", "з картки"]]) {
+    const f = withCards(fake(), { cards: [{ card: P1, state: "working", chat: "cc" }] });
+    const taken = [];
+    const c = mk(f, { key: "S|a", takeRowDraft: (k) => { taken.push(k); return "з рядка"; } });
+    await c.init();
+    if (kept) await c.act("card-draft", { key: P1, text: kept });
+    await c.act("card-open", { key: P1 });
+    assert.deepEqual([c.state.text, c.cardDraft(P1), taken], [want, want, kept ? [] : [P1]]);
+    c.dispose();
+  }
+});
+
+test("два кола й третє питання читаються розмовою: репліка стоїть у своєму ході, все раніше з нитки — перед нею, найновіше — в кінці", async () => {
+  const thread = [BOT("q1", "перше?"), ME("a1", "так"), BOT("q2", "друге?"), ME("a2", "ні"), BOT("q3", "третє?")];
+  const said = (text) => ({ type: "text", id: text, text });
+  const events = [HEARD([]), said("один")];
+  assert.deepEqual(await opened(events, thread.slice(0, 1)), ["me:заголовок", "agent:один", "agent:перше?"], "перший хід: лише слова піна, питання — в кінці");
+  events.push(HEARD([{ id: "a1", text: "так" }]), said("два"));
+  assert.deepEqual(await opened(events, thread.slice(0, 3)), ["me:заголовок", "agent:один", "agent:перше?", "me:так", "agent:два", "agent:друге?"]);
+  events.push(HEARD([{ id: "a2", text: "ні" }]), said("три"));
+  assert.deepEqual(await opened(events, thread), ["me:заголовок", "agent:один", "agent:перше?", "me:так", "agent:два", "agent:друге?", "me:ні", "agent:три", "agent:третє?"]);
+});
+
+/* Порядок у самій розмітці: чим що стоїть відносно запиту, «Працює…» й картинки. */
+async function markup(events, thread, card = { state: "working" }) {
+  const f = withCards(fake(), { cards: [{ card: P1, chat: "cc", ...card }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "заголовок" })), pinThread: () => thread });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  for (const ev of events) f.emit(ev);
+  const html = c.bodyHTML();
+  c.dispose();
+  return html;
+}
+const inOrder = (html, ...marks) => {
+  const at = marks.map((m) => html.indexOf(m));
+  assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), `${marks.join(" < ")}: ${at.join(",")}`);
+};
+
+test("поки хід іде: питання й репліка, написана під час роботи, — після слів ходу, перед «Працює…»; запит, що чекає, лишається останнім над полем", async () => {
+  const thread = [BOT("q1", "перше?"), ME("a1", "так"), BOT("q2", "друге?"), ME("late", "і ще це")];
+  const events = [{ type: "turn", phase: "start", id: "t" }, HEARD([{ id: "a1", text: "так" }]), { type: "text", id: "m", text: "роблю" }];
+  inOrder(await markup(events, thread), "перше?", ">так<", "роблю", "друге?", "і ще це", 'class="agc-work"');
+  for (const ask of [{ type: "permission", request: "r1", what: "run", target: "ls", options: ["allow_once"] }, { type: "ask", request: "r1", questions: [{ key: "k", label: "що?", options: [] }] }]) {
+    const html = await markup([...events, ask], thread);
+    inOrder(html, "роблю", "друге?", "і ще це", 'data-request="r1"');
+    assert.ok(!html.includes('class="agc-work"'), "поки запит чекає, «Працює…» нема");
+    assert.equal(html.split("друге?").length, 2, "раз");
+  }
+});
+
+test("старий журнал і репліки без id лишають нитку вгорі, як було", async () => {
+  const thread = [BOT("q1", "перше?"), { who: "me", name: "Ви", text: "так" }];
+  const old = { type: "user", text: "так", turn: "t", card: P1, pins: [{ id: "p1", n: 1, text: "заголовок" }] };
+  for (const events of [[old, { type: "text", id: "m", text: "слова" }], [HEARD([]), { type: "text", id: "m", text: "слова" }]]) {
+    const html = await markup(events, thread);
+    inOrder(html, "перше?", ">так<", "слова");
+    assert.equal(html.split("перше?").length, 2, "нитка раз");
+  }
+  const gone = HEARD([{ id: "gone", text: "стерте" }]);                       // прибрану репліку несе й наступний хід — вона теж раз
+  assert.equal((await markup([gone, gone], thread)).split("стерте").length, 2);
+});
+
+test("мішані старі й нові ходи, чужий між репліками; картинка «Що змінилось» лишається зі своїм ходом", async () => {
+  const thread = [{ who: "me", name: "Ви", text: "давнє без id" }, BOT("q1", "перше?"), { id: "o1", who: "other", name: "Анна", text: "а я проти" }, ME("a1", "так"), BOT("q2", "друге?")];
+  const old = { type: "user", text: "", turn: "t0", card: P1, pins: [{ id: "p1", n: 1, text: "заголовок" }] };
+  const events = [old, { type: "text", id: "m0", text: "давній хід" }, { ...HEARD([{ id: "a1", text: "так" }]), turn: PIC.turn }, { type: "text", id: "m1", text: "новий хід" }, { type: "turn", phase: "end", id: PIC.turn, results: {} },
+    { type: "picture", seq: 1, task: "a", turn: PIC.turn, total: 1, pins: 1, it: "it1", page: "", before: PIC.before, after: PIC.after, box: PIC.box }];
+  const html = await markup(events, thread, { state: "done", picture: PIC });
+  inOrder(html, "давній хід", "давнє без id", "перше?", "а я проти", ">так<", "новий хід", PIC.before, "друге?");
+});
+
+/* ───── відкрита картка КОМАНДИ: два кола «репліка колеги → слова дизайнера» ───── */
+test("картка команди: нитка колеги — один раз у своєму блоці, слова дизайнера — по одному в своїх ходах, запит останній; місцевий пін із тим самим id сюди не вплітається", async () => {
+  const key = "team:p1";
+  const comment = { id: "p1", author: "Колега", text: "комент", status: "open", replies: [{ id: "c1", author: "Колега", text: "репліка-один" }, { id: "c2", author: "Колега", text: "репліка-два" }] };
+  const f = withCards(fake(), { cards: [{ card: key, state: "working", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", teamComment: () => comment, pinThread: () => [ME("x", "чужа-місцева")] });
+  await c.init();
+  await c.act("card-open", { key });
+  const turn = (id, text) => [{ type: "turn", phase: "start", id }, { type: "user", text, turn: id, card: key, pins: [] }, { type: "text", id: `a-${id}`, text: `агент-${id}` }];
+  for (const ev of [...turn("t1", "слова-перші"), { type: "turn", phase: "end", id: "t1", results: {} }, ...turn("t2", "слова-другі"), { type: "permission", request: "r9", what: "run", target: "ls", options: ["allow_once"] }]) f.emit(ev);
+  const html = c.bodyHTML();
+  inOrder(html, "комент", "репліка-один", "репліка-два", "слова-перші", "агент-t1", "слова-другі", "агент-t2", 'data-request="r9"');
+  for (const word of ["репліка-один", "репліка-два", "слова-перші", "слова-другі"]) assert.equal(html.split(word).length, 2, word);
+  assert.ok(!html.includes("чужа-місцева"));
+  assert.ok(!html.includes('class="agc-work"'));
+  c.dispose();
+});

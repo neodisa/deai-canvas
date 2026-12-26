@@ -3709,7 +3709,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), settled: () => cmtLayer()?.store?.settled?.(), author: () => myName(), onSaid: () => cmtRefreshLocal(), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => agmTeamReply(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap, screen: agmScreen,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), settled: () => cmtLayer()?.store?.settled?.(), author: () => myName(), onSaid: () => cmtRefreshLocal(), takeRowDraft: (k) => agmTakeRowDraft(k), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => agmTeamReply(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap, screen: agmScreen,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code, always) => agmSendFailed(own, code, always),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
@@ -4533,6 +4533,13 @@ const agmAnswerRows = () => [...(agentUi.cards?.groups ?? []).flatMap((g) => g.r
 const agmAnswerRow = (itemKey) => agmAnswerRows().find((r) => r.item.key === itemKey);
 agentUi.cardDraft = (itemKey) => { const r = agmAnswerRow(itemKey); return r && agm ? agm.cardDraft(r.key) : undefined; };
 agentUi.onDraft = (itemKey, text) => { const r = agm && agmAnswerRow(itemKey); if (r) agm.act('card-draft', { key: r.key, text }); return !!r; };
+/** Набране в рядку картки, яка ще не відповідь (контролер забирає його, відкриваючи картку). */
+function agmTakeRowDraft(cardKey) {
+  const r = [...(agentUi.cards?.groups ?? []).flatMap((g) => g.rows), ...(agentUi.cards?.done ?? [])].find((x) => x.key === cardKey);
+  const typed = (r && agentUi.drafts[r.item.key]) || '';
+  if (typed) delete agentUi.drafts[r.item.key];
+  return typed;
+}
 /** Набране в нитці до того, як рядок став відповіддю картці (агент саме спитав), переходить у її чернетку. */
 function agmAdoptDrafts() {
   for (const r of agmAnswerRows()) {

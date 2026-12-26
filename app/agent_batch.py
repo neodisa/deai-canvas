@@ -845,6 +845,13 @@ def designer_replies(pin):
     return [str(r.get('text') or '') for r in rs if isinstance(r, dict) and r.get('agent') is not True] if isinstance(rs, list) else []
 
 
+def reply_ids(pin, seen, count):
+    """Id тих самих відповідей дизайнера, що їх понесли `replies_to_send(pin, seen)` (`count` — скільки), за порядком; без id — порожній рядок."""
+    rs = pin.get('replies') if isinstance(pin, dict) else None
+    own = [r for r in rs if isinstance(r, dict) and r.get('agent') is not True] if isinstance(rs, list) else []
+    return [r['id'] if isinstance(r.get('id'), str) else '' for r in own[seen:seen + count]]
+
+
 def replies_to_send(pin, seen=0):
     """Відповіді дизайнера, які понесе хід: від найдавнішої нечутої, поки вміщуються разом. Перша, довша за всю межу, іде обрізаною з «…»,
     інакше вона не дійшла б ніколи."""
