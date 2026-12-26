@@ -66,6 +66,21 @@ test("таймер читає перелік контролера; пілюля 
   assert.doesNotMatch(atWork, /outWay/);
 });
 
+test("пілюля: картка, що чекає на дизайнера, сильніша за «Готово» (і за «Працює» після нього); нічого не чекає — «Готово», як було", () => {
+  const body = cut("function paintIslandAgent() {");
+  const code = body.slice(body.indexOf("  const waits = cards.show"), body.indexOf("\n", body.indexOf("  const state = (")) + 1);
+  const rows = (...r) => ({ groups: [{ id: "waiting", rows: r }] });
+  const state = ({ state0, islCards, working = false }) => run({ cards: { show: false }, state0, agm: { asking: () => null, askingChats: () => new Set(), batch: () => ({ turns: working ? [{ state: "running" }] : [] }), cards: () => ({ cards: [] }) },
+    agmIslandCards: () => islCards, waitingCount }, `${code}return state;`);
+  assert.equal(state({ state0: "done", islCards: rows({ key: "local:a", state: "waiting" }) }), "waiting");
+  assert.equal(state({ state0: "done", islCards: rows({ key: "local:a", state: "waiting" }), working: true }), "waiting", "і поки інша картка в роботі");
+  assert.equal(state({ state0: "done", islCards: rows() }), "done", "ніщо не чекає");
+  assert.equal(state({ state0: "done", islCards: rows({ key: "team:t", state: "made" }) }), "done", "«Агент зробив» на коментарі команди в число не йде");
+  assert.equal(state({ state0: "done", islCards: null }), "done");
+  assert.equal(state({ state0: "idle", islCards: rows({ key: "local:a", state: "waiting" }) }), "idle", "без завершеного ходу — число на пілюлі, як було");
+  assert.equal(state({ state0: "stopped", islCards: rows({ key: "local:a", state: "waiting" }) }), "stopped");
+});
+
 test("клік у запиті переліку: другий клік подвійного й клік у щойно підставлену картку не відповідають", () => {
   const acted = [];
   let now = 1000, rows = "a:r1", listen = null;

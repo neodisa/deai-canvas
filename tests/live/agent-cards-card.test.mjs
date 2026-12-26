@@ -4,18 +4,32 @@
  *   2 дозвіл відповідається прямо в картці; «Завжди» за правкою — за інструментом
  *   3 питання: вибране переживає опит, відповідь іде розмові картки
  *   4 картка, що повернулась: у розмові видно хід, дописане поле шле картку знову
+ *   5–7 що на кнопці режиму, те й іде: «План», вибраний під час ходу, — з поля картки й із «↑» після «Чату»; «Правки» після прийнятого плану,
+ *       також після повторного відкриття картки й перезавантаження
+ *   8 завершений хід, а картка чекає на дизайнера: острівець каже «Чекає»
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { chromium } from "playwright";
-import { boot, openInsideRaw, addPin, persisted, field, send, P } from "./_agent-kit.mjs";
-import { guardRealDeai } from "./_spaces-kit.mjs";
+import { boot, openInsideRaw, addPin, persisted, field, send, COUNTER, P, ROOT } from "./_agent-kit.mjs";
+
+import { guardRealDeai, waitBarReady } from "./_spaces-kit.mjs";
 
 const PORT_BASE = 27700;
 let browser;
 test.before(async () => { browser = await chromium.launch({ channel: "chromium" }); });
 test.after(async () => { await browser.close(); });
 
+/** Свій сценарій підробного `claude` (не з переліку `SCENARIOS`). */
+function fakeCustom(scenario) {
+  const dir = mkdtempSync(path.join(tmpdir(), "deai-card-claude-"));
+  const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], json.loads(sys.argv[3])), sys.argv[2] + '/claude.log')))";
+  return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, JSON.stringify(scenario)], { encoding: "utf8" }).trim();
+}
 const rowOf = (page, text) => page.locator(`${P} .ag-body .ag-it`).filter({ hasText: text });
 async function handed(t, port, scenario, text) {
   const { page } = await boot(browser, t, port, scenario);
@@ -82,6 +96,110 @@ test("4: картка, що повернулась, показує хід і ш�
   await send(page).click();
   await page.waitForFunction(() => /two/.test(document.querySelector("#agent-panel .agc-chat")?.textContent ?? ""), null, { timeout: 30000 });
   assert.equal(await field(page).inputValue(), "");
+  assert.deepEqual(page.__errors, []);
+});
+
+const modeBtn = (page) => page.locator(`${P} [data-agm-menu="mode"]`);
+const labelIs = async (page, word, why) => {
+  await page.waitForFunction((w) => document.querySelector('#agent-panel [data-agm-menu="mode"]')?.textContent.trim().startsWith(w), word, { timeout: 20000 })
+    .catch(async () => assert.equal((await modeBtn(page).innerText()).trim(), word, why));
+};
+const pick = async (page, value) => { await modeBtn(page).click(); await page.locator(`${P} #agc-menu-mode [data-value="${value}"]`).click(); };
+const sentBy = async (page, route, act) => {
+  const [request] = await Promise.all([page.waitForRequest((r) => r.url().endsWith(`/api/agent/${route}`), { timeout: 20000 }), act()]);
+  return JSON.parse(request.postData());
+};
+const chatSays = (page, word) => page.waitForFunction((w) => [...document.querySelectorAll("#agent-panel .agc-chat *")].some((e) => !e.children.length && e.textContent.trim() === w), word, { timeout: 30000 });
+const answer = async (page, option) => {
+  const card = page.locator(`${P} .agc-chat .agc-card--perm`).last();
+  await card.waitFor({ timeout: 30000 });
+  await page.waitForTimeout(700);
+  await card.locator(`[data-option="${option}"]`).click();
+};
+
+test("5: «План», вибраний під час ходу картки: після «Відхилити» кнопка каже «План», і з поля картки йде plan", async (t) => {
+  const page = await handed(t, PORT_BASE + 400, "perm_two_turns", "Епсилон");
+  await rowOf(page, "Епсилон").locator("button.ag-t").click();
+  await page.locator(`${P} .agc-chat .agc-card--perm`).waitFor({ timeout: 30000 });
+  await pick(page, "plan");
+  await labelIs(page, "План", "під час ходу");
+  await answer(page, "reject_once");
+  await chatSays(page, "one");
+  await page.waitForTimeout(2500);
+  await labelIs(page, "План", "після ходу");
+  await field(page).fill("подумай ще");
+  assert.equal((await sentBy(page, "cards/say", () => field(page).press("Enter"))).mode, "plan");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("6: «План», вибраний у «Чаті» під час ходу: «↑» картки після нього шле plan", async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 500, "perm_two_turns");
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await field(page).fill("почни");
+  await send(page).click();
+  await page.locator(`${P} .agc-chat .agc-card--perm`).waitFor({ timeout: 30000 });
+  await pick(page, "plan");
+  await answer(page, "reject_once");
+  await chatSays(page, "one");
+  await page.waitForTimeout(2500);
+  await labelIs(page, "План", "після ходу чату");
+  await addPin(page, "Дзета", 80);
+  await persisted(page, "Дзета");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  assert.equal((await sentBy(page, "cards/send", () => rowOf(page, "Дзета").locator("[data-card-send]").click())).mode, "plan");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("7: прийнятий план: кнопка каже «Правки», і наступні слова картки йдуть із acceptEdits — зараз, після повторного відкриття й після перезавантаження", async (t) => {
+  /* Кожен процес грає ходи з початку; `ExitPlanMode` — лише в режимі плану, тож після прийнятого плану кожен хід відповідає одним «one». */
+  const plan = { op: "tool", id: "toolu_plan", name: "ExitPlanMode", input: { plan: "p" }, permission: true, result: "ok", only_mode: "plan" };
+  const scenario = fakeCustom({ after_plan: "default", turns: [[plan, { op: "text", chunks: ["one"] }]] });
+  const { page } = await boot(browser, t, PORT_BASE + 600, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: scenario });
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await pick(page, "plan");
+  await labelIs(page, "План", "вибір до віддачі");
+  await addPin(page, "Ета", 80);
+  await persisted(page, "Ета");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  assert.equal((await sentBy(page, "cards/send", () => rowOf(page, "Ета").locator("[data-card-send]").click())).mode, "plan");
+  await rowOf(page, "Ета").locator("button.ag-t").click();
+  await answer(page, "allow_once");
+  await chatSays(page, "one").catch(async (e) => { console.log("CHAT", (await page.locator(P).innerText()).replace(/\n/g, " / ")); throw e; });
+  await page.waitForTimeout(2500);
+  const replies = () => page.evaluate(() => [...document.querySelectorAll("#agent-panel .agc-chat *")].filter((e) => !e.children.length && e.textContent.trim() === "one").length);
+  const words = async (text, why) => {
+    await labelIs(page, "Правки", why);
+    await field(page).fill(text);
+    const had = await replies();
+    assert.equal((await sentBy(page, "cards/say", () => field(page).press("Enter"))).mode, "acceptEdits", why);
+    await page.waitForFunction((n) => [...document.querySelectorAll("#agent-panel .agc-chat *")].filter((e) => !e.children.length && e.textContent.trim() === "one").length > n, had, { timeout: 30000 });
+    await page.waitForTimeout(2500);
+  };
+  await words("роби", "одразу після плану");
+  await field(page).press("Escape");
+  await rowOf(page, "Ета").locator("button.ag-t").click();
+  await words("далі", "після повторного відкриття");
+  await page.reload();
+  await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  await rowOf(page, "Ета").locator("button.ag-t").click();
+  await words("ще", "після перезавантаження");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("8: агент відповів словами й коментар не закрив: хід скінчено, а картка чекає — острівець каже «Чекає», не «Готово»", async (t) => {
+  const page = await handed(t, PORT_BASE + 700, "two_turns", "Тета");
+  await page.locator(`${P} .ag-grp`, { hasText: "Чекають на вас" }).locator(".ag-it", { hasText: "Тета" }).waitFor({ timeout: 40000 });
+  const pill = () => page.evaluate(() => [document.querySelector("#hud .ds-island")?.dataset.state, document.querySelector("#hud .ds-island__live")?.textContent.trim()]);
+  const seen = [];                                   // до кінця ходу пілюля ще «Агент»; «Готово» не сміє зʼявитись узагалі
+  for (let i = 0; i < 16; i += 1) { await page.waitForTimeout(500); seen.push((await pill())[0]); }
+  assert.ok(!seen.includes("done"), seen.join());
+  assert.equal(seen.at(-1), "waiting", seen.join());
   assert.deepEqual(page.__errors, []);
 });
 

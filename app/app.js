@@ -1740,7 +1740,9 @@ function paintIslandAgent() {
   const asked = new Set((islCards?.groups.find((g) => g.id === 'waiting')?.rows ?? []).map((r) => r.key));
   const atWork = !!islCards && (agm.batch().turns.some((x) => x.state === 'running') || (agm.cards()?.cards ?? []).some((c) => c.state === 'working' && !c.gone && !asked.has(c.card)));
   const busy = atWork && (state0 === 'idle' || state0 === 'done');
-  const state = waits && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
+  /* Картка, що чекає на дизайнера (те саме число, що «чекають на вас»), сильніша за «Готово», як запит — за «Працює»: хід скінчено, а відповідь за ним. */
+  const owed = state0 === 'done' && !!islCards && waitingCount(islCards, []) > 0;
+  const state = (waits || owed) && state0 !== 'stopped' ? 'waiting' : busy ? 'working' : state0;   // запит агента чекає відповіді: слово «Чекає», бурштинова крапка (C8), хоч би що казав хук
   /* Чипи живуть увесь `done`, а не вікно «нещодавніх». Порожній знімок не тримаємо: перший опит `it-stamp` може прийти після входу в `done`. */
   const ctx = `${currentTaskId ?? ''}/${picked ?? ''}`;
   if (ctx !== recentCtx) {   // інша задача чи ітерація: набір сторінок попередньої не наш
@@ -1761,7 +1763,7 @@ function paintIslandAgent() {
     out.key = 'islCountWaiting';
   }
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agmListWaits(islCards) ? 'panel' : agentPlaceNow(),
-    send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits, chips });
+    send: cap, count: out.count, countKey: out.key, alert: sum.redDot, wait: waits || owed, chips });
   const key = JSON.stringify(agent);
   if (key !== islandAgentKey) {
     islandAgentKey = key;

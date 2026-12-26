@@ -1,8 +1,9 @@
 // Контролер режиму агента проти підробного клієнта: кожна дія — маршрут і тіло запиту; потік, черга відправки, перевірка середовища, дві фази стану.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { setLang } from "../app/i18n.js";
-import { errorLineHTML } from "../app/agent-views.js";
+import { errorLineHTML, sentChoice } from "../app/agent-views.js";
 import { createDrafts, DRAFT_PREFIX } from "../app/agent-drafts.js";
 import { cardNotesHTML } from "../app/agent-views.js";
 import { createAgentMode, isStale, BATCH_EVERY, POLL_MIN_MS, INIT_TRIES, INIT_RETRY_MS } from "../app/agent-mode.js";
@@ -2826,5 +2827,117 @@ test("той самий id з іншим питанням набраного н�
   view.cards[0].request = QA("c1", "q1", { message: "Інше?" });
   await c.act("cards-reload");
   assert.equal(c.answersOf("c1", "q1"), null);
+  c.dispose();
+});
+
+/* ── Що намальовано на кнопках, те й іде з ходом і карткою (режим, модель, зусилля) ── */
+const KEYS3 = ["mode", "model", "effort"];
+/** Позначені пункти меню композера — те, що кнопки показують. Чого не позначено, того й не шлемо. */
+const painted = (c) => {
+  const html = Object.values(c.composerParts({}) ?? {}).filter((x) => typeof x === "string").join("");
+  const out = {};
+  for (const tag of html.match(/<button[^>]*>/g) ?? []) {
+    const key = /data-config="(\w+)"/.exec(tag)?.[1];
+    if (key && /aria-checked="true"/.test(tag)) out[key] = /data-value="([^"]*)"/.exec(tag)[1];
+  }
+  return out;
+};
+const sentKeys = (body) => Object.fromEntries(KEYS3.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
+const VALUES = { held: { mode: "plan", model: "haiku", effort: "low" }, pending: { mode: "auto", model: "sonnet", effort: "max" }, current: { mode: "acceptEdits", model: "opus", effort: "high" } };
+const COMBOS = [];
+for (const h of [0, 1]) for (const p of [0, 1]) for (const c of [0, 1]) COMBOS.push({ held: h ? VALUES.held : {}, pending: p ? VALUES.pending : {}, ...(c ? VALUES.current : { mode: null, model: null, effort: null }) });
+/* Після прийнятого плану й після «План» під час ходу: вибір уже лише в `pending`. */
+COMBOS.push({ held: {}, pending: { mode: "plan" }, mode: "acceptEdits", model: "opus", effort: "high" }, { held: {}, pending: { mode: "acceptEdits" }, mode: "plan", model: "opus", effort: "high" });
+const PLACES3 = {
+  "поле відкритої картки": async (c) => { c.setText("слово"); await c.act("send"); return "cards/say"; },
+  "поле рядка": async (c) => { await c.act("card-draft", { key: "local:p1", text: "слово" }); await c.act("card-say", { key: "local:p1" }); return "cards/say"; },
+  "«↑» рядка": async (c) => { await c.act("card-send", { keys: ["local:p1"] }); return "cards/send"; },
+  "«Віддати всі» й «↑ N» острівця": async (c) => { await c.act("card-send", { keys: ["local:p1", "local:p2"] }); return "cards/send"; },
+};
+for (const [place, go] of Object.entries(PLACES3)) {
+  test(`намальоване = надіслане: ${place}, усі поєднання held × pending × поточне`, async () => {
+    const bad = [];
+    for (const config of COMBOS) {
+      const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }, { card: "local:p2", state: "open" }] });
+      const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+      await c.init();
+      if (place === "поле відкритої картки") await c.act("card-open", { key: "local:p1" });
+      c.state.chat.config = { sessionId: "s", ...config };
+      const shown = painted(c);
+      const route = await go(c);
+      const sent = sentKeys(posts(f, route)[0] ?? { mode: "нічого не надіслано" });
+      if (JSON.stringify(sent) !== JSON.stringify(shown)) bad.push({ config, shown, sent });
+      c.dispose();
+    }
+    assert.deepEqual(bad.slice(0, 3), [], `розбіжностей: ${bad.length}`);
+  });
+}
+
+test("намальоване = надіслане: відправка з поля «Чату» (й острівця) та повтор після помилки своїх налаштувань не несуть — їх тримає розмова", async () => {
+  for (const config of COMBOS) {
+    const f = fake();
+    const c = mk(f, { key: "S|a" });
+    await c.init();
+    c.state.chat.config = { sessionId: "s", ...config };
+    c.setText("слово");
+    await c.act("send");
+    await c.act("retry", { pin: "p1" });
+    assert.deepEqual(posts(f, "send").map(sentKeys), [{}, {}]);
+    c.dispose();
+  }
+});
+
+test("порядок held → pending → поточне написано в одному місці: `shownOf`", () => {
+  const dir = new URL("../app/", import.meta.url);
+  const hits = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".js")) continue;
+    for (const line of readFileSync(new URL(name, dir), "utf8").split("\n")) {
+      if (/\b(config|cfg)\??\.(held|pending)\b/.test(line) && !/^\s*(\/\/|\/?\*)/.test(line)) hits.push(`${name}: ${line.trim().slice(0, 60)}`);
+    }
+  }
+  assert.deepEqual(hits.map((x) => x.split(":")[0]), ["agent-chat-model.js", "agent-chat-model.js", "agent-mode.js"], hits.join("\n"));
+  assert.match(hits[2], /st\.chat\.config = \{ \.\.\.st\.chat\.config, held:/, "третє — запис, а не читання порядку");
+});
+
+test("рядок розмови з `held` (вибір чекає кінця ходу): кнопка каже «з наступного ходу», і з карткою йде саме він; булеве `held` — не те", async () => {
+  for (const [held, mode] of [[{ mode: "plan" }, "plan"], [undefined, "acceptEdits"], [true, "acceptEdits"]]) {
+    const row = { id: "cc", card: "local:p1", sessionId: "s", live: "closed", pending: [], mode: "acceptEdits", model: "opus", effort: "high", ...(held === undefined ? {} : { held }) };
+    const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open", chat: "cc" }] }, row);
+    const c = mk(f, { key: "S|a", newId: () => "say-00000001" });
+    await c.init();
+    await c.act("card-open", { key: "local:p1" });
+    assert.equal(painted(c).mode, mode, `held=${JSON.stringify(held)}`);
+    assert.equal(/· з наступного ходу|· from the next turn/.test(c.composerParts({}).left), typeof held === "object", "позначка");
+    c.setText("слово");
+    await c.act("send");
+    assert.equal(posts(f, "cards/say")[0].mode, mode);
+    c.dispose();
+  }
+});
+
+test("перше читання відмовило `ambiguous-task`: панель каже саме це", async () => {
+  const f = fake();
+  f.client.taskGet = async () => { throw Object.assign(new Error("x"), { code: "ambiguous-task" }); };
+  const c = mk(f);
+  await c.init();
+  assert.match(c.bodyHTML(), /exists in two spaces|є у двох просторах/);
+  c.dispose();
+});
+
+test("порядок: вибір під час ходу (`held`) сильніший за `pending`; рівень, якого вибрана модель не має, ні намальований, ні не їде", async () => {
+  assert.deepEqual(sentChoice({ held: { mode: "plan" }, pending: { mode: "auto" }, mode: "manual" }), { mode: "plan" });
+  const models = { list: [{ value: "haiku", name: "Haiku", efforts: ["low"] }, { value: "default", name: "Типова", efforts: ["low", "max"] }] };
+  assert.deepEqual(sentChoice({ model: "haiku", effort: "high" }, models), { model: "haiku" });
+  assert.deepEqual(sentChoice({ effort: "max" }, models), { effort: "max" });
+  assert.deepEqual(sentChoice({ effort: "high" }, models), {}, "без моделі — рівні рядка `default`");
+  assert.deepEqual(sentChoice({ model: "nova", effort: "high" }, models), { model: "nova", effort: "high" }, "модель поза переліком — усі рівні");
+  const f = withCards(fake(), { cards: [{ card: "local:p1", state: "open" }] });
+  const c = mk(f, { key: "S|a" });
+  await c.init();
+  c.state.models = models;
+  c.state.chat.config = { sessionId: "s", model: "haiku", effort: "high", mode: "plan", held: {}, pending: {} };
+  await c.act("card-send", { keys: ["local:p1"] });
+  assert.deepEqual([painted(c), sentKeys(posts(f, "cards/send")[0])], [{ mode: "plan", model: "haiku" }, { mode: "plan", model: "haiku" }]);
   c.dispose();
 });

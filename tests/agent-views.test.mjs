@@ -730,3 +730,9 @@ test("меню моделі: модель не вибрана, а в перел�
   assert.doesNotMatch(h, /aria-checked="true"[^>]*data-config="model"/);
   assert.deepEqual(itemsOf(modelMenuHTML(cfg({ model: "claude-sonnet-4-5", effort: null }), { models: LIST }), "effort"), [...EFFORTS], "вибрана модель поза переліком рівнів `default` не бере");
 });
+
+test("`ambiguous-task` — своїми словами: і в картці невдалого читання, і в помилці дії; обіцяння перейменувати нема (назва id не міняє)", () => {
+  assert.equal(errorText("ambiguous-task"), "A task with this number exists in two spaces.");
+  assert.match(loadFailedHTML("ambiguous-task"), /A task with this number exists in two spaces\./);
+  assert.match(loadFailedHTML("boom"), /The action failed/);
+});

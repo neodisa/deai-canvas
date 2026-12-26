@@ -14,7 +14,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, elsewhereHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, sentChoice, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, threadInTurns, elsewhereHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -114,6 +114,10 @@ export function createAgentMode({
   };
   /** Налаштування відкритої картки — ті, що на кнопках: вони ж і йдуть із «↑». Вибір без розмови живе, доки її нема. */
   const cardConfig = (card) => ({ ...(st.chat.config || configOf(card.row) || noChat()), ...(st.chatId ? {} : card.choice) });   // розмова, що не відкрилась, має свої налаштування в `card.row`
+  /** Налаштування, які зараз на кнопках композера: відкритої картки чи розмови «Чату». */
+  const shownConfig = () => (st.card ? cardConfig(st.card) : st.chat.config || configOf(rowOf()) || noChat());
+  /** Що їде з кожним ходом і карткою: рівно намальоване. «Зовні» нічого з цього не несе. */
+  const chosen = () => (st.way === "inside" ? sentChoice(shownConfig(), st.models) : {});
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   /** Свої повідомлення «Чату», що чекають за карткою в роботі: вони стоять у розмові, а не рядком над полем. */
   /** Розмови, чиї запити видно в композерному виді: розмова на екрані; під переліком розмов — жодна. */
@@ -125,12 +129,11 @@ export function createAgentMode({
     /* Хто відповів: кінець ходу цієї розмови новіший за її рядок; картка без розмови — те, що сказав перелік. */
     const who = () => ({ models: st.models, answered: st.chat.answered || rowOf()?.answered || (st.card ? cardOf(st.card.key)?.model : null) || null });
     if (st.card) {
-      const config = cardConfig(st.card);
-      return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, config, pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
+      return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, config: shownConfig(), pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
         context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: keyPin(st.card.key)?.n ?? cardOf(st.card.key)?.n ?? "", team: isTeamKey(st.card.key) }, other: elsewhere(onScreen()) };
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
-    return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(onScreen()), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
+    return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(onScreen()), queuedElsewhere, config: shownConfig(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
       queuedMore: waiting(q), quietQueue: place !== "island" && st.tab === "chat" && !st.history && behindCard().length > 0,
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), screen: screen(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
@@ -152,7 +155,7 @@ export function createAgentMode({
   const noteSeam = () => { if (st.runtime && st.runtime.seam === true && !warned.has("seam")) { warned.add("seam"); warn("agent: the test seam DEAI_AGENT_CLAUDE_CMD is active (seam)"); } };
   const rowOf = () => (st.card?.row && st.card.row.id === st.chatId ? st.card.row : st.chats.find((c) => c && c.id === st.chatId) || null);   // розмови картки в переліку `chats` нема
   /** Налаштування з рядка чату (так їх записав хаб; своїх типових значень інтерфейс не має). Меню бере їх і тоді, коли модель чату ще порожня (перемикання, читання перед потоком). */
-  const configOf = (r) => r && { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, ...(r.autoCompact ? { autoCompact: r.autoCompact } : {}), held: {}, pending: {} };
+  const configOf = (r) => r && { sessionId: r.sessionId || null, model: r.model || null, mode: r.mode || null, effort: r.effort || null, ...(r.autoCompact ? { autoCompact: r.autoCompact } : {}), held: r.held && typeof r.held === "object" ? { ...r.held } : {}, pending: {} };
   /** Відкриті запити чату (рядок чату): після перезавантаження вкладки, `reset` і `history reload` картки відновлюються з нього. */
   const seed = () => {
     const r = rowOf();
@@ -472,9 +475,7 @@ export function createAgentMode({
     const card = st.card;
     if (!card || st.sending || !st.text.trim()) return;
     st.sending = true; st.sendError = null;
-    const config = cardConfig(card);
-    const opts = Object.fromEntries(["mode", "model", "effort"].map((n) => [n, config.held?.[n] ?? config[n]]).filter(([, v]) => typeof v === "string" && v));
-    try { await say(card.key, opts); } finally {
+    try { await say(card.key, chosen()); } finally {
       st.sending = false;
       if (st.card === card && !st.chatId) { card.failed = null; card.row = null; await tryCardChat(card); }
       changed();
@@ -635,7 +636,7 @@ export function createAgentMode({
     if (disposed) return false;
     for (const r of [chats, batch]) if (r.status === "rejected") swallow(r.reason);
     if (dead) return false;
-    if (chats.status !== "fulfilled" || batch.status !== "fulfilled") return false;
+    if (chats.status !== "fulfilled" || batch.status !== "fulfilled") { st.loadCode = chats.reason?.code || batch.reason?.code || null; return false; }
     const c = chats.value, b = batch.value;
     setWay(c.way || "outside");
     st.chatId = c.current || null;
@@ -862,7 +863,7 @@ export function createAgentMode({
     /** Тіло: збій першого читання — рядок помилки; середовище не готове — його картка ЗАМІСТЬ чату; інакше чат. Помилка дії — рядком під ним. */
     bodyHTML() {
       if (!st.loaded && dead) return errorLineHTML("ui-token");           // застарілий токен на першому читанні: рядок «оновіть сторінку», не картка повтору
-      if (!st.loaded && st.loadFailed) return loadFailedHTML();           // спосіб невідомий (чати не прочитано): рядок помилки стоїть у хості в будь-якому способі
+      if (!st.loaded && st.loadFailed) return loadFailedHTML(st.loadCode);           // спосіб невідомий (чати не прочитано): рядок помилки стоїть у хості в будь-якому способі
       if (st.way !== "inside") return "";
       const line = st.error ? errorLineHTML(st.error) : "";
       if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;
@@ -902,7 +903,7 @@ export function createAgentMode({
         } catch (e) { swallow(e); }
         changed(); return;
       }
-      if (name === "card-say") { if (data.text !== undefined) setCardDraft(data); return say(data.key); }
+      if (name === "card-say") { if (data.text !== undefined) setCardDraft(data); return say(data.key, chosen()); }
       if (name === "card-draft") return setCardDraft(data);
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
@@ -1001,8 +1002,7 @@ export function createAgentMode({
     for (const k of cards) st.cardsBusy.add(k);
     st.sendError = null;
     try {
-      const config = st.chat.config || configOf(rowOf()) || EMPTY_CONFIG;
-      const opts = st.way === "inside" ? Object.fromEntries(["mode", "model", "effort"].map((k) => [k, config.held?.[k] ?? config[k]]).filter(([, v]) => typeof v === "string" && v)) : {};
+      const opts = chosen();                                      // до першого очікування: те, що було на кнопках у мить натиску
       /* Закрита картка з недонесеними словами: спершу пін відкривається знову, тим самим шляхом, що й кнопка «Відкрити знову». */
       for (const k of cards) { const stuck = await reopened(k); if (stuck || disposed) throw Object.assign(new Error(stuck), { code: stuck }); }
       await handOver({ cards, ...opts });
