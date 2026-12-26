@@ -2688,7 +2688,7 @@ class CardPictures(Base):
                 hub, said = self.stamped()
                 self.pair(hub, said)
                 before, row = self.states(), self.rows()[A]
-                with self.failing(name), self.assertRaises(OSError):
+                with self.failing(name), self.assertRaises(agent_hub.HubError):
                     hub.send_cards('s', 't', [A], note='again')
                 self.assertEqual((self.states(), hub._queue), (before, []))
                 self.assertEqual({k: self.rows()[A].get(k) for k in ('shot', 'picture', 'pictureOff', 'typed')},
@@ -3533,7 +3533,7 @@ class KeptWords(Base):
         self.release()
         self.over(3)
 
-    def test_a_choice_that_cannot_be_written_leaves_the_words_kept(self):
+    def test_a_choice_that_cannot_be_written_refuses_the_words(self):
         hub = self.hub_with_pins('hold_release', log=True)
         first = self.held()
         real = hub.index.handed_cards
@@ -3545,13 +3545,13 @@ class KeptWords(Base):
 
         hub.index.handed_cards = full
         was = self.rows()[A]['mode']
-        self.assertEqual(self.note('alpha', mode='plan', effort='high')['kept'], {A: 'next'})
-        self.assertEqual(self.typed(), ['alpha'])
-        self.assertEqual((self.rows()[A]['mode'], self.chat_of('s', 't', first['chat']).held), (was, {}), 'не записане не обіцяємо')
+        self.refused(lambda: self.note('alpha', mode='plan', effort='high'), 'cards-unwritable')
+        self.assertEqual(self.typed(), [])
+        self.assertEqual((self.rows()[A]['mode'], self.chat_of('s', 't', first['chat']).held), (was, {}))
         hub.index.handed_cards = real
         self.release()
-        self.over(2)
-        self.assertEqual(self.modes()[-1], was)
+        self.over(1)
+        self.assertEqual(self.modes(), [was])
 
     def test_a_message_of_the_chat_taken_off_the_queue_leaves_the_wish_of_an_unrelated_card(self):
         hub = self.hub_with_pins('hold_release', log=True)

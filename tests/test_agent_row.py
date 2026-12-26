@@ -24,6 +24,7 @@ import agent_policy  # noqa: E402
 import agent_runner  # noqa: E402
 import agent_store  # noqa: E402
 import agent_stream  # noqa: E402
+import scenarios  # noqa: E402
 
 A, B = ch.A, ch.B
 KEYS = ('mode', 'model', 'effort')
@@ -152,6 +153,250 @@ class Named(Shown):
         self.assertEqual((len(writes), {r['mode'] for r in hub.index.cards('s', 't').values()}), (1, {'plan'}))
 
 
+class Stricter(Shown):
+    """Суворіший вибір не губиться за відповіддю «ок»."""
+
+    def garbage(self):
+        """`chats.json` не читається; → як повернути, як було."""
+        path = self.hub.index.path
+        with open(path, 'rb') as f:
+            was = f.read()
+        with open(path, 'wb') as f:
+            f.write(b'{not json')
+
+        def back():
+            with open(path, 'rb') as f:
+                self.assertEqual(f.read(), b'{not json', 'поверх непрочитаного не пишемо')
+            with open(path, 'wb') as f:
+                f.write(was)
+        return back
+
+    def test_an_approved_plan_does_not_overwrite_the_mode_chosen_at_the_same_moment(self):
+        sc = {'after_plan': 'acceptEdits', 'turns': [[{'op': 'tool', 'id': 'toolu_p', 'name': 'ExitPlanMode', 'input': {'plan': 'p'}, 'permission': True,
+                                                      'only_mode': 'plan', 'result': 'ok'}, scenarios.text('done')]]}
+        hub = self.hub_with_pins(sc, log=True)
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'mode', 'plan')
+        hub.send('s', 't', 'one', cid)
+        chat = self.chat_of('s', 't', cid)
+        self.assertTrue(wait_for(chat.pending))
+        real, others = agent_store._read, []
+        answering = threading.current_thread()
+
+        def read(path, default):
+            got = real(path, default)
+            self.meanwhile(answering, others, lambda: hub.config('s', 't', cid, 'mode', 'manual'))
+            return got
+
+        with mock.patch.object(agent_store, '_read', read), mock.patch.object(agent_store.ChatIndex, '_rows', self.watched(answering, others, hub, cid), create=True):
+            hub.answer_permission('s', 't', cid, chat.pending()[0]['request'], 'allow_once')
+        self.assertEqual(len(others), 1)
+        others[0].join(5)
+        self.assertEqual(hub.index.get(cid)['mode'], 'manual')
+
+    @staticmethod
+    def meanwhile(answering, others, call):
+        """Одного разу, посеред читання рядка відповіддю на запит, інша вкладка вибирає режим."""
+        if threading.current_thread() is answering and not others:
+            others.append(threading.Thread(target=call, daemon=True))
+            others[0].start()
+            others[0].join(0.5)
+
+    def watched(self, answering, others, hub, cid):
+        real = getattr(agent_store.ChatIndex, '_rows', None)
+
+        def rows(index):
+            got = real(index)
+            self.meanwhile(answering, others, lambda: hub.config('s', 't', cid, 'mode', 'manual'))
+            return got
+        return rows
+
+    def full(self):
+        return mock.patch.object(agent_store.ChatIndex, '_save', side_effect=OSError(28, 'No space left on device'))
+
+    def test_a_choice_that_cannot_be_saved_is_refused_and_the_words_are_not_added(self):
+        for how in ('send', 'next', 'joined'):
+            with self.subTest(how=how):
+                hub = self.hub_with_pins('perm_write', log=True)
+                hub.send_cards('s', 't', [A], mode='acceptEdits')
+                self.assertTrue(wait_for(lambda: self.card_chat_obj(A).pending()))
+                if how != 'next':
+                    hub.send_cards('s', 't', [B], mode='acceptEdits')
+                card = A if how == 'next' else B
+                with self.full():
+                    with self.assertRaises(agent_hub.HubError) as refused:
+                        hub.send_cards('s', 't', [card], mode='plan', note='' if how == 'send' else 'w')
+                self.assertEqual(refused.exception.code, 'cards-unwritable')
+                row = hub.index.cards('s', 't')[card]
+                self.assertEqual((row['mode'], row.get('typed')), ('acceptEdits', None))
+                hub.shutdown()
+
+    def test_a_new_hand_over_that_cannot_be_saved_is_refused_the_same_way(self):
+        hub = self.hub_with_pins()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        with self.full():
+            with self.assertRaises(agent_hub.HubError) as refused:
+                hub.send_cards('s', 't', [A], mode='plan')
+        self.assertEqual(refused.exception.code, 'cards-unwritable')
+        self.assertEqual([t for t in self.turns() if t['state'] in ('queued', 'running')], [])
+
+    def test_a_turn_whose_row_cannot_be_read_does_not_start(self):
+        hub = self.hub_with_pins('perm_write', log=True)
+        hub.send_cards('s', 't', [B], mode='plan')
+        self.over()
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(wait_for(lambda: self.card_chat_obj(A).pending()))
+        hub.send_cards('s', 't', [B])
+        ask = self.card_chat_obj(A).pending()[0]['request']
+        cid, seen = self.chat_id(A), len(self.runs())
+        chat = self.card_chat_obj(B)
+        alive = chat.pid()
+        self.assertIsNotNone(alive)
+        entry, said = hub._entries[self.chat_id(B)], []
+        put = entry.put
+        entry.put = lambda event: (said.append(event['type']), put(event))[1]
+        back = self.garbage()
+        hub.answer_permission('s', 't', cid, ask, 'allow_once')
+        self.assertTrue(wait_for(lambda: hub.busy() == 0 and all(t['state'] not in ('queued', 'running') for t in self.turns())))
+        self.assertEqual(len(self.runs()), seen, 'жодного повідомлення: режим невідомий')
+        self.assertEqual(self.turns()[-1]['state'], 'failed')
+        self.assertNotIn('user', said, 'відмова до запуску: у розмові нічого не «відправлено»')
+        self.assertEqual((chat.state, chat.pid()), ('idle', alive), 'відмова до запуску: живий процес не чіпали')
+        back()
+        self.assertEqual(self.card_row(B)['mode'], 'plan')
+        hub.send_cards('s', 't', [B])
+        self.assertTrue(wait_for(lambda: len(self.runs()) > seen))
+        self.assertEqual(self.card_chat_obj(B)._used['mode'], 'plan')      # процес B живий з першого ходу: нового рядка запуску може не бути
+
+    def test_a_row_that_stops_being_readable_after_the_first_look_is_not_guessed(self):
+        hub = self.hub_with_pins('two_turns', log=True)
+        real, back = hub._open, []
+
+        def open_then_lose(e):                       # хід уже перевірив рядок, а процес ще не запущено
+            back.append(self.garbage())
+            return real(e)
+
+        hub._open = open_then_lose
+        cid = hub.new_chat('s', 't')['id']
+        hub.send('s', 't', '/compact', cid)          # хід-команда до відправки нічого в рядок не пише: спинити його може лише читання
+        self.assertTrue(wait_for(lambda: back and hub.busy() == 0))
+        self.assertEqual(self.runs(), [], 'жодного повідомлення')
+        back[0]()
+
+    def test_nothing_says_ok_over_a_file_that_cannot_be_read(self):
+        hub = self.hub_with_pins('long_perm')
+        cid = hub.new_chat('s', 't')['id']
+        hub._chat_of(hub._entry('s', 't', cid))
+        self.working(A)
+        back = self.garbage()
+        with self.assertRaises((OSError, agent_hub.HubError)):
+            hub.config('s', 't', cid, 'mode', 'plan')
+        for card, note in ((A, 'w'), (B, '')):
+            with self.assertRaises(agent_hub.HubError):
+                hub.send_cards('s', 't', [card], mode='plan', note=note)
+        for write in (lambda: hub.index.update(cid, mode='plan'), lambda: hub.index.add_typed(cid, 'w'), lambda: hub.index.swap(cid, 'mode', 'plan', 'manual')):
+            with self.assertRaises(agent_store.Unreadable):
+                write()
+        back()
+
+    def test_a_note_that_cannot_be_written_does_not_keep_the_other_cards_queued(self):
+        hub = self.hub_with_pins('perm_write')
+        self.host.pins = [th.pin('c-1'), th.pin('c-2'), th.pin('c-3')]
+        self.working(A)
+        hub.send_cards('s', 't', [B, 'local:c-3'])
+        with self.full():
+            hub._halt_cards('limit', None)
+        self.assertEqual((hub._queue, [t['state'] for t in self.turns() if t['card'] != A]), ([], []), 'знята картка ходу в черзі не має')
+
+    def test_the_batch_store_opens_after_a_restart_though_the_summary_cannot_be_written(self):
+        hub = self.hub_with_pins('perm_write')
+        self.working(A)
+        task_dir = self.host.task_dir('s', 't')
+        again = agent_hub.Hub(home=self.home, runtime=self.runtime, host=self.host, index=agent_store.ChatIndex(self.home), defaults=agent_store.Defaults(self.home),
+                              tick_s=3600, canvas_port=lambda: self.bridge.port)
+        self.addCleanup(again.shutdown)
+        with self.full():
+            self.assertIsNotNone(again.store(task_dir))
+        hub.shutdown()
+
+    def test_a_choice_made_while_the_process_is_being_spawned_is_shown_as_waiting(self):
+        hub = self.hub_with_pins('perm_write', log=True)
+        cid = hub.new_chat('s', 't')['id']
+        real, seen = agent_stream.build_flags, []
+
+        def flags(**kw):                     # прапори вже зібрані, потоку ще нема
+            out = real(**kw)
+            if not seen:
+                hub.config('s', 't', cid, 'mode', 'plan')
+                seen.append(next(r for r in hub.chats('s', 't') if r['id'] == cid)['held'])
+            return out
+
+        with mock.patch.object(agent_stream, 'build_flags', flags):
+            hub.send('s', 't', 'one', cid)
+            self.assertTrue(wait_for(lambda: seen))
+        self.assertEqual(seen, [{'mode': 'plan'}])
+        self.allow(cid)
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+
+
+class Effort(Shown):
+    """Скопійований типовий рівень міркування йде лише разом зі скопійованою типовою моделлю."""
+
+    def defaults_of_sonnet(self):
+        hub = self.hub_with_pins('two_turns', log=True)
+        hub.defaults.set_option('claude', 'model', 'sonnet')
+        hub.defaults.set_option('claude', 'effort', 'high')
+        return hub
+
+    def ran(self):
+        self.assertTrue(wait_for(lambda: self.hub.busy() == 0 and self.runs()))
+        return self.runs()[-1][1:]
+
+    def test_a_new_card_sent_with_a_model_and_no_effort_has_none(self):
+        hub = self.defaults_of_sonnet()
+        hub.send_cards('s', 't', [A], model='opus')
+        self.assertEqual(self.ran(), ('opus', None))
+        self.assertIsNone(self.card_row(A)['effort'])
+
+    def test_a_new_card_sent_without_a_model_takes_the_default_pair(self):
+        hub = self.defaults_of_sonnet()
+        hub.send_cards('s', 't', [A])
+        self.assertEqual(self.ran(), ('sonnet', 'high'))
+
+    def test_a_named_effort_goes_with_the_named_model(self):
+        hub = self.defaults_of_sonnet()
+        hub.send_cards('s', 't', [A], model='opus', effort='low')
+        self.assertEqual(self.ran(), ('opus', 'low'))
+
+    def test_a_model_chosen_in_the_menu_takes_only_the_level_it_has_not(self):
+        hub = self.hub_with_pins('two_turns')
+        hub.models = Models()                                  # `haiku` рівнів не має
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'model', 'sonnet')
+        hub.config('s', 't', cid, 'effort', 'high')
+        seen = []
+        for model in ('opus', 'haiku', 'opus'):
+            hub.config('s', 't', cid, 'model', model)
+            seen.append(hub.index.get(cid)['effort'])
+        self.assertEqual(seen, ['high', None, None])           # забраний рівень сам не вертається
+
+    def test_the_same_model_chosen_again_keeps_the_effort(self):
+        hub = self.defaults_of_sonnet()
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'model', 'sonnet')
+        hub.send('s', 't', 'one', cid)
+        self.assertEqual(self.ran(), ('sonnet', 'high'))
+
+    def test_the_defaults_never_pair_an_effort_with_a_model_it_was_not_chosen_for(self):
+        hub = self.defaults_of_sonnet()
+        other = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', hub.new_chat('s', 't')['id'], 'model', 'opus')
+        self.assertEqual((hub.new_chat_options()['model'], hub.new_chat_options()['effort']), ('opus', None))
+        hub.config('s', 't', other, 'effort', 'low')                  # ця розмова — ще на sonnet
+        self.assertEqual((hub.new_chat_options()['model'], hub.new_chat_options()['effort']), ('opus', None))
+
+
 class Models:
     """`haiku` рівнів не має."""
 
@@ -265,6 +510,7 @@ class World:
         self.host.edit_pins = lambda s, t, change: change(self.host.pins)
         self.host.read_pins_checked = lambda s, t: self.host.pins
         self.chose, self.streams, self.said, self.starts = {}, {}, 0, 0
+        self.fault, self.broken, self.hit = None, [], collections.Counter()
         self.patches = [mock.patch.object(agent_hub, 'threading', self.jobs.threading), mock.patch.object(agent_runner, 'threading', self.jobs.threading),
                         mock.patch.object(agent_stream, 'Stream', self.make_stream), mock.patch.object(agent_bridge.Waiting, 'wait', lambda w, timeout=None: w.body),
                         mock.patch.object(os, 'fsync', lambda fd: None)]
@@ -283,7 +529,8 @@ class World:
 
     def sink(self, hub, e, kind, payload):
         if not e.stopped:
-            hub._sink_now(e, kind, payload)
+            with contextlib.suppress(Exception):            # як робочий потік чату (`Hub._work`)
+                hub._sink_now(e, kind, payload)
         elif kind == 'turn_end':
             hub._release_dropped(e)
 
@@ -311,10 +558,14 @@ class World:
         return {'mode': out['mode'], 'model': None if out['model'] == 'default' else out['model'], 'effort': out['effort']}
 
     def sent(self, stream):
-        self.starts += 1
-        row = self.pick(self.hub.index.get(stream.chat_id))
-        self.tc.assertEqual(stream.started, self.runs_as(self.chose[stream.chat_id]), 'started != last choice: %s' % self.trace)
-        self.tc.assertEqual(stream.started, self.runs_as(row), 'started != row: %s' % self.trace)
+        self.starts += 1                       # виняток тут проковтнув би runner: порушення перевіряє `check`
+        if self.fault == 'read':
+            self.broken.append('a message was sent while the row could not be read')
+            return
+        if stream.started != self.runs_as(self.chose[stream.chat_id]):
+            self.broken.append('started %s != last choice %s' % (stream.started, self.chose[stream.chat_id]))
+        if stream.started != self.runs_as(self.pick(self.hub.index.get(stream.chat_id))):
+            self.broken.append('started %s != row' % stream.started)
 
     # --- кроки ---
 
@@ -331,27 +582,60 @@ class World:
             out['effort'] = self.rng.choice(['low', 'high'])
         return out
 
+    @contextlib.contextmanager
+    def faulted(self):
+        """Крок під збоєм: `write` — `chats.json` не пишеться; `read` — не читається (і поверх нього ніхто не пише)."""
+        if self.fault == 'write':
+            with mock.patch.object(agent_store.ChatIndex, '_save', side_effect=OSError(28, 'full')):
+                yield
+        elif self.fault == 'read':
+            path = self.hub.index.path
+            with open(path, 'rb') as f:
+                was = f.read()
+            with open(path, 'wb') as f:
+                f.write(b'{not json')
+            yield
+            with open(path, 'rb') as f:
+                self.tc.assertEqual(f.read(), b'{not json', 'written over an unreadable file: %s' % self.trace)
+            with open(path, 'wb') as f:
+                f.write(was)
+        else:
+            yield
+
     def asked(self, call, cards, options):
-        """Віддача з вибором: не відмовлена цілком — вибір тепер у кожної названої картки (і тієї, що вже в черзі чи в роботі)."""
+        """Віддача з вибором. Відповідь «ок» — вибір тепер у кожної названої картки (і тієї, що вже в черзі чи в роботі); відмова — ні в кого."""
         new = self.pick(self.hub.new_chat_options())
         try:
             call()
-        except agent_hub.HubError:
+        except agent_hub.HubError as ex:
+            self.hit['refused ' + ex.code] += 1
             return
+        self.tc.assertNotEqual(self.fault, 'read', 'ok over an unreadable row: %s' % self.trace)
         for card, cid in self.convs().items():
             if card:
                 self.chose.setdefault(cid, dict(new))
                 if card in cards:
                     self.chose[cid].update(options)
+                    if 'model' in options and 'effort' not in options:      # названа модель без рівня — рівень типовий для неї
+                        self.chose[cid]['effort'] = None
 
     def step(self):
-        rng, hub = self.rng, self.hub
         convs = self.convs()
+        self.fault = self.rng.choice([None] * 8 + ['write', 'read'])
+        with self.faulted():
+            self.act(convs)
+            self.jobs.drain()
+        self.fault = None
+
+    def act(self, convs):
+        rng, hub = self.rng, self.hub
         kinds = ['choose'] * 4 + ['card'] * 5 + ['all', 'say', 'say', 'chat', 'chat', 'take', 'stop', 'crash', 'limit', 'restart'] + ['end'] * 5
         planning = [c for c, s in self.streams.items() if s.up and s.started['mode'] == 'plan' and self.state(c) == 'running']
         kind = rng.choice(kinds + ['plan'] * (12 if planning else 0))
         card = rng.choice([A, B])
-        self.trace.append(kind)
+        self.trace.append('%s%s' % (kind, ' [%s fails]' % self.fault if self.fault else ''))
+        if self.fault:
+            self.hit[self.fault] += 1
         if kind == 'choose':
             cid = rng.choice(list(convs.values()))
             key = rng.choice(['mode', 'mode', 'model', 'effort'])
@@ -359,10 +643,15 @@ class World:
             self.trace[-1] += ' %s %s=%s' % (cid[-4:], key, value)
             stored = self.chose[cid]['effort']
             dropped = key == 'model' and stored and not hub.level(value, stored)
+            before = dict(self.chose[cid])
             self.chose[cid][key] = value                        # до виклику: простий процес зупиняється всередині нього
             if dropped:
                 self.chose[cid]['effort'] = None
-            hub.config('s', 't', cid, key, value)
+            try:
+                hub.config('s', 't', cid, key, value)
+            except (agent_hub.HubError, OSError):
+                self.tc.assertTrue(self.fault, 'refused without a fault: %s' % self.trace)
+                self.chose[cid] = before
         elif kind in ('card', 'all'):
             cards, options = [card] if kind == 'card' else [A, B], self.options()
             self.trace[-1] += ' %s %s' % (cards, options)
@@ -396,7 +685,6 @@ class World:
                 rng.choice(busy).result()
         elif kind == 'plan' and planning:
             self.plan(planning[0])
-        self.jobs.drain()
 
     def plan(self, cid):
         chat = self.hub._entries[cid].chat
@@ -405,7 +693,7 @@ class World:
             self.jobs.drain()
         kind = self.rng.choice(['allow_once', 'reject_once'])
         self.trace[-1] += ' %s %s' % (cid[-4:], kind)
-        if kind == 'allow_once' and self.chose[cid]['mode'] == 'plan':
+        if kind == 'allow_once' and self.chose[cid]['mode'] == 'plan' and not self.fault:
             self.chose[cid]['mode'] = agent_policy.DEFAULT_MODE
         self.hub.answer_permission('s', 't', cid, chat.pending()[0]['request'], kind)
 
@@ -414,6 +702,7 @@ class World:
         return e.chat.state if e and e.chat else 'closed'
 
     def check(self):
+        self.tc.assertEqual(self.broken, [], str(self.trace))
         rows = {r['id']: r for r in self.hub.index.list('s', 't')}
         rows.update({r['id']: r for r in self.hub.index.cards('s', 't').values()})
         for cid, chosen in self.chose.items():
@@ -433,7 +722,7 @@ STEPS = 14
 
 class StateMachine(unittest.TestCase):
     def test_random_sequences_never_start_with_anything_but_the_row(self):
-        starts = 0
+        starts, hit = 0, collections.Counter()
         for seed in SEEDS:
             world = World(self, seed)
             try:
@@ -441,6 +730,7 @@ class StateMachine(unittest.TestCase):
                     world.step()
                     world.check()
                 starts += world.starts
+                hit.update(world.hit)
             except BaseException:
                 print('\nFAILED seed %d (rerun: ROW_SEEDS_FROM=%d ROW_SEEDS_TO=%d)\n  %s' % (seed, seed, seed + 1, '\n  '.join(world.trace)), file=sys.stderr)
                 raise
@@ -448,7 +738,8 @@ class StateMachine(unittest.TestCase):
                 world.close()
         if len(SEEDS) > 100:
             self.assertGreater(starts, len(SEEDS), 'послідовності мусять справді запускати ходи')
-            print('\n%d sequences of %d steps, %d turns started' % (len(SEEDS), STEPS, starts), file=sys.stderr)
+            self.assertTrue(hit['write'] and hit['read'], 'збої мусять траплятись')
+            print('\n%d sequences of %d steps, %d turns started, %s' % (len(SEEDS), STEPS, starts, dict(hit)), file=sys.stderr)
 
 
 class PerCard(Shown):
