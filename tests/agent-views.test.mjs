@@ -411,8 +411,24 @@ test("«Працює…»: підпис, дія й місце; без дії —
   clean(w);
   assert.match(w, /Working…/); assert.match(w, /Editing/); assert.match(w, /index\.html/);
   assert.doesNotMatch(workingHTML(null), /agc-work__what/);
-  assert.match(workingHTML({ kind: "weird" }), />Working</);
-  for (const k of ["constructor", "__proto__", "toString"]) { assert.doesNotThrow(() => workingHTML({ kind: k }), k); assert.match(workingHTML({ kind: k }), />Working</); }
+  assert.doesNotMatch(workingHTML({ kind: "weird" }), /agc-work__what/, "інструмент без свого імені другого «Працює» не дає");
+  for (const k of ["constructor", "__proto__", "toString"]) { assert.doesNotThrow(() => workingHTML({ kind: k }), k); assert.doesNotMatch(workingHTML({ kind: k }), /agc-work__what/); }
+});
+
+test("поки запит чи питання без відповіді, рядка «Працює…» нема: агент не працює, а чекає; відповіли — повертається", () => {
+  const ask = { type: "ask", request: "q1", questions: [{ key: "k", label: "L", options: [{ value: "a", label: "A" }], multi: false }] };
+  const perm = { type: "permission", request: "p1", tool: "Bash", what: "run", target: "ls", options: ["allow_once", "reject_once"] };
+  for (const [req, done] of [[perm, { type: "permission.done", request: "p1", outcome: "allow_once" }], [ask, { type: "ask.done", request: "q1", outcome: "accept" }]]) {
+    const c = newChat();
+    const running = { type: "tool", id: "t1", kind: "other", title: "mcp__x__y", status: "in_progress", locations: [] };
+    for (const ev of [{ type: "user", text: "go", pins: [] }, { type: "turn", phase: "start" }, running, req]) applyEvent(c, ev);
+    assert.doesNotMatch(chatHTML(c), /agc-work/, req.type);
+    applyEvent(c, { ...running, id: "t2" });                     // паралельний інструмент: відповіді все ще чекають
+    assert.doesNotMatch(chatHTML(c), /agc-work/, req.type + " + tool");
+    applyEvent(c, done);
+    assert.match(chatHTML(c), /agc-work__t">Working…/, req.type + " answered");
+    assert.doesNotMatch(chatHTML(c), /agc-work__what/);
+  }
 });
 
 test("«Працює…»: внутрішня назва інструмента (`mcp__…`, `сервер.дія`) не друкується — лише слово дії та місце", () => {

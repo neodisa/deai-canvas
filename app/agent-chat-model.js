@@ -10,7 +10,7 @@ export const newChat = () => ({ rows: [], byId: new Map(), closedReq: new Set(),
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 
 /** Картка дозволу чи питання без підсумку (зокрема «в дорозі»: натиснута, відповіді ще нема). */
-const isOpenCard = (r) => (r.kind === "permission" || r.kind === "ask") && (r.answered === null || r.answered === "pending");
+export const isOpenCard = (r) => (r.kind === "permission" || r.kind === "ask") && (r.answered === null || r.answered === "pending");
 
 /** Накопичити подію в стані чату (мутує й повертає `chat`). `reset` — чистий аркуш: клієнт відстав за кільце й перечитує потік із нуля. */
 export function applyEvent(chat, ev) {

@@ -16,7 +16,7 @@ import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
 import { renderText } from "./agent-render.js";
-import { activity, shownOf, bridgeDenied, crashed, groupRows, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
+import { activity, shownOf, bridgeDenied, crashed, groupRows, isOpenCard, queueKey, queueWhy, resultKey } from "./agent-chat-model.js";
 import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
 import { limitNote } from "./limit-note.js";
 import { ringHTML } from "./agent-ring.js";
@@ -422,9 +422,9 @@ function stepOf({ kind, title = "", where = "" }) {
 export function workingHTML(act) {
   const key = act ? own(ACT_KEYS, act.kind, "agmActOther") : "";
   const { text, full } = act ? stepOf(act) : {};
-  const what = act && (text || key !== "agmActOther") ? `${tr(key)}${text ? `: ${short(text, 60)}` : ""}` : "";
+  const what = act && (text || key !== "agmActOther") ? `${tr(key)}${text ? `: ${short(text, 60)}` : ""}` : "";   // інструмент без свого імені сказав би «Працює» вдруге
   return `<div class="agc-work" role="status"><span class="agc-work__t">${esc(tr("agmWorking"))}</span>`
-    + (act ? `<span class="agc-work__what"${full && full !== text ? ` data-tip="${esc(full)}"` : ""}>${esc(what || tr(key))}</span>` : "") + `</div>`;
+    + (what ? `<span class="agc-work__what"${full && full !== text ? ` data-tip="${esc(full)}"` : ""}>${esc(what)}</span>` : "") + `</div>`;
 }
 
 /** Хід-команда «стиснути» йде: замість «Працює…» — слова про стиснення (той самий блиск). */
@@ -528,7 +528,9 @@ export function chatHTML(chat, { edited = [], conversation = null, results = tru
     if (!results && b.kind === "turnEnd" && !b.error && !b.cancelled) return "";
     return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation, own });
   });
-  if (chat.turnOpen) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
+  /* Запит чи питання без відповіді — агент не працює, а чекає (острівець у цю мить каже «Чекає»): рядка «Працює…» тоді нема. */
+  const asking = chat.rows.some((r) => isOpenCard(r));
+  if (chat.turnOpen && !asking) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
   if (crash) out.push(crashCardHTML());
   return out.join("");
 }

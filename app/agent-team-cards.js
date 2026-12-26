@@ -80,7 +80,7 @@ export function teamRequestHTML(team, { tool = "", answered = false } = {}) {
   const close = /(^|__|\.)comment_resolve$/.test(str(tool));
   const head = !close ? tr("agmWhatTeam") : ids.length > 1 ? tr("agmWhatTeamCloseN", ids.length) : tr("agmWhatTeamClose");
   const whom = targets.map(({ id, kind, comment: c }) => {
-    if (!c) return `<li>${esc(tr("agmTeamNotFound", str(id)))}</li>`;
+    if (!c) return `<li title="${esc(str(id))}">${esc(tr("agmTeamNotFound"))}</li>`;
     const who = kind === "local" ? tr("agkTargetLocal") : oneLine(c.author);
     return `<li>${who ? `<b>${esc(who)}</b> ` : ""}${esc(short(c.text, 60))}</li>`;
   }).join("");

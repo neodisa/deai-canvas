@@ -127,7 +127,7 @@ test("хоч одного коментаря у вікні нема — «Доз
   const h = ask("comment_resolve", ["abc12345", "def67890"]);
   assert.deepEqual(options(h), ["reject_once"]);
   assert.match(h, /You cannot see where this would go/);
-  assert.match(h, /def67890/); assert.match(h, /not found/i);
+  assert.match(h, /<li title="def67890">Comment not found<\/li>/, "id дизайнерові нічого не каже — лише в підказці");
   setTeamComments(() => ({ team: [ANNA, BOB] }));
   const then = ask("comment_resolve", ["abc12345", "def67890"]);
   assert.deepEqual(options(then), ["allow_once", "reject_once"]);
