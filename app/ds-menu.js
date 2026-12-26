@@ -200,8 +200,11 @@ export function patchMenu(menu, html) {
   });
   for (const el of [...menu.children]) if (!next.includes(el)) el.remove();
   const at = next.indexOf(held);
-  if (at < 0) {
+  if (at < 0) {                                          // тримати під рукою нічого: меню ставимо наново біля його кнопки, уже з новою висотою
     menu.append(...next);
+    menu.style.maxHeight = "";
+    const anchor = doc.querySelector(`[popovertarget="${menu.id}"]`);
+    if (anchor) placeEl(menu, anchor, { side: menu.getAttribute("data-side") ?? undefined });
     if (held) (menu.querySelector('[aria-checked="true"]') ?? menu.querySelector(ITEMS))?.focus({ preventScroll: true });
     return;
   }

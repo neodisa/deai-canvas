@@ -37,6 +37,10 @@ const menu = (page) => page.locator("#agc-menu-model");
 const labels = (page, config = "model") => menu(page).locator(`[data-config="${config}"]`).evaluateAll((els) => els.map((e) => e.querySelector(".ds-menu__label").firstChild.textContent));
 const values = (page, config = "model") => menu(page).locator(`[data-config="${config}"]`).evaluateAll((els) => els.map((e) => e.dataset.value));
 const focused = (page) => page.evaluate(() => { const e = document.activeElement; return e?.closest("#agc-menu-model") ? { value: e.dataset.value, top: e.getBoundingClientRect().top } : null; });
+/** Меню доїхало: жодна його анімація не йде (не «почекали трохи»). */
+const settled = (page) => menu(page).evaluate((m) => Promise.all(m.getAnimations().map((x) => x.finished.catch(() => {}))));
+const boxOf = (page) => menu(page).evaluate((m) => { const r = m.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight, sw: m.scrollWidth, cw: m.clientWidth }; });
+const fitsIn = (b) => b.left >= 0 && b.right <= b.vw && b.top >= 0 && b.bottom <= b.vh && b.sw <= b.cw + 1;
 const openMenu = async (page) => { await trigger(page).click(); await menu(page).locator('[data-config="model"]').first().waitFor({ state: "visible", timeout: 10000 }); };
 
 async function open(t, port, extra, { width = null, viewport = null } = {}) {
@@ -110,6 +114,22 @@ test("2b: пункт у фокусі зник із пізнього перелі
   assert.deepEqual(page.__errors, []);
 });
 
+test("2c: пізній перелік, довший за той, з яким меню відкрили, — меню лишається у вікні: і з фокусом на пункті, що лишився, і з тим, що зник", async (t) => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...model(i ? `m${i}` : "sonnet", null, "Опис"), resolvedModel: undefined, displayName: `Дуже довга назва моделі номер ${i}, що переноситься на другий рядок` }));
+  for (const [n, value] of ["sonnet", "fable"].entries()) {
+    const { page, log } = await open(t, PORT_BASE + 160 + n * 5, { models: many, probe: "hold" }, { width: 280, viewport: { width: 1024, height: 720 } });
+    await openMenu(page);
+    await settled(page);
+    await menu(page).locator(`[data-config="model"][data-value="${value}"]`).focus();
+    writeFileSync(`${log}.models`, "");
+    await page.waitForFunction(() => /номер 11/.test(document.querySelector("#agc-menu-model")?.textContent ?? ""), null, { timeout: 30000 });
+    await settled(page);
+    const box = await boxOf(page);
+    assert.ok(fitsIn(box), `${value}: ${JSON.stringify(box)}`);
+    assert.deepEqual(page.__errors, []);
+  }
+});
+
 test("3: переліку нема — псевдоніми без версій", async (t) => {
   const { page } = await open(t, PORT_BASE + 200, { probe: "error" });
   await page.waitForTimeout(8000);                                    // проба вже відповіла помилкою, опит карток це прочитав
@@ -130,8 +150,9 @@ test("4: чужий текст лишається текстом; довга н�
   await page.waitForFunction(() => /onerror/.test(document.querySelector("#agc-menu-model")?.textContent ?? ""), null, { timeout: 30000 });
   assert.equal(await menu(page).locator("img, script").count(), 0);
   assert.equal(await page.evaluate(() => window.__pwn), undefined);
-  const fits = () => menu(page).evaluate((m) => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && m.scrollWidth <= m.clientWidth + 1; });
-  assert.equal(await fits(), true, "меню в межах вікна й без горизонтальної прокрутки");
+  await settled(page);
+  const box = await boxOf(page);
+  assert.ok(fitsIn(box), `меню в межах вікна й без горизонтальної прокрутки: ${JSON.stringify(box)}`);
   await menu(page).locator('[data-value="long"]').click();
   await page.waitForFunction(() => /…/.test(document.querySelector('#agent-panel [data-agm-menu="model"]')?.textContent ?? ""), null, { timeout: 30000 });
   assert.equal(await page.locator(P).evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, "панель не гортається вбік");
