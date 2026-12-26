@@ -407,6 +407,7 @@ test("toastKeyFor: усі коди контролера й сервера маю
   assert.equal(seen.size, codes.length, "кожен код має свій ключ");
   assert.equal(toastKeyFor({ type: "fe-undo" }, { ok: false, reason: "error", code: "sha-not-found" }), toastKeyFor({}, { ok: false, reason: "sha-not-found" }));
   assert.equal(toastKeyFor({}, { ok: false, reason: "щось-нове" }), "agErrGeneric");
+  assert.equal(toastKeyFor({ type: "fe-team-resolve" }, { ok: false, code: "unread" }), "agkErrPins", "коментарі не прочитались — не «запису вже немає»");
   assert.equal(toastKeyFor({}, { ok: false, reason: "stale", rollbackFailed: true }), "agErrRollback");
   assert.equal(toastKeyFor({ type: "fe-reply", awaiting: true }, { ok: true }), "agSent");
   assert.equal(toastKeyFor({ type: "fe-reply", awaiting: false }, { ok: true }), null);

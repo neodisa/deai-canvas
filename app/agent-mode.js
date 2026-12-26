@@ -112,8 +112,13 @@ export function createAgentMode({
     if (st.chat.turnOpen || queued()) return { ok: false, why: "agmShrinkBusy" };
     return shrinkCommand() && st.chat.rows.some((r) => r.kind === "user" && !r.command) ? { ok: true } : { ok: false, why: "agmShrinkNothing" };
   };
-  /** Налаштування відкритої картки — ті, що на кнопках: вони ж і йдуть із «↑». Вибір без розмови живе, доки її нема. */
-  const cardConfig = (card) => ({ ...(st.chat.config || configOf(card.row) || noChat()), ...(st.chatId ? {} : card.choice) });   // розмова, що не відкрилась, має свої налаштування в `card.row`
+  /** Вибране на картках, у яких розмови ще нема: `ключ → {mode?, model?, effort?}`. Живе, доки вибране не пішло з карткою в її розмову чи коментар не
+   *  закрили або видалили; «назад» його не губить. Перезавантаження забуває — тоді картка знову показує підвал. */
+  const choices = new Map();
+  /** Перелік карток, яким його малює вікно: ще не записаний режим картки — вже її власний (слово в рядку й «↑» з переліку). */
+  const listCards = (v) => (v && choices.size ? { ...v, cards: arr(v.cards).map((c) => (choices.get(c?.card)?.mode ? { ...c, mode: choices.get(c.card).mode } : c)) } : v);
+  /** Налаштування відкритої картки — ті, що на кнопках: вони ж і йдуть із «↑». Картка без розмови бере підвал, з якого її відкрили, і своє вибране. */
+  const cardConfig = (card) => ({ ...(st.chat.config || configOf(card.row) || { ...noChat(), ...card.footer }), ...(st.chatId ? {} : card.choice) });   // розмова, що не відкрилась, має свої налаштування в `card.row`
   /** Налаштування, які зараз на кнопках композера: відкритої картки чи розмови «Чату». */
   const shownConfig = () => (st.card ? cardConfig(st.card) : st.chat.config || configOf(rowOf()) || noChat());
   /** Що їде з кожним ходом і карткою: рівно намальоване. «Зовні» нічого з цього не несе. */
@@ -123,7 +128,7 @@ export function createAgentMode({
   async function ownModes(footer) {
     if (!footer) return new Map();
     const v = await client.taskGet(task, "cards?rev=").catch(() => null);
-    return new Map(arr((Array.isArray(v?.cards) ? v : st.cards)?.cards).map((c) => [c.card, c.mode]));
+    return new Map(arr(listCards(Array.isArray(v?.cards) ? v : st.cards)?.cards).map((c) => [c.card, c.mode]));
   }
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
   /** Свої повідомлення «Чату», що чекають за карткою в роботі: вони стоять у розмові, а не рядком над полем. */
@@ -319,11 +324,12 @@ export function createAgentMode({
     while (Object.keys(card.choice).length) {                                   // поки пишемо, розмови ще нема: новий вибір теж лягає сюди
       const choice = Object.entries(card.choice);
       card.choice = {};
-      for (const [configId, value] of choice) {
+      for (const [configId, value] of choice) {   // доки пишеться, `choices` тримає попередній набір: «↑» з переліку його ще бачить
         try { await client.taskPost(task, "config", { chat: card.row.id, configId, value }); card.row = { ...card.row, [configId]: value }; }
         catch (e) { if (e?.code === "ui-token") throw e; try { onSendError(e?.code || "error", true); } catch { /* не валить */ } }
       }
     }
+    choices.delete(card.key);                                                   // далі вибране тримає розмова
   }
   /** Показати розмову картки: вона стає тією, що на екрані; картку, яку ще не віддавали, — порожньою. */
   async function showCardChat() {
@@ -348,7 +354,9 @@ export function createAgentMode({
     if (typeof k !== "string" || st.way !== "inside" || !usable() || st.switching || st.sending) return;
     st.switching = true;
     try {
-      const card = { key: k, row: null, back: st.card ? st.card.back : st.chatId, choice: {} };
+      const footer = st.card ? st.card.footer : sentChoice(shownConfig(), st.models);
+      if (isTeamKey(k) && footer.mode === "auto") footer.mode = "acceptEdits";    // командній картці сервер «Авто» не дає
+      const card = { key: k, row: null, back: st.card ? st.card.back : st.chatId, footer, choice: { ...choices.get(k) } };
       if (!await guard(async () => { await Promise.all([readCardRow(card), loadCards()]); return true; })) {
         if (dead) { changed(["chat"]); return; }                                  // рядок «оновіть сторінку»
         const code = st.error; st.error = null;                                   // картки нема де показати помилку: тост одразу, а не рядок у «Чаті» згодом
@@ -455,10 +463,14 @@ export function createAgentMode({
     try {
       if (!await layerWritten()) { if (!disposed) refused("pin-unsaved"); return false; }
       if (disposed) return false;
-      if (listed && opts.mode) opts = { ...opts, mode: listMode(opts.mode, (await ownModes(opts.mode)).get(k)) };
+      if (listed) {                                                                // з переліку — `modes` завжди (див. `sendCards`)
+        const mode = opts.mode && listMode(opts.mode, (await ownModes(opts.mode)).get(k));
+        opts = { ...opts, ...(mode ? { mode } : {}), modes: mode !== opts.mode ? { [k]: mode } : {} };
+      }
       const r = await handOver({ card: k, text, id, author: String(author() || ""), ...opts }, "cards/say");
       if (r?.said === "note" && r.skipped?.[k]) { refused("card-busy"); return false; }
       forget(k, text);
+      if (opts.mode) choices.delete(k);                                             // пішло з карткою в її розмову
     } catch (e) {
       const code = e?.code || "error";
       if (code === "ui-token") swallow(e);
@@ -571,6 +583,12 @@ export function createAgentMode({
     const my = ++cardsSeq;
     const v = await client.taskGet(task, `cards?rev=${encodeURIComponent(st.rev)}`);
     if (disposed || my !== cardsSeq || !v || v.same === true || !Array.isArray(v.cards)) return false;
+    for (const k of choices.keys()) {                                              // коментар закрили чи видалили — вибране з ним
+      const of = (view) => arr(view?.cards).find((c) => c?.card === k);
+      const was = of(st.cards), now = of(v);
+      /* Сервер показує для картки інший режим, ніж досі (розмову створило інше вікно), — рядок іде за сервером. */
+      if (was && (!now || (now.state === "done" && was.state !== "done") || (now.mode && now.mode !== was.mode))) choices.delete(k);
+    }
     st.cards = v; st.rev = String(v.rev || "");
     st.models = v.models || st.models;
     return true;
@@ -808,7 +826,7 @@ export function createAgentMode({
     /** Вкладка, яку варто памʼятати для задачі: у «Зовні» — та, що була в «Тут». */
     keptTab: () => insideTab ?? st.tab,
     /** Остання відповідь `GET cards`; `null` — ще не читали. */
-    cards: () => st.cards,
+    cards: () => listCards(st.cards),
     ready,
     loaded: () => st.loaded,
     external: () => st.batch.external,
@@ -924,7 +942,7 @@ export function createAgentMode({
       if (name === "chat-open" && cardOfChat(data.chat)) { await showCard(cardOfChat(data.chat)); return; }
       if (st.card && (name === "tab" || name === "way" || name === "card-chat" || HIST_ACTS.has(name))) leaveCard(name === "tab" || (name === "way" && data.value === "outside") ? "cards" : st.tab);
       if (st.card && name === "send") { await sendNote(); return; }
-      if (st.card && name === "config" && !st.chatId) { st.card.choice[data.config] = data.value; changed(["composer"]); return; }
+      if (st.card && name === "config" && !st.chatId) { st.card.choice[data.config] = data.value; choices.set(st.card.key, st.card.choice); changed(["composer"]); return; }
       if (name === "tab") { if (st.loaded && st.way !== "inside") return; closeHistory(false); st.tab = TABS.has(data.value) ? data.value : "cards"; if (st.tab === "chat") reopenIfClosed(); return; }
       if (name === "silent-wait") { dismissSilent(st.chat); changed(["chat"]); return; }
       if (dead) { if (name === "way") changed(["head"]); return; }
@@ -1017,7 +1035,8 @@ export function createAgentMode({
       for (const k of cards) { const stuck = await reopened(k); if (stuck || disposed) throw Object.assign(new Error(stuck), { code: stuck }); }
       const own = await ownModes(opts.mode);
       const modes = Object.fromEntries(cards.map((k) => [k, listMode(opts.mode, own.get(k))]).filter(([, mode]) => mode !== opts.mode));
-      await handOver({ cards, ...opts, ...(Object.keys(modes).length ? { modes } : {}) });
+      await handOver({ cards, ...opts, modes });   // `modes` є (хай порожній) — віддача з переліку: сервер бере найсуворіший із `mode`, `modes[картка]` і рядка картки
+      if (opts.mode) for (const k of cards) choices.delete(k);
     } catch (e) {
       const code = e?.code || "error";
       if (code === "ui-token") { swallow(e); return; }

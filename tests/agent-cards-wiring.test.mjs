@@ -1,5 +1,7 @@
 // Проводка карток у `app/app.js`, якої не бачить жоден інший unit-файл: функції вирізаються з файла й виконуються на заглушках.
 import assert from "node:assert/strict";
+import { waitingRows } from "../app/agent-cards.js";
+import { doneSnapshot } from "../app/island-agent.js";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { waitingCount } from "../app/agent-cards.js";
@@ -71,10 +73,11 @@ test("пілюля: картка, що чекає на дизайнера, си�
   const code = body.slice(body.indexOf("  const waits = cards.show"), body.indexOf("\n", body.indexOf("  const state = (")) + 1);
   const rows = (...r) => ({ groups: [{ id: "waiting", rows: r }] });
   const state = ({ state0, islCards, working = false }) => run({ cards: { show: false }, state0, agm: { asking: () => null, askingChats: () => new Set(), batch: () => ({ turns: working ? [{ state: "running" }] : [] }), cards: () => ({ cards: [] }) },
-    agmIslandCards: () => islCards, waitingCount }, `${code}return state;`);
+    agmIslandCards: () => islCards, waitingRows }, `${code}return state;`);
   assert.equal(state({ state0: "done", islCards: rows({ key: "local:a", state: "waiting" }) }), "waiting");
   assert.equal(state({ state0: "done", islCards: rows({ key: "local:a", state: "waiting" }), working: true }), "waiting", "і поки інша картка в роботі");
   assert.equal(state({ state0: "done", islCards: rows() }), "done", "ніщо не чекає");
+  assert.equal(state({ state0: "done", islCards: rows({ key: "local:a", state: "said" }) }), "waiting", "відповідь словами теж чекає на нього");
   assert.equal(state({ state0: "done", islCards: rows({ key: "team:t", state: "made" }) }), "done", "«Агент зробив» на коментарі команди в число не йде");
   assert.equal(state({ state0: "done", islCards: null }), "done");
   assert.equal(state({ state0: "idle", islCards: rows({ key: "local:a", state: "waiting" }) }), "idle", "без завершеного ходу — число на пілюлі, як було");
@@ -332,7 +335,7 @@ test("картка запиту над острівцем: яку розмову
   assert.match(cut("function paintIslandCards() {"), /islCardsOn = model\.show;\n  agmIslandSync\(\);/);
 });
 
-const KEPT = () => `${cut("function cmtKeyNow()")}${/^const cmtOwner = .*\nlet cmtKept = .*\nlet cmtWait = .*$/m.exec(SRC)[0]}\n${cut("function cmtKeep(")}${cut("function cmtHeld() {")}`;
+const KEPT = () => `${cut("function cmtKeyNow()")}${/^const cmtOwner = .*\nlet cmtKept = .*\nconst cmtWaits = .*$/m.exec(SRC)[0]}\n${cut("function cmtKeep(")}${cut("function cmtHeld() {")}`;
 
 test("знімок коментарів для агента: поки новий шар не прочитав — останній відомий цього самого простору, задачі й ітерації; чужого не беремо", () => {
   const env = { space: "s1", task: "t1", it: "a" }, L1 = {}, L2 = {};
@@ -386,12 +389,12 @@ test("✓, «Відкрити знову», «Забрати» поки лише
   assert.deepEqual(env.done, ["c1"]);
 });
 
-test("відкладена дія: коментаря вже нема чи 8 с минули — «вже нема»; інший простір — мовчки", async () => {
+test("відкладена дія: коментаря вже нема — «вже нема», 8 с без читання — «не прочитались»; інший простір — мовчки", async () => {
   let w = waiter();
   let p = w.h.resolve("c1"); w.h.read({ comments: [] });
   assert.deepEqual(await p, { ok: false, code: "gone" });
   w = waiter(); p = w.h.resolve("c1"); w.env.timers.at(-1).f();
-  assert.deepEqual(await p, { ok: false, code: "gone" });
+  assert.deepEqual(await p, { ok: false, code: "unread" }, "читання так і не було — про коментар нічого не відомо");
   w = waiter(); p = w.h.resolve("c1"); w.env.space = "s2"; w.env.timers.at(-1).f();
   assert.deepEqual(await p, { ok: false, reason: "no-change" });
   assert.deepEqual(w.env.done, []);
@@ -413,15 +416,15 @@ test("«Чекає» і відповідь чекає в переліку: од�
   const field = { focus: () => did.push("focus field") };
   const node = { dataset: { key: "pin:p1" }, scrollIntoView: () => did.push("scroll"), querySelector: (s) => (s === ".ds-reply__ta" ? env.field : s === "button.ag-t" ? { focus: () => did.push("focus title") } : null) };
   const env = { at: null, state: "waiting", way: "outside", asking: null, rows: [{ state: "made", item: { key: "team:x" } }, { state: "waiting", item: { key: "pin:p1" } }], field };
-  const h = run({ env, did, node }, `let islandPrevState; const agentUi = {}, agentSeenOpen = () => did.push("seen " + agentUi.open);
+  const h = run({ env, did, node, waitingRows }, `let islandPrevState; const agentUi = {}, agentSeenOpen = () => did.push("seen " + agentUi.open), paintAgent = (force) => did.push("paint " + force);
     const agentAt = () => env.at, agm = { way: () => env.way, asking: () => env.asking, act: (n, d) => did.push(n + ":" + d.value) }, openAgent = () => did.push("open"), agentCards = { querySelectorAll: () => [node] };
     const agmIslandCards = () => ({ groups: [{ id: "waiting", rows: env.rows }] });
     ${/^const agmWaitingRow = .*$/m.exec(SRC)[0]}
     ${cut("function agmListWaits(")}${cut("function agmFocusWaiting(")}${cut("function agmGoWaiting() {")}
     return () => { islandPrevState = env.state; did.length = 0; return [agmGoWaiting(), ...did]; };`);
-  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus field", "seen pin:p1"], "відповідь на картці, куди привела пігулка, — побачена");
+  assert.deepEqual(h(), [true, "tab:cards", "open", "paint true", "scroll", "focus field", "seen pin:p1"], "картку спершу розгорнуто й намальовано, тоді фокус і «побачено»");
   env.field = null;
-  assert.deepEqual(h(), [true, "tab:cards", "open", "scroll", "focus title", "seen pin:p1"]);
+  assert.deepEqual(h(), [true, "tab:cards", "open", "paint true", "scroll", "focus title", "seen pin:p1"]);
   env.field = field;
   env.way = "inside";
   assert.equal(h()[0], true, "«Тут» без запиту розмови — те саме");
@@ -462,4 +465,43 @@ test("«Шукаю коментар…» не вічне: без заверше�
   assert.equal(h(false), false);
   assert.equal(timers.length, 4);
   assert.match(SRC, /read: !!s \|\| cmtSearchedOut\(!!s\) \}; \}\);/);
+});
+
+test("«які рядки чекають на дизайнера» — одна функція для числа, слова й кліку: відповідь словами й пропущені слова теж, «зроблено» — ні", () => {
+  const rows = [{ state: "made", item: { key: "team:x" } }, { state: "said", item: { key: "pin:p1" } }, { state: "missed", item: { key: "pin:p2" } }];
+  const model = { groups: [{ id: "waiting", rows }] };
+  assert.deepEqual(waitingRows(model).map((r) => r.state), ["said", "missed"]);
+  assert.equal(waitingCount(model, []), 2);
+  const pick = run({ waitingRows }, `const agmIslandCards = () => null; ${/^const agmWaitingRow = .*$/m.exec(SRC)[0]}\n return agmWaitingRow;`);
+  assert.equal(pick(model).state, "said");
+  assert.equal(pick({ groups: [{ id: "waiting", rows: rows.slice(0, 1) }] }), null);
+  assert.match(cut("function paintIslandAgent() {"), /const owed = state0 === 'done' && waitingRows\(islCards\)\.length > 0;/);
+  assert.match(cut("function agmRevealWaiting() {"), /const waiting = waitingRows\(agmIslandCards\(\)\);/);
+});
+
+test("рядка на екрані нема — картку не розгорнуто, нічого не «побачено»", () => {
+  const did = [];
+  const h = run({ did }, `const agentUi = {}, agentSeenOpen = () => did.push("seen"), paintAgent = () => did.push("paint"), agentCards = { querySelectorAll: () => [] };
+    ${cut("function agmFocusWaiting(")} return (row) => { agmFocusWaiting(row); return agentUi.open ?? null; };`);
+  assert.equal(h({ item: { key: "pin:p9" } }), null);
+  assert.deepEqual(did, ["paint"]);
+});
+
+test("✓ на A, потім ✓ на B, поки читається: виконуються обидва — одна відкладена дія на коментар", async () => {
+  const { env, h } = waiter();
+  h.read({ comments: [{ id: "c1" }, { id: "c2" }] }); h.forget();
+  const a = h.resolve("c1"), b = h.resolve("c2");
+  h.read({ comments: [{ id: "c1" }, { id: "c2" }] });
+  assert.deepEqual([await a, await b], [{ ok: true }, { ok: true }]);
+  assert.deepEqual(env.done, ["c1", "c2"]);
+});
+
+test("«Чекає» лише через стару картку: знімок змінених сторінок живе так, ніби стан «done»; чекає запит — знімка нема", () => {
+  const body = cut("function paintIslandAgent() {");
+  const line = (head) => body.match(new RegExp(`^  ${head}[^\\n]*$`, "m"))[0];
+  const code = [line("const owed = "), line("const state = "), line("const finished = "), line("islandSnap = ")].join("\n");
+  const snap = (waits) => run({ state0: "done", waits, busy: false, islCards: { groups: [{ id: "waiting", rows: [{ state: "said" }] }] }, waitingRows, recentPages: new Set(["home"]), recentAt: 1, freshRecent: (s) => s, doneSnapshot },
+    `let islandSnap = null, islandPrevState = "working";\n${code}\nreturn [state, finished, islandSnap && [...islandSnap]];`);
+  assert.deepEqual(snap(false), ["waiting", true, ["home"]]);
+  assert.deepEqual(snap(true), ["waiting", false, null]);
 });

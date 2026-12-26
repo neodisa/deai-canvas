@@ -7,6 +7,7 @@
  *   5–7 що на кнопці режиму, те й іде: «План», вибраний під час ходу, — з поля картки й із «↑» після «Чату»; «Правки» після прийнятого плану,
  *       також після повторного відкриття картки й перезавантаження
  *   8 завершений хід, а картка чекає на дизайнера: острівець каже «Чекає»
+ *   11 «План», вибраний на картці без розмови, переживає «назад»
  *   9–10 віддана з переліку картка йде суворішим із двох режимів (підвалу й власного): після збою, «Віддати всі», знята з черги
  */
 import assert from "node:assert/strict";
@@ -267,6 +268,23 @@ test("10: картку з «План» знято з черги: «↑» на ї
   assert.equal((await sentBy(page, "cards/send", () => rowOf(page, "Бета").locator("[data-card-send]").click())).modes["local:" + (await rowOf(page, "Бета").getAttribute("data-key")).split(":")[1]], "plan");
   await rowOf(page, "Альфа").locator("[data-card-cancel]").click();
   await until(() => modesRun(log), ["acceptEdits", "plan"], "Б: знята з черги йде своїм «План»");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("11: «План», вибраний на картці без розмови, не губиться: рядок каже «· План», повторно відкрита картка теж, і «↑» шле plan", async (t) => {
+  const { page, log } = await withCards(t, PORT_BASE + 1000, "long", ["Альфа"]);
+  await rowOf(page, "Альфа").locator("button.ag-t").click();
+  await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  await pick(page, "plan");
+  await page.locator(`${P} [data-agm-act="card-close"]`).click();
+  await page.waitForFunction(() => [...document.querySelectorAll("#agent-panel .ag-it .ag-w")].some((e) => /· План$/.test(e.textContent)), null, { timeout: 10000 });
+  await rowOf(page, "Альфа").locator("button.ag-t").click();
+  await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  await labelIs(page, "План", "повторно відкрита картка");
+  await page.locator(`${P} [data-agm-act="card-close"]`).click();
+  const body = await sentBy(page, "cards/send", () => rowOf(page, "Альфа").locator("[data-card-send]").click());
+  assert.deepEqual(Object.values(body.modes), ["plan"]);
+  await until(() => modesRun(log), ["plan"], "claude запущено в режимі плану");
   assert.deepEqual(page.__errors, []);
 });
 

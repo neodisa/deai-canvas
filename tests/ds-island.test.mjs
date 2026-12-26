@@ -65,7 +65,7 @@ test("чипи змінених сторінок — лише в done, окре�
   assert.match(html, /<\/div><\/div><div class="ds-island__chips"><span class="ds-island__chips-label">Changed 2 pages<\/span><button type="button" class="ds-chip">/);
   assert.match(html, /<button type="button" class="ds-chip" data-go="b"><svg[^>]*><use href="#i-folder"/);
   assert.match(html, /<\/div><div class="ds-island__live" role="status">Agent: done<\/div><\/div>$/);
-  assert.throws(() => islandHTML({ agent: agent("working"), chips: [{ label: "A" }], chipsLabel: "C" }), /done/);
+  assert.throws(() => islandHTML({ agent: agent("working"), chips: [{ label: "A" }], chipsLabel: "C" }), /finished turn/);
   assert.throws(() => islandHTML({ agent: agent("done"), chips: [{ label: "A" }] }), /chipsLabel/);
 });
 

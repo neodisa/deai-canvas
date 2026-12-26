@@ -809,7 +809,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
 
 /** Код відмови контролера/сервера → ключ i18n тосту. Невідомий → `agErrGeneric`. */
 const TOAST_BY_REASON = {
-  unreadable: "agErrUnreadable", busy: "agErrBusy", stale: "agErrStale", "changed-meanwhile": "agErrChanged", taken: "agErrTaken", gone: "agErrGone", unknown: "agErrUnknown",
+  unreadable: "agErrUnreadable", busy: "agErrBusy", stale: "agErrStale", "changed-meanwhile": "agErrChanged", taken: "agErrTaken", gone: "agErrGone", unread: "agkErrPins", unknown: "agErrUnknown",
   "too-many-replies": "agErrTooMany", "bad-reply": "agErrBadReply", "bad-why": "agErrBadReply", "bad-text": "agErrBadReply", empty: "agErrEmpty", "scope-changed": "agErrScope", "bad-sha": "agErrBadSha",
   "bad-intent": "agErrBadIntent", "dup-screen": "agErrDupScreen", "sha-not-found": "agErrNoFlowAtPoint",
   /* Т-Б17a: причини наміру з полотна/дерева й скасування. Ціль зникла (`no-*`) = «вже немає»; решта — власні ключі. */

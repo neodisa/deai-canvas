@@ -154,3 +154,11 @@ test("freshRecent: набір сторінок із давнього опиту 
 test("`staticKey` острівця не читає `counter`: окремої кнопки-лічильника в моделі більше нема (B2a)", () => {
   assert.doesNotMatch(readFileSync(new URL("../app/island-host.js", import.meta.url), "utf8"), /counter/);
 });
+
+test("«Чекає» лише через стару картку: чипи щойно скінченого ходу лишаються (`finished`), а без скінченого ходу їх нема", () => {
+  const t = tr("uk"), chips = [{ label: "Головна", icon: "page", attrs: "" }];
+  assert.deepEqual(islandAgentModel({ state: "waiting", t, chips }).chips, [], "чекає запит: хід не скінчено");
+  const m = islandAgentModel({ state: "waiting", finished: true, t, chips });
+  assert.deepEqual(m.chips, chips);
+  assert.match(islandHTML({ agent: m, toolsHTML: "", chips: m.chips, chipsLabel: m.chipsLabel }), /ds-island__chips/);
+});

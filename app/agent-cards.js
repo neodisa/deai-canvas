@@ -77,9 +77,11 @@ export function cardsModel({ sections, cards = [], pending = [], listener = "nob
   return { groups, done, sendKeys: (groups.find((g) => g.id === "open")?.rows ?? []).filter((r) => r.send).map((r) => r.key), count: rows.length - done.length - quiet };
 }
 
+/** Рядки, що чекають на дизайнера (група «Чекають на вас» без «зроблено»): одна відповідь для числа, слова «Чекає» й кліку по ньому. */
+export const waitingRows = (model) => (model?.groups.find((g) => g.id === "waiting")?.rows ?? []).filter((r) => r.state !== "made");
 /** Число на пілюлі: картки, що чекають на дизайнера, і чати з відкритим запитом; запит, який уже видно на картці, вдруге не лічиться. */
 export function waitingCount(model, asking) {
-  const waiting = (model.groups.find((g) => g.id === "waiting")?.rows ?? []).filter((r) => r.state !== "made");
+  const waiting = waitingRows(model);
   return waiting.length + [...asking].filter((c) => !waiting.some((r) => r.askChat === c)).length;
 }
 
