@@ -1282,6 +1282,7 @@ class Hub:
                     self._reason.pop(item['turn'], None)
                     if e is not None and not (e.deleting or e.stopped):
                         e.turn_id = item['turn']       # ТУТ, під замком: «Стоп», що прийшов до старту потоку, знаходить хід і не губиться
+                        e.answered = None              # разом із ним: картка вже «в роботі», і відповідач минулого ходу — не цього
                         e.typed = (self.index.get(e.id) or {}).get('typed')      # межа для слів: дописане пізніше цей хід не несе
                     started.append(item)
         for item in started:

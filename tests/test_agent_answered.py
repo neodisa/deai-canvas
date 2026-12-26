@@ -92,6 +92,20 @@ class Answered(Base):
         self.assertNotIn('model', self.rows()[A]['last'])
         self.assertTrue(out['turns'])
 
+    def test_a_turn_that_is_only_starting_names_nobody_from_the_turn_before(self):
+        self.hub_with_pins({'turns': [[answer(SONNET)], [{'op': 'hold'}]]}, log=True)
+        self.hub.send_cards('s', 't', [A])
+        self.assertTrue(self.all_over())
+        real, held = self.hub._spawn, []                      # старт ходу тримаємо: саме між чергою й стартом картка вже «в роботі»
+        self.hub._spawn = lambda fn, args, name: held.append((fn, args, name)) if name == 'agent-start' else real(fn, args, name)
+        self.hub.send_cards('s', 't', [A])
+        self.assertEqual((len(held), self.card()['state']), (1, 'working'))
+        self.assertIsNone(self.card()['model'])
+        self.hub._spawn = real
+        real(*held[0])
+        open(self.log + '.release', 'w').close()
+        self.assertTrue(self.all_over())
+
     def test_a_queued_card_shows_who_answered_it_last(self):
         self.hub_with_pins({'turns': [[answer(OPUS)], [{'op': 'hold'}]]}, log=True)
         self.hub.send_cards('s', 't', [A])
