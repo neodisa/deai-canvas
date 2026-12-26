@@ -169,6 +169,10 @@ test("поле картки команди: слова йдуть `card-say`; у
   assert.deepEqual(plain, ["team:b"]);
 });
 
+test("контролер забирає набране в рядку, коли картка відкривається", () => {
+  assert.match(SRC, /agm = createAgentMode\(\{[^\n]*takeRowDraft: \(k\) => agmTakeRowDraft\(k\),/);
+});
+
 test("контролер знає коментар команди й екран; назва й місце рядка входять у відбиток", () => {
   assert.match(SRC, /agm = createAgentMode\(\{[^\n]*teamComment: \(id\) => agmTeamComment\(id\),[^\n]*screen: agmScreen,/);
   let title = "а", where = "x";
