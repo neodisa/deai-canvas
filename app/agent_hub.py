@@ -145,7 +145,7 @@ class Hub:
         self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що стартував після нього й вдався, його знімає
         self._options = {}              # хід картки → `{chat, mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
-        self._said, self._say_locks = {}, {}            # `cards/say`: віддачі з `note` (повтор не віддає вдруге) і замок на задачу
+        self._say_done, self._say_locks = {}, {}            # `cards/say`: віддачі з `note` (повтор не віддає вдруге) і замок на задачу
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
         self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
         self._reason = {}               # turn id → 'slot' | 'task'
@@ -1034,11 +1034,11 @@ class Hub:
         if len(text) > agent_batch.USER_TEXT_MAX:
             raise HubError('note-too-long')
         with self._say_locks.setdefault((space, task), threading.Lock()):
-            done = self._said.get((space, task, card, say_id))         # слова вже пішли з карткою: повтор (загублена відповідь) удруге їх не віддає
+            done = self._say_done.get((space, task, card, say_id))         # слова вже пішли з карткою: повтор (загублена відповідь) удруге їх не віддає
             if done is not None:
                 return done
             if agent_cards.kind_of(card) == 'team':
-                return self._remember(space, task, card, say_id, dict(self.send_cards(space, task, [card], mode, model, effort, text), said='note'))
+                return self._said_once(space, task, card, say_id, dict(self.send_cards(space, task, [card], mode, model, effort, text), said='note'))
             options = self._asked_options(mode, model, effort)
             stored = self.host.get_way(space)
             outside = self._way_of(stored) == 'outside'
@@ -1062,12 +1062,12 @@ class Hub:
                 self._write_say(space, task, agent_cards.pin_of(card), say_id if reply else None, text, author)
             out = self.send_cards(space, task, [card], mode, model, effort, '' if reply else text)
             out = dict(out, said='reply' if reply else 'note')
-            return out if reply else self._remember(space, task, card, say_id, out)
+            return out if reply else self._said_once(space, task, card, say_id, out)
 
-    def _remember(self, space, task, card, say_id, out):
-        self._said[(space, task, card, say_id)] = out
-        while len(self._said) > SAID_KEPT:
-            self._said.pop(next(iter(self._said)))
+    def _said_once(self, space, task, card, say_id, out):
+        self._say_done[(space, task, card, say_id)] = out
+        while len(self._say_done) > SAID_KEPT:
+            self._say_done.pop(next(iter(self._say_done)))
         return out
 
     def _asks_reply(self, space, task, card, pin, rows):
