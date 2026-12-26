@@ -156,6 +156,47 @@ class Say(Base):
             self.assertEqual(self.say(), first)
         send.assert_not_called()
 
+    def test_a_note_the_card_did_not_take_is_not_remembered(self):
+        self.hub_with_file()
+        refused = {'turns': [], 'handed': [], 'skipped': {A: 'busy'}, 'kept': {}}
+        with mock.patch.object(self.hub, 'send_cards', return_value=refused):
+            self.assertEqual(self.say()['skipped'], {A: 'busy'})
+        out = self.say()
+        self.assertEqual(([t['card'] for t in out['turns']], out['skipped']), ([A], {}))
+
+    def test_a_repeated_reply_does_not_hand_the_card_over_again(self):
+        for way in (None, 'outside'):
+            self.hub_with_file([self.one(replies=[{'id': 'q', 'text': '?', 'agent': True}])], way=way)
+            first = self.say()
+            with mock.patch.object(self.hub, 'send_cards') as send:
+                self.assertEqual(self.say(), first)
+            send.assert_not_called()
+
+    def test_a_card_finished_meanwhile_is_not_started_a_second_time(self):
+        self.hub_with_file([self.one(replies=[{'id': 'q', 'text': '?', 'agent': True}])])
+        first = self.say()
+        turn = first['turns'][0]['id']
+        self.assertTrue(th.wait_for(lambda: self.turn_state('s', 't', turn) not in ('queued', 'running')))
+        before = len(self.hub.store(self.task['dir']).snapshot()['turns'])
+        self.assertEqual(self.say(), first)
+        self.assertEqual(len(self.hub.store(self.task['dir']).snapshot()['turns']), before)
+
+    def test_after_a_restart_a_reply_already_in_the_thread_is_a_success_while_the_card_is_on_its_way(self):
+        written = [{'id': ID, 'text': 'ще трохи'}]
+        self.hub_with_file([self.one(replies=list(written))], scenario='long_perm')
+        self.working(A)
+        out = self.say()
+        self.assertEqual((out['said'], out['skipped'], self.texts()), ('reply', {}, [(ID, 'ще трохи')]))
+        self.hub_with_file(way='outside')
+        self.say()
+        self.hub._say_done.clear()                                    # рестарт: памʼяті нема
+        self.assertEqual(self.say()['skipped'], {})
+
+    def test_a_new_reply_to_a_card_on_its_way_still_says_it_was_not_handed_over_again(self):
+        self.hub_with_file(way='outside')
+        self.say()
+        self.assertEqual(self.say(say_id=ID2)['skipped'], {A: 'handed'})
+
     def test_the_same_word_typed_twice_is_written_twice(self):
         self.hub_with_file(way='outside')
         self.say('ні')

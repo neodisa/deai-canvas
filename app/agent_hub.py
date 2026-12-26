@@ -144,7 +144,7 @@ class Hub:
                                         # Такий хід існує лише заради слів: «↑» зі словами на ньому позначки не знімає, і `drop_note` прибирає його разом з усіма словами.
         self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що стартував після нього й вдався, його знімає
         self._options = {}              # хід картки → `{chat, mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
-        self._queue = []                                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
+        self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
         self._say_done, self._say_locks = {}, {}            # `cards/say`: віддачі з `note` (повтор не віддає вдруге) і замок на задачу
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
         self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
@@ -1034,7 +1034,7 @@ class Hub:
         if len(text) > agent_batch.USER_TEXT_MAX:
             raise HubError('note-too-long')
         with self._say_locks.setdefault((space, task), threading.Lock()):
-            done = self._say_done.get((space, task, card, say_id))         # слова вже пішли з карткою: повтор (загублена відповідь) удруге їх не віддає
+            done = self._say_done.get((space, task, card, say_id))         # картку вже взято з цими словами: повтор (загублена відповідь) удруге її не віддає
             if done is not None:
                 return done
             if agent_cards.kind_of(card) == 'team':
@@ -1061,11 +1061,14 @@ class Hub:
             if not there:
                 self._write_say(space, task, agent_cards.pin_of(card), say_id if reply else None, text, author)
             out = self.send_cards(space, task, [card], mode, model, effort, '' if reply else text)
-            out = dict(out, said='reply' if reply else 'note')
-            return out if reply else self._said_once(space, task, card, say_id, out)
+            if there:                                   # репліка вже в нитці, а картка в черзі чи в роботі: слова дійшли, це не відмова
+                out = dict(out, skipped={k: v for k, v in out['skipped'].items() if k != card})
+            return self._said_once(space, task, card, say_id, dict(out, said='reply' if reply else 'note'))
 
     def _said_once(self, space, task, card, say_id, out):
-        self._say_done[(space, task, card, say_id)] = out
+        """Запамʼятати відповідь, у якій картку справді взято (хід, віддача чи `kept`): відмову повтор мусить спитати наново."""
+        if card not in (out.get('skipped') or {}):
+            self._say_done[(space, task, card, say_id)] = out
         while len(self._say_done) > SAID_KEPT:
             self._say_done.pop(next(iter(self._say_done)))
         return out
