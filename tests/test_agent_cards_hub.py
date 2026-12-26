@@ -3083,7 +3083,7 @@ class KeptWords(Base):
         got = self.note('alpha', B, mode='plan')
         self.assertEqual((got['turns'], got['skipped'], got['kept']), ([], {}, {B: 'joined'}))
         self.assertEqual(self.words(B), ('alpha', None))
-        self.assertEqual(self.rows()[B]['mode'], 'acceptEdits', 'вибір чекає разом із ходом: розмову він міняє на старті')
+        self.assertEqual(self.rows()[B]['mode'], 'plan', 'рядок каже вибране одразу: хід із черги піде саме з ним')
         self.release()
         self.over(2)
         self.assertEqual(sum('alpha' in p for p in self.prompts()), 1)

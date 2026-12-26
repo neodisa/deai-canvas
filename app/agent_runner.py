@@ -273,7 +273,15 @@ class Chat:
             return
         self.last_active = time.monotonic()
         # процес міг уже вийти (немає сесії): тоді стан виставив обробник виходу; `close` теж не має бути перекритим
-        if self._cas_state('starting', 'idle', guard=lambda: not self._closing and self._epoch == epoch):
+        with self._elock:
+            with self._lock:
+                mine = self.state == 'starting' and not self._closing and self._epoch == epoch
+                if mine:
+                    self.state = 'idle'
+                    self._want.update(self.held)      # у тому ж замку, як у `_settle_idle`: хто побачив «вільний», той уже бачить відкладене
+            if mine:
+                self._emit('state', {'state': 'idle'})
+        if mine:
             self._apply_held()
 
     def _flags_for(self):
@@ -461,6 +469,13 @@ class Chat:
         if not held:
             self._restart_if_changed()
         return {'held': held}
+
+    def waiting_choices(self):
+        """Режим, модель і рівень, що чекають кінця ходу (чи запуску, що йде). Нема чого чекати — `{}`: у мертвого процесу відкладене дістане наступний запуск."""
+        with self._lock:
+            if self.state not in ('running', 'waiting', 'starting'):
+                return {}
+            return {k: v for k, v in self.held.items() if k in ('mode', 'model', 'effort')}
 
     def drop_effort(self):
         """Рівень міркування — знову типовий (модель, яку щойно вибрали, названого не має); застосується тим самим шляхом, що й вибір моделі."""
@@ -654,10 +669,12 @@ class Chat:
             if epoch is None:
                 epoch = self._epoch
             s = self._stream
-            if s is not None and s.alive() and not s.stopping:
+            live = s is not None and s.alive() and not s.stopping
+            stale = live and self._changed()      # вибір, зроблений між рішенням і стартом ходу: цей процес запущено з іншим
+            if live and not stale:
                 return s
         if s is not None:                     # зупинений (SIGINT) процес: даємо йому вийти самому (скинути сесію на диск), лише тоді добиваємо
-            deadline = time.monotonic() + self.deps.interrupt_wait_s
+            deadline = time.monotonic() + (0 if stale else self.deps.interrupt_wait_s)
             while s.alive() and time.monotonic() < deadline:
                 time.sleep(0.02)
             if self._stop_process(epoch=epoch, only=s) is False:
