@@ -173,9 +173,6 @@ test("1 розділ: «Хуки» і «Скіли», сегмент, «Усі»
 /** Крок 6: після тексту дизайнера йде ще рядок екрана (вид і сторінка); тут мова про скіли, тож він відкладається. */
 const SCREEN = "The screen the designer had open when sending this";
 
-/** Писати команді — завжди через дозвіл дизайнера, навіть де його власні правила відповіли б самі (крок 7). */
-const ASK_TEAM = { permissions: { ask: ["mcp__deai__comment_reply", "mcp__deai__comment_resolve"] } };
-
 test("2 «Усі» й скіли: у прапорах нового чату нема вимкнення хуків, рядок скілів — першим блоком ходу, не в системному промпті; зміна доходить до наступного ходу того ж процесу", async (t) => {
   const a = claude("turn_text");
   const { server, page } = await boot(t, CHAT_PORT_BASE, null, a.env);
@@ -194,7 +191,7 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the first turn");
   const [argv] = logOf(a.log, "argv").map(withoutStandingRule);
   assert.ok(argv, "процес `claude` стартував");
-  assert.equal(flagOf(argv, "--settings"), JSON.stringify(ASK_TEAM), "про хуки — ні слова: лише правило «питати» для команди");
+  assert.equal(argv.includes("--settings") ? flagOf(argv, "--settings") : null, null, "про хуки — ні слова");
   assert.doesNotMatch(argv.join(" "), /disableAllHooks/);
   assert.deepEqual(turnBlocks(a.log).filter((x) => !x.startsWith(SCREEN)), ["Use these skills for this work: beta, alpha.", "go"], "рядок скілів — перший блок ходу, у порядку вмикання");
   const system = flagOf(argv, "--append-system-prompt");
@@ -221,7 +218,7 @@ test("3 типово: хуки вимкнено, рядка скілів нем�
   await waitFor(() => logOf(a.log, "argv").length && turnBlocks(a.log), "the fake claude started and received the turn");
   const [argv] = logOf(a.log, "argv").map(withoutStandingRule);
   assert.ok(argv);
-  assert.equal(flagOf(argv, "--settings"), JSON.stringify({ disableAllHooks: true, ...ASK_TEAM }));
+  assert.equal(flagOf(argv, "--settings"), '{"disableAllHooks":true}');
   assert.deepEqual(turnBlocks(a.log).filter((x) => !x.startsWith(SCREEN)), ["go"], "ні рядка скілів, ні чогось ще перед текстом дизайнера");
   assert.doesNotMatch(flagOf(argv, "--append-system-prompt"), /Use these skills/);
   assert.deepEqual(page.__errors, []);

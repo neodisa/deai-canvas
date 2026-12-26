@@ -211,16 +211,16 @@ test("5: відмови команди з поля відкритої картк
   const ta = page.locator(`${P} [data-agm="composer"] .ds-reply__ta`), send = page.locator(`${P} [data-agm-act="send"]`);
   await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
   const refused = async (words) => {
-    await page.waitForFunction((w) => (document.querySelector("#agent-panel")?.textContent ?? "").includes(w), words, { timeout: 20000 });
+    await page.waitForFunction((w) => (document.querySelector("#cv-toast")?.textContent ?? "").includes(w), words, { timeout: 20000 });   // відмова слів картці — одне повідомлення поверх усього
     assert.equal(await ta.inputValue(), "мої слова для агента", words);
   };
   for (const [code, words] of [["team-one-at-a-time", "по одному"], ["team-outside", "лише «Тут»"], ["no-card", "вже нема"], ["team-unavailable", "зараз не прочитався"]]) {
-    await page.route("**/api/agent/cards/send", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, error: code }) }));
+    await page.route("**/api/agent/cards/say", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, error: code }) }));
     await ta.fill("мої слова для агента");
     await send.click();
     await refused(words);
     assert.doesNotMatch(await page.locator(`${P}`).innerText(), new RegExp(code));
-    await page.unroute("**/api/agent/cards/send");
+    await page.unroute("**/api/agent/cards/say");
   }
   db.down = true;                                       // справжня відмова сервера: сховище лягло перед відправкою
   await ta.fill("мої слова для агента");
