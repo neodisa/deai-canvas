@@ -626,8 +626,8 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       emit(replyEventFor(item, text));
       clearReply(field);
     },
-    onCancel: (key) => { ui.drafts[key] = ""; },
-    onDraft: (key, text) => { ui.drafts[key] = text; },
+    onCancel: (key) => { ui.drafts[key] = ""; ui.onDraft?.(key, ""); },
+    onDraft: (key, text) => { ui.drafts[key] = text; ui.onDraft?.(key, text); },
   });
   /* Правка тексту власного завдання (✎ / подвійний клік / F2): поле з чернеткою `ui.editDraft`; збереження — подія `fe-text`, відмова повертає поле (routePanelEvent). */
   const editTa = () => el.querySelector(".ag-edit");

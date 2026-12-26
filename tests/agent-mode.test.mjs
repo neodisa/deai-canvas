@@ -2258,3 +2258,62 @@ test("після «Завжди» з відкритої картки дозво�
     assert.ok(counted.allow_always > counted.allow_once, `${act} ${JSON.stringify(counted)}`);
   }
 });
+
+/* ── Відповідь на картці: набрана → записується → записана (третє читання) ── */
+const SAID = (way) => [fake({ way }), { cards: [{ card: P1, state: "waiting", on: "words", words: "чи так?" }] }];
+
+test("поки відповідь пишеться, картка зайнята для всіх виходів; набране зникає лише після запису", async () => {
+  for (const [way, on] of [["inside", "reply"], ["outside", "words"]]) {
+    const gate = late();
+    const f = withCards(fake({ way }), on === "reply" ? ASKED() : SAID(way)[1]);
+    const replies = [];
+    const c = mk(f, { key: "S|a", onReply: async (id, text) => { replies.push(text); await gate.promise; return true; } });
+    await c.init();
+    const going = c.act(on === "reply" ? "card-reply" : "card-note", { key: P1, text: "вісім" });
+    for (let i = 0; i < 6; i++) await tick();
+    assert.equal(c.cardDraft(P1), "вісім", way);
+    assert.equal(await c.act(on === "reply" ? "card-reply" : "card-note", { key: P1, text: "дев'ять" }), null, `${way}: другий Enter`);
+    await c.act("card-send", { keys: [P1] });
+    await c.act("card-open", { key: P1 });
+    await c.act("send");
+    assert.deepEqual([posts(f, "cards/send"), replies], [[], ["вісім"]], `${way}: жоден вихід не віддає без слів`);
+    gate.open(); await going;
+    assert.deepEqual([posts(f, "cards/send"), c.cardDraft(P1), c.state.text], [[{ cards: [P1] }], "", ""], way);
+    c.dispose();
+  }
+});
+
+test("набране в рядку й у відкритій картці — одна чернетка; зміна задачі під час запису її не губить", async () => {
+  const gate = late();
+  const drafts = createDrafts();
+  const f = withCards(fake(), ASKED());
+  const c = mk(f, { key: "S|a", drafts, onReply: async () => { await gate.promise; return false; } });
+  await c.init();
+  await c.act("card-draft", { key: P1, text: "пів слова" });
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.state.text, "пів слова");
+  c.setText("ціле речення");
+  assert.equal(c.cardDraft(P1), "ціле речення");
+  await c.act("card-close");
+  const going = c.act("card-reply", { key: P1, text: "ціле речення" });
+  await tick();
+  c.dispose(); gate.open(); await going;
+  const d = mk(withCards(fake(), ASKED()), { key: "S|a", drafts });
+  await d.init();
+  assert.equal(d.cardDraft(P1), "ціле речення");
+  d.dispose();
+});
+
+test("рядок черги над полем ховається лише там, де бульбашка на екрані: «Картки» й острівець його мають", async () => {
+  const batch = cardBatch({ turns: [{ id: "t1", state: "running", card: P1, pins: ["p1"], chat: "cc" }, { id: "t2", state: "queued", chat: "c1", reason: "task", text: "чи всюди однаково?", pins: [] }] });
+  const f = withCards(fake({ batch }), { cards: [{ card: P1, n: 1, state: "working" }] });
+  const c = mk(f);
+  await c.init();
+  const row = (o) => (c.composerParts(o)?.queue || "").includes("agc-queue");
+  await c.act("tab", { value: "cards" });
+  assert.equal(row(), true, "«Картки»");
+  await c.act("tab", { value: "chat" });
+  assert.equal(row(), false, "«Чат»");
+  assert.equal(row({ place: "island" }), true, "острівець");
+  c.dispose();
+});

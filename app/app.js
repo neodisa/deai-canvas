@@ -3653,6 +3653,7 @@ function paintAgent(force = false) {
   agentEl.setAttribute('aria-label', t('agTitle'));
   const model = agentModel();
   agmHead(model);
+  if (agm && agmFillDrafts(agmAnswerRows())) force = true;
   const sig = `${agentUi.lead}|${agentUi.statusHTML}|${agentUi.tab}|${agentUi.tail}|${agentUi.ctxHTML}|${agmCardSig()}`;
   if (!force && agentPainted === model && agmHeadSig === sig) return;
   agentPainted = model;
@@ -3802,22 +3803,33 @@ const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections
 const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
 /** Відповідь на питання агента в нитці піна (поле рядка й поле картки): `true` — коли репліка вже лежить у файлі пінів, з якого сервер збирає хід. */
 const PIN_SAVE_TRIES = 20, PIN_SAVE_MS = 250;
+/** Відповідь, що не записалась, прибираємо й із шару коментарів: інакше наступний будь-який запис поклав би її без віддачі, а друга спроба — вдруге. */
+function agmDropReply(id, same, saved) {
+  const layer = cmtLayer();
+  const written = new Set((saved ?? []).map((r) => r.id));
+  for (const r of layer?.comments?.find((c) => c.id === id)?.replies ?? []) if (same(r) && !written.has(r.id)) layer.removeReply(id, r.id);
+}
 async function agmPinReply(id, text, gone = () => false) {
   const task = currentTaskId;
-  const saved = async () => {
+  const same = (r) => String(r?.text ?? '').trim() === text.trim();
+  const read = async () => {                                                 // репліки піна у файлі; `null` — файл не читається
     try {
       const r = await api(`/t/${encodeURIComponent(task)}/api/local-comments`);
-      return (r?.comments ?? r).find((c) => c?.id === id)?.replies?.filter((x) => String(x?.text ?? '').trim() === text.trim()).length ?? 0;
-    } catch { return -1; }
+      return (r?.comments ?? r).find((c) => c?.id === id)?.replies ?? [];
+    } catch { return null; }
   };
-  const had = await saved();
-  if (had < 0 || gone()) return false;                                       // файл пінів не читається: запис звірити нічим — репліки не пишемо
+  const before = await read();
+  if (!before || gone()) return false;                                       // файл пінів не читається: запис звірити нічим — репліки не пишемо
+  const last = before.at(-1);
+  if (last && !last.agent && same(last)) return true;                        // ця відповідь уже записана (минулий раз не дочекались) — вдруге не пишемо
+  const had = before.filter(same).length;
   const res = await routePanelEvent({ type: 'fe-reply', id, key: `pin:${id}`, text, awaiting: false, source: 'pin' }, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });
   if (res?.ok === false) return false;
   for (let i = 0; i < PIN_SAVE_TRIES && !gone(); i++) {
-    if (await saved() > had) return true;
+    if (((await read())?.filter(same).length ?? 0) > had) return true;
     await new Promise((done) => setTimeout(done, PIN_SAVE_MS));
   }
+  if (!gone()) agmDropReply(id, same, await read());
   return false;
 }
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
@@ -4487,6 +4499,28 @@ const agentCtx = {
   ui: agentUi,
   rerender: () => paintAgent(true),
 };
+/** Відповідь із рядка: набране стоїть у полі, доки не записане (контролер тримає його чернеткою картки). */
+async function agmAnswer(name, key, ev) {
+  const going = agm.act(name, { key, text: ev.text });
+  await null;                        // поле рядка панель чистить одразу після події — перемальовка лише після цього
+  paintAgent(true);
+  await going;
+  paintAgent(true);
+  return null;
+}
+/* Чернетка відповіді на картці — одна для поля рядка й поля відкритої картки, і живе в контролері. */
+const agmAnswerRows = () => (agentUi.cards?.groups ?? []).flatMap((g) => g.rows).filter((r) => r.key && ['waiting', 'gone', 'said'].includes(r.state));
+function agmFillDrafts(rows) {
+  let changed = false;
+  for (const r of rows) {
+    const d = agm.cardDraft(r.key);
+    if ((agentUi.drafts[r.item.key] || '') === d) continue;
+    agentUi.drafts[r.item.key] = d;
+    changed = true;
+  }
+  return changed;            // чернетку змінили не в цьому полі — перелік треба перемалювати
+}
+agentUi.onDraft = (itemKey, text) => { const r = agmAnswerRows().find((x) => x.item.key === itemKey); if (r) agm?.act('card-draft', { key: r.key, text }); };
 /** Подія панелі: `fe-close` і `fe-search`/`fe-unscope` — справа оболонки, решта — у контролер запису. */
 async function onAgentEvent(ev) {
   if (ev?.type === 'fe-close') {
@@ -4500,16 +4534,10 @@ async function onAgentEvent(ev) {
   if (ev?.type === 'fe-undo') return cardUndo(ev);
   /* Відповідь на картці, де агент чекає, — це й віддача: спершу репліка в нитку, потім картка йде агенту. Репліка не лягла — нічого не віддаємо. */
   const answers = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && (r.state === 'waiting' || r.state === 'gone')) : null;
-  if (answers) {
-    if (await agm.act('card-reply', { key: answers.key, text: ev.text }) === false) { agentUi.drafts[ev.key] = ev.text; paintAgent(true); }
-    return null;
-  }
+  if (answers) return agmAnswer('card-reply', answers.key, ev);
   /* Агент відповів і не закрив: відповідь з рядка — слова для розмови картки, а не репліка в нитку піна. */
   const said = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && r.state === 'said') : null;
-  if (said) {
-    if (await agm.act('card-note', { key: said.key, text: ev.text }) === false) { agentUi.drafts[ev.key] = ev.text; paintAgent(true); }
-    return null;
-  }
+  if (said) return agmAnswer('card-note', said.key, ev);
   return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
 }
 /** Кнопки карток: «↑», × чи «зупинити», «Відкрити чат», «Додати в чат», «Віддати всі». */

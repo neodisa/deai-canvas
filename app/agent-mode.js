@@ -106,7 +106,7 @@ export function createAgentMode({
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
     return { usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
-      queuedMore: waiting(q), quietQueue: behindCard().length > 0,
+      queuedMore: waiting(q), quietQueue: place !== "island" && st.tab === "chat" && !st.history && behindCard().length > 0,
       queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
   /* Вкладка, перелік і розмова визначають, що на екрані. Кожен запит малювання запамʼятовує, з яким станом його зроблено. */
@@ -342,6 +342,13 @@ export function createAgentMode({
     finally { const t = out?.turns?.[0]; shot?.sent(t?.picture && (!t.card || t.card === first) ? t : null, t?.chat); }
     return out;
   }
+  /* Відповідь на картці має три стани: набрана (чернетка в `drafts` — одна для поля рядка й поля відкритої картки), записується (`saving`: картка зайнята
+   * для всіх виходів), записана (лише тоді набране зникає). */
+  const saving = new Set();
+  const draftKey = (k) => `${key}|${k}`;
+  const busyCard = (k) => saving.has(k) || st.cardsBusy.has(k);
+  const forget = (k, text) => { drafts.set(draftKey(k), withoutSent(drafts.get(draftKey(k)), text)); if (st.card?.key === k) { st.text = drafts.get(draftKey(k)); changed(["composer"]); } };
+  const setCardDraft = ({ key: k, text }) => { drafts.set(draftKey(k), String(text)); if (st.card?.key === k) { st.text = String(text); changed(["composer"]); } };
   /** Відповідь дизайнера в нитку піна — одна для поля рядка й поля відкритої картки: записати й дочекатися запису; віддача — лише після `true`.
    *  Не записалась — одне повідомлення, набране лишається в полі. Задачу змінили — тиша. */
   async function savedReply(k, text) {
@@ -350,24 +357,35 @@ export function createAgentMode({
     if (!ok) { st.sendError = "pin-unsaved"; try { onSendError("pin-unsaved"); } catch { /* не валить */ } changed(["composer"]); }
     return ok;
   }
-  /** Відповідь із рядка переліку: спершу записана репліка, потім віддача. `false` — не записалась, поле вертає набране. */
+  /** Відповідь із рядка переліку: спершу записана репліка, потім віддача. `false` — не записалась (набране лишається чернеткою), `null` — картка вже зайнята. */
   async function cardReply({ key: k, text }) {
     if (disposed || dead || !String(text).trim()) return false;
-    if (!await savedReply(k, text)) return false;
-    await sendCards([k]);
+    if (busyCard(k)) return null;
+    setCardDraft({ key: k, text });
+    saving.add(k);
+    try {
+      if (!await savedReply(k, text)) return false;
+      forget(k, text);
+    } finally { saving.delete(k); }
+    await sendCards([k]);                                                 // `sendCards` займає картку сам, до першого `await`
     return true;
   }
   /** Відповідь із рядка переліку, коли агент сказав і не закрив: слова йдуть розмові картки. `false` — не пішли, поле вертає їх. */
-  async function cardNote({ key, text }) {
-    if (st.way !== "inside") return cardReply({ key, text });              // «Зовні»: агент читає нитку, `note` сервер не приймає
+  async function cardNote({ key: key_, text }) {
+    if (st.way !== "inside") return cardReply({ key: key_, text });              // «Зовні»: агент читає нитку, `note` сервер не приймає
     if (disposed || dead || !String(text).trim()) return false;
+    const k = key_;
+    if (busyCard(k)) return null;
+    setCardDraft({ key: k, text });
+    saving.add(k);
     try {
-      const r = await handOver({ cards: [key], note: text });
-      if (r?.skipped?.[key]) { onSendError("card-busy"); return false; }
+      const r = await handOver({ cards: [k], note: text });
+      if (r?.skipped?.[k]) { onSendError("card-busy"); return false; }
+      forget(k, text);
     } catch (e) {
       if (e?.code === "ui-token") swallow(e); else { try { onSendError(e?.code || "error"); } catch { /* не валить */ } }
       return false;
-    }
+    } finally { saving.delete(k); }
     await loadBatch().catch(swallow);
     changed();
     return true;
@@ -383,7 +401,8 @@ export function createAgentMode({
    *  (`kept`), що з ними — каже перелік (`next`, `unsent`). Закриту картку спершу відкриваємо знову. */
   async function sendNote() {
     const card = st.card, text = st.text;
-    if (!card || st.sending || st.waying || !text.trim()) return;
+    if (!card || st.sending || st.waying || busyCard(card.key) || !text.trim()) return;
+    saving.add(card.key);
     st.sending = true; st.sendError = null;
     const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* не валить */ } };
     try {
@@ -397,19 +416,20 @@ export function createAgentMode({
       if (asked) {
         if (!await savedReply(card.key, text)) return;
         st.text = st.card === card ? withoutSent(st.text, text) : st.text;          // репліка вже в нитці: друга спроба її не повторює
-        if (key) drafts.set(`${key}|${card.key}`, st.card === card ? st.text : "");
+        if (key) drafts.set(draftKey(card.key), st.card === card ? st.text : withoutSent(drafts.get(draftKey(card.key)), text));
       }
       const r = await handOver({ cards: [card.key], ...(asked ? {} : { note: text }), ...opts });
       if (r?.skipped?.[card.key]) { refused("card-busy"); return; }
       if (!asked) {
         st.text = st.card === card ? withoutSent(st.text, text) : st.text;
-        if (key) drafts.set(`${key}|${card.key}`, st.card === card ? st.text : "");
+        if (key) drafts.set(draftKey(card.key), st.card === card ? st.text : withoutSent(drafts.get(draftKey(card.key)), text));
       }
     } catch (e) {
       const code = e?.code || "error";
       if (code === "ui-token") swallow(e); else if (!disposed) refused(code);
     } finally {
       st.sending = false;
+      saving.delete(card.key);
       await loadBatch().catch(swallow);
       if (st.card === card && !st.chatId) await guard(async () => { await readCardRow(card); await showCardChat(); });
       changed();
@@ -636,6 +656,7 @@ export function createAgentMode({
     },
     dispose() { disposed = true; closeStream(); drafts.flush(); },   // відкладені записи чернеток — у сховище, поки сторінка жива
     way: () => st.way,
+    cardDraft: (k) => drafts.get(draftKey(k)),
     /** Хост (чат і композер) потрібен у «Тут» і поки перше читання не вдалось: тоді в ньому рядок помилки з «Перевірити знову». */
     hostWanted: () => st.way === "inside" || (!st.loaded && (st.loadFailed || dead)),
     /** Композер можна показати (спосіб «Тут» і середовище готове): ним умикається композер над острівцем і торець капсули. */
@@ -795,6 +816,7 @@ export function createAgentMode({
     async perform(name, data) {
       if (name === "card-note") return cardNote(data);
       if (name === "card-reply") return cardReply(data);
+      if (name === "card-draft") return setCardDraft(data);
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
       if (name === "forget-always") { await takeBack(() => client.taskPost(task, "cards/forget-always", {})); return; }
@@ -884,7 +906,7 @@ export function createAgentMode({
    *  відбору тут нема (вже віддане чи в черзі сервер пропускає сам). Повторний натиск, поки запит іде, нічого не шле; натиск, що нічого не відправив з іншої
    *  причини, каже чому. */
   async function sendCards(keys) {
-    const cards = arr(keys).filter((k) => typeof k === "string" && !st.cardsBusy.has(k));
+    const cards = arr(keys).filter((k) => typeof k === "string" && !busyCard(k));
     if (disposed || !cards.length) return;
     const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* сповіщення не валить контролер */ } };
     if (dead || st.waying) { refused(dead ? "ui-token" : "way-changed"); changed(); return; }

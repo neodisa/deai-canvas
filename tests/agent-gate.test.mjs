@@ -12,7 +12,7 @@ import { cardsHTML, islandCards } from "../app/island-cards.js";
 setLang("en");
 
 /** Дії, що розмови не стосуються: перелік розмов, задача цілком (пачка, вибране, спосіб), середовище, вкладки. */
-const NOT_CHAT = ["history", "history-back", "chat-new", "chat-open", "hist-del", "hist-del-no", "hist-del-yes", "hist-more", "context-remove", "batch-add", "batch-remove", "way", "rt-recheck", "tab", "silent-wait", "card-send", "card-cancel", "card-chat", "card-open", "card-close", "card-answer", "drop-note", "forget-always", "forget-chat", "card-note", "card-reply"];
+const NOT_CHAT = ["history", "history-back", "chat-new", "chat-open", "hist-del", "hist-del-no", "hist-del-yes", "hist-more", "context-remove", "batch-add", "batch-remove", "way", "rt-recheck", "tab", "silent-wait", "card-send", "card-cancel", "card-chat", "card-open", "card-close", "card-answer", "drop-note", "forget-always", "forget-chat", "card-note", "card-reply", "card-draft"];
 const tick = () => new Promise((r) => setImmediate(r));
 const gate = () => { let open, fail; const p = new Promise((a, b) => { open = a; fail = b; }); return { p, open, fail: (code) => fail(Object.assign(new Error("x"), { code })) }; };
 

@@ -35,17 +35,29 @@ test("«У панель» з композера відкриває вкладк�
   assert.deepEqual(did, [["tab", "chat"], ["open"]]);
 });
 
-test("відповідь на картці, де агент чекає, іде `card-reply` (репліка й віддача — в контролері); не лягла — набране лишається", async () => {
-  const sent = [], drafts = {};
-  let ok = true;
-  const on = run({ closeAgent() {}, islandEl: {}, agmSearchTab() {}, agmCardAct() {}, cardUndo() {}, paintAgent() {}, agm: { act: async (n, d) => { sent.push([n, d.key]); return ok; } },
-    agentUi: { drafts, cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }] }] } },
-    routePanelEvent: async () => ({ ok: true }), editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner" }, `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
-  await on({ type: "fe-reply", source: "pin", key: "pin:a", text: "так" });
-  await on({ type: "fe-reply", source: "pin", key: "pin:b", text: "ні" });
-  ok = false;
-  await on({ type: "fe-reply", source: "pin", key: "pin:a", text: "ще" });
-  assert.deepEqual([sent, drafts], [[["card-reply", "local:a"], ["card-reply", "local:a"]], { "pin:a": "ще" }]);
+test("відповідь із рядка картки йде контролеру: на питання — `card-reply`, на слова — `card-note`; відкрита правка — як була", async () => {
+  const sent = [], plain = [];
+  const on = run({ agm: {}, agmAnswer: async (n, k, ev) => { sent.push([n, k, ev.text]); }, routePanelEvent: async (ev) => { plain.push(ev.key); }, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner",
+    agentUi: { cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }, { item: { key: "pin:c" }, state: "said", key: "local:c" }] }] } } },
+    `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
+  for (const key of ["pin:a", "pin:b", "pin:c"]) await on({ type: "fe-reply", source: "pin", key, text: "так" });
+  assert.deepEqual([sent, plain], [[["card-reply", "local:a", "так"], ["card-note", "local:c", "так"]], ["pin:b"]]);
+});
+
+test("поле рядка тримає чернетку картки: набране йде в контролер, перелік малюється з неї", async () => {
+  const stored = { "local:a": "з картки" }, painted = [];
+  const agentUi = { drafts: {}, cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }] }] } };
+  const agm = { cardDraft: (k) => stored[k] || "", act: async (n, d) => { if (n === "card-draft") stored[d.key] = d.text; } };
+  const i = SRC.indexOf("const agmAnswerRows = "), j = SRC.indexOf("agentUi.onDraft = ", i), end = SRC.indexOf("\n", j) + 1;
+  const fill = run({ agentUi, agm, paintAgent: () => painted.push(1) }, `${SRC.slice(i, end)}return () => agmFillDrafts(agmAnswerRows());`);
+  assert.equal(fill(), true);
+  assert.deepEqual(agentUi.drafts, { "pin:a": "з картки" });
+  assert.equal(fill(), false, "без змін — без перемальовки");
+  agentUi.onDraft("pin:a", "у рядку"); agentUi.drafts["pin:a"] = "у рядку";
+  agentUi.onDraft("pin:b", "не картка");
+  assert.deepEqual(stored, { "local:a": "у рядку" });
+  assert.match(cut("function paintAgent("), /agmFillDrafts\(agmAnswerRows\(\)\)/);
+  assert.match(cut("async function agmAnswer("), /await null;[^\n]*\n  paintAgent\(true\);\n  await going;/);
 });
 
 test("число пілюлі: картки, що чекають, і чати із запитом; запит із чату картки лічиться один раз", () => {
@@ -112,24 +124,31 @@ test("вибране в запиті переживає перемальовку
   assert.match(cut("function paintAgent("), /agmRedrawList\(model\);/);
 });
 
-/* `agmPinReply` на фальшивих пінах: відповідь «записана», лише коли вона є у файлі пінів. */
-function pinReply({ saves = true, readable = true } = {}) {
-  const disk = [], log = [];
+/* `agmPinReply` на фальшивих пінах: відповідь «записана», лише коли вона є у файлі пінів; шар коментарів — як у коментатора. */
+function pinReply({ saves = true, readable = true, disk = [] } = {}) {
+  const log = [], layer = { comments: [{ id: "p", replies: [...disk] }], removeReply: (id, rid) => { log.push(`drop:${rid}`); layer.comments[0].replies = layer.comments[0].replies.filter((r) => r.id !== rid); return true; } };
   let waits = 0, pending = null;
   const i = SRC.indexOf("const PIN_SAVE_TRIES"), head = "async function agmPinReply(id, text, gone = () => false) {";
-  const fn = run({ currentTaskId: "t", encodeURIComponent, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner",
+  const fn = run({ currentTaskId: "t", encodeURIComponent, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner", cmtLayer: () => layer,
     api: async () => { if (!readable) throw new Error("down"); return { comments: [{ id: "p", replies: [...disk] }] }; },
-    routePanelEvent: async (ev) => { log.push("reply"); if (saves) pending = { text: ev.text }; return { ok: true }; },
-    setTimeout: (done) => { waits += 1; if (waits === 3 && pending) disk.push(pending); done(); } }, `${SRC.slice(i, SRC.indexOf(head))}${cut(head)}return agmPinReply;`);
-  return { fn, log, waits: () => waits };
+    routePanelEvent: async (ev) => { log.push("reply"); const r = { id: "new", text: ev.text }; layer.comments[0].replies.push(r); if (saves) pending = r; return { ok: true }; },
+    setTimeout: (done) => { waits += 1; if (waits === 3 && pending) disk.push(pending); done(); } },
+    `${SRC.slice(i, SRC.indexOf("\n", i) + 1)}${cut("function agmDropReply(")}${cut(head)}return agmPinReply;`);
+  return { fn, log, waits: () => waits, held: () => layer.comments[0].replies.map((r) => r.id) };
 }
-test("`agmPinReply`: `true` лише після запису; не записалось — `false`; піни не читаються — репліки не пишемо; `gone` кінчає очікування", async () => {
+test("`agmPinReply`: `true` лише після запису; не записалось — `false` і репліки нема й у шарі; піни не читаються — репліки не пишемо; `gone` кінчає очікування", async () => {
   const ok = pinReply();
-  assert.deepEqual([await ok.fn("p", "так"), ok.waits()], [true, 3]);
-  const lost = pinReply({ saves: false });
-  assert.deepEqual([await lost.fn("p", "так"), lost.waits() >= 20], [false, true]);
+  assert.deepEqual([await ok.fn("p", "так"), ok.waits(), ok.held()], [true, 3, ["new"]]);
+  const lost = pinReply({ saves: false, disk: [{ id: "old", agent: true, text: "так" }] });
+  assert.deepEqual([await lost.fn("p", "так"), lost.waits() >= 20, lost.held()], [false, true, ["old"]]);
   const blind = pinReply({ readable: false });
   assert.deepEqual([await blind.fn("p", "так"), blind.log], [false, []]);
   const left = pinReply({ saves: false });
   assert.deepEqual([await left.fn("p", "так", () => true), left.waits()], [false, 0]);
+});
+test("`agmPinReply`: відповідь уже записана (минулий раз не дочекались) — вдруге не пишеться; та сама після нового питання агента — пишеться", async () => {
+  const had = pinReply({ disk: [{ id: "q", agent: true, text: "Який?" }, { id: "a", text: "так" }] });
+  assert.deepEqual([await had.fn("p", "так"), had.log], [true, []]);
+  const again = pinReply({ disk: [{ id: "a", text: "так" }, { id: "q2", agent: true, text: "Точно?" }] });
+  assert.deepEqual([await again.fn("p", "так"), again.log], [true, ["reply"]]);
 });
