@@ -97,6 +97,19 @@ test("2: перелік приходить пізно: відкрите меню
   assert.deepEqual(page.__errors, []);
 });
 
+test("2b: пункт у фокусі зник із пізнього переліку — фокус переходить на вибраний у тому самому відкритому меню", async (t) => {
+  const { page, log } = await open(t, PORT_BASE + 150, { models: LIST, probe: "hold" });
+  await openMenu(page);
+  await page.waitForFunction(() => document.activeElement?.closest("#agc-menu-model"), null, { timeout: 5000 });
+  await page.waitForTimeout(600);
+  await menu(page).locator('[data-config="model"][data-value="fable"]').focus();
+  writeFileSync(`${log}.models`, "");
+  await page.waitForFunction(() => /Sonnet 5\.6/.test(document.querySelector("#agc-menu-model")?.textContent ?? ""), null, { timeout: 30000 });
+  assert.equal((await values(page)).includes("fable"), false);
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest("#agc-menu-model:popover-open")), true, "фокус не впав на сторінку");
+  assert.deepEqual(page.__errors, []);
+});
+
 test("3: переліку нема — псевдоніми без версій", async (t) => {
   const { page } = await open(t, PORT_BASE + 200, { probe: "error" });
   await page.waitForTimeout(8000);                                    // проба вже відповіла помилкою, опит карток це прочитав

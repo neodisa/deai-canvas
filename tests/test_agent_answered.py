@@ -268,6 +268,7 @@ def entry(value, *levels):
 
 
 LEVELS = [entry('sonnet', 'low', 'high'), entry('haiku', 'low'), entry('opus')]
+WITH_DEFAULT = [entry('default', 'low'), entry('sonnet', 'low', 'high')]
 
 
 class Level(Listed):
@@ -287,6 +288,36 @@ class Level(Listed):
         self.assertEqual((self.chat_row()['model'], self.chat_row()['effort']), ('haiku', None))
         self.say(cid=cid)
         self.assertNotIn('--effort', self.argv())
+
+    def test_no_model_chosen_takes_the_levels_of_the_default_entry(self):
+        hub = self.listed({'models': WITH_DEFAULT})
+        self.assertEqual((hub.level('', 'high'), hub.level(None, 'low'), hub.level('sonnet', 'high')), (None, 'low', 'high'))
+
+    def test_a_list_that_is_not_ready_passes_the_level_as_chosen(self):
+        hub = self.listed({'models': LEVELS})
+        stale = [{'value': 'haiku', 'id': None, 'efforts': ['low']}]
+        for state in ('pending', 'unavailable'):
+            hub.models_view = lambda fresh=False, state=state: {'state': state, 'list': stale}
+            self.assertEqual(hub.level('haiku', 'max'), 'max', state)
+        hub.models_view = lambda fresh=False: {'state': 'ready', 'list': stale}
+        self.assertIsNone(hub.level('haiku', 'max'))
+
+    def test_a_level_taken_back_is_gone_from_the_live_chat_too(self):
+        hub = self.listed({'models': LEVELS})
+        cid = hub.new_chat('s', 't')['id']
+        for config, value in (('model', 'sonnet'), ('effort', 'high'), ('model', 'haiku'), ('model', 'sonnet')):
+            hub.config('s', 't', cid, config, value)
+        self.say(cid=cid)
+        self.assertNotIn('--effort', self.argv())
+
+    def test_dropping_the_level_forgets_what_waits_to_be_applied(self):
+        hub = self.listed({'models': LEVELS})
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'model', 'sonnet')
+        chat = hub._chat_of(hub._entry('s', 't', cid))
+        chat._want['effort'] = chat.held['effort'] = chat.spec.effort = 'high'
+        chat.drop_effort()
+        self.assertEqual((chat.spec.effort, 'effort' in chat._want, 'effort' in chat.held), (None, False, False))
 
     def test_a_level_the_model_lacks_is_not_passed_on_and_a_known_one_is(self):
         hub = self.listed({'models': LEVELS})

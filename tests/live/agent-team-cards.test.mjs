@@ -152,7 +152,7 @@ test("2: запит написати команді — слова цілими 
   assert.equal(await card.locator(".agc-team__text").evaluate((e) => e.textContent), WORDS);
   assert.equal(await card.locator(".agc-team__text").evaluate((e) => e.scrollHeight <= e.clientHeight + 1 && getComputedStyle(e).whiteSpace === "pre-wrap"), true, "нічого не сховано");
   assert.match(await card.locator(".agc-team__whom").innerText(), /Колега Тест[\s\S]*Кнопка «Далі»/);
-  assert.deepEqual(await card.locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option)), ["allow_once", "reject_once"]);
+  assert.deepEqual(await card.locator("[data-option]:not([disabled])").evaluateAll((b) => b.map((x) => x.dataset.option)), ["allow_once", "reject_once"]);
   assert.equal(await card.locator("details, b:has-text('і тегом')").count(), 0);
   assert.equal(await card.locator(".agc-card__head").innerText(), "Відповісти команді");
   await shot(page, "r1-reply-request");
@@ -295,7 +295,7 @@ test("8: запит закрити — своя назва з числом і к
   };
   let asked = 0;
   const head = () => last().locator(".agc-card__head").innerText();
-  const options = () => last().locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option));
+  const options = () => last().locator("[data-option]:not([disabled])").evaluateAll((b) => b.map((x) => x.dataset.option));
   await ask("закрий перший");
   assert.equal(await head(), "Закрити коментар команди");
   assert.deepEqual(await options(), ["allow_once", "reject_once"]);
@@ -325,12 +325,12 @@ test("10: коментарі ще не завантажились — лише �
   await send(page).click();
   const card = page.locator(`${P} .agc-chat .agc-card--team`);
   await card.waitFor({ timeout: 30000 });
-  const options = () => card.locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option));
+  const options = () => card.locator("[data-option]:not([disabled])").evaluateAll((b) => b.map((x) => x.dataset.option));
   assert.deepEqual(await options(), ["reject_once"]);
   assert.match(await card.innerText(), /Не видно, куди це піде/);
   await shot(page, "r4-no-allow");
   release();
-  await card.locator('[data-option="allow_once"]').waitFor({ timeout: 30000 });
+  await card.locator('[data-option="allow_once"]:not([disabled])').waitFor({ timeout: 30000 });
   assert.match(await card.locator(".agc-team__whom").innerText(), /Шапка стрибає[\s\S]*Кнопка не там/);
   assert.doesNotMatch(await card.innerText(), /Не видно/);
   assert.deepEqual(db.writes, []);
@@ -351,14 +351,90 @@ test("11: коментар, доданий після знімка вікна, �
   await send(page).click();
   const card = page.locator(`${P} .agc-chat .agc-card--team`);
   await card.waitFor({ timeout: 30000 });
-  const options = () => card.locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option));
+  const options = () => card.locator("[data-option]:not([disabled])").evaluateAll((b) => b.map((x) => x.dataset.option));
   await page.waitForFunction(() => /Шукаю коментар…/.test(document.querySelector("#agent-panel .agc-chat .agc-card--team")?.innerText ?? ""), null, { timeout: 5000 });
   assert.deepEqual(await options(), ["reject_once"]);
   assert.doesNotMatch(await card.innerText(), /не знайдено/);
   release();
-  await card.locator('[data-option="allow_once"]').waitFor({ timeout: 8000 });
+  await card.locator('[data-option="allow_once"]:not([disabled])').waitFor({ timeout: 8000 });
   assert.match(await card.locator(".agc-team__whom").innerText(), /Щойно доданий/);
   assert.equal(reads, 1);
+  assert.deepEqual(db.writes, []);
+});
+
+const BOTH = [row("team-a1", 1, "Шапка стрибає"), row("team-b2", 2, "Кнопка не там")];
+/** Чекати в сторінці, доки «Дозволити» оживе, і тієї ж миті натиснути її з коду (як Enter: без руки й без координат) → чи вона ще чекає відповіді. */
+const clickAsItOpens = (page, root) => page.evaluate((sel) => new Promise((done) => {
+  const tick = () => { const b = document.querySelector(sel); if (b && !b.disabled) { b.click(); done(true); } else requestAnimationFrame(tick); };
+  tick();
+}), `${root} [data-option="allow_once"]`);
+const box = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, left: b.x, top: b.y }; };
+
+test("12: чат — кнопки не міняють місця; у мить, коли «Дозволити» ожила, вона не приймає ні коду, ні миші, ні Enter; клік на старому місці «Відхилити» нічого не дозволяє", async (t) => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const { page, db } = await boot(t, PORT_BASE + 960, { turns: [close(["team-a1", "team-b2"])] }, BOTH, held);
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await field(page).fill("закрий");
+  await send(page).click();
+  const card = page.locator(`${P} .agc-chat .agc-card--team`);
+  await card.waitFor({ timeout: 30000 });
+  const allow = card.locator('[data-option="allow_once"]'), reject = card.locator('[data-option="reject_once"]');
+  assert.equal(await allow.isDisabled(), true);
+  assert.equal(await allow.getAttribute("aria-describedby"), await card.locator(".agc-card__warn").getAttribute("id"));
+  const [was, wasAllow] = [await box(reject), await box(allow)];
+  assert.ok(wasAllow.x < was.x, "«Дозволити» у своєму місці, «Відхилити» — у своєму");
+  await reject.focus();
+  const clicked = clickAsItOpens(page, "#agent-panel .agc-chat .agc-card--team");
+  release();
+  await clicked;
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.option), "reject_once", "фокус лишився на місці");
+  await page.mouse.click((await box(allow)).x, (await box(allow)).y);
+  await allow.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await card.locator("[data-option]").count(), 2, "запит досі чекає відповіді");
+  assert.ok(Math.abs((await box(reject)).left - was.left) <= 1 && Math.abs((await box(allow)).left - wasAllow.left) <= 1);
+  /* Enter, утриманий із часу до кнопки: повтор — не натиск. */
+  await page.waitForTimeout(700);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.down("Enter");
+  await allow.focus();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  assert.equal(await card.locator("[data-option]").count(), 2);
+  await allow.click();
+  await page.waitForFunction(() => !document.querySelector("#agent-panel .agc-chat .agc-card--team [data-option]"), null, { timeout: 30000 });
+  assert.deepEqual(db.writes, []);
+});
+
+test("13: над острівцем — те саме: клік на старому місці «Відхилити» в мить зміни нічого не дозволяє", async (t) => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const { page, db } = await boot(t, PORT_BASE + 970, { turns: [close(["team-a1", "team-b2"])] }, BOTH, held);
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await field(page).fill("закрий");
+  await send(page).click();
+  await page.locator(`${P} .agc-chat .agc-card--team`).waitFor({ timeout: 30000 });
+  await page.locator('#hud [data-island="agent"][data-act="agent"]').click();
+  const card = page.locator(".isl-cards__list .agc-card--team");
+  await card.waitFor({ timeout: 4000 });
+  const allow = card.locator('[data-option="allow_once"]'), reject = card.locator('[data-option="reject_once"]');
+  assert.equal(await allow.isDisabled(), true);
+  await page.waitForTimeout(700);
+  const was = await box(reject);
+  const clicked = clickAsItOpens(page, ".isl-cards__list .agc-card--team");
+  release();
+  await clicked;
+  assert.equal(await card.locator("[data-option]").count(), 2, "щойно ожила — не приймає");
+  const now = await box(reject);
+  assert.ok(Math.abs(now.x - was.x) <= 1 && Math.abs(now.y - was.y) <= 1, `«Відхилити» зрушила: ${was.x},${was.y} → ${now.x},${now.y}`);
+  await page.mouse.click(was.x, was.y);                       // мітили у «Відхилити»: щонайбільше відхилить
+  await page.waitForTimeout(700);
+  if (await reject.count()) await reject.click();             // картка щойно виросла — охоронець міг не прийняти й відмову
+  await page.locator('#hud [data-island="agent"][data-act="agent"]').click();
+  const done = page.locator(`${P} .agc-chat .agc-card--team .agc-card__done`);
+  await done.waitFor({ timeout: 30000 });
+  assert.equal(await done.innerText(), "Відхилено");
   assert.deepEqual(db.writes, []);
 });
 

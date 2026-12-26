@@ -723,3 +723,9 @@ test("крок картки: що зроблено з яким файлом чи
   assert.match(workingHTML({ kind: "read", title: "Read a.css", where: "a.css" }), />Reading: a\.css</);
   assert.match(workingHTML({ kind: "search", title: "Grep --ds-g" }), />Searching: --ds-g</);
 });
+
+test("меню моделі: модель не вибрана, а в переліку є `default` — рівні лише цього рядка; галочка моделі не з’являється", () => {
+  const h = modelMenuHTML(cfg({ model: "", effort: null }), { models: LIST });
+  assert.deepEqual(itemsOf(h, "effort"), ["low", "medium", "high"]);
+  assert.doesNotMatch(h, /aria-checked="true"[^>]*data-config="model"/);
+});

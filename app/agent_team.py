@@ -29,7 +29,15 @@ class Copies:
             row['busy'] = row['busy'] or start
             out = row['pins'], row['state'], row['read'] if row['state'] == 'unavailable' else None
         if start:
-            threading.Thread(target=self.read, args=(space, task), name='agent-team', daemon=True).start()
+            try:
+                threading.Thread(target=self.read, args=(space, task), name='agent-team', daemon=True).start()
+            except Exception:  # noqa: BLE001 — потоків нема: читання не почалось, тож і «читаємо» не буде
+                with self._lock:
+                    row['busy'] = row['running'] > 0
+                    row['fails'] += 1
+                    row['state'] = 'unavailable'
+                    row['due'] = self._clock() + min(TTL_S * 2 ** row['fails'], RETRY_MAX_S)
+                    out = row['pins'], row['state'], row['read']
         return out
 
     def whole(self, space, task):

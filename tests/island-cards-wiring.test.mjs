@@ -50,7 +50,7 @@ test("клік: лише через `clickGuard` з ПОТОЧНИМИ зада�
   const b = m[1];
   assert.match(b, /clickGuard\(\{ act: el\.dataset\.agmAct, request, onCard: list\?\.dataset\.scope, now: scopeOf\(\{ task: currentTaskId, chat: agm\.state\.chatId \}\)/);
   assert.match(b, /const row = agm\.state\.chat\.byId\.get\(`\$\{kind\}:\$\{request\}`\);/);
-  assert.match(b, /row, at: Date\.now\(\), shownAt: islCardsAt\.get\(`\$\{kind\}:\$\{request\}`\), until: islCardsGuardUntil, shown: islCardsPrints\.get\(`\$\{kind\}:\$\{request\}`\) \?\? ''/, "F-4: клік звіряється з відбитком НАМАЛЬОВАНОГО запиту; нема відбитка — порожній рядок, тож відмова");
+  assert.match(b, /row, at: Date\.now\(\), since: Number\(el\.dataset\.since\), shownAt: islCardsAt\.get\(`\$\{kind\}:\$\{request\}`\), until: islCardsGuardUntil, shown: islCardsPrints\.get\(`\$\{kind\}:\$\{request\}`\) \?\? ''/, "F-4: клік звіряється з відбитком НАМАЛЬОВАНОГО запиту; нема відбитка — порожній рядок, тож відмова");
   const iGuard = b.indexOf("if (!g.ok) return;"), iGate = b.indexOf("answerGate("), iHold = b.indexOf("islCardsGuardUntil = Math.max(islCardsGuardUntil, Date.now() + GUARD_MS)"), iDisp = b.indexOf("agmDispatch(el)");
   assert.ok(iGuard !== -1 && iGuard < iGate && iGate < iHold && iHold < iDisp, "порядок: охоронець → воротар відповіді → утримання → відправка");
   assert.match(b, /answerGate\(\{ act: el\.dataset\.agmAct, row, answers: readAnswers\(card\) \}\)/);

@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cardsModel, waitingCount } from "../app/agent-cards.js";
 import { permissionCardHTML, errorText } from "../app/agent-views.js";
+import { GUARD_MS, clickGuard, young } from "../app/island-cards.js";
 import { notWaiting } from "../app/agent-chat-model.js";
 import { pinTones } from "../app/pin-tones.js";
-import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, targetOf, teamRow, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
+import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown, targetOf, teamRow, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
 import { setLang, t } from "../app/i18n.js";
-import { panelHTML, newUiState } from "../app/flow-edits-view.js";
+import { panelHTML, newUiState, inScope } from "../app/flow-edits-view.js";
 
 setLang("en");
 const EVIL = '<img src=x onerror="window.__pwn=1">';
@@ -102,7 +103,8 @@ const CARL = { id: "fff00000-22", author: "Carl", text: "wrong colour" };
 const THREE = () => ({ local: [{ id: "c-local-1", text: "my own note" }], team: [ANNA, BOB, CARL] });
 const ask = (tool, ids, extra = {}) => permissionCardHTML(TEAM_ROW("Done", ids, { tool: `mcp__deai__${tool}`, ...extra }));
 const head = (h) => /<div class="agc-card__head">([^<]*)<\/div>/.exec(h)[1];
-const options = (h) => [...h.matchAll(/data-option="([a-z_]+)"/g)].map((m) => m[1]);
+const buttons = (h) => [...h.matchAll(/<button[^>]*data-option="([a-z_]+)"[^>]*>/g)].map((m) => ({ option: m[1], off: / disabled /.test(m[0]), tag: m[0] }));
+const options = (h) => buttons(h).filter((b) => !b.off).map((b) => b.option);
 
 test("назва картки каже дію: відповідь, закриття одного, закриття кількох — із числом; кожен коментар названо; слова під підписом", () => {
   setTeamComments(THREE);
@@ -236,4 +238,70 @@ test("цілі нема у вікні — ОДНЕ свіже читання н�
   card("q3", ["fff00000"]);
   assert.equal(asked, 3, "шар зʼявився — тоді й питаємо");
   setTeamRefresh(null, null); setTeamComments(null);
+});
+
+test("«Дозволити» й «Відхилити» не міняють місця: поки ціль не видно, «Дозволити» стоїть вимкнена й каже чому; увімкнулась — молода для того самого охоронця", (t) => {
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  setTeamComments(() => ({ team: [ANNA] }));
+  const card = () => ask("comment_resolve", ["abc12345", "def67890"], { request: "slot" });
+  const blind = card();
+  assert.deepEqual(buttons(blind).map((b) => [b.option, b.off]), [["allow_once", true], ["reject_once", false]]);
+  const why = /aria-describedby="([\w-]+)"/.exec(buttons(blind)[0].tag)[1];
+  assert.match(blind, new RegExp(`<div class="agc-card__warn" id="${why}">You cannot see where this would go`));
+  assert.doesNotMatch(buttons(blind)[1].tag, /aria-describedby|data-since/);
+  now += 7000;
+  setTeamComments(() => ({ team: [ANNA, BOB] }));
+  const open = card();
+  assert.deepEqual(buttons(open).map((b) => [b.option, b.off]), [["allow_once", false], ["reject_once", false]]);
+  assert.match(buttons(open)[0].tag, /data-since="1007000"/);
+  assert.doesNotMatch(buttons(open)[1].tag, /data-since/);
+  now += 300;
+  assert.match(buttons(card())[0].tag, /data-since="1007000"/, "мить не пересувається з кожною перемальовкою");
+  const never = ask("comment_resolve", ["abc12345"], { request: "seen-at-once" });
+  assert.doesNotMatch(never, /data-since/, "нічого не мінялось — нічого й не тримаємо");
+  setTeamComments(null);
+  const row = { kind: "permission", request: "slot", answered: null };
+  const g = (at, since) => clickGuard({ act: "perm", request: "slot", onCard: "t|c", now: "t|c", row, at, shownAt: 0, since }).why;
+  assert.equal(g(1_007_000 + GUARD_MS - 1, 1_007_000), "young");
+  assert.equal(g(1_007_000 + GUARD_MS, 1_007_000), "");
+  assert.equal(g(1_007_001, 0), "", "кнопка без позначки");
+  assert.deepEqual([young(1000, 1000 + GUARD_MS - 1), young(1000, 1000 + GUARD_MS), young(Number(undefined), 5), young(0, 5)], [true, false, false, false]);
+});
+
+test("один рядок і одна одиниця в числі на ЦІЛЬ: той самий коментар під різними id — один", () => {
+  setTeamComments(() => ({ team: [ANNA, BOB] }));
+  const h = ask("comment_resolve", ["abc12345", " ABC12345 ", "abc12345-77", "abc12345", "def67890", "nope-99", "NOPE-99 "]);
+  assert.equal(head(h), "Close team comments · 3");
+  assert.equal([...h.matchAll(/<li[ >]/g)].length, 3);
+  assert.equal(head(ask("comment_resolve", ["abc12345", "ABC12345"])), "Close a team comment");
+  setTeamComments(null);
+});
+
+test("місцева ціль названа «вашою»; відповіджений запит не каже «шукаю», хоч читання ще йде; той самий id запиту з іншими цілями читає знову", () => {
+  let asked = 0;
+  setTeamComments(THREE);
+  assert.match(ask("comment_reply", ["c-local-1"]), new RegExp(`<li><b>${t("agkTargetLocal")}</b> my own note</li>`));
+  setTeamRefresh(() => { asked += 1; return new Promise(() => {}); }, () => {});
+  const card = (ids, extra = {}) => ask("comment_resolve", ids, { request: "r1", ...extra });
+  assert.match(card(["gone-0001"]), /Looking for the comment/);
+  assert.doesNotMatch(card(["gone-0001"], { answered: "reject_once" }), /Looking/);
+  assert.match(card(["gone-0002"]), /Looking for the comment/, "після перезапуску канваса id запитів починаються знову");
+  assert.equal(asked, 2);
+  setTeamRefresh(null, null); setTeamComments(null);
+});
+
+test("картка команди під зрізом флоу й під пошуком — за тим самим правилом, що місцевий пін; сторінка невідома — видно", () => {
+  const scope = { flow: "f1", node: "home" };
+  const at = (page, nodes, hay = "header jumps") => ({ page, nodes, flow: "f1", haystack: hay });
+  const shown = (item, o = {}) => teamShown(item, { query: "", scope, inScope, ...o });
+  assert.equal(shown(at("home", ["home"])), true);
+  assert.equal(shown(at("cart", ["cart"])), false);
+  assert.equal(shown(at("cart", [])), false, "сторінка, якої у флоу нема, — як у місцевого піна");
+  assert.equal(shown(at("", [])), true, "сторінки не знаємо — не ховаємо");
+  assert.equal(shown(null), true, "коментаря у вікні нема — не ховаємо");
+  assert.equal(shown(at("cart", []), { scope: null }), true);
+  assert.equal(shown(at("home", ["home"]), { query: "jumps" }), true);
+  assert.equal(shown(at("home", ["home"]), { query: "footer" }), false);
+  assert.equal(shown(null, { query: "x", scope: null }), false);
 });

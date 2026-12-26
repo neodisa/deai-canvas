@@ -2133,3 +2133,21 @@ test("картка команди: «Відповісти» й «Закрити�
   assert.deepEqual(reopened, []);
   c.dispose();
 });
+
+test("«Повторити»: один запит на читання, перелік питаємо, доки сервер читає, — і перестаємо", async () => {
+  let reads = 2;
+  const f = withCards(fake(), { cards: [], row: null });
+  const c = mk(f);
+  await c.init();
+  const get = f.client.taskGet.bind(f.client), post = f.client.taskPost.bind(f.client);
+  let posts = 0, gets = 0;
+  f.client.taskPost = async (task, path, body) => { if (path === "cards/team-again") { posts += 1; return { reading: true }; } return post(task, path, body); };
+  f.client.taskGet = async (task, path) => {
+    if (!String(path).startsWith("cards?")) return get(task, path);
+    gets += 1; reads -= 1;
+    return { rev: `v${gets}`, cards: [], pins: "a", team: { state: "unavailable", at: 1, ...(reads > 0 ? { reading: true } : {}) } };
+  };
+  await c.act("cards-reload");
+  assert.deepEqual([posts, gets], [1, 2]);
+  c.dispose();
+});

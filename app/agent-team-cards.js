@@ -49,6 +49,13 @@ export function targetOf(id, { local = [], team = [] } = {}, { closed = false } 
   return { kind: null, comment: null };
 }
 
+/** Чи показувати картку команди під пошуком (`query`, малими) і під зрізом флоу (`scope`) — тим самим правилом, що місцевий пін: за сторінкою
+ *  коментаря. Сторінки не знаємо (чи коментаря у вікні нема) — зріз не ховає. `inScope` — правило панелі. */
+export function teamShown(item, { query = "", scope = null, inScope }) {
+  if (query && !str(item?.haystack).includes(query)) return false;
+  return !scope || !item?.page || inScope(item, scope);
+}
+
 /** Картка, коментаря якої у вікні нема. */
 export const missingItem = (id, n) => ({ key: `team:${id}`, source: "team", type: "team", id, n, state: "new", title: tr("agkTeamMissing"), where: "", thread: [], canClose: false, page: "", haystack: "" });
 
@@ -82,17 +89,34 @@ export function teamCommentHTML(c) {
   return `<div class="agc-team">${said(oneLine(c.author), c.text)}${arr(c.replies).filter((r) => r && typeof r === "object").map((r) => said(r.agent === true ? tr("agTitle") : oneLine(r.author), r.text)).join("")}</div>`;
 }
 
-/** Запит написати команді чи закрити її коментарі (за інструментом): назва дії з числом, КОЖЕН коментар, якого це стосується, і слова — цілими
- *  й точно, як підуть. `blind` — хоч одного коментаря у вікні нема: куди це піде, не видно, тож дозволяти нічого (`answered` — лише історія). */
-export function teamRequestHTML(team, { tool = "", answered = false, request = "" } = {}) {
+/** Запити, чиє «Дозволити» стояло вимкненим, і мить, коли воно ввімкнулось: кнопка, що щойно стала живою під курсором, молода для того самого
+ *  охоронця, що й нова картка (`island-cards.js` `young`). Мить пишеться в саму кнопку (`data-since`), тож її читають усі місця з запитом. */
+const shut = new Set(), opened = new Map();
+function since(key, blind) {
+  if (blind) { shut.add(key); opened.delete(key); } else if (shut.delete(key)) opened.set(key, Date.now());
+  return opened.get(key) ?? 0;
+}
+
+/** Запит написати команді чи закрити її коментарі (за інструментом): назва дії з числом, КОЖЕН коментар, якого це стосується (один рядок на
+ *  коментар, хоч би скількома id його назвали: сервер закриває його раз), і слова — цілими й точно, як підуть. `blind` — хоч одного коментаря у
+ *  вікні нема: куди це піде, не видно, тож дозволяти нічого (`answered` — лише історія). `why` — id рядка, що це каже (на нього дивиться вимкнена
+ *  кнопка); `since` — коли дозвіл щойно став можливим. */
+export function teamRequestHTML(team, { tool = "", answered = false, request = "", why = "" } = {}) {
   const lists = read?.() || {};
   const ids = arr(team.ids);
-  const targets = ids.map((id) => ({ id, ...targetOf(id, lists, { closed: answered }) }));
+  const one = new Map();
+  for (const id of ids) {
+    const target = targetOf(id, lists, { closed: answered });
+    const same = target.comment ? `${target.kind}:${target.comment.id}` : `?${str(id).trim().toLowerCase()}`;
+    if (!one.has(same)) one.set(same, { id, ...target });
+  }
+  const targets = [...one.values()];
   const blind = targets.some((x) => !x.comment);
-  if (blind && !answered && request && !looked.has(request)) look(request);
-  const looking = !answered && looked.get(request) === true;
+  const key = request && `${request}\n${ids.map((id) => str(id).trim().toLowerCase()).join(",")}`;   // id запитів після перезапуску канваса починаються знову
+  if (blind && !answered && key && !looked.has(key)) look(key);
+  const looking = !answered && looked.get(key) === true;
   const close = /(^|__|\.)comment_resolve$/.test(str(tool));
-  const head = !close ? tr("agmWhatTeam") : ids.length > 1 ? tr("agmWhatTeamCloseN", ids.length) : tr("agmWhatTeamClose");
+  const head = !close ? tr("agmWhatTeam") : targets.length > 1 ? tr("agmWhatTeamCloseN", targets.length) : tr("agmWhatTeamClose");
   const whom = targets.map(({ id, kind, comment: c }) => {
     if (!c) return `<li title="${esc(str(id))}">${esc(tr(looking ? "agmTeamLooking" : "agmTeamNotFound"))}</li>`;
     const who = kind === "local" ? tr("agkTargetLocal") : oneLine(c.author);
@@ -100,8 +124,8 @@ export function teamRequestHTML(team, { tool = "", answered = false, request = "
   }).join("");
   const html = `<div class="agc-card__head">${esc(head)}</div><ul class="agc-team__whom">${whom}</ul>`
     + `<div class="agc-team__label">${esc(tr("agmTeamWords"))}</div><div class="agc-team__text">${esc(str(team.text))}</div>`
-    + (blind && !answered ? `<div class="agc-card__warn">${esc(tr("agmTeamBlind"))}</div>` : "");
-  return { html, blind };
+    + (blind && !answered ? `<div class="agc-card__warn"${why ? ` id="${esc(why)}"` : ""}>${esc(tr("agmTeamBlind"))}</div>` : "");
+  return { html, blind, since: key && !answered ? since(key, blind) : 0 };
 }
 
 /** Рядок у групі «Від команди», коли коментарі не прочитались; `at` — коли читали востаннє (секунди). */

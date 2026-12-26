@@ -39,9 +39,9 @@ import { applyBadge, badgeFor } from './claude-status.js';
 import { CAPTURE_DELAY_MS, captureToFigma, loadCapture } from './figma-capture.js';
 import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
-import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
+import { inScope, newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
 import { cardsModel, cardChanges, waitingCount } from './agent-cards.js';
-import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh } from './agent-team-cards.js';
+import { idOfKey, isTeamKey, setTeamComments, setTeamRefresh, teamShown } from './agent-team-cards.js';
 import { createPoller } from './agent-poll.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
@@ -54,7 +54,7 @@ import { attachPrompt } from './ds-prompt.js';
 import { slashMatches, slashStep, slashInsert, slashDescribed } from './slash-menu.js';
 import { hooksPartHTML, skillsPartHTML, skillListHTML, behaviourSig, toggleSkill } from './agent-behaviour-view.js';
 import { BACK_KEY, asksByTask, askToastPlan, askToasts, openAsks, stashBack, takeBack } from './agent-chat-model.js';
-import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, pickedStillValid, printsOf, scopeOf, stampShown } from './island-cards.js';
+import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, pickedStillValid, printsOf, scopeOf, stampShown, young } from './island-cards.js';
 import { pinTones } from './pin-tones.js';
 import { createTurnShot } from './turn-shot.js';
 import { createShotFrames } from './turn-shot-frames.js';
@@ -1704,7 +1704,7 @@ islCards.addEventListener('click', (e) => {
   const kind = el.dataset.agmAct === 'perm' ? 'permission' : 'ask';
   const row = agm.state.chat.byId.get(`${kind}:${request}`);
   const g = clickGuard({ act: el.dataset.agmAct, request, onCard: list?.dataset.scope, now: scopeOf({ task: currentTaskId, chat: agm.state.chatId }),
-    row, at: Date.now(), shownAt: islCardsAt.get(`${kind}:${request}`), until: islCardsGuardUntil, shown: islCardsPrints.get(`${kind}:${request}`) ?? '' });
+    row, at: Date.now(), since: Number(el.dataset.since), shownAt: islCardsAt.get(`${kind}:${request}`), until: islCardsGuardUntil, shown: islCardsPrints.get(`${kind}:${request}`) ?? '' });
   if (!g.ok) return;
   const gate = answerGate({ act: el.dataset.agmAct, row, answers: readAnswers(card) });
   if (!gate.ok) {   // «Відповісти» без вибору: нічого не йде й утримання не починається; ті самі слова, що в панелі, всередині картки
@@ -3832,10 +3832,10 @@ function agmCardsData(model) {
   const me = myName();
   const teamItem = (id) => { const c = agmTeamComment(id); return c ? teamItemOf(c, { t, lookup: agentLookup, me }) : null; };
   const q = agentUi.query.trim().toLowerCase();
-  /* Пошук і скоуп панелі діють і на картки команди: їх немає серед секцій, тож фільтр тут. */
-  const shown = (c) => !isTeamKey(c?.card) || ((!q || (teamItem(idOfKey(c.card))?.haystack ?? '').includes(q)) && !agentUi.scope);
+  /* Пошук і скоуп панелі діють і на картки команди: їх немає серед секцій, тож фільтр тут. Рядок «не прочитались» фільтри не ховають. */
+  const shown = (c) => !isTeamKey(c?.card) || teamShown(teamItem(idOfKey(c.card)), { query: q, scope: agentUi.scope, inScope });
   return { sections: model.sections, cards: agm.cards()?.cards?.filter(shown), pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener,
-    team: q || agentUi.scope ? null : agm.cards()?.team, way: agm.way(), teamItem };
+    team: agm.cards()?.team, way: agm.way(), teamItem };
 }
 /** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
 function agmCardList(model) {
@@ -3923,7 +3923,7 @@ function agmStampCards(at) {
 }
 function agmCardOk(el, at) {
   const { agmAct: act, request } = el.dataset, key = `${act === 'perm' ? 'permission' : 'ask'}:${request}`, row = agm.state.chat.byId.get(key);
-  const g = clickGuard({ act, request, onCard: agmCards.scope, now: agmScope(), row, at, shownAt: 0, until: agmCards.until, shown: agmCards.prints.get(key) ?? '' });
+  const g = clickGuard({ act, request, onCard: agmCards.scope, now: agmScope(), row, at, since: Number(el.dataset.since), shownAt: 0, until: agmCards.until, shown: agmCards.prints.get(key) ?? '' });
   if (g.ok && answerGate({ act, row, answers: readAnswers(el.closest('.agc-card')) }).ok) agmCards.until = at + GUARD_MS;   // утримання лише тут, коли запит справді йде
   return g.ok;
 }
@@ -4608,11 +4608,15 @@ agentCards.addEventListener('click', (e) => {
   const el = e.target.closest?.('.ag-it .agc-card [data-agm-act]');
   if (!el || !agm || el.disabled || !CARD_ACTS.has(el.dataset.agmAct)) return;
   const at = Date.now();
-  if (e.detail > 1 || at < agmListAsks.until) return;
+  if (e.detail > 1 || at < agmListAsks.until || young(Number(el.dataset.since), at)) return;
   agmListAsks.until = at + GUARD_MS;
   const { agmAct: act, request, conversation, option } = el.dataset;
   agm.act('card-answer', { act, request, conversation, option, ...(act === 'ask-accept' ? { answers: readAnswers(el.closest('.agc-card')) } : {}) });
 });
+/* Enter, утриманий з моменту, коли «Дозволити» команди ще було не тут чи не живе, нічого не дозволяє: повтор клавіші — не натиск. */
+document.addEventListener('keydown', (e) => {
+  if (e.repeat && e.key === 'Enter' && e.target.closest?.('.agc-card--team [data-option="allow_once"]')) e.preventDefault();
+}, true);
 /* «Назад» з відкритої картки: фокус вертається на її заголовок у переліку. */
 function agmCloseCard() {
   const k = agm?.openedCard();

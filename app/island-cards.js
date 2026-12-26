@@ -18,6 +18,8 @@ import { esc } from "./esc.js";
 export const MAX_CARDS = 3;
 /** Утримання: вік картки, до якого вона не приймає кліку, і час після зміни набору чи відповіді, коли не приймає жодна. */
 export const GUARD_MS = 500;
+/** Кнопка, що стала живою менш ніж `GUARD_MS` тому (`since` — мить із її `data-since`; нема позначки — ні). */
+export const young = (since, at) => Number.isFinite(since) && since > 0 && at - since < GUARD_MS;
 /** Дія кнопки → вид запиту, на який вона відповідає. Усе, чого тут нема, з острівця не діє. */
 const KIND_OF = Object.freeze({ perm: "permission", "ask-accept": "ask", "ask-decline": "ask" });
 
@@ -93,13 +95,13 @@ export function cardsHTML(model, label, conversation = null) {
  * `at` — час кліку; `shownAt` — коли ця картка зʼявилась (немає — відмова); `until` — кінець утримання після зміни набору чи відповіді.
  * Повертає `{ ok, why }`; `why` — для тестів і журналу, людині не показується.
  */
-export function clickGuard({ act, request, onCard, now, row, at = 0, shownAt, until = 0, shown } = {}) {
+export function clickGuard({ act, request, onCard, now, row, at = 0, shownAt, until = 0, shown, since = 0 } = {}) {
   if (!Object.hasOwn(KIND_OF, act)) return { ok: false, why: "act" };
   if (!onCard || !now || onCard !== now) return { ok: false, why: "scope" };
   if (!row || row.kind !== KIND_OF[act] || row.request !== request) return { ok: false, why: "row" };
   if (row.answered !== null) return { ok: false, why: "answered" };
   if (shown !== undefined && shown !== printOf(row)) return { ok: false, why: "content" };   // F-4: намальовано один запит, а під цим ключем уже інший
-  if (!Number.isFinite(shownAt) || at - shownAt < GUARD_MS) return { ok: false, why: "young" };
+  if (!Number.isFinite(shownAt) || at - shownAt < GUARD_MS || young(since, at)) return { ok: false, why: "young" };
   if (at < until) return { ok: false, why: "held" };
   return { ok: true, why: "" };
 }

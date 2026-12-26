@@ -155,7 +155,7 @@ const matchesQuery = (it, query) => {
   if (q.startsWith("#")) return String(it.n) === q.slice(1).trim();
   return it.haystack.includes(q);
 };
-const inScope = (it, scope) => !scope || (it.nodes.includes(scope.node) && (scope.flow === undefined || scope.flow === null || it.flow === scope.flow));
+export const inScope = (it, scope) => !scope || (it.nodes.includes(scope.node) && (scope.flow === undefined || scope.flow === null || it.flow === scope.flow));
 
 const byWhen = (a, b) => ((Number(b.at) || 0) - (Number(a.at) || 0)) || ((Number(b.n) || 0) - (Number(a.n) || 0));
 

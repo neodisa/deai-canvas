@@ -2982,6 +2982,39 @@ class TeamCopyOrder(unittest.TestCase):
         self.assertEqual(copies.look('s', 't')[0], ['new'])
 
 
+class TeamCopyAgain(unittest.TestCase):
+    def test_a_press_while_a_read_runs_does_not_spend_the_next_press(self):
+        gate, reads = threading.Event(), []
+
+        def read(space, task):
+            reads.append(1)
+            if len(reads) == 1:
+                gate.wait(10)
+            return None
+        copies = agent_team.Copies(read)
+        copies.look('s', 't')
+        self.assertTrue(copies.again('s', 't'))              # читання вже йде
+        gate.set()
+        self.assertTrue(wait_for(lambda: not copies.busy('s', 't')))
+        copies.again('s', 't')
+        self.assertTrue(wait_for(lambda: len(reads) == 2), reads)
+        self.assertTrue(wait_for(lambda: not copies.busy('s', 't')))
+
+    def test_a_read_thread_that_cannot_start_leaves_nothing_reading(self):
+        copies = agent_team.Copies(lambda space, task: ([], True))
+        real = agent_team.threading.Thread
+
+        class Broken(real):
+            def start(self):
+                raise RuntimeError("can't start new thread")
+        agent_team.threading.Thread = Broken
+        self.addCleanup(setattr, agent_team.threading, 'Thread', real)
+        self.assertEqual(copies.look('s', 't')[1], 'unavailable')
+        self.assertFalse(copies.busy('s', 't'))
+        self.assertFalse(copies.again('s', 't'))
+        agent_team.threading.Thread = real
+
+
 class TeamBorrowsNothing(Base):
     def test_taking_always_back_lends_a_team_conversation_nothing(self):
         hub = self.hub_with_pins('long_perm')
