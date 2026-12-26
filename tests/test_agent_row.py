@@ -397,6 +397,199 @@ class Effort(Shown):
         self.assertEqual((hub.new_chat_options()['model'], hub.new_chat_options()['effort']), ('opus', None))
 
 
+class ServerHoldsTheRule(Shown):
+    """Нічого не стає вільнішим без слова дизайнера: ні віддачею з переліку, ні половиною записаного, ні новим чатом поверх непрочитаного."""
+
+    def mode(self, card):
+        return self.hub.index.cards('s', 't')[card]['mode']
+
+    def card_with(self, mode, scenario='two_turns'):
+        hub = self.hub_with_pins(scenario, log=True)
+        hub.send_cards('s', 't', [A], mode=mode)
+        self.assertTrue(self.all_over())
+        return hub
+
+    def writes(self):
+        """Скільки разів записано `chats.json` цією ниткою."""
+        seen, real = [], agent_store.ChatIndex._save
+
+        def save(index, rows):
+            if threading.current_thread() is threading.main_thread():
+                seen.append(1)
+            return real(index, rows)
+        return seen, mock.patch.object(agent_store.ChatIndex, '_save', save)
+
+    def failing_after(self, n):
+        """`chats.json` пишеться `n` разів, далі — ні."""
+        left, real = [n], agent_store.ChatIndex._save
+
+        def save(index, rows):
+            if left[0] <= 0:
+                raise OSError(28, 'full')
+            left[0] -= 1
+            return real(index, rows)
+        return mock.patch.object(agent_store.ChatIndex, '_save', save)
+
+    def test_a_new_chat_is_refused_over_an_unreadable_file_and_nothing_is_overwritten(self):
+        hub = self.card_with('plan')
+        with open(hub.index.path, 'wb') as f:
+            f.write(b'{not json')
+        for call in (lambda: hub.new_chat('s', 't'), lambda: hub.send('s', 't', 'hi')):
+            with self.assertRaises(agent_hub.HubError) as refused:
+                call()
+            self.assertEqual(refused.exception.code, 'cards-unreadable')
+            with open(hub.index.path, 'rb') as f:
+                self.assertEqual(f.read(), b'{not json')
+        os.remove(hub.index.path)
+        self.assertTrue(hub.new_chat('s', 't')['id'])                  # файла нема — порожньо, це гаразд
+
+    def test_a_list_send_never_loosens_a_card(self):
+        for own, footer, per, want in (('plan', 'acceptEdits', {}, 'plan'), ('manual', 'auto', {A: 'auto'}, 'manual'), ('acceptEdits', 'manual', {A: 'auto'}, 'manual'),
+                                       ('auto', 'acceptEdits', {A: 'plan'}, 'plan'), ('plan', '', {}, 'plan')):
+            with self.subTest(own=own, footer=footer, per=per):
+                hub = self.card_with(own)
+                hub.send_cards('s', 't', [A], mode=footer, modes=per)
+                self.assertTrue(self.all_over())
+                self.assertEqual(self.mode(A), want)
+                hub.shutdown()
+
+    def test_the_opened_card_decides_by_its_own_button(self):
+        hub = self.card_with('plan')
+        hub.send_cards('s', 't', [A], mode='acceptEdits')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.mode(A), 'acceptEdits')
+
+    def test_a_card_with_no_conversation_takes_the_footer_of_a_list_send(self):
+        hub = self.hub_with_pins('two_turns')
+        hub.send_cards('s', 't', [A, B], mode='auto', modes={B: 'manual'})
+        self.assertTrue(self.all_over())
+        self.assertEqual((self.mode(A), self.mode(B)), ('auto', 'manual'))
+
+    def test_the_card_row_is_read_under_the_lock_that_writes_it(self):
+        hub = self.card_with('acceptEdits')
+        real, done = hub._starts_now, []
+
+        def chosen_meanwhile(key):                          # картки вже зібрані, рядок ще не записаний
+            if not done:
+                done.append(1)
+                other = threading.Thread(target=hub.config, args=('s', 't', self.chat_id(A), 'mode', 'plan'), daemon=True)
+                other.start()
+                other.join(2)
+            return real(key)
+
+        hub._starts_now = chosen_meanwhile
+        hub.send_cards('s', 't', [A], mode='acceptEdits', modes={})
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.mode(A), 'plan')
+
+    def test_modes_that_are_not_modes_are_refused(self):
+        hub = self.hub_with_pins()
+        for bad in ({A: []}, {A: {}}, {A: None}, {A: 3}, [], 'plan'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(agent_hub.HubError) as refused:
+                    hub.send_cards('s', 't', [A], modes=bad)
+                self.assertEqual(refused.exception.code, 'bad-config')
+
+    def test_the_choice_and_the_words_are_one_write(self):
+        hub = self.hub_with_pins('perm_write')
+        self.working(A)
+        hub._card_entries('s', 't', [B])
+        hub._pump = lambda: None
+        for card in (B, A):                                  # нова черга зі словами; слова картці в роботі
+            seen, patch = self.writes()
+            with patch:
+                hub.send_cards('s', 't', [card], mode='plan', note='w')
+            row = hub.index.cards('s', 't')[card]
+            self.assertEqual((len(seen), row['mode'], row['typed']), (1, 'plan', ['w']), card)
+
+    def test_a_queue_that_cannot_be_saved_leaves_no_freer_row_even_when_nothing_can_be_undone(self):
+        for asked in ('acceptEdits', 'auto'):
+            with self.subTest(asked=asked):
+                hub = self.card_with('plan')
+                with self.failing_after(1), mock.patch.object(agent_batch.BatchStore, '_save', side_effect=OSError('disk')):
+                    with self.assertRaises((OSError, agent_hub.HubError)):
+                        hub.send_cards('s', 't', [A], mode=asked, note='w')
+                self.assertEqual(self.mode(A), 'plan')
+                hub.shutdown()
+
+    def test_a_looser_choice_that_cannot_be_saved_queues_nothing(self):
+        hub = self.card_with('plan')
+        with self.failing_after(1):
+            with self.assertRaises(agent_hub.HubError) as refused:
+                hub.send_cards('s', 't', [A], mode='manual')
+        self.assertEqual(refused.exception.code, 'cards-unwritable')
+        self.assertEqual((self.mode(A), hub._queue, [t for t in self.turns() if t['state'] in ('queued', 'running')]), ('plan', [], []))
+
+    def test_a_stricter_mode_chosen_between_the_two_writes_wins(self):
+        hub = self.card_with('manual')
+        real, done = agent_batch.BatchStore._save, []
+
+        def save(store, doc):
+            real(store, doc)
+            if not done and any(t['state'] == 'queued' for t in doc['turns']):
+                done.append(1)
+                other = threading.Thread(target=hub.config, args=('s', 't', self.chat_id(A), 'mode', 'plan'), daemon=True)
+                other.start()
+                other.join(2)
+
+        with mock.patch.object(agent_batch.BatchStore, '_save', save):
+            hub.send_cards('s', 't', [A], mode='acceptEdits')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.mode(A), 'plan')
+
+    def test_when_neither_the_choice_nor_the_queue_can_be_written_the_turn_runs_the_stricter_mode(self):
+        hub = self.card_with('plan')
+        real, left = agent_batch.BatchStore._save, [1]
+
+        def once(store, doc):
+            if not left[0]:
+                raise OSError('disk')
+            left[0] -= 1
+            return real(store, doc)
+
+        with self.failing_after(1), mock.patch.object(agent_batch.BatchStore, '_save', once):
+            hub._pump = lambda: None
+            turns = hub.send_cards('s', 't', [A], mode='auto')['turns']
+        self.assertEqual((len(turns), [q['turn'] for q in hub._queue], self.mode(A)), (1, [turns[0]['id']], 'plan'))
+
+    def test_undoing_a_hand_over_keeps_the_mode_chosen_meanwhile(self):
+        hub = self.card_with('auto')
+
+        def chosen_then_fails(store, doc):
+            hub.index.update(self.chat_id(A), mode='plan')
+            raise OSError('disk')
+
+        with mock.patch.object(agent_batch.BatchStore, '_save', chosen_then_fails), self.assertRaises(OSError):
+            hub.send_cards('s', 't', [A], mode='manual')
+        self.assertEqual(self.mode(A), 'plan')
+
+    def test_the_deferred_mode_is_not_written_over_a_later_choice(self):
+        hub = self.card_with('manual')
+        real = hub.index.loosen
+
+        def chosen_first(later):
+            hub.index.update(self.chat_id(A), mode='plan')
+            return real(later)
+
+        with mock.patch.object(hub.index, 'loosen', chosen_first):
+            hub.send_cards('s', 't', [A], mode='auto')
+        self.assertTrue(self.all_over())
+        self.assertEqual(self.mode(A), 'plan')
+
+    def test_config_over_a_file_that_cannot_be_written_answers_with_a_code(self):
+        hub = self.hub_with_pins()
+        hub.models = Models()
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'model', 'sonnet')
+        hub.config('s', 't', cid, 'effort', 'high')
+        for key, value in (('mode', 'plan'), ('model', 'haiku'), ('effort', 'low'), ('always', [])):
+            with self.subTest(key=key):
+                with mock.patch.object(agent_store.ChatIndex, '_save', side_effect=OSError(28, 'full')):
+                    with self.assertRaises(agent_hub.HubError) as refused:
+                        hub.config('s', 't', cid, key, value)
+                self.assertEqual(refused.exception.code, 'cards-unwritable')
+
+
 class Models:
     """`haiku` рівнів не має."""
 
@@ -575,7 +768,7 @@ class World:
     def options(self, chance=0.6):
         if self.rng.random() > chance:
             return {}
-        out = {'mode': self.rng.choice(['manual', 'acceptEdits', 'plan', 'plan'])}
+        out = {'mode': self.rng.choice(['manual', 'acceptEdits', 'plan', 'plan', 'auto'])}
         if self.rng.random() < 0.4:
             out['model'] = self.rng.choice(['sonnet', 'opus', 'haiku'])
         if self.rng.random() < 0.3:
@@ -602,9 +795,10 @@ class World:
         else:
             yield
 
-    def asked(self, call, cards, options):
+    def asked(self, call, cards, options, modes=None):
         """Віддача з вибором. Відповідь «ок» — вибір тепер у кожної названої картки (і тієї, що вже в черзі чи в роботі); відмова — ні в кого."""
         new = self.pick(self.hub.new_chat_options())
+        had = set(self.chose)
         try:
             call()
         except agent_hub.HubError as ex:
@@ -615,7 +809,14 @@ class World:
             if card:
                 self.chose.setdefault(cid, dict(new))
                 if card in cards:
+                    was = self.chose[cid]['mode']
                     self.chose[cid].update(options)
+                    if modes is not None:                        # віддача з переліку: суворіший із названого й того, що в картки є
+                        named = [m for m in (options.get('mode'), modes.get(card)) if m]
+                        mine = [was] if cid in had else []
+                        self.chose[cid]['mode'] = min(named + mine, key=STRICT.index) if named else was
+                        if cid in had:
+                            self.tc.assertLessEqual(STRICT.index(self.pick(self.hub.index.get(cid))['mode']), STRICT.index(was), 'a list send made a row freer: %s' % self.trace)
                     if 'model' in options and 'effort' not in options:      # названа модель без рівня — рівень типовий для неї
                         self.chose[cid]['effort'] = None
 
@@ -629,7 +830,7 @@ class World:
 
     def act(self, convs):
         rng, hub = self.rng, self.hub
-        kinds = ['choose'] * 4 + ['card'] * 5 + ['all', 'say', 'say', 'chat', 'chat', 'take', 'stop', 'crash', 'limit', 'restart'] + ['end'] * 5
+        kinds = ['choose'] * 4 + ['card'] * 5 + ['list'] * 4 + ['all', 'say', 'say', 'chat', 'chat', 'take', 'stop', 'crash', 'limit', 'restart'] + ['end'] * 5
         planning = [c for c, s in self.streams.items() if s.up and s.started['mode'] == 'plan' and self.state(c) == 'running']
         kind = rng.choice(kinds + ['plan'] * (12 if planning else 0))
         card = rng.choice([A, B])
@@ -656,6 +857,11 @@ class World:
             cards, options = [card] if kind == 'card' else [A, B], self.options()
             self.trace[-1] += ' %s %s' % (cards, options)
             self.asked(lambda: hub.send_cards('s', 't', cards, **options), cards, options)
+        elif kind == 'list':
+            cards, options = rng.choice([[A], [B], [A, B]]), self.options()
+            modes = {k: rng.choice(STRICT) for k in cards if rng.random() < 0.4}
+            self.trace[-1] += ' %s %s %s' % (cards, options, modes)
+            self.asked(lambda: hub.send_cards('s', 't', cards, modes=modes, **options), cards, options, modes)
         elif kind == 'say':
             options, self.said = self.options(), self.said + 1
             self.trace[-1] += ' %s %s' % (card, options)
@@ -716,6 +922,7 @@ class World:
                         self.tc.assertEqual(shown['held'].get(key), agent_runner.effective(chosen, False, self.hub.level)[key], 'held does not name %s: %s' % (key, self.trace))
 
 
+STRICT = ('plan', 'manual', 'acceptEdits', 'auto')     # суворіший — раніше; своя копія: тест не бере порядок у коду, який перевіряє
 SEEDS = range(int(os.environ.get('ROW_SEEDS_FROM', '0')), int(os.environ.get('ROW_SEEDS_TO', '2000')))
 STEPS = 14
 

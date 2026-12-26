@@ -2683,7 +2683,7 @@ class CardPictures(Base):
         return mock.patch.object(agent_store.ChatIndex, name, once)
 
     def test_a_hand_over_that_cannot_write_the_row_queues_nothing(self):
-        for name in ('handed_cards', 'add_typed'):
+        for name in ('handed_cards',):               # рядок і слова — один запис
             with self.subTest(name):
                 hub, said = self.stamped()
                 self.pair(hub, said)
@@ -3490,14 +3490,15 @@ class KeptWords(Base):
     def test_the_choice_named_with_the_words_is_in_the_row_before_they_are_kept(self):
         hub = self.hub_with_pins('hold_release', log=True)
         self.held()
-        real, seen = hub.index.add_typed, []
+        real, seen = hub.index._save, []
 
-        def kept(chat_id, note):                # з цієї миті хід, що йде, може скінчитись і повести картку зі словами
-            seen.append(hub.index.get(chat_id)['mode'])
-            return real(chat_id, note)
+        def kept(rows):                         # з миті, коли слова в рядку, хід, що йде, може скінчитись і повести картку з ними
+            seen.extend(r['mode'] for r in rows if 'alpha' in r.get('typed', []))
+            return real(rows)
 
-        hub.index.add_typed = kept
+        hub.index._save = kept
         self.assertEqual(self.note('alpha', mode='plan')['kept'], {A: 'next'})
+        hub.index._save = real
         self.assertEqual(seen, ['plan'])
         self.release()
         self.over(2)
@@ -3538,10 +3539,10 @@ class KeptWords(Base):
         first = self.held()
         real = hub.index.handed_cards
 
-        def full(marks, choices=None):
+        def full(marks, choices=None, **kw):
             if choices:
                 raise OSError('disk')
-            return real(marks, choices)
+            return real(marks, choices, **kw)
 
         hub.index.handed_cards = full
         was = self.rows()[A]['mode']

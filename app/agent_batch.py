@@ -348,6 +348,13 @@ class BatchStore:
                 self._unmark([t['card'] for t in turns])
             return turns, skipped
 
+    def unqueue(self, ids):
+        """Зняти щойно поставлені ходи `ids`, одним записом (віддача не відбулась до кінця)."""
+        with self._lock:
+            d = self._load()
+            d['turns'] = [t for t in d['turns'] if not (t['id'] in ids and t['state'] == 'queued')]
+            self._save(d)
+
     def _unmark(self, keys):
         """Картку забрав хід канваса: позначку віддачі знято. Після запису ходів і без відмови: хід уже в черзі, і невдалий другий запис
         не лишає його невідомим вузлу (позначка тоді лишається, а пін тримає живий хід)."""

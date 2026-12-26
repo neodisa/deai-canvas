@@ -268,13 +268,16 @@ class Index(Base):
         self.assertEqual(ix.path, os.path.join(self.home, 'agent', 'chats.json'))
         self.assertEqual(oct(os.stat(os.path.dirname(ix.path)).st_mode & 0o777), '0o700')
 
-    def test_corrupt_file_reads_as_empty(self):
+    def test_corrupt_file_is_shown_as_empty_and_never_written_over(self):
         ix = st.ChatIndex(self.home)
         os.makedirs(os.path.dirname(ix.path))
         with open(ix.path, 'w') as f:
             f.write('{not json')
         self.assertEqual(ix.list('s', 't'), [])
-        self.assertEqual(ix.create('s', 't', 'claude', mode='plan')['space'], 's')
+        with self.assertRaises(st.Unreadable):
+            ix.create('s', 't', 'claude', mode='plan')
+        with open(ix.path) as f:
+            self.assertEqual(f.read(), '{not json')
 
 
 class ChatIdShape(Base):
