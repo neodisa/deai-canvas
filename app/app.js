@@ -41,6 +41,7 @@ import { barHTML, barFocusSelector } from './shell-bar.js';
 import { histHTML } from './iter-history-view.js';
 import { newUiState, panelModel, summaryOfSources, renderAgentPanel, bindAgentPanel, disposeAgentPanel, routePanelEvent, showTarget, toastKeyFor, OWNER_AUTHOR } from './flow-edits-view.js';
 import { cardsModel, cardChanges, waitingCount } from './agent-cards.js';
+import { idOfKey, isTeamKey, setTeamComments } from './agent-team-cards.js';
 import { createPoller } from './agent-poll.js';
 import { createEditController } from './flow-commit.js';
 import { createObjBadges } from './flow-badges.js';
@@ -135,6 +136,7 @@ import { attachCommentRows } from './comments-rows.js';
 import { audOf, repliesOf, teamOpenCount } from './comments-model.js';
 import { commentTarget } from './comment-target.js';
 import { commentItems, panelForPin, panelForPins, tunerItems } from './agent-sources.js';
+import { teamItemOf } from './agent-sources.js';
 import { flowsShowing } from './flow-pins.js';
 import { cardsOfPin, pinTarget } from './overview-pins.js';
 import { arrived, baseline, countNew, isNew, markSeen, newsByPage, newsItems, readSeen, replySeenKey, seenKey, writeSeen } from './comment-news.js';
@@ -2949,7 +2951,7 @@ function paintPinStates() {
   const fresh = new Set([...pinNews].filter((id) => pinOf.has(id)));   // як `cmtFresh`: id чужого виду чи видаленого коментаря не світить нічого
   for (const id of cmtFresh) if (pinOf.has(id)) fresh.add(pinOf.get(id));
   const ask = all.filter((c) => c.status === 'open' && repliesOf(c).at(-1)?.agent === true).map((c) => c.id);
-  const tones = agm && agm.way() === 'inside' ? pinTones({ pending: agm.state.batch.pending, turns: agm.state.batch.turns, last: agm.state.batch.last }) : { batch: [], work: [], done: [] };   // B2b: тони «Тут»; без агента списки порожні — піни такі, як були
+  const tones = agm && agm.way() === 'inside' ? pinTones({ pending: agm.state.batch.pending, turns: agm.state.batch.turns, last: agm.state.batch.last, local: all.filter((c) => audOf(c) === 'local').map((c) => c.id) }) : { batch: [], work: [], done: [] };   // B2b: тони «Тут»; без агента списки порожні — піни такі, як були
   try { L.setPinState({ fresh: [...fresh], ask, selected: cmtSel, ...tones }); } catch (e) { /* шар рамки зник між перевіркою й викликом */ }
 }
 /** Число «нових» у дереві сторінок — перемальовуємо дерево лише коли воно справді змінилось. */
@@ -3678,10 +3680,12 @@ function agmAllowed() {
   return !!currentTaskId && !!sp && !!sp.path && mode3() === 'layout';
 }
 /** Піни пачки для чипів композера: номер і текст беремо з джерела панелі (`agentSources`). */
-function agmPinInfo(ids) {
+function agmPinInfo(ids, team = false) {
   const pins = agentSources()[1].items;
   /* Коментар іншої ітерації в панелі не стоїть — його слова є в знімку коментарів. */
-  return ids.map((id) => { const p = pins.find((x) => x.id === id), c = p ? null : cmtSnap?.comments?.find((x) => x?.id === id); return { id, n: p ? p.n : null, text: p ? p.title : c?.text || '' }; });
+  return ids.map((id) => {
+    if (team) { const c = agmTeamComment(id); return { id, n: c?.n ?? null, text: c?.text || '' }; }   // картка команди: місцевий пін із тим самим id — не вона
+    const p = pins.find((x) => x.id === id), c = p ? null : cmtSnap?.comments?.find((x) => x?.id === id); return { id, n: p ? p.n : null, text: p ? p.title : c?.text || '' }; });
 }
 /** Контролер поточної задачі й простору. Інша задача чи інший простір — `resetPerTaskState` → `agentResetState` → `agmDrop`. Але `resetPerTaskState` міняє `currentTaskId` ЛИШЕ після своїх
  *  читань (`await loadTune()`), а `agmDrop` стоїть ДО них: перемальовка в цій щілині бачить `agm === null` і СТАРУ задачу, створила б контролер старої задачі — і без ключа тримала б його
@@ -3696,7 +3700,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), onReply: (id, text) => agmPinReply(id, text), snapMark: () => cmtSnap,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), onReply: (id, text) => agmPinReply(id, text), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => showComment(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
@@ -3806,7 +3810,18 @@ const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?
 /** Відповідь на питання в нитці з відкритої картки — той самий запис, що й із поля рядка переліку. */
 const agmPinReply = async (id, text) => (await routePanelEvent({ type: 'fe-reply', id, key: `pin:${id}`, text, awaiting: false, source: 'pin' }, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR }))?.ok !== false;
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
-const agmCardsData = (model) => ({ sections: model.sections, cards: agm.cards()?.cards, pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener });
+/** Коментар команди за id — зі знімка, який вікно вже має (місцевий пін із тим самим id — не він). */
+const agmTeamComment = (id) => cmtSnap?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
+setTeamComments(() => (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) !== 'local'));
+function agmCardsData(model) {
+  const me = myName();
+  const teamItem = (id) => { const c = agmTeamComment(id); return c ? teamItemOf(c, { t, lookup: agentLookup, me }) : null; };
+  const q = agentUi.query.trim().toLowerCase();
+  /* Пошук і скоуп панелі діють і на картки команди: їх немає серед секцій, тож фільтр тут. */
+  const shown = (c) => !isTeamKey(c?.card) || ((!q || (teamItem(idOfKey(c.card))?.haystack ?? '').includes(q)) && !agentUi.scope);
+  return { sections: model.sections, cards: agm.cards()?.cards?.filter(shown), pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener,
+    team: q || agentUi.scope ? null : agm.cards()?.team, way: agm.way(), teamItem };
+}
 /** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
 function agmCardList(model) {
   if (!agm || !agm.loaded()) return null;
@@ -3814,7 +3829,7 @@ function agmCardList(model) {
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
   return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
 }
-const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.down?.at ?? (g.down ? 0 : null), g.rows.map((r) => [r.item.key, r.item.title, r.item.where, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
 let agmSaid = null;
 function agmAnnounce() {
@@ -4508,6 +4523,8 @@ function agmCardAct({ act, value }) {
   else if (act === 'tochat') agm.act('batch-add', { ids: [value] });
   else if (act === 'open') agm.act('card-open', { key: value });
   else if (act === 'drop') agm.act('drop-note', { key: value });
+  else if (act === 'reply') showComment(value);
+  else if (act === 'team-retry') agm.act('cards-reload');
   else if (act === 'forget') agm.act('forget-always');
 }
 bindAgentPanel(agentCards, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });

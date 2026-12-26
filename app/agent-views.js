@@ -21,6 +21,7 @@ import { hooksPartHTML, skillsPartHTML } from "./agent-behaviour-view.js";
 import { limitNote } from "./limit-note.js";
 import { ringHTML } from "./agent-ring.js";
 import { pictureHTML } from "./turn-card.js";
+import { teamRequestHTML } from "./agent-team-cards.js";
 
 /** Команда входу, яку картка середовища показує й копіює (фіксований текст, не дані). */
 export const LOGIN_CMD = "claude auth login";
@@ -47,7 +48,7 @@ const ROUTE_ERRORS = Object.freeze({
   process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
   "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
   "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
-  "no-card": "agkErrNoCard", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
+  "team-one-at-a-time": "agkErrTeamOne", "team-outside": "agkErrTeamOutside", "team-unavailable": "agkErrTeamDown", "no-card": "agkErrNoCard", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
   "pick-count": "agmErrContextCount", "pick-total": "agmErrContextBig", "message-too-large": "agmErrTooLarge",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });
@@ -287,7 +288,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
   return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: "",
-    note: noteHTML(error, limitNote({ rate, now, t: tr })), placeholder: card ? tr("agkReplyOn", card.n) : tr("agmInputPh"), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
+    note: noteHTML(error, limitNote({ rate, now, t: tr })), placeholder: card ? (card.team ? tr("agkTeamNote") : tr("agkReplyOn", card.n)) : tr("agmInputPh"), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
     right: stop + place_ + (sendCard || send), field, text };
 }
 
@@ -363,9 +364,11 @@ const ofConversation = (id) => (id ? ` data-conversation="${esc(id)}"` : "");
 
 /** Картка дозволу: що саме агент хоче зробити, поза межами задачі — застереження; кнопки лише з видів, які запит запропонував. */
 export function permissionCardHTML(row, conversation = null) {
+  /* Слова команді: малюємо `team.ids` і `team.text` цілими, а не `target`/`full` (ті ріжуться); «Завжди» тут нема. */
+  const team = row.team && Array.isArray(row.team.ids) && typeof row.team.text === "string" ? row.team : null;
   const long = row.truncated === true && typeof row.full === "string";          // ціль обрізано в рядку картки: людина бачить усе під розгортанням
   /* «Завжди для цього» — кожен виклик цього інструмента. Його нема для виходу з плану (A1 `NEVER_ALWAYS`) і коли людина не бачить виклику цілком (обрізано чи довше за ліміт). `options` — рядки видів (A1 `describe`). */
-  const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true;
+  const noAlways = row.tool === "ExitPlanMode" || long || row.overflow === true || !!team;
   const kinds = arr(row.options).map((o) => (o && typeof o === "object" ? o.kind : o)).filter((k) => typeof k === "string" && Object.hasOwn(BUTTON_KINDS, k) && !(noAlways && k === "allow_always"));
   /* Вікно розрізняє, що запамʼятає «Завжди» (`agent_policy.keyed_by_name`): правки, читання, відкриття й інструменти MCP — за назвою; усе інше — лише точно цей самий виклик. */
   const exact = row.what === "run" || (row.what === "other" && !row.server);
@@ -380,6 +383,8 @@ export function permissionCardHTML(row, conversation = null) {
       return buttonHTML({ label: cut ? tr("agmAlwaysShort") : full, kind: k === "allow_once" ? "primary" : k === "reject_once" ? "line" : "ghost", size: "sm",
         attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"${ofConversation(conversation)}${cut ? ` data-tip="${esc(full)}" aria-label="${esc(full)}"` : ""}` });
     }).join("");
+  if (team) return `<div class="agc-card agc-card--perm agc-card--team" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr("agmWhatTeam"))}</div>`
+    + `${teamRequestHTML(team)}<div class="agc-card__acts">${buttons}</div></div>`;
   return `<div class="agc-card agc-card--perm" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr(what))}</div>`
     + `<code class="agc-card__target">${esc(row.target || "")}</code>`
     + (long ? `<details class="agc-card__full"><summary>${esc(tr(row.what === "other" ? "agmShowAll" : "agmShowFull"))}</summary><code class="agc-card__target">${esc(row.full)}</code></details>` : "")

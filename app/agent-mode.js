@@ -3,6 +3,7 @@
 // Чистий: ні DOM, ні `window`; клієнт, планувальник опитування й довідники пінів приходять ззовні, тому весь потік перевіряється у node.
 // `app.js` лише вставляє частини в панель, передає кліки (`act`) і не лізе в стан. Вихід агента — ненадійний текст: екранує розмітка.
 // Синк після ходу (AI-коміт, GitLab, дашборд) робить СЕРВЕР для задачі ходу: тут його не викликаємо, інакше він пройшов би двічі.
+import { idOfKey, isTeamKey, teamCommentHTML, teamMadeHTML } from "./agent-team-cards.js";
 import { listenerOf } from "./agent-cards.js";
 import { newChat, applyEvent, seedPending, openAsks, notWaiting, canSend, dismissSilent, partsFor, markAnswering } from "./agent-chat-model.js";
 import { answersComplete } from "./agent-answers.js";
@@ -45,7 +46,7 @@ export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
-  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], onReopen = async () => true, onReply = async () => true, snapMark = null, now = () => Date.now(),
+  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, onReply = async () => true, snapMark = null, now = () => Date.now(),
   tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
@@ -102,7 +103,7 @@ export function createAgentMode({
     if (st.card) {
       const config = cardConfig(st.card);
       return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, config, pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
-        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: pinInfo([st.card.key.slice("local:".length)])[0]?.n ?? "" } };
+        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: keyPin(st.card.key)?.n ?? cardOf(st.card.key)?.n ?? "", team: isTeamKey(st.card.key) } };
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
     return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
@@ -251,6 +252,8 @@ export function createAgentMode({
   }
   /* ---------- відкрита картка ---------- */
   const cardOf = (k) => arr(st.cards?.cards).find((c) => c && c.card === k) || null;
+  /** Пін картки: місцевий — з панелі, командний — з коментарів команди (id обох може збігтися). */
+  const keyPin = (k) => pinInfo([idOfKey(k)], isTeamKey(k))[0];
   async function readCardRow(card) {
     const r = await client.taskGet(task, `cards/chat?card=${encodeURIComponent(card.key)}`);
     if (r && r.chat) card.row = r.chat;
@@ -273,7 +276,7 @@ export function createAgentMode({
   }
   /** Закрита картка спершу відкриває пін, тим самим шляхом, що й кнопка «Відкрити знову», і чекає запису: інакше віддача прочитає ще закритий. */
   async function reopened(k) {
-    if (cardOf(k)?.state !== "done") return true;
+    if (isTeamKey(k) || cardOf(k)?.state !== "done") return true;      // закритий коментар команди ми не відкриваємо: відмову скаже сервер
     return await onReopen(k.slice("local:".length)) && await written(k, (c) => c.state === "done");
   }
   /** Показати розмову картки: вона стає тією, що на екрані; картку, яку ще не віддавали, — порожньою. */
@@ -315,13 +318,13 @@ export function createAgentMode({
   }
   /* ---------- що йде перед чим ---------- */
   const running = () => st.batch.turns.find((t) => t.state === "running") || null;
-  const cardNumber = (key) => arr(st.cards?.cards).find((c) => c.card === key)?.n ?? pinInfo([String(key).slice("local:".length)])[0]?.n ?? "";
+  const cardNumber = (key) => arr(st.cards?.cards).find((c) => c.card === key)?.n ?? keyPin(key)?.n ?? "";
   const jobText = (turn) => turn.text || pinInfo(turn.pins || [])[0]?.text || "";
   /** «Чат» чекає, поки агент робить картку (хоч би з якої ітерації): яку саме, і кнопка в неї. */
   function nowCardHTML() {
     const run = running();
     if (!run?.card || !chatTurns().length) return "";
-    const text = pinInfo(run.pins || [])[0]?.text || "";
+    const text = keyPin(run.card)?.text || "";
     return waitRowHTML("clock", tr("agkNowCard", cardNumber(run.card), text), `<button type="button" class="ds-btn ds-btn--ghost ds-btn--xs" data-agm-act="card-open" data-key="${esc(run.card)}"><span class="ds-btn__label">${esc(tr("agkOpenCard"))}</span></button>`);
   }
   /** Чим зайнято, поки картка в черзі. */
@@ -720,7 +723,7 @@ export function createAgentMode({
     statusBarHTML() {
       if (st.way !== "inside") return "";
       if (!st.card) return statusHTML({ tab: st.tab, counts: st.counts });
-      const pin = pinInfo([st.card.key.slice("local:".length)])[0] || {};
+      const pin = keyPin(st.card.key) || {};
       const c = arr(st.cards?.cards).find((x) => x.card === st.card.key) || {};
       return cardHeadHTML({ n: pin.n ?? c.n, text: pin.text, tone: c.state === "waiting" ? "ask" : "ink", live: c.state === "working" });
     },
@@ -746,8 +749,10 @@ export function createAgentMode({
       if (!ready()) return (st.runtime || st.loaded ? runtimeRowHTML(st.runtime) : "") + line;
       if (st.history) return historyHTML({ rows: st.chats, current: st.chatId, confirm: st.histConfirm, shown: st.histShown, now: now() }) + line;
       if (st.card) {
-        const id = st.card.key.slice("local:".length), c = cardOf(st.card.key) || {};
-        return ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
+        const id = idOfKey(st.card.key), c = cardOf(st.card.key) || {};
+        const theirs = isTeamKey(st.card.key);
+        const words = theirs ? teamCommentHTML(teamComment(id)) + (c.state === "made" ? teamMadeHTML(id, { opened: true }) : "") : ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id));
+        return words + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
           + (c.state === "queued" ? waitRowHTML("clock", queuedBehind(c)) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }
@@ -767,6 +772,9 @@ export function createAgentMode({
     /** Сама дія. Кличе її лише `act`. */
     async perform(name, data) {
       if (name === "card-note") return cardNote(data);
+      if (name === "card-reply") { onTeamReply(data.id); return; }
+      if (name === "card-resolve") { await onTeamResolve(data.id); await loadCards().catch(swallow); changed(); return; }
+      if (name === "cards-reload") { await loadCards().catch(swallow); changed(); return; }
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
       if (name === "forget-always") { await takeBack(() => client.taskPost(task, "cards/forget-always", {})); return; }

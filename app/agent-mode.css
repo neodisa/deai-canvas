@@ -262,3 +262,13 @@ button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .insp.ag[data-agc-tab="cards"]:has(.ag-all) .agc-host .agc-cwrap{border-top:0}
 .ag-all__b{flex:1;justify-content:center}
 .ag-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Картки команди: слова — цілими й з переносами, без «показати ще». */
+.agc-team{display:grid;gap:var(--ds-g-3);margin:var(--ds-g-3) var(--ds-g-5)}
+.agc-team__msg{display:grid;gap:var(--ds-g-1);color:var(--ds-fg-1)}
+.agc-team__msg>b{color:var(--ds-fg-3);font-weight:var(--ds-fw-2)}
+.agc-team__text{white-space:pre-wrap;overflow-wrap:anywhere}
+.agc-card--team .agc-team__text{padding:var(--ds-g-3);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);color:var(--ds-fg-1)}
+.agc-team__whom{display:grid;gap:var(--ds-g-1);margin:0;padding:0;list-style:none;color:var(--ds-fg-2);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.agc-team__acts{display:flex;flex-wrap:wrap;gap:var(--ds-g-2);padding:var(--ds-g-2) 0}
+.agc-chat .agc-team__acts,.agc-team~.agc-team__acts{margin:0 var(--ds-g-5)}
+.ag-teamdown{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-3);padding:var(--ds-g-2) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}

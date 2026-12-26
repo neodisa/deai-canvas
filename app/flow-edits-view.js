@@ -7,6 +7,7 @@
 // Нормалізований елемент: { key:'flow:e12', source, id, n, type:'edit'|'revert'|'check', state:'awaiting'|'working'|'new'|'done'|'withdrawn',
 //   title, where, flow, nodes, edge, diff:{was,now}|null, thread:[{who,name,text}], last, askFirst, canUndo, canHistory, canEdit, haystack, edit }.
 //   `canEdit` — ✎: власна проста нотатка (не взята, не знята) і пін агента, поки не закритий; правки-описи, службові нотатки, командні й тюнер — ні.
+import { teamGroupNoteHTML, teamMadeHTML } from "./agent-team-cards.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
@@ -267,7 +268,7 @@ const pinIcon = (it, r = null) => `<div class="ag-ic ag-ic--bubble">${bubbleHTML
   tone: ASKS.has(r?.state) ? "ask" : PIN_TONE[it.state] ?? "ink", agent: true, live: AT_WORK.has(r?.state) })}</div>`;
 
 /** Слово стану картки в рядку «де»: лише те, чого не видно з групи. */
-const WORD_OF = { queued: "agkQueued", working: "agkWorking", ask: "agkAsks", waiting: "agkAsks", said: "agkAsks", unheard: "agkUnheard", gone: "agkGone" };
+const WORD_OF = { made: "agkMade", queued: "agkQueued", working: "agkWorking", ask: "agkAsks", waiting: "agkAsks", said: "agkAsks", unheard: "agkUnheard", gone: "agkGone" };
 /** Година, з якої зовнішній агент тримає картку (`at` — секунди від епохи), місцевим часом «ГГ:ХХ»; нема позначки — порожньо. */
 const clock = (at) => (at > 0 ? new Date(at * 1000).toTimeString().slice(0, 5) : "");
 const rowWord = (r, t) => (!r || !r.key ? "" : r.state === "taken" ? t("agkTaken", r.who, clock(r.since)) : WORD_OF[r.state] ? t(WORD_OF[r.state]) : "");
@@ -289,7 +290,7 @@ function cardHTML(it, t, ui, r = null) {
   const draft = str(ui.drafts[it.key]);
   const editing = ui.editing === it.key;                       // поле правки живе, поки його не закрили, — навіть якщо картка вже не редагована (агент узяв): відмова збереже чернетку
   const cls = ["ag-it", open || editing ? "on" : "", editing ? "ag-editing" : "", it.canEdit && !editing ? "ag-two" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
-  const icon = it.type === "pin" ? pinIcon(it, r)
+  const icon = it.type === "pin" || r?.team ? pinIcon(it, r)
     : it.state === "working" ? `<div class="ag-ic work">${agentMarkSlot("work", 18, "card:" + it.key)}</div>`
     : `<div class="ag-ic">${ico(ICON_OF[it.type] ?? "flowedit", 14)}${it.state === "awaiting" ? '<i class="ag-dot" aria-hidden="true"></i>' : ""}</div>`;
   const other = isOther(it.source);
@@ -320,7 +321,8 @@ function cardHTML(it, t, ui, r = null) {
   const notes = r && r.key && ui.notesHTML ? ui.notesHTML(r) : "";
   const ask = r && r.state === "ask" && r.ask && ui.askHTML ? ui.askHTML(r.ask) : "";   // запит агента відповідається прямо в картці
   /* Набрана відповідь не ховається, хоч би куди перейшла картка (агент міг закрити коментар, поки дизайнер писав). */
-  const field = (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said"
+  const made = r?.state === "made" ? teamMadeHTML(it.id) : "";
+  const field = (live && it.source !== "tuner" && !r?.team && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said"
     ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
     : "";
   if (editing) {
@@ -331,7 +333,7 @@ function cardHTML(it, t, ui, r = null) {
   }
   const where = [it.where, rowWord(r, t)].filter((x) => x !== "").join(" · ");
   const go = goHTML(it, r, t);
-  const under = `${say}${step}${diff}${tun}${note}${thread}${ask}${notes}${field}`;
+  const under = `${say}${step}${diff}${tun}${note}${thread}${ask}${notes}${made}${field}`;
   const extra = r ? `<div class="ag-extra">${under}</div>` : under;   // у переліку карток усе під заголовком — на всю ширину рядка, під значком і кнопками
   /* У переліку карток (`r`) картка — пункт списку, а заголовок — кнопка (дизайн §7): фокус і клавіатура живуть на ній. */
   const title = r ? `<button type="button" class="ag-t" data-fk="title:${esc(it.key)}">${esc(it.title)}</button>` : `<div class="ag-t">${esc(it.title)}</div>`;
@@ -349,7 +351,8 @@ function cardsBodyHTML(model, t, ui) {
   if (ui.jobsHTML && !groups.some((g) => g.id === "work")) groups.splice(groups[0]?.id === "waiting" ? 1 : 0, 0, { id: "work", rows: [] });   // хід чату — теж «В роботі»
   for (const g of groups) {
     const jobs = g.id === "work" && ui.jobsHTML ? `<div data-key="jobs">${ui.jobsHTML}</div>` : "";
-    parts.push(`<section class="ag-grp" data-key="grp:${g.id}" aria-labelledby="ag-g-${g.id}"><h3 class="ag-sec" data-key="sec:${g.id}" id="ag-g-${g.id}">${esc(t(GROUP_LABEL[g.id]))}</h3>${jobs}${list(g.id, g.rows)}</section>`);
+    const down = g.down ? teamGroupNoteHTML(g.down) : "";
+    parts.push(`<section class="ag-grp" data-key="grp:${g.id}" aria-labelledby="ag-g-${g.id}"><h3 class="ag-sec" data-key="sec:${g.id}" id="ag-g-${g.id}">${esc(t(GROUP_LABEL[g.id]))}</h3>${down}${jobs}${list(g.id, g.rows)}</section>`);
   }
   const s = model.sections;
   if (s.checks.length) {
@@ -600,7 +603,7 @@ export function disposeAgentPanel(el) { disposeAgentMarks(el); el.innerHTML = ""
 
 /* ═══ Події ═══ */
 
-const allItems = (ui) => { const s = ui.model?.sections; return s ? [...s.awaiting, ...s.queue, ...s.done] : []; };
+const allItems = (ui) => { const s = ui.model?.sections; const c = ui.cards; return [...(s ? [...s.awaiting, ...s.queue, ...s.done] : []), ...(c ? [...c.groups.flatMap((g) => g.rows), ...c.done].filter((r) => r.team).map((r) => r.item) : [])]; };
 
 /**
  * Делегування подій на `el`. `onEvent(ev)`: `fe-show {id,key,item}`, `fe-undo {id}`, `fe-history {id}`, `fe-reply {id,key,text,awaiting}`, `fe-why {id,key,text}`,
@@ -651,8 +654,9 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
   };
   let lastTitleClick = { key: null, at: 0 };
   let openTimer = 0;
-  const opens = (item) => !!ui.cards && ui.cardsWay === "inside" && item.source === "pin";
-  const openCard = (item) => { emit({ type: "fe-show", id: item.id, key: item.key, item }); emit({ type: "fe-card", act: "open", value: `local:${item.id}` }); };
+  const teamCard = (item) => item.source === "team" && !!ui.cards && [...ui.cards.groups.flatMap((g) => g.rows), ...ui.cards.done].some((r) => r.team && r.item.key === item.key);
+  const opens = (item) => !!ui.cards && ui.cardsWay === "inside" && (item.source === "pin" || teamCard(item));
+  const openCard = (item) => { emit({ type: "fe-show", id: item.id, key: item.key, item }); emit({ type: "fe-card", act: "open", value: item.source === "team" ? item.key : `local:${item.id}` }); };
   const onClick = (e) => {
     const tg = e.target;
     if (!tg?.closest) return;
@@ -690,7 +694,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (undo) { emit({ type: "fe-undo", id: undo.dataset.undo }); return; }
     if (hist) { emit({ type: "fe-history", id: hist.dataset.hist }); return; }
     if (del) { const row = ui.model?.sections.checks.find((r) => r.key === del.dataset.delegate); if (row) emit({ type: "fe-delegate", check: row.check }); return; }
-    for (const [attr, act] of [["card-send", "send"], ["card-cancel", "cancel"], ["card-chat", "chat"], ["card-tochat", "tochat"], ["card-drop", "drop"]]) {
+    for (const [attr, act] of [["card-send", "send"], ["card-cancel", "cancel"], ["card-chat", "chat"], ["card-tochat", "tochat"], ["card-drop", "drop"], ["card-reply", "reply"], ["card-team-retry", "team-retry"]]) {
       const b = tg.closest(`[data-${attr}]`);
       if (b && el.contains(b)) { emit({ type: "fe-card", act, value: b.getAttribute(`data-${attr}`) }); return; }
     }

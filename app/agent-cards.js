@@ -1,5 +1,7 @@
 // Картки режиму агента: коментар для агента — рядок зі своїм шляхом до нього. Модель з'єднує два джерела за id піна: секції панелі (`panelModel`: піни,
 // командні, правки флоу, тюнер) і перелік карток сервера (`GET cards`: стан кожної картки вже виведений там). Чистий: ні DOM, ні мережі.
+import { idOfKey, isTeamKey, missingItem, teamRow } from "./agent-team-cards.js";
+
 const arr = (x) => (Array.isArray(x) ? x : []);
 
 /** Ключ картки в маршрутах `cards/*`. */
@@ -13,7 +15,7 @@ export const listenerOf = (x) => ({ state: typeof x === "string" ? x : typeof x?
 
 /** Групи переліку в порядку показу. */
 export const GROUPS = Object.freeze(["waiting", "work", "open", "flow", "team"]);
-const OF_STATE = Object.freeze({ said: "waiting", missed: "waiting", ask: "waiting", waiting: "waiting", working: "work", queued: "work", taken: "work", open: "open", returned: "open", unheard: "open", gone: "open" });
+const OF_STATE = Object.freeze({ made: "waiting", said: "waiting", missed: "waiting", ask: "waiting", waiting: "waiting", working: "work", queued: "work", taken: "work", open: "open", returned: "open", unheard: "open", gone: "open" });
 
 /** Стан рядка піна з картки сервера `c` (`agent_cards.state_of`); картки ще нема у відповіді — пін відкритий. */
 function pinRow(item, { cards, pending, listener }) {
@@ -47,24 +49,32 @@ const plainRow = (item) => ({ send: false, cancel: false, askChat: null, ask: nu
  * на віддані картки; `recent` — ключі рядків, що закрились, відколи складку «Готові» востаннє чіпали. → `{groups: [{id, rows: [{item, state, send, cancel, …}]}],
  * done, sendKeys, count}`. `sendKeys` — ключі рядків «Відкритих» із «↑» у порядку показу («Віддати всі · N»; картка, що чекає на дизайнера, іде лише своєю «↑»); `count` — усе поза «Готові».
  */
-export function cardsModel({ sections, cards = [], pending = [], listener = "nobody", recent = null }) {
+export function cardsModel({ sections, cards = [], pending = [], listener = "nobody", recent = null, team = null, way = "inside", teamItem = null }) {
   const ctx = { cards: new Map(arr(cards).filter((c) => c && typeof c === "object").map((c) => [c.card, c])), pending: arr(pending), listener: listenerOf(listener).state };
-  const rows = [...arr(sections.awaiting), ...arr(sections.queue), ...arr(sections.done)].map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : plainRow(item)) }));
+  const items = [...arr(sections.awaiting), ...arr(sections.queue), ...arr(sections.done)];
+  /* Картки команди: перелік сервера — усі відкриті коментарі, а не лише доручені в панелі; доручений елемент із тим самим ключем — той самий рядок. */
+  const theirs = [...ctx.cards.values()].filter((c) => isTeamKey(c.card));
+  const found = new Map(items.map((i) => [i.key, i]));
+  const rows = [...items.filter((i) => !(i.source === "team" && ctx.cards.has(i.key))).map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : plainRow(item)) })),
+    ...theirs.map((c) => { const item = found.get(c.card) ?? teamItem?.(idOfKey(c.card)) ?? missingItem(idOfKey(c.card), c.n); return { item, ...teamRow(item, c, { way }) }; })];
   /* Піни в групі — за номером: у цьому порядку їх і віддає «Віддати всі». */
   rows.sort((a, b) => (a.item.source === "pin" && b.item.source === "pin" ? (a.item.n ?? 0) - (b.item.n ?? 0) : 0));
-  const groupOf = (r) => (r.state === "plain" ? (r.item.source === "team" ? "team" : "flow") : OF_STATE[r.state]);
-  const groups = GROUPS.map((id) => ({ id, rows: rows.filter((r) => r.state !== "done" && groupOf(r) === id) })).filter((g) => g.rows.length);
+  /* «Від команди» — відкриті й повернуті картки команди; у роботі, черзі чи із запитом вони стоять у спільних групах, «зроблені» — чекають на дизайнера. */
+  const groupOf = (r) => (r.state === "plain" ? (r.item.source === "team" ? "team" : "flow") : r.team && (r.state === "open" || r.state === "returned") ? "team" : OF_STATE[r.state]);
+  const down = team?.state === "unavailable" ? { at: team.at } : null;
+  const groups = GROUPS.map((id) => ({ id, rows: rows.filter((r) => r.state !== "done" && groupOf(r) === id), ...(id === "team" && down ? { down } : {}) })).filter((g) => g.rows.length || g.down);
   const done = rows.filter((r) => r.state === "done").map((r) => ({ ...r, recent: recent?.has(r.item.key) === true }));
-  return { groups, done, sendKeys: (groups.find((g) => g.id === "open")?.rows ?? []).filter((r) => r.send).map((r) => r.key), count: rows.length - done.length };
+  const quiet = rows.filter((r) => r.team && (r.state === "made" || groupOf(r) === "team")).length;      // нічого не блокують і самі не йдуть: у число не входять
+  return { groups, done, sendKeys: (groups.find((g) => g.id === "open")?.rows ?? []).filter((r) => r.send).map((r) => r.key), count: rows.length - done.length - quiet };
 }
 
 /** Число на пілюлі: картки, що чекають на дизайнера, і чати з відкритим запитом; запит, який уже видно на картці, вдруге не лічиться. */
 export function waitingCount(model, asking) {
-  const waiting = model.groups.find((g) => g.id === "waiting")?.rows ?? [];
+  const waiting = (model.groups.find((g) => g.id === "waiting")?.rows ?? []).filter((r) => r.state !== "made");
   return waiting.length + [...asking].filter((c) => !waiting.some((r) => r.askChat === c)).length;
 }
 
-const SAY = Object.freeze({ ask: "agkSayWaiting", waiting: "agkSayWaiting", done: "agkSayDone", queued: "agkQueued", working: "agkWorking" });
+const SAY = Object.freeze({ made: "agkSayMade", ask: "agkSayWaiting", waiting: "agkSayWaiting", done: "agkSayDone", queued: "agkQueued", working: "agkWorking" });
 /**
  * Зміни стану карток словами для читача екрана. `before` — `Map` ключ → стан з минулого разу (`null` — перший показ: нічого не кажемо).
  * → `{states, lines}`; кажемо лише про стани, які дизайнер бачить як подію (не кожен крок агента).

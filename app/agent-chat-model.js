@@ -172,7 +172,7 @@ export function resultCounts(results) {
 export const canSend = ({ pending = 0, text = "", ready = false, queuedTurn = false }) => !!ready && (pending > 0 || String(text).trim() !== "" || queuedTurn);
 
 /** Піни, що не мають лічитися «очікує агента», коли вони в пачці/ході (щоб Dock-бейдж не брехав). */
-export const notWaiting = (pinId, batch) => !!batch && (arr(batch.pending).includes(pinId) || arr(batch.turns).some((t) => arr(t.pins).includes(pinId)));
+export const notWaiting = (pinId, batch) => !!batch && (arr(batch.pending).includes(pinId) || arr(batch.turns).some((t) => !String(t.card || "").startsWith("team:") && arr(t.pins).includes(pinId)));   // хід картки команди про місцевий пін того самого id нічого не каже
 
 /** Відкриті запити на всій машині → крапка вкладки задачі та тост фонової задачі. */
 export function asksByTask(asks, current) {

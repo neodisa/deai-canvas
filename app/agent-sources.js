@@ -46,6 +46,9 @@ function itemOf(c, source, { t, lookup, me, inBatch = null }) {
   };
 }
 
+/** Елемент командного коментаря для картки агента — і того, який агентові не доручали. */
+export const teamItemOf = (c, ctx) => itemOf(c, "team", ctx);
+
 /** Знімок коментарів → `{pin, team}` (DВ6): лише `scope === 'current'`; піни агента — `audOf === 'local'`; командні — лише доручені агенту. */
 export function commentItems(snapshot, ctx) {
   const out = { pin: [], team: [] };

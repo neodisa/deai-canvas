@@ -90,7 +90,7 @@ test("номер піна — той самий, що в знімку (`n`) і �
 
 test("оболонка: тони «Тут» ідуть у `setPinState` разом зі старими; без агента «Тут» — порожні списки; зміна пачки перемальовує піни", () => {
   const p = fn(APP, "paintPinStates");
-  assert.match(p, /const tones = agm && agm\.way\(\) === 'inside' \? pinTones\(\{ pending: agm\.state\.batch\.pending, turns: agm\.state\.batch\.turns, last: agm\.state\.batch\.last \}\) : \{ batch: \[\], work: \[\], done: \[\] \};/);
+  assert.match(p, /const tones = agm && agm\.way\(\) === 'inside' \? pinTones\(\{ pending: agm\.state\.batch\.pending, turns: agm\.state\.batch\.turns, last: agm\.state\.batch\.last, local: all\.filter\(\(c\) => audOf\(c\) === 'local'\)\.map\(\(c\) => c\.id\) \}\) : \{ batch: \[\], work: \[\], done: \[\] \};/);
   assert.match(p, /L\.setPinState\(\{ fresh: \[\.\.\.fresh\], ask, selected: cmtSel, \.\.\.tones \}\)/);
   assert.match(fn(APP, "agmPaintParts"), /if \(ps\.has\('head'\)\) \{ paintIsland\(\); agentBadges\(\); paintAgent\(true\); paintPinStates\(\); \}/);
 });
