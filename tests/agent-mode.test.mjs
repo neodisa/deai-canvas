@@ -3110,3 +3110,31 @@ for (const code of ["cards-unreadable", "cards-unwritable"]) {
     l.dispose();
   });
 }
+
+/* ── Дві вкладки: вибране на картці без розмови пишеться в розмову, лише коли її почало це вікно ── */
+for (const [mine, theirs] of [["auto", "plan"], ["plan", "acceptEdits"]]) {
+  for (const seenFirst of ["перелік", "лише рядок розмови"]) {
+    test(`дві вкладки: тут вибрано «${mine}», інша віддала картку з «${theirs}» (спершу видно ${seenFirst}) — у її розмову нічого не пишеться`, async () => {
+      let at = 0;
+      const view = { defaults: { mode: "acceptEdits" }, cards: [{ card: "local:p1", state: "open", chat: null }] };
+      const f = withCards(fake(), view, null);
+      view.row = null;
+      const get = f.client.taskGet;
+      const row = { id: "k1", card: "local:p1", mode: theirs, live: "closed", pending: [] };
+      f.client.taskGet = async (task, route) => (route.startsWith("cards?") ? { ...(await get(task, route)), defaults: view.defaults }
+        : route.startsWith("cards/chat?") ? { chat: view.row === null ? null : row } : get(task, route));
+      const c = mk(f, { key: "S|a", now: () => at });
+      await c.init();
+      await c.act("card-open", { key: "local:p1" });
+      await c.act("config", { config: "mode", value: mine });
+      view.row = row;
+      view.cards = [{ card: "local:p1", state: "open", chat: "k1", ...(seenFirst === "перелік" ? { mode: theirs } : {}) }];
+      view.rev = "r2";
+      for (let i = 0; i < 2; i += 1) { at += 5000; await c.poll(); }
+      assert.deepEqual(posts(f, "config"), [], "чужа розмова тримає свій режим");
+      assert.equal(c.composerHTML({}).match(/data-agm-mode="([^"]*)"/)?.[1], theirs, "кнопка відкритої картки показує його");
+      assert.notEqual(c.cards().cards[0].mode, mine, "і в переліку старий вибір не лишився");
+      c.dispose();
+    });
+  }
+}
