@@ -17,14 +17,24 @@ export const idOfKey = (k) => String(k).slice(String(k).indexOf(":") + 1);
 /** Звідки вікно бере коментарі, щоб назвати, кому агент пише (запит дозволу несе лише id). Ставить сторінка. */
 let read = null;
 export const setTeamComments = (fn) => { read = fn; };
-/** Коментар за id чи його початком: точний, інакше єдиний; двозначний початок не вгадуємо. */
-export function commentOf(list, id) {
-  if (!str(id)) return null;
-  const all = arr(list).filter((c) => c && str(c.id));
-  const exact = all.find((c) => c.id === id);
-  if (exact) return exact;
-  const near = all.filter((c) => c.id.startsWith(id));
-  return near.length === 1 ? near[0] : null;
+/** Коротший за це початок id — лише повний id (`bin/inbox.py` `MIN_PREFIX`). */
+const MIN_PREFIX = 6;
+/** Кому піде відповідь чи закриття за `id` із запиту — те саме правило, що в сервера (`bin/inbox.py` `find_target`; парність тримає тест):
+ *  без крайніх пробілів і регістру, за початком, лише відкриті, спершу місцеві (`local`), далі командні; двозначний початок — нікому.
+ *  `closed` — для вже відповідженого запиту: якщо відкритого нема, показати закритий. → `{kind: "local"|"team"|null, comment}`. */
+export function targetOf(id, { local = [], team = [] } = {}, { closed = false } = {}) {
+  const prefix = str(id).trim().toLowerCase();
+  const hits = (list, open) => arr(list).filter((c) => {
+    const x = str(c?.id).toLowerCase();
+    return x && (prefix.length < MIN_PREFIX ? x === prefix : x.startsWith(prefix)) && (!open || c.status !== "resolved");
+  });
+  for (const open of closed ? [true, false] : [true]) {
+    for (const [kind, list] of [["local", local], ["team", team]]) {
+      const found = hits(list, open);
+      if (found.length) return found.length === 1 ? { kind, comment: found[0] } : { kind: null, comment: null };
+    }
+  }
+  return { kind: null, comment: null };
 }
 
 /** Картка, коментаря якої у вікні нема. */
@@ -60,19 +70,30 @@ export function teamCommentHTML(c) {
   return `<div class="agc-team">${said(oneLine(c.author), c.text)}${arr(c.replies).filter((r) => r && typeof r === "object").map((r) => said(r.agent === true ? tr("agTitle") : oneLine(r.author), r.text)).join("")}</div>`;
 }
 
-/** Запит написати команді: кому (за id з коментарів вікна) і слова — цілими й точно, як підуть. */
-export function teamRequestHTML(team) {
-  const list = read?.() || [];
-  const whom = arr(team.ids).map((id) => {
-    const c = commentOf(list, id);
-    return `<li>${c ? `${oneLine(c.author) ? `<b>${esc(oneLine(c.author))}</b> ` : ""}${esc(short(c.text, 60))}` : esc(tr("agmTeamNotFound", str(id)))}</li>`;
+/** Запит написати команді чи закрити її коментарі (за інструментом): назва дії з числом, КОЖЕН коментар, якого це стосується, і слова — цілими
+ *  й точно, як підуть. `blind` — хоч одного коментаря у вікні нема: куди це піде, не видно, тож дозволяти нічого (`answered` — лише історія). */
+export function teamRequestHTML(team, { tool = "", answered = false } = {}) {
+  const lists = read?.() || {};
+  const ids = arr(team.ids);
+  const targets = ids.map((id) => ({ id, ...targetOf(id, lists, { closed: answered }) }));
+  const blind = targets.some((x) => !x.comment);
+  const close = /(^|__|\.)comment_resolve$/.test(str(tool));
+  const head = !close ? tr("agmWhatTeam") : ids.length > 1 ? tr("agmWhatTeamCloseN", ids.length) : tr("agmWhatTeamClose");
+  const whom = targets.map(({ id, kind, comment: c }) => {
+    if (!c) return `<li>${esc(tr("agmTeamNotFound", str(id)))}</li>`;
+    const who = kind === "local" ? tr("agkTargetLocal") : oneLine(c.author);
+    return `<li>${who ? `<b>${esc(who)}</b> ` : ""}${esc(short(c.text, 60))}</li>`;
   }).join("");
-  return `<ul class="agc-team__whom">${whom}</ul><div class="agc-team__text">${esc(str(team.text))}</div>`;
+  const html = `<div class="agc-card__head">${esc(head)}</div><ul class="agc-team__whom">${whom}</ul>`
+    + `<div class="agc-team__label">${esc(tr("agmTeamWords"))}</div><div class="agc-team__text">${esc(str(team.text))}</div>`
+    + (blind && !answered ? `<div class="agc-card__warn">${esc(tr("agmTeamBlind"))}</div>` : "");
+  return { html, blind };
 }
 
 /** Рядок у групі «Від команди», коли коментарі не прочитались; `at` — коли читали востаннє (секунди). */
 export function teamGroupNoteHTML(down) {
   const at = clock(Number(down?.at) || 0);
+  if (down?.reading) return `<div class="ag-teamdown" data-key="teamdown"><span>${esc(tr("agkTeamReading"))}</span></div>`;
   return `<div class="ag-teamdown" data-key="teamdown"><span${at ? ` data-tip="${esc(tr("agkTeamAt", at))}"` : ""}>${esc(tr("agkTeamDown"))}</span>`
     + `<button class="ag-lnk" type="button" data-card-team-retry="1">${esc(tr("agkTeamRetry"))}</button></div>`;
 }

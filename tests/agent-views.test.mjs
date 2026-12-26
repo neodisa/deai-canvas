@@ -180,14 +180,12 @@ test("чуже з переліку екранується всюди: назва
   clean(modelMenuHTML(cfg({ model: "weird" + EVIL }), { models: bad }));
 });
 
-test("рівні — лише ті, що має вибрана модель; збережений, якого вона не має, показаний вибраним і не пропонується", () => {
+test("рівні — лише ті, що має вибрана модель; збережений, якого вона не має, у меню нема — він уже типовий", () => {
   const offered = (h) => itemsOf(h, "effort");
   assert.deepEqual(offered(modelMenuHTML(cfg({ model: "default", effort: "high" }), { models: LIST })), ["low", "medium", "high"]);
   const stored = modelMenuHTML(cfg({ model: "default", effort: "max" }), { models: LIST });
-  assert.deepEqual(offered(stored), ["low", "medium", "high", "max"]);
-  const effort = (v) => [...stored.matchAll(/<button[^>]*>/g)].map((m) => m[0]).find((b) => b.includes(`data-config="effort" data-value="${v}"`));
-  assert.match(effort("max"), /aria-checked="true"/); assert.match(effort("max"), /aria-disabled="true"/);
-  assert.doesNotMatch(effort("high"), /aria-disabled/);
+  assert.deepEqual(offered(stored), ["low", "medium", "high"]);
+  assert.doesNotMatch(stored, /data-config="effort" data-value="[a-z]+"[^>]*aria-checked="true"/);
   assert.equal(offered(modelMenuHTML(cfg({ model: "opus[1m]" }), { models: LIST })).length, 5, "`efforts: null` — не сказано: усі");
   const none = modelMenuHTML(cfg({ model: "haiku", effort: null }), { models: LIST });
   assert.deepEqual(offered(none), []); assert.doesNotMatch(none, /Effort<\/div>/);

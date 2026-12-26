@@ -55,13 +55,14 @@ export function cardsModel({ sections, cards = [], pending = [], listener = "nob
   /* Картки команди: перелік сервера — усі відкриті коментарі, а не лише доручені в панелі; доручений елемент із тим самим ключем — той самий рядок. */
   const theirs = [...ctx.cards.values()].filter((c) => isTeamKey(c.card));
   const found = new Map(items.map((i) => [i.key, i]));
-  const rows = [...items.filter((i) => !(i.source === "team" && ctx.cards.has(i.key))).map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : plainRow(item)) })),
+  /* Коментар команди малюється карткою (з відповіді сервера) або ніяк: старий рядок панелі мав поле, що пише в нитку команди. */
+  const rows = [...items.filter((i) => !(i.source === "team" && (ctx.cards.has(i.key) || i.state !== "done"))).map((item) => ({ item, ...(item.source === "pin" ? pinRow(item, ctx) : plainRow(item)) })),
     ...theirs.map((c) => { const item = found.get(c.card) ?? teamItem?.(idOfKey(c.card)) ?? missingItem(idOfKey(c.card), c.n); return { item, ...teamRow(item, c, { way }) }; })];
   /* Піни в групі — за номером: у цьому порядку їх і віддає «Віддати всі». */
   rows.sort((a, b) => (a.item.source === "pin" && b.item.source === "pin" ? (a.item.n ?? 0) - (b.item.n ?? 0) : 0));
   /* «Від команди» — відкриті й повернуті картки команди; у роботі, черзі чи із запитом вони стоять у спільних групах, «зроблені» — чекають на дизайнера. */
-  const groupOf = (r) => (r.state === "plain" ? (r.item.source === "team" ? "team" : "flow") : r.team && (r.state === "open" || r.state === "returned") ? "team" : OF_STATE[r.state]);
-  const down = team?.state === "unavailable" ? { at: team.at } : null;
+  const groupOf = (r) => (r.state === "plain" ? "flow" : r.team && (r.state === "open" || r.state === "returned") ? "team" : OF_STATE[r.state]);
+  const down = team?.state === "unavailable" ? { at: team.at, ...(team.reading ? { reading: true } : {}) } : null;
   const groups = GROUPS.map((id) => ({ id, rows: rows.filter((r) => r.state !== "done" && groupOf(r) === id), ...(id === "team" && down ? { down } : {}) })).filter((g) => g.rows.length || g.down);
   const done = rows.filter((r) => r.state === "done").map((r) => ({ ...r, recent: recent?.has(r.item.key) === true }));
   const quiet = rows.filter((r) => r.team && (r.state === "made" || groupOf(r) === "team")).length;      // нічого не блокують і самі не йдуть: у число не входять

@@ -5,8 +5,9 @@ import { cardsModel, waitingCount } from "../app/agent-cards.js";
 import { permissionCardHTML, errorText } from "../app/agent-views.js";
 import { notWaiting } from "../app/agent-chat-model.js";
 import { pinTones } from "../app/pin-tones.js";
-import { idOfKey, isTeamKey, setTeamComments, commentOf, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
-import { setLang } from "../app/i18n.js";
+import { idOfKey, isTeamKey, setTeamComments, targetOf, teamRow, teamCommentHTML, teamGroupNoteHTML } from "../app/agent-team-cards.js";
+import { setLang, t } from "../app/i18n.js";
+import { panelHTML, newUiState } from "../app/flow-edits-view.js";
 
 setLang("en");
 const EVIL = '<img src=x onerror="window.__pwn=1">';
@@ -82,25 +83,108 @@ const TEAM_ROW = (text, ids = ["abc12345"], extra = {}) => ({ kind: "permission"
   options: [{ kind: "allow_once" }, { kind: "allow_always" }, { kind: "reject_once" }], team: { ids, text }, ...extra });
 
 test("запит написати команді: слова цілими й точно, кому — з коментарів вікна за початком id; лише «Дозволити» й «Відхилити»", () => {
-  setTeamComments(() => [{ id: "abc12345-77", author: "Anna", text: "the header jumps\non scroll", aud: "project" }]);
+  setTeamComments(() => ({ team: [{ id: "abc12345-77", author: "Anna", text: "the header jumps\non scroll" }, { id: "zzz", author: "Bob", text: "footer" }] }));
   const text = "line one\n" + "x".repeat(1900) + "\n  indented <b>";
   const h = permissionCardHTML(TEAM_ROW(text, ["abc12345", "zzz"]));
   assert.ok(h.includes(`<div class="agc-team__text">line one\n${"x".repeat(1900)}\n  indented &lt;b&gt;</div>`));
   assert.match(h, /Anna/); assert.match(h, /the header jumps/);
-  assert.match(h, /zzz/); assert.match(h, /not found/i);
+  assert.match(h, /Bob/); assert.match(h, /footer/);
   assert.doesNotMatch(h, /CUT|FULL|<details/);
   assert.match(h, /data-option="allow_once"/); assert.match(h, /data-option="reject_once"/); assert.doesNotMatch(h, /allow_always/);
-  setTeamComments(() => [{ id: "abc12345-77", author: EVIL, text: EVIL }]);
+  setTeamComments(() => ({ team: [{ id: "abc12345-77", author: EVIL, text: EVIL }] }));
   clean(permissionCardHTML(TEAM_ROW(EVIL)));
   setTeamComments(null);
 });
 
-test("коментар команди за id: точний, інакше єдиний за початком; двозначний — не знайдено", () => {
-  const list = [{ id: "ab-1" }, { id: "ab-2" }, { id: "cd-3" }, { id: "ef" }, { id: "ef-9" }];
-  assert.equal(commentOf(list, "cd")?.id, "cd-3");
-  assert.equal(commentOf(list, "ab"), null);
-  assert.equal(commentOf(list, "ef")?.id, "ef");
-  assert.equal(commentOf(list, ""), null);
+const ANNA = { id: "abc12345-77", author: "Anna", text: "the header jumps" };
+const BOB = { id: "def67890-11", author: "Bob", text: "the footer is gone" };
+const CARL = { id: "fff00000-22", author: "Carl", text: "wrong colour" };
+const THREE = () => ({ local: [{ id: "c-local-1", text: "my own note" }], team: [ANNA, BOB, CARL] });
+const ask = (tool, ids, extra = {}) => permissionCardHTML(TEAM_ROW("Done", ids, { tool: `mcp__deai__${tool}`, ...extra }));
+const head = (h) => /<div class="agc-card__head">([^<]*)<\/div>/.exec(h)[1];
+const options = (h) => [...h.matchAll(/data-option="([a-z_]+)"/g)].map((m) => m[1]);
+
+test("назва картки каже дію: відповідь, закриття одного, закриття кількох — із числом; кожен коментар названо; слова під підписом", () => {
+  setTeamComments(THREE);
+  assert.equal(head(ask("comment_reply", ["abc12345"])), "Reply to the team");
+  assert.equal(head(ask("comment_resolve", ["abc12345"])), "Close a team comment");
+  const h = ask("comment_resolve", ["abc12345", "def67890", "fff00000"]);
+  assert.equal(head(h), "Close team comments · 3");
+  for (const c of [ANNA, BOB, CARL]) { assert.ok(h.includes(c.author), c.author); assert.ok(h.includes(c.text), c.text); }
+  assert.equal([...h.matchAll(/<li>/g)].length, 3);
+  assert.match(h, /<div class="agc-team__label">Reply text<\/div><div class="agc-team__text">Done<\/div>/);
+  assert.deepEqual(options(h), ["allow_once", "reject_once"]);
+  const fifty = Array.from({ length: 50 }, (_, i) => ({ id: `team-${String(i).padStart(4, "0")}`, author: "A", text: `n${i}` }));
+  setTeamComments(() => ({ team: fifty }));
+  const many = ask("comment_resolve", fifty.map((c) => c.id));
+  assert.equal(head(many), "Close team comments · 50");
+  assert.equal([...many.matchAll(/<li>/g)].length, 50);
+  setTeamComments(null);
+});
+
+test("хоч одного коментаря у вікні нема — «Дозволити» нема, є «Відхилити» й один рядок чому; завантажились — зʼявляється", () => {
+  setTeamComments(() => ({ team: [ANNA] }));
+  const h = ask("comment_resolve", ["abc12345", "def67890"]);
+  assert.deepEqual(options(h), ["reject_once"]);
+  assert.match(h, /You cannot see where this would go/);
+  assert.match(h, /def67890/); assert.match(h, /not found/i);
+  setTeamComments(() => ({ team: [ANNA, BOB] }));
+  const then = ask("comment_resolve", ["abc12345", "def67890"]);
+  assert.deepEqual(options(then), ["allow_once", "reject_once"]);
+  assert.doesNotMatch(then, /You cannot see/);
+  setTeamComments(null);
+  assert.deepEqual(options(ask("comment_reply", ["abc12345"])), ["reject_once"], "вікно коментарів не має — нічого й не дозволяє");
+});
+
+test("відповіджений запит в історії: та сама назва й той самий список, навіть коли коментарі вже закриті; кнопок нема", () => {
+  setTeamComments(() => ({ team: [{ ...ANNA, status: "resolved" }] }));
+  const h = ask("comment_resolve", ["abc12345"], { answered: "allow_once" });
+  assert.equal(head(h), "Close a team comment");
+  assert.match(h, /Anna/); assert.deepEqual(options(h), []); assert.doesNotMatch(h, /You cannot see/);
+  setTeamComments(null);
+});
+
+test("кому піде — за правилом сервера: пробіли й регістр не важать, лише відкриті, місцевий перший, двозначний початок і короткий — нікому", () => {
+  const lists = { local: [{ id: "mine-abc-1" }, { id: "both-111" }], team: [{ id: "ABCDEF-1" }, { id: "abcdef-2", status: "resolved" }, { id: "both-111" }, { id: "qqqqqq-1" }, { id: "qqqqqq-2" }, { id: "xy" }] };
+  const who = (id, o) => { const x = targetOf(id, lists, o); return x.comment ? `${x.kind}:${x.comment.id}` : null; };
+  assert.equal(who("  abcdef "), "team:ABCDEF-1");
+  assert.equal(who("both-111"), "local:both-111");
+  assert.equal(who("qqqqqq"), null);
+  assert.equal(who("qqqqqq-2"), "team:qqqqqq-2");
+  assert.equal(who("abc"), null, "коротший за шість — лише повний id");
+  assert.equal(who("xy"), "team:xy");
+  assert.equal(who("abcdef-2"), null);
+  assert.equal(who("abcdef-2", { closed: true }), "team:abcdef-2");
+  assert.equal(who(""), null);
+});
+
+test("кнопки «↑» картки команди — лише відкритій і повернутій, у «Зовні» — ніде; поля в нитку команди нема в жодному стані", () => {
+  for (const way of ["inside", "outside"]) {
+    for (const state of ["open", "returned", "queued", "working", "waiting", "made", "done"]) {
+      assert.equal(teamRow(item("c"), card("c", state), { way }).send, way === "inside" && (state === "open" || state === "returned"), `${way} ${state}`);
+      const cards = run([item("c", { state: "awaiting", thread: [{ name: "AI", text: "?" }] })], { cards: [card("c", state)], way });
+      const ui = Object.assign(newUiState(), { cards, cardsWay: way, doneOpen: true, open: "team:c", drafts: { "team:c": "typed before" } });
+      const h = panelHTML({ markState: "idle", scope: null, sections: { awaiting: [], queue: [], checks: [], orphans: 0, done: [] }, counts: { checks: 0 } }, t, ui);
+      assert.doesNotMatch(h, /data-rep=|<textarea/, `${way} ${state}`);
+      assert.equal(/data-card-reply="c"/.test(h) && /data-close="c"/.test(h), state === "made", `made ${way} ${state}`);
+    }
+  }
+});
+
+test("доручений коментар команди без картки сервера не малюється старим рядком — ні під пошуком, ні під скоупом", () => {
+  const assigned = [item("c1"), item("c2", { state: "awaiting" })];
+  assert.deepEqual(groups(run(assigned, { cards: [] })), []);
+  assert.deepEqual(groups(run(assigned, { cards: [card("c1", "open")] })), [["team", ["team:c1"]]]);
+});
+
+test("слова команді — точно як підуть: 2000 знаків із пробілами й переносами на краях; репліка агента названа агентом", () => {
+  setTeamComments(() => ({ team: [{ id: "abc12345", author: "Anna", text: "x" }] }));
+  const text = "  \n" + "y".repeat(1992) + " \n  \n";
+  assert.equal(text.length, 2000);
+  assert.ok(permissionCardHTML(TEAM_ROW(text)).includes(`<div class="agc-team__text">${text}</div>`));
+  setTeamComments(null);
+  const thread = teamCommentHTML({ id: "c", author: "Anna", text: "x", replies: [{ agent: true, author: "AI", text: "done" }] });
+  assert.ok(thread.includes(`<b>${t("agTitle")}</b>`));
 });
 
 test("відкрита картка: коментар і нитка з вікна, усе екрановане; нема коментаря — один рядок", () => {
@@ -109,6 +193,14 @@ test("відкрита картка: коментар і нитка з вікн�
   assert.match(teamCommentHTML(null), /not in this window/i);
   assert.equal(isTeamKey("team:a"), true); assert.equal(isTeamKey("local:a"), false);
   assert.equal(idOfKey("team:a.b"), "a.b"); assert.equal(idOfKey("local:a"), "a");
+});
+
+test("поки коментарі перечитуються — рядок це каже, і «Повторити» нема", () => {
+  const h = teamGroupNoteHTML({ at: 1766700000, reading: true });
+  assert.match(h, /Reading team comments/);
+  assert.doesNotMatch(h, /data-card-team-retry/);
+  const m = cardsModel({ sections: { awaiting: [], queue: [], done: [] }, cards: [], team: { state: "unavailable", at: 1, reading: true } });
+  assert.equal(m.groups[0].down.reading, true);
 });
 
 test("відмови команди — словами, не кодом", () => {

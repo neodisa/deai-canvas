@@ -186,6 +186,15 @@ class Hub:
             return True
         return value in agent_models.ALIASES or value == stored or any(value in (m['value'], m['id']) for m in view['list'])
 
+    def level(self, model, effort):
+        """Рівень міркування, який можна передати з цією моделлю, чи `None`: перелік відомий і такого рівня вона не має. Переліку нема, моделі в ньому
+        нема чи вона рівнів не називає — як вибрано."""
+        view = self.models_view()
+        if not effort or view['state'] != 'ready':
+            return effort
+        entry = next((m for m in view['list'] if (model or 'default') in (m['value'], m['id'])), None)
+        return None if entry and entry['efforts'] is not None and effort not in entry['efforts'] else effort
+
     def _task_dir(self, space, task):
         d = self.host.task_dir(space, task)
         if not d:
@@ -294,7 +303,7 @@ class Hub:
             deps = agent_runner.Deps(home=self.home, launch_argv=self.runtime.launch_argv, claude_path=self.runtime.claude_path,
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task, **({'team': True} if agent_cards.kind_of(e.row.get('card')) == 'team' else {})),
                                      canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space), context=lambda: self.context_of(e.space),
-                                     version=self.version, snapshot_s=self.snapshot_s,
+                                     version=self.version, snapshot_s=self.snapshot_s, level=self.level,
                                      grace_s=self.grace_s, **extra)
             e.chat = agent_runner.Chat(spec, deps, lambda kind, payload: self._sink(e, kind, payload))
         return e.chat
@@ -1784,6 +1793,11 @@ class Hub:
         with e.choosing:
             if config_id == 'model' and not self._model_ok(value, (self.index.get(e.id) or e.row).get('model')):
                 raise HubError('bad-config')
+            if config_id == 'model':
+                stored = (self.index.get(e.id) or e.row).get('effort')
+                if stored and not self.level(value, stored):
+                    chat.drop_effort()                  # до вибору моделі: подія `config` вже понесе типовий рівень
+                    self.index.update(e.id, effort=None)
             held = self._choose(e, chat, config_id, value)
             if e.row.get('card'):             # вибір у розмові картки — лише про неї
                 return held

@@ -1,0 +1,29 @@
+/** Картки команди: чим сторінка годує чисті модулі (`app/app.js`) і що роблять кнопки. Поведінку наскрізь тримає `tests/live/agent-team-cards.test.mjs`. */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+function fn(name) {
+  const at = app.indexOf(`function ${name}(`);
+  assert.ok(at >= 0, name);
+  return app.slice(at, app.indexOf("\n}\n", at));
+}
+
+test("коментар команди — лише не місцевий; запит «команді» бачить обидва списки окремо", () => {
+  assert.match(app, /const agmTeamComment = \(id\) => cmtSnap\?\.comments\?\.find\(\(c\) => c && c\.id === id && audOf\(c\) !== 'local'\) \?\? null;/);
+  assert.match(app, /setTeamComments\(\(\) => \(\{ local: \(cmtSnap\?\.comments \?\? \[\]\)\.filter\(\(c\) => c && audOf\(c\) === 'local'\), team: \(cmtSnap\?\.comments \?\? \[\]\)\.filter\(\(c\) => c && audOf\(c\) !== 'local'\) \}\)\);/);
+  assert.match(fn("agmPinInfo"), /if \(team\) \{ const c = agmTeamComment\(id\);/);
+});
+
+test("тони пінів дістають місцеві id, рядок «не прочитались» — стан команди з відповіді сервера", () => {
+  assert.match(fn("paintPinStates"), /local: all\.filter\(\(c\) => audOf\(c\) === 'local'\)\.map\(\(c\) => c\.id\)/);
+  assert.match(fn("agmCardsData"), /team: q \|\| agentUi\.scope \? null : agm\.cards\(\)\?\.team, way: agm\.way\(\), teamItem/);
+});
+
+test("«Відповісти» відкриває «Коментарі» з полем цього коментаря з усіх місць; «Закрити» закриває наявним шляхом", () => {
+  const reply = fn("agmTeamReply");
+  for (const step of [/cmtQuery = ''/, /setCommentsOpen\(true\)/, /showComment\(id\)/, /BAR_ACTIONS\.cmtreply\(id\)/]) assert.match(reply, step);
+  assert.match(fn("agmCardAct"), /else if \(act === 'reply'\) agmTeamReply\(value\);/);
+  assert.match(app, /onTeamReply: \(id\) => agmTeamReply\(id\), onTeamResolve: \(id\) => onAgentEvent\(\{ type: 'fe-resolve', source: 'team', id \}\),/);
+});

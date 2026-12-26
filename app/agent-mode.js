@@ -751,7 +751,8 @@ export function createAgentMode({
       if (st.card) {
         const id = idOfKey(st.card.key), c = cardOf(st.card.key) || {};
         const theirs = isTeamKey(st.card.key);
-        const words = theirs ? teamCommentHTML(teamComment(id)) + (c.state === "made" ? teamMadeHTML(id, { opened: true }) : "") : ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id));
+        const said = theirs ? teamComment(id) : null;          // що з коментарем зараз — знає саме вікно: закритому кнопки не пропонуємо
+        const words = theirs ? teamCommentHTML(said) + (c.state === "made" && said && said.status !== "resolved" ? teamMadeHTML(id, { opened: true }) : "") : ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id));
         return words + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
           + (c.state === "queued" ? waitRowHTML("clock", queuedBehind(c)) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
@@ -774,7 +775,13 @@ export function createAgentMode({
       if (name === "card-note") return cardNote(data);
       if (name === "card-reply") { onTeamReply(data.id); return; }
       if (name === "card-resolve") { await onTeamResolve(data.id); await loadCards().catch(swallow); changed(); return; }
-      if (name === "cards-reload") { await loadCards().catch(swallow); changed(); return; }
+      if (name === "cards-reload") {                 // «Повторити»: сервер читає сховище зараз; доки читає — рядок це каже, далі — що вийшло
+        try {
+          await client.taskPost(task, "cards/team-again", {});
+          for (let i = 0; i < 60 && !disposed; i += 1) { await loadCards(); changed(); if (!st.cards?.team?.reading) break; await sleep(500); }
+        } catch (e) { swallow(e); }
+        changed(); return;
+      }
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
       if (name === "forget-always") { await takeBack(() => client.taskPost(task, "cards/forget-always", {})); return; }

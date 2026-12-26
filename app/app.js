@@ -3700,7 +3700,7 @@ function agmEnsure() {
   if (isStale(agm, key)) agmDrop();
   if (agm) return agm;
   let own = null;
-  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), onReply: (id, text) => agmPinReply(id, text), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => showComment(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap,
+  agm = createAgentMode({ client: agmClient, task: currentTaskId, space: spaceNow().id, key, pinInfo: agmPinInfo, pinIds: agmPinIds, pinThread: (id) => agmPinThread(id), onReopen: (id) => agmPinReopen(id), onReply: (id, text) => agmPinReply(id, text), teamComment: (id) => agmTeamComment(id), onTeamReply: (id) => agmTeamReply(id), onTeamResolve: (id) => onAgentEvent({ type: 'fe-resolve', source: 'team', id }), snapMark: () => cmtSnap,
     openedChats: agmOpened, tab: agmTabs.get(key), onChange: (parts) => agmSchedule(parts),
     onSendError: (code) => agmSendFailed(own, code),
     onAnswered: () => pollAgentAsks(),                        // відповіли на картку: бейдж, тост і пілюля — одразу
@@ -3812,7 +3812,14 @@ const agmPinReply = async (id, text) => (await routePanelEvent({ type: 'fe-reply
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
 /** Коментар команди за id — зі знімка, який вікно вже має (місцевий пін із тим самим id — не він). */
 const agmTeamComment = (id) => cmtSnap?.comments?.find((c) => c && c.id === id && audOf(c) !== 'local') ?? null;
-setTeamComments(() => (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) !== 'local'));
+setTeamComments(() => ({ local: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) === 'local'), team: (cmtSnap?.comments ?? []).filter((c) => c && audOf(c) !== 'local') }));
+/** «Відповісти» картки команди: наявна панель «Коментарі», рядок цього коментаря й відкрите поле відповіді. */
+function agmTeamReply(id) {
+  cmtQuery = ''; cmtSearching = false;
+  if (agmTeamComment(id)?.scope === 'earlier') cmtExpanded.earlier = true;
+  setCommentsOpen(true); cmtSel = id; cmtThreads.add(id); paintComments(); showComment(id);
+  BAR_ACTIONS.cmtreply(id);
+}
 function agmCardsData(model) {
   const me = myName();
   const teamItem = (id) => { const c = agmTeamComment(id); return c ? teamItemOf(c, { t, lookup: agentLookup, me }) : null; };
@@ -3829,7 +3836,7 @@ function agmCardList(model) {
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
   return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
 }
-const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.down?.at ?? (g.down ? 0 : null), g.rows.map((r) => [r.item.key, r.item.title, r.item.where, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.down ? [g.down.at, !!g.down.reading] : null, g.rows.map((r) => [r.item.key, r.item.title, r.item.where, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
 let agmSaid = null;
 function agmAnnounce() {
@@ -4083,7 +4090,7 @@ function agmPinIds() {
 function agmPinsMoved() {
   if (!agm) return;
   paintIslandAgent();   // номер на торці — з цього знімка
-  if (agm.way() === 'inside') agmSchedule(['composer']);   // номер і текст чипа — з цього знімка; після перезавантаження він приходить пізніше за пачку, і чип лишався б «…»
+  if (agm.way() === 'inside') agmSchedule(['composer', 'chat', 'head']);   // з цього знімка — чипи, відкрита картка й запит «команді» (кому піде); після перезавантаження він приходить пізніше за пачку
 }
 /** Чип контексту читає сам: смуга статусу Claude мінялась — панель могла постаріти. Пачку читає `agmPoller`. */
 function agmExternalSync() {
@@ -4523,7 +4530,7 @@ function agmCardAct({ act, value }) {
   else if (act === 'tochat') agm.act('batch-add', { ids: [value] });
   else if (act === 'open') agm.act('card-open', { key: value });
   else if (act === 'drop') agm.act('drop-note', { key: value });
-  else if (act === 'reply') showComment(value);
+  else if (act === 'reply') agmTeamReply(value);
   else if (act === 'team-retry') agm.act('cards-reload');
   else if (act === 'forget') agm.act('forget-always');
 }

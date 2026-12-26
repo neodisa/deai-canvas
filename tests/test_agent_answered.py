@@ -248,6 +248,51 @@ class Routes(Listed):
         self.assertEqual(self.probes(), 1)
 
 
+def entry(value, *levels):
+    return {'value': value, 'resolvedModel': 'claude-' + value + '-5', 'displayName': value, 'description': '',
+            **({'supportsEffort': True, 'supportedEffortLevels': list(levels)} if levels else {})}
+
+
+LEVELS = [entry('sonnet', 'low', 'high'), entry('haiku', 'low'), entry('opus')]
+
+
+class Level(Listed):
+    """Рівень міркування, якого вибрана модель не має."""
+
+    def argv(self):
+        return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv'][-1]
+
+    def test_choosing_a_model_without_the_level_takes_it_back_to_the_default(self):
+        hub = self.listed({'models': LEVELS})
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'model', 'sonnet')
+        hub.config('s', 't', cid, 'effort', 'high')
+        hub.config('s', 't', cid, 'model', 'opus')                 # рівнів модель не називає — не знаємо, лишаємо
+        self.assertEqual(self.chat_row()['effort'], 'high')
+        hub.config('s', 't', cid, 'model', 'haiku')
+        self.assertEqual((self.chat_row()['model'], self.chat_row()['effort']), ('haiku', None))
+        self.say(cid=cid)
+        self.assertNotIn('--effort', self.argv())
+
+    def test_a_level_the_model_lacks_is_not_passed_on_and_a_known_one_is(self):
+        hub = self.listed({'models': LEVELS})
+        cid = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', cid, 'model', 'haiku')
+        hub.config('s', 't', cid, 'effort', 'high')               # вікно такого не пропонує, та маршрут — не вікно
+        self.say(cid=cid)
+        self.assertNotIn('--effort', self.argv())
+        other = hub.new_chat('s', 't')['id']
+        hub.config('s', 't', other, 'model', 'sonnet')
+        hub.config('s', 't', other, 'effort', 'high')
+        self.say(cid=other)
+        argv = self.argv()
+        self.assertEqual(argv[argv.index('--effort') + 1], 'high')
+
+    def test_without_a_list_the_level_goes_as_chosen(self):
+        hub = self.listed({'models': LEVELS}, ready=False)
+        self.assertEqual(hub.level('haiku', 'high'), 'high')
+
+
 class Choice(Listed):
     def config(self, cid, value):
         self.hub.config('s', 't', cid, 'model', value)

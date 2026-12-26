@@ -322,7 +322,8 @@ function cardHTML(it, t, ui, r = null) {
   const ask = r && r.state === "ask" && r.ask && ui.askHTML ? ui.askHTML(r.ask) : "";   // запит агента відповідається прямо в картці
   /* Набрана відповідь не ховається, хоч би куди перейшла картка (агент міг закрити коментар, поки дизайнер писав). */
   const made = r?.state === "made" ? teamMadeHTML(it.id) : "";
-  const field = (live && it.source !== "tuner" && !r?.team && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said"
+  /* Коментар команди в переліку карток поля не має в жодному стані — ні з чернеткою: єдине поле такого коментаря пише в нитку команди. */
+  const field = !(ui.cards && it.type === "team") && ((live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said")
     ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
     : "";
   if (editing) {

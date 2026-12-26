@@ -161,9 +161,9 @@ export function modelMenuHTML(config, { models = null, answered = null } = {}) {
   const items = [{ type: "header", label: tr("agmSecModel") }];
   for (const m of list) items.push({ type: "check", label: m.name, checked: m === chosen, attrs: `data-agm-act="config" data-config="model" data-value="${esc(m.value)}"${m.about ? ` data-tip="${esc(m.about)}"` : ""}` });
   const offers = (v) => !chosen?.efforts || chosen.efforts.includes(v);
-  const levels = EFFORTS.filter((v) => offers(v) || v === effort.value);
+  const levels = EFFORTS.filter(offers);                 // чого модель не має, того нема й у меню: вибране раніше — це вже типове
   if (levels.length) items.push({ type: "sep" }, { type: "header", label: tr("agmSecEffort") });
-  for (const v of levels) items.push({ type: "check", label: tr(EFFORT_KEYS[v]), checked: v === effort.value, disabled: !offers(v), attrs: `data-agm-act="config" data-config="effort" data-value="${esc(v)}"` });
+  for (const v of levels) items.push({ type: "check", label: tr(EFFORT_KEYS[v]), checked: v === effort.value, attrs: `data-agm-act="config" data-config="effort" data-value="${esc(v)}"` });
   const full = chosen ? chosen.name : tr("agmModelMenu");
   const name = short(full, 24);
   const who = answeredName(answered);
@@ -375,16 +375,18 @@ export function permissionCardHTML(row, conversation = null) {
   const always = exact ? "agmAllowSame" : "agmAllowAlways";
   const what = own({ edit: "agmWhatEdit", run: "agmWhatRun", open: "agmWhatOpen", read: "agmWhatRead", search: "agmWhatSearch" }, row.what, "agmWhatOther");
   /* Відповідь вже в дорозі (`pending`): кнопок нема, підсумок покаже подія `.done`; другий клік не шле другий запит. */
+  /* Запит написати команді: лише разовий дозвіл і відмова, а поки не видно всіх коментарів — сама відмова. */
+  const request = team ? teamRequestHTML(team, { tool: row.tool, answered: !!row.answered }) : null;
+  const offered = !team ? kinds : kinds.filter((k) => k === "reject_once" || k === "allow_once" && !request.blind);
   const buttons = row.answered === "pending" ? ""
     : row.answered ? `<span class="agc-card__done">${esc(tr(row.answered === "reject_once" || row.answered === "cancelled" ? "agmDenied" : "agmAllowed"))}</span>`
-    : kinds.map((k) => {
+    : offered.map((k) => {
       const full = tr(k === "allow_always" ? always : BUTTON_KINDS[k]);
       const cut = k === "allow_always";                   // три кнопки в один ряд: коротке слово, повне — у підказці й для читача екрана
       return buttonHTML({ label: cut ? tr("agmAlwaysShort") : full, kind: k === "allow_once" ? "primary" : k === "reject_once" ? "line" : "ghost", size: "sm",
         attrs: `data-agm-act="perm" data-request="${esc(row.request)}" data-option="${esc(k)}"${ofConversation(conversation)}${cut ? ` data-tip="${esc(full)}" aria-label="${esc(full)}"` : ""}` });
     }).join("");
-  if (team) return `<div class="agc-card agc-card--perm agc-card--team" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr("agmWhatTeam"))}</div>`
-    + `${teamRequestHTML(team)}<div class="agc-card__acts">${buttons}</div></div>`;
+  if (team) return `<div class="agc-card agc-card--perm agc-card--team" data-request="${esc(row.request)}">${request.html}<div class="agc-card__acts">${buttons}</div></div>`;
   return `<div class="agc-card agc-card--perm" data-request="${esc(row.request)}"><div class="agc-card__head">${esc(tr(what))}</div>`
     + `<code class="agc-card__target">${esc(row.target || "")}</code>`
     + (long ? `<details class="agc-card__full"><summary>${esc(tr(row.what === "other" ? "agmShowAll" : "agmShowFull"))}</summary><code class="agc-card__target">${esc(row.full)}</code></details>` : "")

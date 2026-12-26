@@ -9,7 +9,7 @@ const run = (agm) => { const painted = []; new Function("agm", "agmSchedule", "p
 
 test("новий знімок коментарів домальовує композер: чипи беруть із нього номер і текст", () => {
   const agm = (way) => ({ way: () => way });
-  assert.deepEqual(run(agm("inside")), [["composer"]]);
+  assert.deepEqual(run(agm("inside")), [["composer", "chat", "head"]], "і чат, і картки: у запиті «команді» видно, кому піде, лише з цього знімка");
   assert.deepEqual(run(agm("outside")), [], "у «Зовні» композера нема");
   assert.deepEqual(run(null), []);
 });

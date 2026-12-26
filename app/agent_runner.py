@@ -93,6 +93,7 @@ class Deps:
     interrupt_wait_s: float = agent_proc.INTERRUPT_WAIT_S
     environ: object = None          # шов тестів; типово os.environ
     bridge_script: object = None    # шлях до `bin/deai-permission-mcp.py`; типово з репозиторію
+    level: object = lambda model, effort: effort   # (модель, рівень) -> рівень для `--effort` чи None: якого модель не має, того не передаємо
 
 
 def classify_result(res, rate=None):
@@ -348,7 +349,7 @@ class Chat:
             if ctx and ctx['block']:
                 prompt = agent_stream.cap_prompt(prompt) + '\n\n' + ctx['block']
             resume = self.spec.session_id
-            flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=used['effort'], resume=resume,
+            flags = agent_stream.build_flags(mode=used['mode'], mcp_config=cfg_path, model=used['model'], effort=self.deps.level(used['model'], used['effort']), resume=resume,
                                              hooks_off=off, auto_compact=used['autoCompact'] != 'off', append_prompt=prompt,
                                              allow=ctx['allow'] if ctx else (),
                                              deny=[*(ctx['deny'] if ctx else ()), *(agent_policy.TEAM_WRITES if self.spec.team else ())],
@@ -460,6 +461,13 @@ class Chat:
         if not held:
             self._restart_if_changed()
         return {'held': held}
+
+    def drop_effort(self):
+        """Рівень міркування — знову типовий (модель, яку щойно вибрали, названого не має); застосується тим самим шляхом, що й вибір моделі."""
+        with self._lock:
+            self.spec.effort = None
+            self._want.pop('effort', None)
+            self.held.pop('effort', None)
 
     def _hooks_now(self):
         """Чи вимкнені хуки зараз: що б не сталося з читанням вибору — вимкнені (будь-яка непевність означає «вимкнені»). Викликається ПОЗА `_lock` і

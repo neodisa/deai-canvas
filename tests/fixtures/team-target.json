@@ -1,0 +1,5 @@
+{
+  "local": [{"id": "mine-abc-1", "status": "open"}, {"id": "both-111"}, {"id": "gone-local-1", "status": "resolved"}],
+  "team": [{"id": "ABCDEF-1", "status": "open"}, {"id": "abcdef-2", "status": "resolved"}, {"id": "both-111"}, {"id": "gone-local-1"}, {"id": "qqqqqq-1"}, {"id": "qqqqqq-2"}, {"id": "xy"}, {"id": "xy-longer"}],
+  "ids": ["abcdef", "  ABCDEF  ", "abcde", "abc", "abcdef-1", "abcdef-2", "both-111", "both-1", "mine-a", "gone-local-1", "qqqqqq", "qqqqqq-2", "xy", "XY", "xy-", "zzzzzz", "", " "]
+}

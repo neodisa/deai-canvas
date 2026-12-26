@@ -236,9 +236,12 @@ test("порожнє поле чату каже «Напишіть агенту�
   } finally { setLang("en"); }
 });
 
-test("вузька панель: смуга — один ряд; кнопка режиму лишає сам значок і без ходу — лише коли значок є; коротшає тільки кнопка моделі", () => {
+test("вузька панель: смуга — один ряд; назву режиму ховає лише тіснота (кільце чи «Зупинити»), коротшає тільки кнопка моделі", () => {
   const css = read("app/agent-mode.css");
   assert.match(css, /\n\.agc-host \.agc-cwrap\{container:agc-composer \/ inline-size\}/);
   assert.match(css, /\n\.agc-host \.ds-composer__l\{flex-wrap:nowrap\}\n\.agc-host \.ds-composer__l>\.ds-btn\{flex:none\}\n\.agc-host \.ds-composer__l>\.ds-btn\[data-agm-menu="model"\]\{flex:0 1 auto\}/);
-  assert.match(css, /\n@container agc-composer \(max-width:22\.5rem\)\{\.ds-composer__bar \[data-agm-mode\]:not\(\[data-agm-mode=""\]\)>\.ds-btn__label\{display:none\}\n  \.ds-composer__bar \.ds-composer__l>\.ds-btn:not\(\.ds-btn--icon\)\{padding-inline:var\(--ds-g-2\);gap:var\(--ds-g-1\)\}\}/);
+  const hide = String.raw` \[data-agm-mode\]:not\(\[data-agm-mode=""\]\)>\.ds-btn__label`;
+  assert.match(css, new RegExp(String.raw`\n@container agc-composer \(max-width:18rem\)\{\.ds-composer__bar:has\(\.agc-ring,\[data-agm-act="cancel"\]\)` + hide + String.raw`\{display:none\}\}`));
+  assert.match(css, new RegExp(String.raw`\n@container agc-composer \(max-width:22\.5rem\)\{\.ds-composer__bar:has\(\.agc-ring\):has\(\[data-agm-act="cancel"\]\)` + hide + String.raw`\{display:none\}`));
+  assert.equal([...css.matchAll(/data-agm-mode=""\]\)>\.ds-btn__label/g)].length, 2, "інших правил, що ховають назву режиму, нема");
 });

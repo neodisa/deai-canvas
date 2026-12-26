@@ -36,13 +36,14 @@
 .ds-composer__bar [data-agm-mode="auto"]::after{content:"";flex:none;width:var(--ds-g-2);height:var(--ds-g-2);border-radius:50%;background:var(--ds-warn)}
 .agc-cwrap{flex:none;display:flex;flex-direction:column}
 .agc-host .agc-cwrap:has(.agc-queue){border-top:0}
-/* Смуга композера — один ряд: коротшає лише кнопка моделі (трикрапка). Вузько кнопка режиму лишає сам значок (назва — у підказці й `aria-label`);
-   без значка (чату ще нема) слово лишається. */
+/* Смуга композера — один ряд: перша поступається кнопка моделі (трикрапка). Назва режиму стоїть завжди, доки вміщається: на 280 (≤18rem) її ховає
+   кільце чи «Зупинити», на 308 — лише обидва разом; тоді лишається значок (назва — у підказці й `aria-label`). */
 .agc-host .ds-composer__l{flex-wrap:nowrap}
 .agc-host .ds-composer__l>.ds-btn{flex:none}
 .agc-host .ds-composer__l>.ds-btn[data-agm-menu="model"]{flex:0 1 auto}
 .agc-host .agc-cwrap{container:agc-composer / inline-size}
-@container agc-composer (max-width:22.5rem){.ds-composer__bar [data-agm-mode]:not([data-agm-mode=""])>.ds-btn__label{display:none}
+@container agc-composer (max-width:18rem){.ds-composer__bar:has(.agc-ring,[data-agm-act="cancel"]) [data-agm-mode]:not([data-agm-mode=""])>.ds-btn__label{display:none}}
+@container agc-composer (max-width:22.5rem){.ds-composer__bar:has(.agc-ring):has([data-agm-act="cancel"]) [data-agm-mode]:not([data-agm-mode=""])>.ds-btn__label{display:none}
   .ds-composer__bar .ds-composer__l>.ds-btn:not(.ds-btn--icon){padding-inline:var(--ds-g-2);gap:var(--ds-g-1)}}
 .agc-queue{display:grid;gap:var(--ds-g-1);margin:0 var(--ds-g-5);padding:var(--ds-g-2);border-radius:var(--ds-r-3) var(--ds-r-3) 0 0;background:var(--ds-bg-sunken);border:1px solid var(--ds-line-1);border-bottom:0;color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
 .agc-queue__h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-3);padding:0 var(--ds-g-3)}
@@ -272,7 +273,8 @@ button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .agc-team__msg>b{color:var(--ds-fg-3);font-weight:var(--ds-fw-2)}
 .agc-team__text{white-space:pre-wrap;overflow-wrap:anywhere}
 .agc-card--team .agc-team__text{padding:var(--ds-g-3);border-radius:var(--ds-r-1);background:var(--ds-bg-sunken);color:var(--ds-fg-1)}
-.agc-team__whom{display:grid;gap:var(--ds-g-1);margin:0;padding:0;list-style:none;color:var(--ds-fg-2);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.agc-team__label{color:var(--ds-fg-3);font-size:var(--ds-fs-2)}
+.agc-team__whom{max-height:calc(var(--ds-h-1)*5);overflow:auto;display:grid;gap:var(--ds-g-1);margin:0;padding:0;list-style:none;color:var(--ds-fg-2);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
 .agc-team__acts{display:flex;flex-wrap:wrap;gap:var(--ds-g-2);padding:var(--ds-g-2) 0}
 .agc-chat .agc-team__acts,.agc-team~.agc-team__acts{margin:0 var(--ds-g-5)}
 .ag-teamdown{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-3);padding:var(--ds-g-2) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}

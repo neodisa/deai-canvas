@@ -2110,3 +2110,26 @@ test("хто відповів: з рядка чату, а кінець ходу 
   f.emit({ type: "turn", phase: "end", id: "t2", state: "failed", results: {}, model: null });
   assert.match(c.composerHTML(), /data-tip="Answered: Opus 5\.6"/, "хід без відповіді нічого не стирає");
 });
+
+test("картка команди: «Відповісти» й «Закрити» — лише в «Агент зробив» і лише поки коментар відкритий; закритий коментар агент не відкриває знову", async () => {
+  const view = { cards: [{ card: "team:t1", state: "made" }], row: null };
+  const f = withCards(fake(), view);
+  let status = "open";
+  const reopened = [];
+  const c = mk(f, { teamComment: () => ({ id: "t1", text: "x", status }), onReopen: async (id) => { reopened.push(id); return true; } });
+  await c.init();
+  await c.act("card-open", { key: "team:t1" });
+  const buttons = () => ["card-reply", "card-resolve"].map((a) => c.bodyHTML().includes(`data-agm-act="${a}"`));
+  assert.deepEqual(buttons(), [true, true]);
+  status = "resolved";
+  assert.deepEqual(buttons(), [false, false]);
+  status = "open";
+  view.cards = [{ card: "team:t1", state: "open" }]; view.rev = "o";
+  await c.act("cards-reload");
+  assert.deepEqual(buttons(), [false, false]);
+  view.cards = [{ card: "team:t1", state: "done" }]; view.rev = "d";
+  await c.act("cards-reload");
+  await c.act("card-send", { keys: ["team:t1"] });
+  assert.deepEqual(reopened, []);
+  c.dispose();
+});

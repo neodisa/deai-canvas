@@ -136,9 +136,10 @@ const bar = (page) => page.evaluate(() => {
   const seen = [...el.querySelectorAll("button")].filter((b) => b.offsetParent && !b.closest("[popover]"));
   const label = el.querySelector('[data-agm-menu="model"] .ds-btn__label');
   return { rows: new Set(seen.map((b) => Math.round(b.getBoundingClientRect().top + b.offsetHeight / 2))).size, over: el.scrollWidth - el.clientWidth,
-    cut: label.scrollWidth > label.clientWidth, acts: seen.map((b) => b.dataset.agmAct || b.dataset.agmMenu || "") };
+    cut: label.scrollWidth > label.clientWidth, word: el.querySelector('[data-agm-menu="mode"] .ds-btn__label').getClientRects().length > 0,
+    ring: !!el.querySelector(".agc-ring"), stop: !!el.querySelector('[data-agm-act="cancel"]'), acts: seen.map((b) => b.dataset.agmAct || b.dataset.agmMenu || "") };
 });
-const NAMES = ["Opus", "Opus 5.6", "Sonnet 5.6", "Haiku 4.5", "Fable 5.2", LONG];
+const NAMES = ["Opus 5.6", "Sonnet 5.6", "Opus 5.6 · 1M", LONG];
 const WIDTHS = [280, 308, 560];
 async function measure(page, where) {
   const out = [];
@@ -176,10 +177,13 @@ test("5: смуга композера — один ряд на 280, 308 і 560,
   await page.locator(`${P} .agc-cardhead`).waitFor({ timeout: 30000 });
   await page.waitForTimeout(800);
   all.push(...await measure(page, "card"));
-  for (const m of all) t.diagnostic(`${m.where} ${m.w} ${m.name}: rows ${m.rows}, over ${m.over}, cut ${m.cut}`);
+  for (const m of all) t.diagnostic(`${m.where} ${m.w} ${m.name}: rows ${m.rows}, over ${m.over}, cut ${m.cut}, ring ${m.ring}, stop ${m.stop}, word ${m.word}`);
+  /* Назва режиму стоїть завжди, крім тісноти: 280 з кільцем чи «Зупинити», 308 — з обома разом. */
+  const hidden = (m) => (m.w === 280 && (m.ring || m.stop)) || (m.w === 308 && m.ring && m.stop);
+  assert.deepEqual(all.filter((m) => m.word === hidden(m)).map((m) => `${m.where} ${m.w} ${m.name}: word ${m.word}`), [], "назва режиму");
   const tall = all.filter((m) => m.rows !== 1 || m.over > 0).map((m) => `${m.where} ${m.w} ${m.name}`);
   assert.deepEqual(tall, [], "один ряд і нічого не вилазить");
-  assert.deepEqual(all.filter((m) => m.name !== "long" && m.cut).map((m) => `${m.where} ${m.w} ${m.name}`), [], "звичайна назва не обрізається");
+  assert.deepEqual(all.filter((m) => m.w === 560 && m.name !== "long" && m.cut).map((m) => `${m.where} ${m.name}`), [], "на 560 звичайна назва ціла");
 });
 
 test("знімки меню (лише з DEAI_SHOTS)", { skip: !SHOTS }, async (t) => {

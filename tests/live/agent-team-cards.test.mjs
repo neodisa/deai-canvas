@@ -29,7 +29,7 @@ const row = (id, n, text, extra = {}) => ({ id, project_id: "dc/t1", author: "К
 
 /** Підставне сховище: `db` живе в тесті, читають його й сервер, і сторінка. */
 async function store(t) {
-  const db = { comments: [], replies: [], down: false };
+  const db = { comments: [], replies: [], down: false, writes: [] };
   const answer = (url) => {
     const u = new URL(url, "http://x");
     if (db.down) return { status: 500, body: { message: "stub down" } };
@@ -53,7 +53,7 @@ function fake(scenario) {
   return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, JSON.stringify(scenario)], { encoding: "utf8" }).trim();
 }
 
-async function boot(t, port, scenario, rows = []) {
+async function boot(t, port, scenario, rows = [], held = null) {   // `held` — сторінка не дістане коментарів, доки його не відпустять
   const sb = await store(t);
   sb.db.comments.push(...rows);
   const shim = mkdtempSync(path.join(tmpdir(), "deai-team-shim-"));
@@ -74,8 +74,10 @@ u.OpenerDirector.open = open_
   const context = await browser.newContext({ viewport: VIEW });
   t.after(() => context.close());
   const seen = await hermeticLiga(context);
-  await context.route(`**/${LIGA_SB_HOST}/**`, (route) => {
+  await context.route(`**/${LIGA_SB_HOST}/**`, async (route) => {
     const req = route.request();
+    if (!["GET", "OPTIONS", "HEAD"].includes(req.method())) sb.db.writes.push({ method: req.method(), path: new URL(req.url()).pathname, rows: JSON.parse(req.postData() || "null") });
+    if (held && req.method() === "GET") await held;
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS" };
     const a = req.method() === "GET" ? sb.answer(new URL(req.url()).pathname + new URL(req.url()).search) : { status: req.method() === "OPTIONS" ? 204 : 201, body: [] };
     return route.fulfill({ status: a.status, headers: cors, contentType: "application/json", body: JSON.stringify(a.body) });
@@ -125,7 +127,7 @@ test("1: відкритий коментар команди → «↑» → до
   await it.locator("button.ag-t").click();
   await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
   assert.match(await page.locator(`${P} .agc-team`).first().innerText(), /Шапка стрибає/);
-  assert.equal(await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).getAttribute("placeholder"), "Напишіть агентові");
+  assert.equal(await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).getAttribute("placeholder"), "Напишіть агенту");
   await shot(page, "3-opened");
   await page.locator(`${P} [data-agm-act="card-close"]`).click();
   db.replies.push({ id: "rp1", comment_id: "team-one", project_id: "dc/t1", author: "Колега Тест", text: "Ще не все", ts: "26.12.2026 11:00", agent: false, created_at: "2026-12-26T11:00:00Z" });
@@ -152,7 +154,8 @@ test("2: запит написати команді — слова цілими 
   assert.match(await card.locator(".agc-team__whom").innerText(), /Колега Тест[\s\S]*Кнопка «Далі»/);
   assert.deepEqual(await card.locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option)), ["allow_once", "reject_once"]);
   assert.equal(await card.locator("details, b:has-text('і тегом')").count(), 0);
-  await shot(page, "4-request");
+  assert.equal(await card.locator(".agc-card__head").innerText(), "Відповісти команді");
+  await shot(page, "r1-reply-request");
   await page.waitForTimeout(700);
   await card.locator('[data-option="allow_once"]').click();
   await page.waitForFunction(() => !document.querySelector("#agent-panel .agc-chat .agc-card--team [data-option]"), null, { timeout: 30000 });
@@ -190,10 +193,181 @@ test("4: сховище команди лежить — один рядок у �
   await page.waitForFunction(() => /Коментарі команди не прочитались/.test(document.querySelector("#agent-panel .ag-body")?.textContent ?? ""), null, { timeout: 110000 });
   assert.equal(await page.locator(`${P} [data-card-team-retry]`).count(), 1);
   await shot(page, "5-down");
+  /* «Повторити» читає сховище одразу: воно вже відповідає — рядок зникає за секунди, а не за десять хвилин. */
+  db.down = false;
+  db.comments.push(row("team-y", 2, "Новий коментар після збою"));
   await page.locator(`${P} [data-card-team-retry]`).click();
-  await page.waitForTimeout(500);
-  assert.equal(await page.locator(`${P} [data-card-team-retry]`).count(), 1);
+  await page.waitForFunction(() => !/не прочитались|Читаю коментарі/.test(document.querySelector("#agent-panel .ag-body")?.textContent ?? ""), null, { timeout: 15000 });
+  assert.equal(await page.locator(`${P} [data-card-team-retry]`).count(), 0);
   assert.deepEqual(page.__errors, []);
+});
+
+test("5: відмови команди з поля відкритої картки — словами, а текст лишається в полі", async (t) => {
+  const { page, db } = await boot(t, PORT_BASE + 400, "turn_text", [row("team-e", 1, "Відступ під заголовком")]);
+  const it = item(page, "Відступ під заголовком");
+  await it.waitFor({ timeout: 40000 });
+  await it.locator("button.ag-t").click();
+  const ta = page.locator(`${P} [data-agm="composer"] .ds-reply__ta`), send = page.locator(`${P} [data-agm-act="send"]`);
+  await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  const refused = async (words) => {
+    await page.waitForFunction((w) => (document.querySelector("#agent-panel")?.textContent ?? "").includes(w), words, { timeout: 20000 });
+    assert.equal(await ta.inputValue(), "мої слова для агента", words);
+  };
+  for (const [code, words] of [["team-one-at-a-time", "по одному"], ["team-outside", "лише «Тут»"], ["no-card", "вже нема"], ["team-unavailable", "зараз не прочитався"]]) {
+    await page.route("**/api/agent/cards/send", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, error: code }) }));
+    await ta.fill("мої слова для агента");
+    await send.click();
+    await refused(words);
+    assert.doesNotMatch(await page.locator(`${P}`).innerText(), new RegExp(code));
+    await page.unroute("**/api/agent/cards/send");
+  }
+  db.down = true;                                       // справжня відмова сервера: сховище лягло перед відправкою
+  await ta.fill("мої слова для агента");
+  await send.click();
+  await refused("зараз не прочитався");
+  assert.deepEqual(db.writes, [], "у тред команди не пішло нічого");
+});
+
+/** Куди дивиться фокус: поле відповіді якого коментаря (`null` — не воно). */
+const replyFocus = (page) => page.evaluate(() => document.activeElement?.closest(".ds-reply")?.dataset.replyFor ?? null);
+const agentBack = async (page) => {
+  if (!await page.locator(`${P}`).isVisible()) await page.locator('#hud [data-island="agent"][data-act="agent"]').click();
+  await page.locator(`${P}`).waitFor({ timeout: 10000 });
+};
+
+test("6: «Відповісти» веде в поле відповіді цього коментаря (з рядка й з відкритої картки, навіть з іншої сторінки); «Закрити» — по одному запису, кнопки зникають", async (t) => {
+  const { page, db } = await boot(t, PORT_BASE + 500, "perm_write", [row("team-d", 1, "Колір посилання", { meta: { it: "it1", page: "poshuk" } })]);
+  const it = item(page, "Колір посилання");
+  await it.waitFor({ timeout: 40000 });
+  await it.locator("[data-card-send]").click();
+  await it.locator(".agc-card--perm").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(700);
+  await it.locator('[data-option="allow_once"]').click();
+  await page.waitForFunction(() => /Агент зробив/.test(document.querySelector("#agent-panel .ag-body")?.textContent ?? ""), null, { timeout: 30000 });
+  assert.deepEqual(db.writes, [], "сам хід нічого команді не пише");
+  const field = page.locator('.ds-reply[data-reply-for="team-d"]');
+  const focused = async (from) => {
+    await field.locator(".ds-reply__ta").waitFor({ timeout: 15000 });
+    await page.waitForFunction(() => document.activeElement?.closest(".ds-reply")?.dataset.replyFor === "team-d", null, { timeout: 10000 }).catch(() => {});
+    assert.equal(await replyFocus(page), "team-d", from);
+  };
+  await it.locator("[data-card-reply]").click();
+  await focused("з рядка переліку");
+  await page.keyboard.type("Поправили, гляньте");
+  await field.locator('[data-reply-act="send"]').click();
+  await page.waitForTimeout(1500);
+  const rows = (w) => [].concat(w.rows);
+  const replies = db.writes.filter((w) => w.path === "/rest/v1/comment_replies");
+  assert.equal(replies.length, 1, JSON.stringify(db.writes));
+  assert.deepEqual(rows(replies[0]).map((r) => [r.comment_id, r.project_id, r.text]), [["team-d", "dc/t1", "Поправили, гляньте"]]);
+  const opened = async () => {
+    await agentBack(page);
+    if (!await page.locator(`${P} .agc-cardhead`).isVisible()) await item(page, "Колір посилання").locator("button.ag-t").click();
+    await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  };
+  await opened();
+  await page.locator(`${P} [data-agm-act="card-reply"]`).click();
+  await focused("з відкритої картки");
+  await opened();
+  await page.waitForSelector(`${P} [data-agm-act="card-resolve"]`, { timeout: 10000 });
+  const before = db.writes.length;
+  await page.locator(`${P} [data-agm-act="card-resolve"]`).click();
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm-act="card-resolve"], #agent-panel [data-agm-act="card-reply"]'), null, { timeout: 5000 });
+  await page.waitForTimeout(2000);
+  const closed = db.writes.slice(before).filter((w) => w.path === "/rest/v1/comments");
+  assert.equal(closed.length, 1, JSON.stringify(db.writes.slice(before)));
+  assert.deepEqual(rows(closed[0]).map((r) => [r.id, r.status, r.project_id]), [["team-d", "resolved", "dc/t1"]]);
+  assert.deepEqual(page.__errors, []);
+});
+
+const close = (ids) => [{ op: "tool", id: `toolu_${ids.length}_${ids[0]}`, name: "mcp__deai__comment_resolve", input: { ids, reason: "Зроблено в макеті.\nПеревірте, будь ласка.", team: true }, permission: true, result: "ok" }];
+const CLOSES = { turns: [close(["team-a1"]), close(["TEAM-A1", "team-b2", "team-c3"]), close(["team-b2", "team-zz-later"])] };
+
+test("8: запит закрити — своя назва з числом і кожен коментар; поки хоч одного не видно, «Дозволити» нема", async (t) => {
+  const { page, db } = await boot(t, PORT_BASE + 700, CLOSES, [row("team-a1", 1, "Шапка стрибає"), row("team-b2", 2, "Кнопка не там"), row("team-c3", 3, "Зайвий відступ")]);
+  await item(page, "Шапка стрибає").waitFor({ timeout: 40000 });
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  const last = () => page.locator(`${P} .agc-chat .agc-card--team`).last();
+  const ask = async (words) => {
+    await field(page).fill(words);
+    await send(page).click();
+    await page.waitForFunction((n) => document.querySelectorAll("#agent-panel .agc-chat .agc-card--team").length === n, ++asked, { timeout: 30000 });
+  };
+  let asked = 0;
+  const head = () => last().locator(".agc-card__head").innerText();
+  const options = () => last().locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option));
+  await ask("закрий перший");
+  assert.equal(await head(), "Закрити коментар команди");
+  assert.deepEqual(await options(), ["allow_once", "reject_once"]);
+  assert.match(await last().innerText(), /Текст відповіді[\s\S]*Зроблено в макеті\.\nПеревірте/i);
+  await shot(page, "r2-close-one");
+  await page.waitForTimeout(700);
+  await last().locator('[data-option="allow_once"]').click();
+  await page.waitForFunction(() => !document.querySelector("#agent-panel .agc-chat .agc-card--team [data-option]"), null, { timeout: 30000 });
+  assert.equal(await head(), "Закрити коментар команди", "в історії відповідженого — та сама назва");
+  await ask("закрий усі");
+  assert.equal(await head(), "Закрити коментарі команди · 3");
+  assert.equal(await last().locator(".agc-team__whom li").count(), 3);
+  assert.match(await last().locator(".agc-team__whom").innerText(), /Шапка стрибає[\s\S]*Кнопка не там[\s\S]*Зайвий відступ/);
+  await shot(page, "r3-close-three");
+  await page.waitForTimeout(700);
+  await last().locator('[data-option="allow_once"]').click();
+  await page.waitForFunction(() => !document.querySelector("#agent-panel .agc-chat .agc-card--team [data-option]"), null, { timeout: 30000 });
+  assert.deepEqual(db.writes, []);
+});
+
+test("10: коментарі ще не завантажились — лише «Відхилити» й рядок чому; завантажились — зʼявляється «Дозволити» й кому", async (t) => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const { page, db } = await boot(t, PORT_BASE + 900, { turns: [close(["team-a1", "team-b2"])] }, [row("team-a1", 1, "Шапка стрибає"), row("team-b2", 2, "Кнопка не там")], held);
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+  await field(page).fill("закрий");
+  await send(page).click();
+  const card = page.locator(`${P} .agc-chat .agc-card--team`);
+  await card.waitFor({ timeout: 30000 });
+  const options = () => card.locator("[data-option]").evaluateAll((b) => b.map((x) => x.dataset.option));
+  assert.deepEqual(await options(), ["reject_once"]);
+  assert.match(await card.innerText(), /Не видно, куди це піде/);
+  await shot(page, "r4-no-allow");
+  release();
+  await card.locator('[data-option="allow_once"]').waitFor({ timeout: 30000 });
+  assert.match(await card.locator(".agc-team__whom").innerText(), /Шапка стрибає[\s\S]*Кнопка не там/);
+  assert.doesNotMatch(await card.innerText(), /Не видно/);
+  assert.deepEqual(db.writes, []);
+});
+
+test("9: доручений коментар команди під пошуком — карткою або ніяк: поля, що пише в нитку команди, нема", async (t) => {
+  const { page, db } = await boot(t, PORT_BASE + 800, "turn_text", [row("team-s", 1, "Підпис під графіком", { meta: { it: "it1", page: "holovna", assignee: "claude" } })]);
+  await item(page, "Підпис під графіком").waitFor({ timeout: 40000 });
+  await page.locator(`${P} [data-ag="search"]`).click();
+  for (const q of ["Підпис", "графіком", "нема такого"]) {
+    await page.locator(`${P} .ag-q`).fill(q);
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator(`${P} .ag-body [data-rep], ${P} .ag-body textarea`).count(), 0, q);
+    assert.equal(await item(page, "Підпис під графіком").count(), q === "нема такого" ? 0 : 1, q);
+  }
+  await page.locator(`${P} .ag-q`).fill("Підпис");
+  await page.waitForTimeout(500);
+  assert.equal(await item(page, "Підпис під графіком").locator("[data-card-send]").count(), 1);
+  await item(page, "Підпис під графіком").locator("button.ag-t").click();
+  await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  assert.equal(await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).getAttribute("placeholder"), "Напишіть агенту");
+  assert.deepEqual(db.writes, []);
+});
+
+test("7: «Зовні» — на командних картках нема «↑», назовні нічого не йде", async (t) => {
+  const { page, db } = await boot(t, PORT_BASE + 600, "turn_text", [row("team-o", 1, "Тінь картки")]);
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /cards\/send/.test(r.url())) sent.push(r.url()); });
+  await item(page, "Тінь картки").waitFor({ timeout: 40000 });
+  await page.locator(`${P} [data-agm="ways"] [data-value="outside"]`).click();
+  await page.waitForFunction(() => window.__dcAgm()?.way === "outside", null, { timeout: 20000 });
+  await page.waitForTimeout(1500);
+  await shot(page, "6-outside");
+  assert.equal(await page.locator(`${P} [data-card-send], ${P} [data-card-all]`).count(), 0, await page.locator(`${P}`).innerText());
+  t.diagnostic((await page.locator(`${P}`).innerText()).replace(/\n/g, " | "));
+  assert.deepEqual(sent, []);
+  assert.deepEqual(db.writes, []);
 });
 
 guardRealDeai();
