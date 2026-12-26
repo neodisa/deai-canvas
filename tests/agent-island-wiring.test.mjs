@@ -262,3 +262,9 @@ test("F-3: `pagehide` і прихована вкладка пишуть черн
   assert.match(src, /addEventListener\('pagehide', \(\) => \{\n  agmDraftStore\.flush\(\{ keepFlying: true \}\);/);
   assert.match(src, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(document\.visibilityState === 'hidden'\) agmDraftStore\.flush\(\{ keepFlying: true \}\); \}\);/);
 });
+
+test("число пілюлі: спершу ті, хто чекає; нові правки флоу — лише поза «Макетом» і лише коли ніхто не чекає", () => {
+  const p = fn("paintIslandAgent");
+  assert.match(p, /const flowNew = mode3\(\) === 'layout' \? 0 : summaryOfSources\(\[agentSources\(\)\[0\]\], \[\], flowId, agentLookup, t\)\.fresh;/);
+  assert.match(p, /out\.count = agentOpen \|\| islandCmpOpen \? 0 : waitingCount\(islCards, agm\.askingChats\(\)\) \|\| flowNew;/);
+});
