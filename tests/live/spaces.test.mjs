@@ -301,7 +301,7 @@ test("4б: порожній DEAI_HOME і зіпсований старий tasks
   await page.waitForSelector("#tasks-home h1.th-h");
   await page.waitForTimeout(600);
   assert.equal(await page.locator("#tasks-home .th-welcome").count(), 0, "екран «Задачі» привітав замість помилки");
-  assert.equal(existsSync(server.deaiHome), false, "читання створило <DEAI_HOME>");
+  assert.equal(existsSync(path.join(server.deaiHome, "spaces.json")), false, "читання створило реєстр просторів");   // сама тека вже є: канвас на старті пише туди `canvas.json`
 
   /* Полагодили — наступне читання мігрує як завжди: зʼявляється простір і його фішка. */
   writeFileSync(server.legacyFile, JSON.stringify({ design_work_root: path.join(server.home, "Liga"), registry: {}, tasks: {} }));

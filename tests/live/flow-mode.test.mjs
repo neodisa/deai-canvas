@@ -270,7 +270,7 @@ test("режим «Флоу» в оболонці", async (t) => {
     await page.keyboard.press("c");
     await page.waitForSelector("#flow-root .fv-lock-comment");
     assert.equal(await page.locator("#cmt-panel").evaluate((e) => e.hidden), true, "C панелі не відкриває");
-    assert.equal(await teamCommentsEntryState(page), "idle", "приціл кнопку «Коментарі» не натискає");
+    assert.equal(await teamCommentsEntryState(page), "pressed", "кнопка острівця і є приціл (B2b): озброєний C її тисне, зі списком чи без");
     await page.keyboard.press("c");
     await page.waitForFunction(() => !document.querySelector("#flow-root .fv-lock-comment"));
     await toggleTeamComments(page);                                  // B2b: список команди — пункт меню групи; кнопка групи — приціл (C)
