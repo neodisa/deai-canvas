@@ -266,13 +266,13 @@ test("6: «Відповісти» веде в поле відповіді цьо
     await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
   };
   await opened();
-  await page.locator(`${P} [data-agm-act="card-reply"]`).click();
+  await page.locator(`${P} [data-agm-act="card-team-reply"]`).click();
   await focused("з відкритої картки");
   await opened();
   await page.waitForSelector(`${P} [data-agm-act="card-resolve"]`, { timeout: 10000 });
   const before = db.writes.length;
   await page.locator(`${P} [data-agm-act="card-resolve"]`).click();
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm-act="card-resolve"], #agent-panel [data-agm-act="card-reply"]'), null, { timeout: 5000 });
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm-act="card-resolve"], #agent-panel [data-agm-act="card-team-reply"]'), null, { timeout: 5000 });
   await page.waitForTimeout(2000);
   const closed = db.writes.slice(before).filter((w) => w.path === "/rest/v1/comments");
   assert.equal(closed.length, 1, JSON.stringify(db.writes.slice(before)));

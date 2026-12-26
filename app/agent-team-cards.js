@@ -78,7 +78,7 @@ export function teamRow(item, c, { way = "inside" } = {}) {
 export function teamMadeHTML(id, { opened = false } = {}) {
   const b = (label, kind, attrs) => buttonHTML({ label, kind, size: "xs", attrs });
   return `<div class="agc-team__acts">`
-    + b(tr("agkTeamReply"), "line", opened ? `data-agm-act="card-reply" data-id="${esc(id)}"` : `data-card-reply="${esc(id)}"`)
+    + b(tr("agkTeamReply"), "line", opened ? `data-agm-act="card-team-reply" data-id="${esc(id)}"` : `data-card-reply="${esc(id)}"`)
     + b(tr("cmtResolve"), "ghost", opened ? `data-agm-act="card-resolve" data-id="${esc(id)}"` : `data-close="${esc(id)}"`) + "</div>";
 }
 

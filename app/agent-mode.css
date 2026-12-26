@@ -278,3 +278,12 @@ button.ag-t:focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
 .agc-team__acts{display:flex;flex-wrap:wrap;gap:var(--ds-g-2);padding:var(--ds-g-2) 0}
 .agc-chat .agc-team__acts,.agc-team~.agc-team__acts{margin:0 var(--ds-g-5)}
 .ag-teamdown{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-g-3);padding:var(--ds-g-2) var(--ds-g-5);color:var(--ds-fg-2);font-size:var(--ds-fs-2)}
+/* Готовий рядок: слова агента й мініатюра «стало» (прототип v6). */
+.ag-done{display:flex;align-items:flex-start;gap:var(--ds-g-4)}
+.ag-done .ag-say{flex:1;min-width:0;margin:0}
+.ag-mini{flex:none;margin-inline-start:auto;width:calc(var(--ds-h-4) * 2);height:var(--ds-h-2);padding:0;border:1px solid var(--ds-line-2);border-radius:var(--ds-r-1);overflow:hidden;background:none;cursor:pointer}
+.ag-mini[hidden]{display:none}
+.ag-mini img{display:block;width:100%;height:100%;object-fit:contain}
+.ag-mini:focus-visible{outline:2px solid var(--ds-focus);outline-offset:2px}
+/* Повідомлення, що чекає своєї черги: «у черзі» й × під бульбашкою. */
+.agc-queued{display:flex;justify-content:flex-end;align-items:center;gap:var(--ds-g-2);padding:0 var(--ds-g-5) var(--ds-g-3)}

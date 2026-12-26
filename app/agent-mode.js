@@ -14,7 +14,7 @@ import { HISTORY_PAGE, historyHTML, listed } from "./agent-history.js";
 import { t as tr } from "./i18n.js";
 import { esc } from "./esc.js";
 import { ico } from "./icons.js";
-import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML } from "./agent-views.js";
+import { waysHTML, statusHTML, runtimeRowHTML, loadFailedHTML, composerHTML, composerParts, chatHTML, errorLineHTML, cardHeadHTML, cardEmptyHTML, threadHTML, permissionCardHTML, askCardHTML, cardNotesHTML, alwaysHTML, alwaysCount, ownWordsHTML, waitRowHTML, queuedHTML } from "./agent-views.js";
 
 export const INIT_TRIES = 3;                                      // перше читання чатів і пачки: стільки спроб, між ними INIT_RETRY_MS
 export const INIT_RETRY_MS = 2000;
@@ -47,7 +47,7 @@ const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
   client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, onReply = async () => true, snapMark = null, now = () => Date.now(),
-  tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
+  tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), screen = () => null, warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
     runtime: null, way: "outside", cards: null, rev: "", card: null, answering: new Set(), chatId: null, chats: [], chat: newChat(), openCmds: [], realCmds: new Set(), batch: batchFrom({}), text: key ? drafts.get(key) : "", error: null, sendError: null, stop: null,
@@ -95,6 +95,8 @@ export function createAgentMode({
   /** Налаштування відкритої картки — ті, що на кнопках: вони ж і йдуть із «↑». Вибір без розмови живе, доки її нема. */
   const cardConfig = (card) => ({ ...(st.chat.config || configOf(rowOf()) || noChat()), ...(st.chatId ? {} : card.choice) });
   /** Параметри композера (`null`, коли його показувати нема чого: не «Тут» чи середовище не готове). */
+  /** Свої повідомлення «Чату», що чекають за карткою в роботі: вони стоять у розмові, а не рядком над полем. */
+  const behindCard = () => (!st.card && running()?.card ? chatTurns().filter(ofScreen) : []);
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
@@ -107,8 +109,8 @@ export function createAgentMode({
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
     return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(), queuedElsewhere, config: st.chat.config || configOf(rowOf()) || noChat(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
-      queuedMore: waiting(q),
-      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
+      queuedMore: waiting(q), quietQueue: place !== "island" && st.tab === "chat" && !st.history && behindCard().length > 0,
+      queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], externalWorking: st.batch.external, place, canIsland, command: commandNow(), context: contextNow(), screen: screen(), pick, error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null };
   };
   /* Вкладка, перелік і розмова визначають, що на екрані. Кожен запит малювання запамʼятовує, з яким станом його зроблено. */
   const drawn = {};
@@ -267,7 +269,7 @@ export function createAgentMode({
   }
   /** Чи записано зроблене з піном: перелік карток сервера перестав бачити старе (`stale`). `false` — не записалось. */
   async function written(k, stale) {
-    for (let i = 0; i < PIN_TRIES; i++) {
+    for (let i = 0; i < PIN_TRIES && !disposed; i++) {          // задачу змінили — чекати нема кому
       await loadCards().catch(swallow);
       if (!stale(cardOf(k) || {})) return true;
       await sleep(PIN_WAIT_MS);
@@ -276,8 +278,9 @@ export function createAgentMode({
   }
   /** Закрита картка спершу відкриває пін, тим самим шляхом, що й кнопка «Відкрити знову», і чекає запису: інакше віддача прочитає ще закритий. */
   async function reopened(k) {
-    if (isTeamKey(k) || cardOf(k)?.state !== "done") return true;      // закритий коментар команди ми не відкриваємо: відмову скаже сервер
-    return await onReopen(k.slice("local:".length)) && await written(k, (c) => c.state === "done");
+    if (isTeamKey(k) || cardOf(k)?.state !== "done") return "";      // закритий коментар команди ми не відкриваємо: відмову скаже сервер
+    if (!await onReopen(k.slice("local:".length))) return "no-card";                 // коментаря вже нема
+    return await written(k, (c) => c.state === "done") ? "" : "pin-unsaved";         // є, та відкритим не записався
   }
   /** Показати розмову картки: вона стає тією, що на екрані; картку, яку ще не віддавали, — порожньою. */
   async function showCardChat() {
@@ -334,16 +337,60 @@ export function createAgentMode({
     if (run && !run.card) return tr("agkQueuedByChat");
     return tr(c.wait === "slot" ? "agkQueuedSlot" : c.wait === "task" ? "agkQueuedTask" : "agkQueuedLine");
   }
-  /** Відповідь із рядка переліку, коли агент сказав і не закрив: слова йдуть розмові картки. `false` — не пішли, поле вертає їх. */
-  async function cardNote({ key, text }) {
+  /** Віддача з `cards/send`. Картинка «було / стало»: знімок «було» готується першим піном до запиту, відправка його не чекає; хід без картинки, чужий
+   *  першому піну чи збій — `sent(null)`, і ніщо на неї не чекає. */
+  async function handOver(body) {
+    const first = body.cards[0];
+    const shot = st.way === "inside" ? turnShot?.sendingCard(first.slice("local:".length)) : null;
+    let out = null;
+    try { out = await client.taskPost(task, "cards/send", body); }
+    finally { const t = out?.turns?.[0]; shot?.sent(t?.picture && (!t.card || t.card === first) ? t : null, t?.chat); }
+    return out;
+  }
+  /* Відповідь на картці має три стани: набрана (чернетка в `drafts` — одна для поля рядка й поля відкритої картки), записується (`saving`: картка зайнята
+   * для всіх виходів), записана (лише тоді набране зникає). */
+  const saving = new Set();
+  const draftKey = (k) => `${key}|${k}`;
+  const busyCard = (k) => saving.has(k) || st.cardsBusy.has(k);
+  const forget = (k, text) => { drafts.set(draftKey(k), withoutSent(drafts.get(draftKey(k)), text)); if (st.card?.key === k) { st.text = drafts.get(draftKey(k)); changed(["composer"]); } };
+  const setCardDraft = ({ key: k, text }) => { drafts.set(draftKey(k), String(text)); if (st.card?.key === k) { st.text = String(text); changed(["composer"]); } };
+  /** Відповідь дизайнера в нитку піна — одна для поля рядка й поля відкритої картки: записати й дочекатися запису; віддача — лише після `true`.
+   *  Не записалась — одне повідомлення, набране лишається в полі. Задачу змінили — тиша. */
+  async function savedReply(k, text) {
+    const ok = (await onReply(k.slice("local:".length), text, () => disposed)) === true;
+    if (disposed) return false;
+    if (!ok) { st.sendError = "pin-unsaved"; try { onSendError("pin-unsaved"); } catch { /* не валить */ } changed(["composer"]); }
+    return ok;
+  }
+  /** Відповідь із рядка переліку: спершу записана репліка, потім віддача. `false` — не записалась (набране лишається чернеткою), `null` — картка вже зайнята. */
+  async function cardReply({ key: k, text }) {
     if (disposed || dead || !String(text).trim()) return false;
+    if (busyCard(k)) return null;
+    setCardDraft({ key: k, text });
+    saving.add(k);
     try {
-      const r = await client.taskPost(task, "cards/send", { cards: [key], note: text });
-      if (r?.skipped?.[key]) { onSendError("card-busy"); return false; }
+      if (!await savedReply(k, text)) return false;
+      forget(k, text);
+    } finally { saving.delete(k); }
+    await sendCards([k]);                                                 // `sendCards` займає картку сам, до першого `await`
+    return true;
+  }
+  /** Відповідь із рядка переліку, коли агент сказав і не закрив: слова йдуть розмові картки. `false` — не пішли, поле вертає їх. */
+  async function cardNote({ key: key_, text }) {
+    if (st.way !== "inside") return cardReply({ key: key_, text });              // «Зовні»: агент читає нитку, `note` сервер не приймає
+    if (disposed || dead || !String(text).trim()) return false;
+    const k = key_;
+    if (busyCard(k)) return null;
+    setCardDraft({ key: k, text });
+    saving.add(k);
+    try {
+      const r = await handOver({ cards: [k], note: text });
+      if (r?.skipped?.[k]) { onSendError("card-busy"); return false; }
+      forget(k, text);
     } catch (e) {
       if (e?.code === "ui-token") swallow(e); else { try { onSendError(e?.code || "error"); } catch { /* не валить */ } }
       return false;
-    }
+    } finally { saving.delete(k); }
     await loadBatch().catch(swallow);
     changed();
     return true;
@@ -359,31 +406,35 @@ export function createAgentMode({
    *  (`kept`), що з ними — каже перелік (`next`, `unsent`). Закриту картку спершу відкриваємо знову. */
   async function sendNote() {
     const card = st.card, text = st.text;
-    if (!card || st.sending || st.waying || !text.trim()) return;
+    if (!card || st.sending || st.waying || busyCard(card.key) || !text.trim()) return;
+    saving.add(card.key);
     st.sending = true; st.sendError = null;
     const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* не валить */ } };
     try {
       const config = cardConfig(card);
       const opts = Object.fromEntries(["mode", "model", "effort"].map((n) => [n, config.held?.[n] ?? config[n]]).filter(([, v]) => typeof v === "string" && v));
-      if (!await reopened(card.key)) { refused("no-card"); return; }
+      const stuck = await reopened(card.key);
+      if (disposed) return;
+      if (stuck) { refused(stuck); return; }
       /* Питання агента стоїть у нитці останнім: відповідь — репліка там, як із рядка переліку, і лише тоді віддача; так нитка не лишає питання без відповіді. */
       const asked = cardOf(card.key)?.state === "waiting" && cardOf(card.key).on === "reply";
       if (asked) {
-        if (!await onReply(card.key.slice("local:".length), text)) { refused("error"); return; }
+        if (!await savedReply(card.key, text)) return;
         st.text = st.card === card ? withoutSent(st.text, text) : st.text;          // репліка вже в нитці: друга спроба її не повторює
-        if (key) drafts.set(`${key}|${card.key}`, st.card === card ? st.text : "");
+        if (key) drafts.set(draftKey(card.key), st.card === card ? st.text : withoutSent(drafts.get(draftKey(card.key)), text));
       }
-      const r = await client.taskPost(task, "cards/send", { cards: [card.key], ...(asked ? {} : { note: text }), ...opts });
+      const r = await handOver({ cards: [card.key], ...(asked ? {} : { note: text }), ...opts });
       if (r?.skipped?.[card.key]) { refused("card-busy"); return; }
       if (!asked) {
         st.text = st.card === card ? withoutSent(st.text, text) : st.text;
-        if (key) drafts.set(`${key}|${card.key}`, st.card === card ? st.text : "");
+        if (key) drafts.set(draftKey(card.key), st.card === card ? st.text : withoutSent(drafts.get(draftKey(card.key)), text));
       }
     } catch (e) {
       const code = e?.code || "error";
       if (code === "ui-token") swallow(e); else if (!disposed) refused(code);
     } finally {
       st.sending = false;
+      saving.delete(card.key);
       await loadBatch().catch(swallow);
       if (st.card === card && !st.chatId) await guard(async () => { await readCardRow(card); await showCardChat(); });
       changed();
@@ -613,6 +664,7 @@ export function createAgentMode({
     },
     dispose() { disposed = true; closeStream(); drafts.flush(); },   // відкладені записи чернеток — у сховище, поки сторінка жива
     way: () => st.way,
+    cardDraft: (k) => drafts.get(draftKey(k)),
     /** Хост (чат і композер) потрібен у «Тут» і поки перше читання не вдалось: тоді в ньому рядок помилки з «Перевірити знову». */
     hostWanted: () => st.way === "inside" || (!st.loaded && (st.loadFailed || dead)),
     /** Композер можна показати (спосіб «Тут» і середовище готове): ним умикається композер над острівцем і торець капсули. */
@@ -753,11 +805,12 @@ export function createAgentMode({
         const theirs = isTeamKey(st.card.key);
         const said = theirs ? teamComment(id) : null;          // що з коментарем зараз — знає саме вікно: закритому кнопки не пропонуємо
         const words = theirs ? teamCommentHTML(said) + (c.state === "made" && said && said.status !== "resolved" ? teamMadeHTML(id, { opened: true }) : "") : ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id));
-        return words + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
+        return words + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id, pictureTurn: c.picture?.turn ?? "" }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
           + (c.state === "queued" ? waitRowHTML("clock", queuedBehind(c)) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }
-      return chatHTML(st.chat, { edited: st.batch.edited, conversation: st.chatId }) + nowCardHTML() + line + alwaysHTML(alwaysCount(rowOf()?.always), 'data-agm-act="forget-chat"');
+      return chatHTML(st.chat, { edited: st.batch.edited, conversation: st.chatId })
+        + queuedHTML(behindCard().map((t) => ({ ...t, pins: pinInfo(t.pins || []) }))) + nowCardHTML() + line + alwaysHTML(alwaysCount(rowOf()?.always), 'data-agm-act="forget-chat"');
     },
     /** `place` — де композер зараз (`island`|`panel`), `canIsland` — чи є куди з панелі піти (кнопки місця в шапці). Перша побудова; далі — `composerParts`. */
     composerHTML(o) { const x = composerOptsOf(o); return x ? composerHTML(x) : ""; },
@@ -773,7 +826,7 @@ export function createAgentMode({
     /** Сама дія. Кличе її лише `act`. */
     async perform(name, data) {
       if (name === "card-note") return cardNote(data);
-      if (name === "card-reply") { onTeamReply(data.id); return; }
+      if (name === "card-team-reply") { onTeamReply(data.id); return; }
       if (name === "card-resolve") { await onTeamResolve(data.id); await loadCards().catch(swallow); changed(); return; }
       if (name === "cards-reload") {                 // «Повторити»: сервер читає сховище зараз; доки читає — рядок це каже, далі — що вийшло
         try {
@@ -782,6 +835,8 @@ export function createAgentMode({
         } catch (e) { swallow(e); }
         changed(); return;
       }
+      if (name === "card-reply") return cardReply(data);
+      if (name === "card-draft") return setCardDraft(data);
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }
       if (name === "forget-always") { await takeBack(() => client.taskPost(task, "cards/forget-always", {})); return; }
@@ -871,7 +926,7 @@ export function createAgentMode({
    *  відбору тут нема (вже віддане чи в черзі сервер пропускає сам). Повторний натиск, поки запит іде, нічого не шле; натиск, що нічого не відправив з іншої
    *  причини, каже чому. */
   async function sendCards(keys) {
-    const cards = arr(keys).filter((k) => typeof k === "string" && !st.cardsBusy.has(k));
+    const cards = arr(keys).filter((k) => typeof k === "string" && !busyCard(k));
     if (disposed || !cards.length) return;
     const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* сповіщення не валить контролер */ } };
     if (dead || st.waying) { refused(dead ? "ui-token" : "way-changed"); changed(); return; }
@@ -881,8 +936,8 @@ export function createAgentMode({
       const config = st.chat.config || configOf(rowOf()) || EMPTY_CONFIG;
       const opts = st.way === "inside" ? Object.fromEntries(["mode", "model", "effort"].map((k) => [k, config.held?.[k] ?? config[k]]).filter(([, v]) => typeof v === "string" && v)) : {};
       /* Закрита картка з недонесеними словами: спершу пін відкривається знову, тим самим шляхом, що й кнопка «Відкрити знову». */
-      for (const k of cards) if (!await reopened(k)) throw Object.assign(new Error("no-card"), { code: "no-card" });
-      await client.taskPost(task, "cards/send", { cards, ...opts });
+      for (const k of cards) { const stuck = await reopened(k); if (stuck || disposed) throw Object.assign(new Error(stuck), { code: stuck }); }
+      await handOver({ cards, ...opts });
     } catch (e) {
       const code = e?.code || "error";
       if (code === "ui-token") { swallow(e); return; }
@@ -920,13 +975,14 @@ export function createAgentMode({
         const text = name === "send" ? st.text : "";          // текст береться ДО будь-якого очікування: дописане за час запиту лишається в полі
         /* Елементи їдуть лише з повідомленням із композера (не з командою) і зникають тільки після прийняття. */
         const elements = name === "send" && !commandNow() ? contextNow().slice() : [];
+        const seen = name === "send" && !commandNow() ? screen() : null;   // екран у мить відправки: той самий, що на чипі
         if (key && text.trim() !== "") { drafts.sendStart(key, text); flying = text; }   // відправлюване зникає з чернетки (памʼять і сховище) ДО запиту, кадр не потрібен
         if (elements.length) contexts.sendStart(key, elements);
         try {
           at.chat ||= await ensureChat();
           if (!at.chat) throw Object.assign(new Error("busy"), { code: "busy" });   // відкрили іншу розмову, поки створювалась ця: нічого не шлемо, текст вертається
           if (!st.stop) await openStream();
-          const body = { text, chat: at.chat, ...(elements.length ? { context: elements } : {}) };
+          const body = { text, chat: at.chat, ...(elements.length ? { context: elements } : {}), ...(seen ? { screen: seen } : {}) };
           if (new TextEncoder().encode(JSON.stringify(body)).length > BODY_MAX) throw Object.assign(new Error("message-too-large"), { code: "message-too-large" });   // сервер відмовив би 413 до читання: називаємо причину й нічого не шлемо
           /* «Було» знімається паралельно: відправка його не чекає (C2). */
           const shot = turnShot?.sending(name === "retry" ? [...st.batch.pending, data.pin] : st.batch.pending);

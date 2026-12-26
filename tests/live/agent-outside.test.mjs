@@ -301,7 +301,7 @@ test("7: самоперевірка сторожа відправок: одне 
   assert.ok(sends.length >= 1, "сторож, що не бачить справжньої відправки, не доводить нічого в тестах 1, 2, 6");
 });
 
-test("8: «Зовні» з місцем «над острівцем» і види: «Флоу» й «Огляд» секцію закривають і відкривають панель, збережене місце не чіпають; ⌘K «Панель агента» в «Макеті» відкриває картку над острівцем", async (t) => {
+test("8: «Зовні» з місцем «над острівцем» і види: «Флоу» й «Огляд» лишають ту саму картку над острівцем (крок 6), місце не чіпають; ⌘K «Панель агента» в «Макеті» відкриває картку над острівцем", async (t) => {
   const { page } = await boot(t, VIEWS_PORT_BASE, "handshake");
   const sends = watchSends(page);
   await chooseOutside(page);
@@ -313,32 +313,21 @@ test("8: «Зовні» з місцем «над острівцем» і вид�
     place: localStorage.getItem("dc-agent-place"),
   }));
   const closed = { top: false, panel: false, pressed: "false", place: "island" };
+  const open = { top: true, panel: false, pressed: "true", place: "island" };
+  const to = async (view) => { await page.locator(MODE(view)).click(); await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`); await page.waitForTimeout(400); };
   await page.locator(COUNTER).click();
   await page.waitForSelector(CARD_TOP);
-  for (const view of ["flow", "overview", "layout"]) {   // коло без жодного кліку по пілюлі: панель тут не ховає забутий прапорець відкритої секції
-    await page.locator(MODE(view)).click();
-    await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`);
-    if (view !== "layout") await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
+  for (const view of ["flow", "overview", "layout"]) {
+    await to(view);
+    await page.waitForSelector(CARD_TOP);
+    assert.deepEqual(await state(), open, `${view}: та сама картка над острівцем`);
   }
-  await page.waitForTimeout(600);   // секція, що повернулась би сама, встигає намалюватись
-  assert.deepEqual(await state(), closed, "коло видів: картка сама не повертається");
   await page.locator(COUNTER).click();
-  await page.waitForSelector(CARD_TOP);
-  for (const view of ["flow", "overview"]) {
-    await page.locator(MODE(view)).click();
-    await page.waitForSelector(`${MODE(view)}[aria-pressed="true"]`);   // перехід видів асинхронний: без цього наступна дія йде ще в попередньому виді
-    await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
-    assert.deepEqual(await state(), closed, `${view}: секція закрилась, панель сама не відкрилась, місце те саме`);
-    await page.locator(COUNTER).click();
-    await page.waitForSelector(`${P}:not([hidden])`);
-    assert.equal(await page.locator(".agc-own").count(), 0, `${view}: картки нема, лише панель (C9)`);
-    assert.deepEqual(await state(), { top: false, panel: true, pressed: "true", place: "island" }, `${view}: пілюля відкриває панель, місце не переписане`);
-    await page.locator(COUNTER).click();
-    await page.waitForSelector(P, { state: "hidden" });
+  await page.waitForSelector(TOP, { state: "detached", timeout: 10000 });
+  for (const view of ["flow", "overview", "layout"]) {
+    await to(view);
+    assert.deepEqual(await state(), closed, `${view}: закрита картка сама не повертається`);
   }
-  await page.locator(MODE("layout")).click();
-  await page.waitForSelector(`${MODE("layout")}[aria-pressed="true"]`);
-  assert.deepEqual(await state(), closed, "назад у «Макеті»: секція сама не повертається");
   await page.keyboard.press("Control+k");
   await page.locator("#palq").waitFor({ state: "visible" });
   await page.fill("#palq", "Панель агента");

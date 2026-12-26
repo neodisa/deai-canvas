@@ -136,7 +136,8 @@ test("3: відповідь агента на пін → картка awaiting, 
   await page.reload();
   await page.waitForSelector("#flow-root .fv-node");
   await page.waitForSelector('#hud .ds-island[data-state="waiting"]');                    // «Чекає»: відповідь агента помітна на пігулці ще до відкриття панелі
-  assert.equal(await page.locator(`${PILL} .ds-island__tally`).count(), 0, "пін з відповіддю чекає дизайнера, а не агента: у «Зовні» числа нема (B3a)");
+  /* Крок 6: у «Флоу» пілюля рахує за тим самим правилом, що в «Макеті» (спосіб «Тут»: картки, що чекають на дизайнера). */
+  assert.equal((await page.locator(`${PILL} .ds-island__tally`).first().textContent()).trim(), "1", "картка з відповіддю агента чекає на дизайнера");
   await pillClick(page);
   const card = page.locator('#agent-panel .ag-it[data-src="pin"].s-awaiting');
   assert.equal(await card.count(), 1);
@@ -267,7 +268,8 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   const s = await srcs(page);
   const total = s.flow + s.pin + s.team + s.tuner;
   assert.ok(total >= 2, JSON.stringify(s));
-  assert.equal(Number((await page.locator(`${PILL} .ds-island__tally`).first().textContent()).trim()), total, "число на пігулці = елементи панелі");
+  /* Крок 6: у «Флоу» число пілюлі — за правилом «Макета» (спосіб «Тут»): лише картки, що чекають на дизайнера; відкриті піни й пакет тюнера не чекають. */
+  await page.waitForSelector(`${PILL} .ds-island__tally`, { state: "detached", timeout: 15000 });
   await pillClick(page);
   assert.equal(await page.locator("#agent-panel .ag-it").count(), total);
   await post("/api/tuner", { action: "clear" });

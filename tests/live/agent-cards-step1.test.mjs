@@ -55,7 +55,7 @@ test("1: картка з «↑»: у роботу й назад; чип у ча�
   assert.equal(await page.locator(`${P} .agc-chat`).isVisible(), false);
   assert.equal(await field(page).isVisible(), false, "на «Картках» поля нема");
   assert.equal(await page.locator(`${P} [data-agm-menu="mode"]`).isVisible(), true, "режим і модель лишаються внизу");
-  assert.equal(await page.locator(`${P} .ds-composer__chips .ds-chip`).count(), 0);
+  assert.equal(await page.locator(`${P} .ds-composer__chips .ds-chip:not(.ds-chip--ro)`).count(), 0, "чипів із ✕ нема; чип екрана лишається (крок 6)");
   await rowOf(page, "Альфа").locator("[data-card-send]").click();
   await waitRows(page, { work: ["Альфа"] });
   assert.equal(await allBtn(page).count(), 0);

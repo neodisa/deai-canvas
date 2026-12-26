@@ -80,7 +80,7 @@ const working = (page) => page.locator(`${P} .agc-work`);
 const toastText = (page) => page.locator(".ds-toast .ds-toast__text");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Pid-и нащадків підробного `claude` цього сервера (рядки `kids`). */
-const pidsOf = (server) => kids(server).map((l) => l.trim().split(/\s+/)[0]);
+const pidsOf = (server) => kids(server).filter((l) => !l.includes("--no-session-persistence")).map((l) => l.trim().split(/\s+/)[0]);
 /** Підробний `claude` із відомим журналом: `cmd` — значення `DEAI_AGENT_CLAUDE_CMD` (його дають `boot` з `scenario` `null` і `env`), `rows(kind)` — рядки журналу підробного (`argv` кожного запуску, `user`, `pid`),
  *  `release()` створює файл `<журнал>.release`, якого чекає дія `hold` сценарію `hold_release`. */
 function fakeWithLog(scenario) {
@@ -745,6 +745,8 @@ test("23: «Зупинити» і відразу нова відправка —
   await openInside(page);
   await typeAndSend(page, "перший");
   await working(page).waitFor({ timeout: 20000 });
+  /* «Працює…» стоїть раніше, ніж `claude` стартував: «Зупинити» тут убило б процес до першого слова. Чекаємо самих слів ходу. */
+  await page.waitForFunction(() => /start/.test(document.querySelector("#agent-panel .agc-chat")?.textContent ?? ""), null, { timeout: 30000 });
   assert.equal(pidsOf(server).length, 1, "`claude` працює");
   const old = pidsOf(server)[0];
   await page.locator(`${P} [data-agm-act="cancel"]`).click();
@@ -756,6 +758,8 @@ test("23: «Зупинити» і відразу нова відправка —
   assert.equal(pidsOf(server).includes(old), false, "процес зупиненого ходу пішов");
   await typeAndSend(page, "другий");                                                               // та сама розмова: новий процес
   await working(page).waitFor({ timeout: 20000 });
+  /* «Працює…» і процес видно раніше, ніж підробний `claude` допише свій перший рядок (Python ще стартує): журналу чекаємо, а не читаємо одразу. */
+  for (const by = Date.now() + 20000; fake.rows("argv").length < 2 && Date.now() < by;) await sleep(100);
   const now = pidsOf(server);
   assert.equal(now.length, 1);
   assert.notEqual(now[0], old, "це новий процес, не старий");

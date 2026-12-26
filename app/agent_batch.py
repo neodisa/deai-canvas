@@ -262,11 +262,13 @@ class BatchStore:
 
     # ---------- ходи ----------
 
-    def queue(self, chat, text, sealed=(), context=(), pins=None):
+    def queue(self, chat, text, sealed=(), context=(), pins=None, screen=None):
         """Відправити: усе з `pending` + текст → хід `queued`. Уже є `queued` хід — друга відправка зливається в ОСТАННІЙ такий (і хід переходить
         до цього чату), крім ходів із `sealed` (id ходів, які вузол уже віддав на старт: для іншого чату вони закриті) — тоді створюється новий
         `queued` хід. Тож на мить можуть бути два `queued`: той, що стартує (запечатаний), і новий за ним. Хід штампується pid і часом старту процесу. Хеші текстів пінів («змінено після відправки») знімає `mark_running`: агент бачить
         піни такими, якими вони були на старті ходу, а не на відправці. → хід (копія).
+
+        `screen` — очищене `agent_context.screen`: екран останньої відправки (старий у злитому ході не лишається); команда його не бере.
 
         `context` — очищені елементи з макета (`agent_context.parse`): зливаються разом із текстом. Злитий перелік понад межу — `ContextError`, і ні піни,
         ні черга тоді не чіпаються.
@@ -304,6 +306,9 @@ class BatchStore:
             q['pins'] += [p for p in pins if p not in q['pins']]
             if merged:
                 q['context'] = merged
+            q.pop('screen', None)
+            if screen and command is None:
+                q['screen'] = screen
             q['text'] = (q['text'] + '\n\n' + text).strip() if q['text'] and text else (q['text'] or text)
             self._save(d)
             return dict(q)
@@ -930,7 +935,7 @@ def recap_note(said):
     return _foreign(CARD_LOST + '\n' + json.dumps(rows, ensure_ascii=False))
 
 
-def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=()):
+def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None, read_file=None, skills='', shots='blocks', context=(), screen=None):
     """Вміст ОДНОГО рядка користувача stream-json: блоки `text` та `image`. Спершу (необов'язковий) рядок навичок простору — ПЕРШИМ блоком кожного
     ходу (`host.skills_line`: рядок навичок простору, вибраних у «Скілах»; порожній, коли нічого не вибрано), тоді текст дизайнера (як є, очищений), тоді один англійський блок з пронумерованими пінами,
     тоді зображення (знімки пінів: беремо перші `SHOTS_MAX` ІСНУЮЧИХ файлів, а не знімки перших `SHOTS_MAX` пінів). `shots='blocks'` — base64-блоки
@@ -974,6 +979,9 @@ def build_prompt(text, pins, *, page_name=lambda it, page: None, shots_dir=None,
         blocks.append(_foreign('\n'.join(lines)))
     if elements:
         blocks.append(_foreign(elements))
+    where = agent_context.screen_line(screen)       # і тут чиститься: файл пачки лежить у теці задачі
+    if where:
+        blocks.append(_foreign(where))
     if shots == 'blocks':
         for pin in pins:
             raw = shot_of.get(pin.get('id'))

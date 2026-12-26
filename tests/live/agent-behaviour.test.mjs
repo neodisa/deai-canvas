@@ -160,6 +160,9 @@ test("1 розділ: «Хуки» і «Скіли», сегмент, «Усі»
   assert.deepEqual(page.__errors, []);
 });
 
+/** Крок 6: після тексту дизайнера йде ще рядок екрана (вид і сторінка); тут мова про скіли, тож він відкладається. */
+const SCREEN = "The screen the designer had open when sending this";
+
 test("2 «Усі» й скіли: у прапорах нового чату нема `--settings`, рядок скілів — першим блоком ходу, не в системному промпті; зміна доходить до наступного ходу того ж процесу", async (t) => {
   const a = claude("turn_text");
   const { server, page } = await boot(t, CHAT_PORT_BASE, null, a.env);
@@ -180,7 +183,7 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   assert.ok(argv, "процес `claude` стартував");
   assert.equal(argv.includes("--settings"), false, "про хуки — ні слова");
   assert.doesNotMatch(argv.join(" "), /disableAllHooks/);
-  assert.deepEqual(turnBlocks(a.log), ["Use these skills for this work: beta, alpha.", "go"], "рядок скілів — перший блок ходу, у порядку вмикання");
+  assert.deepEqual(turnBlocks(a.log).filter((x) => !x.startsWith(SCREEN)), ["Use these skills for this work: beta, alpha.", "go"], "рядок скілів — перший блок ходу, у порядку вмикання");
   const system = flagOf(argv, "--append-system-prompt");
   assert.match(system, /Deai Canvas agent mode/);
   assert.doesNotMatch(system, /Use these skills/, "системний промпт записується раз на розмову: рядка скілів у ньому нема");
@@ -190,7 +193,7 @@ test("2 «Усі» й скіли: у прапорах нового чату не
   await field(page).fill("again");
   await send(page).click();
   await waitFor(() => turnBlocks(a.log, 1), "the second turn reached the same fake claude");
-  assert.deepEqual(turnBlocks(a.log, 1), ["again"], "зміна дійшла до наступного ходу");
+  assert.deepEqual(turnBlocks(a.log, 1).filter((x) => !x.startsWith(SCREEN)), ["again"], "зміна дійшла до наступного ходу");
   assert.equal(logOf(a.log, "argv").length, 1, "процес не перезапускався");
   assert.deepEqual(page.__errors, []);
 });
@@ -206,7 +209,7 @@ test("3 типово: хуки вимкнено, рядка скілів нем�
   const [argv] = logOf(a.log, "argv");
   assert.ok(argv);
   assert.equal(flagOf(argv, "--settings"), '{"disableAllHooks":true}');
-  assert.deepEqual(turnBlocks(a.log), ["go"], "ні рядка скілів, ні чогось ще перед текстом дизайнера");
+  assert.deepEqual(turnBlocks(a.log).filter((x) => !x.startsWith(SCREEN)), ["go"], "ні рядка скілів, ні чогось ще перед текстом дизайнера");
   assert.doesNotMatch(flagOf(argv, "--append-system-prompt"), /Use these skills/);
   assert.deepEqual(page.__errors, []);
 });

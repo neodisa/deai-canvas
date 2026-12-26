@@ -334,7 +334,9 @@ function cardHTML(it, t, ui, r = null) {
   }
   const where = [it.where, rowWord(r, t)].filter((x) => x !== "").join(" · ");
   const go = goHTML(it, r, t);
-  const under = `${say}${step}${diff}${tun}${note}${thread}${ask}${notes}${made}${field}`;
+  /* Картинка «стало» готової картки — поруч зі словами агента. */
+  const thumb = r && r.state === "done" && r.picture && ui.thumbHTML ? ui.thumbHTML(r) : "";
+  const under = `${thumb ? `<div class="ag-done">${say}${thumb}</div>` : say}${step}${diff}${tun}${note}${thread}${ask}${notes}${made}${field}`;
   const extra = r ? `<div class="ag-extra">${under}</div>` : under;   // у переліку карток усе під заголовком — на всю ширину рядка, під значком і кнопками
   /* У переліку карток (`r`) картка — пункт списку, а заголовок — кнопка (дизайн §7): фокус і клавіатура живуть на ній. */
   const title = r ? `<button type="button" class="ag-t" data-fk="title:${esc(it.key)}">${esc(it.title)}</button>` : `<div class="ag-t">${esc(it.title)}</div>`;
@@ -628,8 +630,8 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
       emit(replyEventFor(item, text));
       clearReply(field);
     },
-    onCancel: (key) => { ui.drafts[key] = ""; },
-    onDraft: (key, text) => { ui.drafts[key] = text; },
+    onCancel: (key) => { ui.drafts[key] = ""; ui.onDraft?.(key, ""); },
+    onDraft: (key, text) => { ui.drafts[key] = text; ui.onDraft?.(key, text); },
   });
   /* Правка тексту власного завдання (✎ / подвійний клік / F2): поле з чернеткою `ui.editDraft`; збереження — подія `fe-text`, відмова повертає поле (routePanelEvent). */
   const editTa = () => el.querySelector(".ag-edit");
@@ -648,6 +650,7 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     if (save && draft === "") { editTa()?.focus({ preventScroll: true }); return; }   // порожній текст не зберігаємо: поле лишається
     const item = find(key);
     ui.editing = null; ui.editDraft = ""; ui.wantFocus = "card:" + key;
+    if (ui.cards) editTa()?.blur();                                                  // латка переліку лишає поле, в якому набирають: закрите поле фокус спершу віддає
     rerender();
     if (!save || (item && draft === str(item.title).trim())) return;                  // без змін — просто закрили
     const cut = key.indexOf(":"), source = item ? item.source : key.slice(0, cut);

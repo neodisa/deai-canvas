@@ -143,7 +143,7 @@ function menuHarness() {
   const syncComposerValue = (slot, v) => { if (ta.value === v) return false; ta.value = v; ta.selectionStart = ta.selectionEnd = v.length; return true; };
   const paint = new Function("document", "composerEl", "agm", "t", "slashMatches", "slashStep", "slashInsert", "slashDescribed", "slashMenuHTML", "Event", "syncComposerValue",
     `const agmParts = new Set(), agmMenuBound = new WeakSet(); let agmComposing = false, islandCmpOpen = false;
-     const composerPick = null, composerPickBlocked = () => true, composerPlaced = () => true, agmOffersIsland = () => false, agmFocusKey = () => null, agmRefocus = () => {}, paintComposerParts = () => {}, growReply = () => {}, agmSyncSend = () => {};
+     const mode3 = () => 'layout', composerPick = null, composerPickBlocked = () => true, composerPlaced = () => true, agmOffersIsland = () => false, agmFocusKey = () => null, agmRefocus = () => {}, paintComposerParts = () => {}, growReply = () => {}, agmSyncSend = () => {};
      ${block}\n${fnSrc("agmPaintComposer")}\nreturn agmPaintComposer;`)(
     document, composerEl, agm, (k) => k, slashMatches, slashStep, slashInsert, slashDescribed, slashMenuHTML, class {}, syncComposerValue);
   const fire = (t, e) => { for (const f of on[t] ?? []) { f(e); if (e.stopped) break; } return e; };

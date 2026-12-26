@@ -126,7 +126,7 @@ test("3: питання — картка з двома питаннями (од�
   assert.deepEqual(page.__errors, []);
 });
 
-test("4: «Зовні» ховає чат і вкладки; у «Тут» вкладка «Картки» показує картки без поля, «Чат» повертає; в «Огляді» способів нема", async (t) => {
+test("4: «Зовні» ховає чат і вкладки; у «Тут» вкладка «Картки» показує картки без поля, «Чат» повертає; у «Огляді» ті самі способи й композер", async (t) => {
   const { page } = await boot(t, WAY_PORT_BASE, "turn_text");
   await openInside(page);
   assert.equal(await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).getAttribute("aria-checked"), "true");
@@ -142,9 +142,13 @@ test("4: «Зовні» ховає чат і вкладки; у «Тут» вк�
   assert.equal(await page.locator(`${P} .ag-body`).isVisible(), true, "«Зовні» — звичайна панель правок");
   await page.click(`${P} [data-agm="ways"] [data-value="inside"]`);
   await page.waitForSelector(`${P} [data-agm="composer"]`);
+  const tab = await page.locator("#agent-panel").getAttribute("data-agc-tab");
   await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
-  assert.equal(await page.locator(`${P} [data-agm="composer"]`).count(), 0, "в «Огляді» агента «Тут» нема");
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(`${P} [data-agm="ways"]`).count(), 1, "крок 6: спосіб той самий у всіх видах");
+  assert.equal(await page.locator(`${P} [data-agm="composer"] .ds-reply__ta`).count(), 1, "і композер «Тут»");
+  assert.equal(await page.locator("#agent-panel").getAttribute("data-agc-tab"), tab, "вкладка та сама, що в «Макеті»");
   assert.deepEqual(page.__errors, []);
 });
 
@@ -540,7 +544,9 @@ test("18: непослана чернетка переживає «Огляд» 
   await page.waitForSelector(`${P} .agc-msg--agent`, { timeout: 20000 }); await turnDone(page);
   await field(page).fill("чернетка, яку не послано");
   await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(500);
+  assert.equal(await field(page).inputValue(), "чернетка, яку не послано", "в «Огляді» чернетка в тому самому полі");
   await page.click(MODE("layout"));
   await openInside(page);
   assert.equal(await field(page).inputValue(), "чернетка, яку не послано", "після «Огляду» чернетка на місці");
@@ -602,14 +608,13 @@ test("20: фокус на кнопці меню переживає перема�
   assert.deepEqual(page.__errors, []);
 });
 
-test("21: композиція IME, що не скінчилась (поле зняли), не глушить композер після «Огляду» (C-M2)", async (t) => {
+test("21: композиція IME, що не скінчилась (поле зняли), не глушить композер після «Зовні» й назад (C-M2; види поле вже не знімають)", async (t) => {
   const { page } = await boot(t, ISO_PORT_BASE, "turn_text");
   await openInside(page);
   await field(page).focus();
   await page.evaluate(() => document.querySelector("#agent-panel .ds-reply__ta").dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
-  await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
-  await page.click(MODE("layout"));
+  await page.click(`${P} [data-agm="ways"] [data-value="outside"]`);                                    // поле знімають посеред композиції
+  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="composer"]'), null, { timeout: 10000 });
   await openInside(page);
   await field(page).fill("hi");
   assert.equal(await send(page).isDisabled(), false);
@@ -704,16 +709,19 @@ test("26: у «Зовні» потік не відкривається; чита
   assert.deepEqual(page.__errors, []);
 });
 
-test("27: в «Огляді» запитів до /api/agent/ нема", async (t) => {
+test("27: «Огляд» не питає агента частіше, ніж «Макет», і нічого нового", async (t) => {
   const { page } = await boot(t, WAY_PORT_BASE, "turn_text");
-  await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
-  await page.waitForTimeout(600);
+  await openInside(page);
+  await page.waitForTimeout(1500);
   const reqs = agentReqs(page);
-  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
-  await page.waitForTimeout(6500);
-  const ASKS = "GET /api/agent/asks";                              // опит запитів A4 (тост і бейдж): єдиний маршрут агента, дозволений в «Огляді»
-  assert.deepEqual(reqs.filter((r) => r !== ASKS), [], "в «Огляді» контролер не живе й агента не питають, крім опиту запитів");
+  const window_ = async () => { const n = reqs.length; await page.waitForTimeout(12000); return reqs.slice(n); };
+  const layout = await window_();
+  await page.click(MODE("overview"));
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(1500);
+  const overview = await window_();
+  assert.deepEqual(overview.filter((r) => !layout.includes(r) && r !== "GET /api/agent/asks"), [], "нових маршрутів нема");
+  assert.ok(overview.length <= layout.length + 2, `не частіше: ${JSON.stringify(layout)} проти ${JSON.stringify(overview)}`);
   assert.deepEqual(page.__errors, []);
 });
 
@@ -809,8 +817,11 @@ test("32: текст, що саме відправляється, не стає 
   const until = Date.now() + 8000;
   while (!held && Date.now() < until) await page.waitForTimeout(50);
   assert.equal(held, true, "запит відправки утримано: відправка триває");
+  const midway = await field(page).inputValue();
   await page.click(MODE("overview"));
-  await page.waitForFunction(() => !document.querySelector('#agent-panel [data-agm="ways"]'), null, { timeout: 10000 });
+  await page.waitForSelector(`${MODE("overview")}[aria-pressed="true"]`);
+  await page.waitForTimeout(500);
+  assert.equal(await field(page).inputValue(), midway, "посеред відправки «Огляд» показує те саме поле, що «Макет»");
   await page.click(MODE("layout"));
   release();                                                        // маршрут лишається: після `gate` він лише пропускає запити
   await openInside(page);

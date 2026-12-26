@@ -12,6 +12,7 @@ import { badgeHTML, itemChipHTML } from "./ds-tag.js";
 import { promptHTML } from "./ds-prompt.js";
 import { agentRowHTML } from "./first-run.js";
 import { composerChipsHTML, composerNoteHTML, composerShellHTML } from "./ds-composer.js";
+import { screenChipHTML } from "./screen-chip.js";
 import { islandSendModel } from "./island-agent.js";
 import { bubbleHTML } from "./ds-bubble.js";
 import { replyFieldHTML } from "./ds-reply.js";
@@ -48,7 +49,7 @@ const ROUTE_ERRORS = Object.freeze({
   process: "agmErrProcess", auth: "agmErrAuth", "task-missing": "agmErrTaskMissing", "answer-incomplete": "agmErrIncomplete", "ui-token": "agmErrToken",
   "bad-hooks": "agbSaveFailed", "bad-skill": "agbSaveFailed", "skills-full": "agbSkillsFull",
   "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
-  "team-one-at-a-time": "agkErrTeamOne", "team-outside": "agkErrTeamOutside", "team-unavailable": "agkErrTeamDown", "no-card": "agkErrNoCard", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
+  "team-one-at-a-time": "agkErrTeamOne", "team-outside": "agkErrTeamOutside", "team-unavailable": "agkErrTeamDown", "no-card": "agkErrNoCard", "pin-unsaved": "agkErrUnsaved", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
   "pick-count": "agmErrContextCount", "pick-total": "agmErrContextBig", "message-too-large": "agmErrTooLarge",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });
@@ -271,7 +272,7 @@ export function contextChipsHTML(items) {
 /** Елементи в рядку черги чи відправленому повідомленні: значок і назва, так само скромно, як піни. */
 const contextRows = (items, cls) => arr(items).map((x) => `<div class="${cls}">${ico("pick", 14)}<span class="${cls}__t">${esc(x.label || x.selector || "")}</span></div>`).join("");
 
-export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, canShrink = undefined, card = null, models = null, answered = null } = {}) {
+export function composerParts({ config = null, pins = [], text = "", ready = false, running = false, queued = null, queuedPins = [], queuedMore = [], externalWorking = false, place = "panel", canIsland = false, error = "", rate = null, now = Date.now(), command = false, context = [], pick = null, other = null, queuedElsewhere = 0, usage = null, ownOff = false, quietQueue = false, canShrink = undefined, card = null, screen = null, models = null, answered = null } = {}) {
   const n = arr(pins).length;
   const m = islandSendModel({ ready, pending: n, external: externalWorking, draft: text, t: tr });
   const label = tr("agmInputLabel");
@@ -284,12 +285,13 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const send = command
     ? buttonHTML({ label: tr("agmSendCommand"), icon: "up", iconOnly: true, kind: ready ? "primary" : "ghost", size: "sm", disabled: !ready, attrs: 'data-agm-act="send"' })
     : buttonHTML({ label: m.label, icon: m.icon, iconOnly: true, kind: m.kind, size: "sm", disabled: m.disabled, attrs: 'data-agm-act="send"' });
-  const chips = chipsHTML(pins) + contextChipsHTML(context);
+  const screenChip = command || card ? "" : screenChipHTML(screen);
+  const chips = screenChip + chipsHTML(pins) + contextChipsHTML(context);
   const place_ = card ? "" : placeButtonsHTML({ place, canIsland });
   const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() ? "primary" : "ghost", size: "sm", disabled: !text.trim(), attrs: 'data-agm-act="send"' }) : "";
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
-  return { queue: elsewhereHTML(other) + queueRowHTML(queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr("agmChipsLabel")), top: "",
+  return { queue: elsewhereHTML(other) + queueRowHTML(quietQueue ? null : queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr(screenChip ? "agmChipsAll" : "agmChipsLabel")), top: "",
     note: noteHTML(error, limitNote({ rate, now, t: tr })), placeholder: card ? (card.team ? tr("agkTeamNote") : tr("agkReplyOn", card.n)) : tr("agmInputPh"), left: (pick ? buttonHTML({ label: tr("agmPick"), icon: "pick", iconOnly: true, kind: "ghost", size: "sm", pressed: !!pick.on, disabled: !pick.can, attrs: 'data-agm-act="pick"' }) : "") + ring + menus,
     right: stop + place_ + (sendCard || send), field, text };
 }
@@ -514,7 +516,7 @@ export function messageHTML(row, ctx = {}) {
  * Весь чат: блоки по порядку (службові рядки злито в «Деталі»), «Працює…» поки хід іде, картка збою наприкінці. `edited` — id пінів, текст яких змінили
  * після відправки: їхній рядок у повідомленні ходу, що йде, каже «змінено після відправки» (агент тримає старий текст).
  */
-export function chatHTML(chat, { edited = [], conversation = null, results = true, own = null } = {}) {   // `results: false` — розмова картки: «повернуто в пачку» й «Повторити» там ні до чого, стан каже сама картка
+export function chatHTML(chat, { edited = [], conversation = null, results = true, own = null, pictureTurn = null } = {}) {   // `results: false` — розмова картки: «повернуто в пачку» й «Повторити» там ні до чого, стан каже сама картка
   let userRow = null;
   const lastUser = [...chat.rows].reverse().find((r) => r.kind === "user");
   const mark = chat.turnOpen && edited.length ? new Set(edited) : null;
@@ -532,6 +534,7 @@ export function chatHTML(chat, { edited = [], conversation = null, results = tru
       return detailsHTML(b.rows) + (denied ? `<div class="agc-turn agc-turn--err" role="alert">${esc(tr("agmBridgeDenied"))}</div>` : "");
     }
     if (b.kind === "user") { userRow = b; deniedShown = false; }
+    if (pictureTurn !== null && b.kind === "picture" && b.turn !== pictureTurn) return "";   // картка показує лише картинку останньої зміни
     if (!results && b.kind === "turnEnd" && !b.error && !b.cancelled) return "";
     return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation, own });
   });
@@ -540,6 +543,14 @@ export function chatHTML(chat, { edited = [], conversation = null, results = tru
   if (chat.turnOpen && !asking) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
   if (crash) out.push(crashCardHTML());
   return out.join("");
+}
+
+/** Повідомлення «Чату», що чекають, поки агент робить картку: бульбашка в розмові, під нею «у черзі»; × — на останньому (його й знімає черга). */
+export function queuedHTML(turns) {
+  return arr(turns).map((t, i) => messageHTML({ kind: "user", text: t.text, pins: t.pins, context: t.context })
+    + `<div class="agc-queued">${badgeHTML({ text: tr("agkQueued"), size: "sm" })}`
+    + (i === turns.length - 1 ? buttonHTML({ label: tr("agmQueueCancel"), icon: "x", iconOnly: true, kind: "ghost", size: "xs", attrs: `data-agm-act="queue-cancel" data-tip="${esc(tr("agmQueueCancel"))}"` }) : "")
+    + `</div>`).join("");
 }
 
 /** Тихе попередження про версію `claude` (A1: `warning` `newer`/`older` у знімку лише коли `claude` знайдено й запускається): рядок під карткою, без кнопок і без червоного, відправку не чіпає (спека: «новіша версія — тихе попередження на рядку середовища»). Версії — зі знімка, екрановані; чужого значення `warning` не показуємо. */
