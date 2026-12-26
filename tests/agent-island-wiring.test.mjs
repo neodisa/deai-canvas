@@ -180,7 +180,7 @@ test("торець: віддає всі картки з «↑»; агент не
   assert.match(a, /if \(!m\) return;\n    capLock\.hold\(\);/, "замок ставиться лише на справжню дію");
   assert.match(a, /if \(m\.action === 'send'\) \{ await agm\.act\('card-send', \{ keys: cards\.sendKeys \}\); if \(!agm\?\.state\.sendError\) return; \}\n    openAgentAtPlace\(\);/);
   assert.doesNotMatch(a, /setText|\.value\b|state\.text|batch-/, "чернетку й чипи торець не чіпає");
-  assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\)\) return; [^\n]*toggleAgent\(\); \},/, "пілюля теж чекає замка");
+  assert.match(act("agent"), /agent: \(\) => \{ if \(capLock\.held\(\) \|\| agmRevealWaiting\(\)\) return; [^\n]*toggleAgent\(\); \},/, "пілюля теж чекає замка");
   assert.match(src, /const capLock = createClickLock\(\);/);
 });
 

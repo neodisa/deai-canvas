@@ -35,8 +35,9 @@ test("«Відповісти» відкриває «Коментарі» з по
 });
 
 test("під зрізом і пошуком картки команди фільтрує спільне правило, а рядок «не прочитались» лишається", () => {
-  assert.match(app, /const shown = \(c\) => !isTeamKey\(c\?\.card\) \|\| teamShown\(teamItem\(idOfKey\(c\.card\)\), \{ query: q, scope: agentUi\.scope, inScope, matches: matchesQuery \}\);/);
+  assert.match(app, /const shown = \(c\) => every \|\| !isTeamKey\(c\?\.card\) \|\| teamShown\(teamItem\(idOfKey\(c\.card\)\), \{ query: q, scope: agentUi\.scope, inScope, matches: matchesQuery \}\);/);
   assert.match(app, /team: agm\.cards\(\)\?\.team, way: agm\.way\(\), teamItem \};/);
+  assert.match(fn("agmIslandCards"), /agmCardsData\(model, true\)/, "острівець рахує й сховані панеллю картки команди");
 });
 
 test("«Відповісти» розгортає «З попередніх ітерацій»; «читаємо» входить у відбиток переліку; утриманий Enter не дозволяє", () => {

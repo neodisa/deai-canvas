@@ -237,4 +237,39 @@ test("5: правка тексту нотатки флоу в картках з�
   assert.deepEqual(page.__errors, []);
 });
 
+test("6: картка, що чекає, схована скоупом флоу: острівець каже «Чекає», і клік веде до неї", async (t) => {
+  const { page, dirs } = await start(t, PORT_BASE + 500, "long_perm");
+  writeFileSync(path.join(dirs.t1, "iterations", "it1", "flow-edits.json"), JSON.stringify({ version: 1, edits: [{ ...EDITS.edits[0], target: { node: "n2", field: "label", next: "Пошук" } }] }));
+  await page.reload(); await waitBarReady(page, 15000);
+  await openInside(page);
+  await addPin(page, "Заголовок більший", 200);
+  await persisted(page, "Заголовок більший");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  const card = page.locator(`${P} .ag-it[data-key^="pin:"]`).filter({ hasText: "Заголовок більший" });
+  await card.locator("[data-card-send]").click();
+  await card.locator(".agc-card--perm").waitFor({ timeout: 30000 });
+  await view(page, "flow");
+  const badge = () => page.locator('#flow-root [data-node="n2"][data-flow]').click();      // скоуп на вузол, де цієї картки нема
+  const chekae = () => page.waitForFunction((q) => /Чекає/.test(document.querySelector(q)?.innerText ?? ""), COUNTER, { timeout: 15000 });
+  const led = async (how) => {
+    await page.locator(COUNTER).click();
+    await page.waitForSelector(`${P}:not([hidden])`);
+    await card.waitFor({ timeout: 10000 });
+    assert.equal(await card.locator(".agc-card--perm").isVisible(), true, how);
+  };
+  await badge();
+  await card.waitFor({ state: "detached", timeout: 10000 });
+  await chekae();
+  await led("панель відкрита: клік не закриває її, а веде до картки");
+  await badge();
+  await card.waitFor({ state: "detached", timeout: 10000 });
+  await page.locator(`${P} [data-ag="close"]`).click();                      // панель закрита, скоуп лишився
+  await page.waitForSelector(P, { state: "hidden" });
+  await chekae();
+  await led("панель закрита");
+  await page.locator(COUNTER).click();                                       // нічого не сховано — пігулка знову перемикач
+  await page.waitForSelector(P, { state: "hidden" });
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

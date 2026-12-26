@@ -3864,12 +3864,12 @@ function agmTeamReply(id) {
   setCommentsOpen(true); cmtSel = id; cmtThreads.add(id); paintComments(); showComment(id);
   BAR_ACTIONS.cmtreply(id);
 }
-function agmCardsData(model) {
+function agmCardsData(model, every = false) {   // `every` — острівець: картки команди без пошуку й скоупу панелі, як і місцеві
   const me = myName();
   const teamItem = (id) => { const c = agmTeamComment(id); return c ? teamItemOf(c, { t, lookup: agentLookup, me }) : null; };
   const q = agentUi.query.trim().toLowerCase();
   /* Пошук і скоуп панелі діють і на картки команди: їх немає серед секцій, тож фільтр тут. Рядок «не прочитались» фільтри не ховають. */
-  const shown = (c) => !isTeamKey(c?.card) || teamShown(teamItem(idOfKey(c.card)), { query: q, scope: agentUi.scope, inScope, matches: matchesQuery });
+  const shown = (c) => every || !isTeamKey(c?.card) || teamShown(teamItem(idOfKey(c.card)), { query: q, scope: agentUi.scope, inScope, matches: matchesQuery });
   return { sections: model.sections, cards: agm.cards()?.cards?.filter(shown), pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener,
     team: agm.cards()?.team, way: agm.way(), teamItem };
 }
@@ -4389,7 +4389,18 @@ function paintIslandTop() {
 function agmIslandCards() {
   if (!agm || !agmAllowed() || !agm.loaded()) return null;
   const model = !agentUi.query && !agentUi.scope ? agentModel() : panelModel({ sources: agentSources(), checks: [], flowId, lookup: agentLookup, me: myName(), t });
-  return cardsModel(agmCardsData(model));
+  return cardsModel(agmCardsData(model, true));
+}
+/** Картка чекає на дизайнера, а пошук чи скоуп панелі її ховає: знімаємо їх і відкриваємо «Картки» — клік по «Чекає» не сміє привести в перелік без неї. `true` — зроблено. */
+function agmRevealWaiting() {
+  if (!agentUi.scope && !agentUi.query) return false;
+  const q = agentUi.query.trim().toLowerCase();
+  const waiting = agmIslandCards()?.groups.find((g) => g.id === 'waiting')?.rows ?? [];
+  if (!waiting.some((r) => r.state !== 'made' && !(matchesQuery(r.item, q) && inScope(r.item, agentUi.scope)))) return false;
+  agentUi.scope = null; agentUi.query = ''; agentUi.searching = false;
+  agm.act('tab', { value: 'cards' });
+  if (agentOpen) { paintAgent(true); agentBadges(true); paintIslandAgent(); } else openAgent();
+  return true;
 }
 /** Торець капсули: «Віддати всі» з острівця. Відкрита панель має свою кнопку під переліком, відкритий композер — свою «↑»: тоді торця нема. */
 function agmCapModel(cards = agmIslandCards()) {
@@ -4595,7 +4606,7 @@ function agmCardAct({ act, value }) {
   else if (act === 'open') agm.act('card-open', { key: value });
   else if (act === 'drop') agm.act('drop-note', { key: value });
   else if (act === 'reply') agmTeamReply(value);
-  else if (act === 'team-retry') agm.act('cards-reload');
+  else if (act === 'team-retry') agm.act('cards-reload').then(() => agmTeamFresh())?.then(() => agmPinsMoved());   // сервер прочитав; вікно теж мусить побачити слова коментарів, а не чекати свого знімка
   else if (act === 'forget') agm.act('forget-always');
 }
 bindAgentPanel(agentCards, { ui: agentUi, onEvent: (ev) => { onAgentEvent(ev); }, rerender: () => paintAgent(true) });
@@ -5538,7 +5549,7 @@ const BAR_ACTIONS = {
   exportmore: () => { openDd = 'exportx'; paintBar(); bar.querySelector('.dd--export .dd-item')?.focus({ preventScroll: true }); },
   /* flow-2b: Т-Б16 — пігулка острівця й ⌘K «Панель агента»: перемикач правої панелі (у всіх видах). */
   /* Чекає запит повідомлення з чату — пілюля відкриває «Чат», де він стоїть (`openChat` сам туди веде); запит ходу картки видно й на «Картках». */
-  agent: () => { if (capLock.held()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); else if (ask && !agm.batch().turns.some((x) => x.card && x.chat === ask.chat)) agm.act('tab', { value: 'chat' }); toggleAgent(); },
+  agent: () => { if (capLock.held() || agmRevealWaiting()) return; const ask = agentAt() ? null : agm?.asking?.(); if (ask && !ask.here) agm.openChat(ask.chat); else if (ask && !agm.batch().turns.some((x) => x.card && x.chat === ask.chat)) agm.act('tab', { value: 'chat' }); toggleAgent(); },
   /* Торець капсули «↑ N»: віддає всі картки з «↑», не відкриваючи панелі; чернетку й чипи не чіпає. Агент не готовий чи віддача не пішла — відкрити агента, де видно причину.
      Стан читається на кліку, не береться з розмітки: торець міг змінитись між кадром і натисканням. Повторний клік, поки запит у дорозі, гасить контролер. */
   agentcap: async () => {

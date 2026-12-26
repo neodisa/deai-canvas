@@ -16,7 +16,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { startServer, taskFixture } from "./fixture.mjs";
 import { hermeticLiga, LIGA_SB_HOST } from "./_liga-supabase.mjs";
-import { MOCKUP, ROOT, P, addPin, persisted, openInsideRaw, field, send } from "./_agent-kit.mjs";
+import { MOCKUP, MODE, ROOT, P, addPin, persisted, openInsideRaw, field, send } from "./_agent-kit.mjs";
 import { VIEW, stop, waitBarReady, quietAgentsOffer, guardRealDeai } from "./_spaces-kit.mjs";
 
 const PORT_BASE = 31300;
@@ -29,7 +29,7 @@ const row = (id, n, text, extra = {}) => ({ id, project_id: "dc/t1", author: "К
 
 /** Підставне сховище: `db` живе в тесті, читають його й сервер, і сторінка. */
 async function store(t) {
-  const db = { comments: [], replies: [], down: false, writes: [] };
+  const db = { comments: [], replies: [], down: false, writes: [], hits: 0 };
   const answer = (url) => {
     const u = new URL(url, "http://x");
     if (db.down) return { status: 500, body: { message: "stub down" } };
@@ -38,6 +38,7 @@ async function store(t) {
     return { status: 200, body: list.filter((r) => !want || r.project_id === want) };
   };
   const server = createServer((req, res) => {
+    db.hits += 1;
     const a = req.method === "GET" ? answer(req.url) : { status: 201, body: [] };
     res.writeHead(a.status, { "content-type": "application/json" });
     res.end(JSON.stringify(a.body));
@@ -49,7 +50,7 @@ async function store(t) {
 
 function fake(scenario) {
   const dir = mkdtempSync(path.join(tmpdir(), "deai-team-claude-"));
-  const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; sc = json.loads(sys.argv[3]); sc = s.SCENARIOS[sc] if isinstance(sc, str) else sc; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], sc), sys.argv[2] + '/claude.log')))";
+  const code = "import json, sys; sys.path.insert(0, sys.argv[1]); import scenarios as s; sc = json.loads(sys.argv[3]); sc = s.SCENARIOS[sc] if isinstance(sc, str) else dict(s.SCENARIOS[sc.pop('base')], **sc) if 'base' in sc else sc; print(json.dumps(s.seam_argv(s.write_scenario(sys.argv[2], sc), sys.argv[2] + '/claude.log')))";
   return execFileSync("python3", ["-B", "-c", code, path.join(ROOT, "tests/fixtures/claude"), dir, JSON.stringify(scenario)], { encoding: "utf8" }).trim();
 }
 
@@ -90,7 +91,7 @@ u.OpenerDirector.open = open_
   await waitBarReady(page, 15000);
   await openInsideRaw(page);
   await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 30000 });
-  return { page, db: sb.db, outside: seen.outside };
+  return { page, db: sb.db, outside: seen.outside, dir };
 }
 const item = (page, text) => page.locator(`${P} .ag-body .ag-it`).filter({ hasText: text });
 const groupOf = (page, text) => page.evaluate((w) => [...document.querySelectorAll("#agent-panel .ag-body .ag-grp")].filter((g) => g.textContent.includes(w)).map((g) => g.dataset.key), text);
@@ -470,6 +471,172 @@ test("7: «Зовні» — на командних картках нема «�
   t.diagnostic((await page.locator(`${P}`).innerText()).replace(/\n/g, " | "));
   assert.deepEqual(sent, []);
   assert.deepEqual(db.writes, []);
+});
+
+/* ── Одна панель у трьох видах разом із картками команди (крок 6 + крок 7) ── */
+const FLOW = { version: 3, flows: [{ id: "a", title: "Вхід", nodes: [
+  { id: "s", kind: "start", pos: { col: 0, row: 0 } }, { id: "n1", page: "holovna", label: "Старт", pos: { col: 1, row: 0 } }, { id: "n2", page: "poshuk", pos: { col: 2, row: 0 } }, { id: "e", kind: "end", pos: { col: 3, row: 0 } }],
+  edges: [{ from: "s", to: "n1" }, { from: "n1", to: "n2" }, { from: "n2", to: "e" }], path: ["s", "n1", "n2", "e"] }] };
+/** Той самий `boot`, але в задачі є флоу: «Флоу» й «Огляд» мають що показати. */
+async function bootViews(t, port, scenario, rows) {
+  const got = await boot(t, port, scenario, rows);
+  writeFileSync(path.join(got.dir, "iterations", "it1", "flow.json"), JSON.stringify(FLOW));
+  await got.page.reload();
+  await waitBarReady(got.page, 15000);
+  await openInsideRaw(got.page);
+  await got.page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 30000 });
+  return got;
+}
+const view = async (page, v) => {
+  await page.locator(MODE(v)).click();
+  await page.waitForSelector(`${MODE(v)}[aria-pressed="true"]`);
+  if (v === "flow") await page.waitForSelector("#flow-root .fv-node", { timeout: 15000 });
+  await page.waitForTimeout(800);
+};
+const tab = (page, v) => page.locator(`${P} [data-agm="tabs"] [data-value="${v}"]`).click();
+
+test("14: запит із чату, поки на екрані «Флоу» чи «Огляд»: картка там, свіже читання коментарів працює, «Дозволити» й «Відхилити» відповідають", async (t) => {
+  const { page, db } = await bootViews(t, PORT_BASE + 1000, { turns: [close(["team-z1"]), close(["team-z2"])] }, [row("team-a1", 1, "Шапка стрибає")]);
+  await item(page, "Шапка стрибає").waitFor({ timeout: 40000 });
+  let release = null, held = null, reads = 0;
+  await page.context().route(`**/${LIGA_SB_HOST}/rest/v1/comments?*`, async (route) => {
+    if (route.request().method() === "GET" && held) { reads += 1; await held; }
+    return route.fallback();
+  });
+  let n = 0;
+  for (const [v, id, words, option, done] of [["flow", "team-z1", "Доданий у флоу", "allow_once", null], ["overview", "team-z2", "Доданий в огляді", "reject_once", "Відхилено"]]) {
+    await view(page, v);
+    await tab(page, "chat");
+    held = new Promise((r) => { release = r; });
+    reads = 0;
+    db.comments.push(row(id, 7 + n, words));
+    await field(page).fill("закрий новий");
+    await send(page).click();
+    const card = page.locator(`${P} .agc-chat .agc-card--team`).nth(n++);
+    await card.waitFor({ timeout: 30000 });
+    await page.waitForFunction((k) => /Шукаю коментар…/.test(document.querySelectorAll("#agent-panel .agc-chat .agc-card--team")[k]?.innerText ?? ""), n - 1, { timeout: 8000 });
+    release(); held = null;
+    await card.locator('[data-option="allow_once"]:not([disabled])').waitFor({ timeout: 9000 });
+    assert.match(await card.locator(".agc-team__whom").innerText(), new RegExp(words), v);
+    assert.equal(reads, 1, `${v}: одне читання`);
+    await page.waitForTimeout(700);
+    await card.locator(`[data-option="${option}"]`).click();
+    await page.waitForFunction((k) => !document.querySelectorAll("#agent-panel .agc-chat .agc-card--team")[k]?.querySelector("[data-option]"), n - 1, { timeout: 30000 });
+    if (done) assert.equal(await card.locator(".agc-card__done").innerText(), done);
+    await shot(page, `v14-${v}`);
+  }
+  assert.deepEqual(db.writes, []);
+  assert.deepEqual(page.__errors, []);
+});
+
+const MANY = [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "opus", description: "Складні задачі", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
+  { value: "sonnet", resolvedModel: "claude-sonnet-5-6", displayName: "sonnet", description: "Щоденна робота", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] }];
+/** Один рядок: у всіх видимих дітей спільна середина по висоті, і ніщо не виходить за вузол. */
+const oneLine = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map((el) => {
+  const box = el.getBoundingClientRect();
+  const parts = [...el.querySelectorAll("button, .ds-chip")].filter((x) => x.offsetParent && !x.parentElement.closest(".ds-chip")).map((x) => x.getBoundingClientRect());
+  const mids = parts.map((r) => r.top + r.height / 2);
+  return { n: parts.length, spread: parts.length ? Math.max(...mids) - Math.min(...mids) : 0, out: parts.filter((r) => r.right > box.right + 1 || r.left < box.left - 1).length, over: el.scrollWidth - el.clientWidth };
+}), sel);
+const rowsFit = async (page, where) => {
+  for (const width of [280, 308]) {
+    await page.evaluate((v) => document.documentElement.style.setProperty("--agent-w", `${v}px`), width);
+    await page.waitForTimeout(400);
+    for (const sel of [".ds-composer__chips", ".ds-composer__bar"]) {
+      for (const r of await oneLine(page, `#agent-panel [data-agm="composer"] ${sel}`)) assert.ok(r.spread <= 4 && r.out === 0 && r.over <= 1, `${where} ${width} ${sel}: ${JSON.stringify(r)}`);
+    }
+  }
+  await page.evaluate(() => document.documentElement.style.removeProperty("--agent-w"));
+};
+
+test("15: картка команди, меню моделі й чип екрана — в усіх трьох видах; рядки композера тримаються одним рядком на 280 і 308", async (t) => {
+  const rows = ["layout", "flow", "overview"].map((v, i) => row(`team-${v}`, i + 1, `Картка ${v}`));
+  const { page, db } = await bootViews(t, PORT_BASE + 1100, { base: "perm_write", models: MANY }, rows);
+  for (const [v, chip] of [["layout", "Головна"], ["flow", "Флоу"], ["overview", "Огляд"]]) {
+    await view(page, v);
+    await tab(page, "cards");
+    const it = item(page, `Картка ${v}`);
+    await it.waitFor({ timeout: 40000 });
+    await it.locator("[data-card-send]").click();
+    await it.locator('[data-option="allow_once"]:not([disabled])').waitFor({ timeout: 30000 });
+    await page.waitForTimeout(700);
+    await it.locator('[data-option="allow_once"]').click();
+    await it.locator("[data-card-reply]").waitFor({ timeout: 30000 });
+    await it.locator("button.ag-t").click();
+    await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+    assert.equal(await page.locator(`${P} [data-agm-act="card-team-reply"]`).count(), 1, v);
+    await rowsFit(page, `картка, ${v}`);
+    await shot(page, `v15-card-${v}`);
+    await page.locator(`${P} [data-agm-act="card-close"]`).click();
+    await tab(page, "chat");
+    await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`);
+    assert.deepEqual(await page.locator(`${P} [data-agm="composer"] .ds-composer__chips .ds-chip__label`).allInnerTexts(), [chip]);
+    await rowsFit(page, `чат, ${v}`);
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await page.waitForTimeout(500);
+    await page.locator(`${P} [data-agm-menu="model"]`).click();
+    const menu = page.locator("#agc-menu-model");
+    await menu.locator('[data-config="model"]').first().waitFor({ timeout: 10000 });
+    await menu.evaluate((m) => Promise.all(m.getAnimations().map((x) => x.finished.catch(() => {}))));
+    const b = await menu.evaluate((m) => { const r = m.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight }; });
+    assert.ok(b.left >= 0 && b.top >= 0 && b.right <= b.vw && b.bottom <= b.vh, `${v}: меню моделі в межах вікна ${JSON.stringify(b)}`);
+    await shot(page, `v15-menu-${v}`);
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    await page.setViewportSize(VIEW);
+    await page.waitForTimeout(500);
+  }
+  assert.deepEqual(db.writes, []);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("16: «Повторити» сховища команди працює в кожному виді", async (t) => {
+  const { page, db } = await bootViews(t, PORT_BASE + 1200, "turn_text", []);
+  db.down = true;                                   // як у тесті 4: сервер помітить це своїм читанням
+  db.comments.push(row("team-r", 1, "Після повтору"));
+  const retry = page.locator(`${P} [data-card-team-retry]`);
+  await retry.waitFor({ timeout: 110000 });
+  for (const v of ["layout", "flow", "overview"]) {
+    await view(page, v);
+    await tab(page, "cards");
+    await retry.waitFor({ timeout: 10000 });
+    /* Клік мусить дійти до сервера в кожному виді; саме читання сервер не повторює частіше за `AGAIN_S`. */
+    const [asked] = await Promise.all([page.waitForResponse((r) => /cards\/team-again/.test(r.url()), { timeout: 15000 }), retry.click()]);
+    assert.equal(asked.status(), 200, v);
+    await page.waitForTimeout(1500);
+    assert.equal(await retry.count(), 1, `${v}: досі лежить`);
+  }
+  db.down = false;
+  await page.waitForTimeout(11000);
+  await retry.click();
+  await item(page, "Після повтору").waitFor({ timeout: 30000 });
+  assert.equal(await retry.count(), 0);
+});
+
+test("17: картка команди, що чекає, схована скоупом флоу: острівець каже «Чекає», і клік веде до неї", async (t) => {
+  const { page, db, dir } = await bootViews(t, PORT_BASE + 1300, "perm_write", [row("team-h", 1, "Схована за вузлом", { meta: { it: "it1", page: "holovna", version: "1/holovna" } })]);
+  writeFileSync(path.join(dir, "iterations", "it1", "flow-edits.json"), JSON.stringify({ version: 1, edits: [{ id: "fe_aaaaaa", n: 1, kind: "relabel", flow: "a", target: { node: "n2", field: "label", next: "Пошук" }, text: "Перейменувати вузол", why: "", status: "new", replies: [], by: "owner", at: "2026-12-20T10:00:00Z", prev: { value: "" } }] }));
+  await page.reload();
+  await waitBarReady(page, 15000);
+  await openInsideRaw(page);
+  const it = item(page, "Схована за вузлом");
+  await it.waitFor({ timeout: 40000 });
+  await it.locator("[data-card-send]").click();
+  await it.locator(".agc-card--perm").waitFor({ timeout: 30000 });
+  await view(page, "flow");
+  await page.locator('#flow-root [data-node="n2"][data-flow]').click();
+  await it.waitFor({ state: "detached", timeout: 10000 });
+  await page.locator(`${P} [data-ag="close"]`).click();
+  await page.waitForSelector(P, { state: "hidden" });
+  const pill = '#hud [data-island="agent"][data-act="agent"]';
+  await page.waitForFunction((q) => /Чекає/.test(document.querySelector(q)?.innerText ?? "") && /1/.test(document.querySelector(q).innerText), pill, { timeout: 15000 });
+  await page.locator(pill).click();
+  await page.waitForSelector(`${P}:not([hidden])`);
+  await it.locator(".agc-card--perm").waitFor({ timeout: 10000 });
+  await page.waitForTimeout(700);
+  await it.locator('[data-option="reject_once"]').click();
+  assert.deepEqual(db.writes, []);
+  assert.deepEqual(page.__errors, []);
 });
 
 guardRealDeai();

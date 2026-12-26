@@ -144,11 +144,11 @@ test("пілюля: запит БУДЬ-ЯКОЇ розмови задачі н�
 });
 
 test("пілюля: клік відкриває розмову, що чекає; коли вона вже на екрані — пілюля працює як раніше", () => {
-  const click = (asking, open, island = false) => {
+  const click = (asking, open, island = false, revealed = false) => {
     const did = [];
     const i = app.indexOf("\n  agent: () => {");
     const body = app.slice(app.indexOf("() =>", i), app.indexOf("\n", i + 1)).replace(/,\s*(\/\/.*)?$/, "");
-    const scope = { capLock: { held: () => false }, agm: { asking: () => asking, openChat: (id) => did.push(["chat", id]) }, agentAt: () => (island ? "island" : open ? "panel" : null), toggleAgent: () => did.push(["toggle"]) };
+    const scope = { capLock: { held: () => false }, agmRevealWaiting: () => revealed, agm: { asking: () => asking, openChat: (id) => did.push(["chat", id]) }, agentAt: () => (island ? "island" : open ? "panel" : null), toggleAgent: () => did.push(["toggle"]) };
     new Function(...Object.keys(scope), `return ${body}`)(...Object.values(scope))();
     return did;
   };
@@ -157,6 +157,7 @@ test("пілюля: клік відкриває розмову, що чекає;
   assert.deepEqual(click({ chat: "c2", here: false }, true), [["toggle"]], "відкриту панель клік закриває й розмову під набраним не міняє");
   assert.deepEqual(click({ chat: "c2", here: false }, false, true), [["toggle"]], "композер над острівцем — так само");
   assert.deepEqual(click({ chat: "c2", here: false }, false), [["chat", "c2"], ["toggle"]]);
+  assert.deepEqual(click({ chat: "c2", here: false }, true, false, true), [], "картку, що чекає, ховали пошук чи скоуп: клік веде до неї й панель не закриває");
 });
 
 test("опит запитів перемальовує пілюлю сам, а не чекає на інший сигнал", async () => {
