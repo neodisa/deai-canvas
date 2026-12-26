@@ -331,7 +331,9 @@ function cardHTML(it, t, ui, r = null) {
   }
   const where = [it.where, rowWord(r, t)].filter((x) => x !== "").join(" · ");
   const go = goHTML(it, r, t);
-  const under = `${say}${step}${diff}${tun}${note}${thread}${ask}${notes}${field}`;
+  /* Картинка «стало» готової картки — поруч зі словами агента. */
+  const thumb = r && r.state === "done" && r.picture && ui.thumbHTML ? ui.thumbHTML(r) : "";
+  const under = `${thumb ? `<div class="ag-done">${say}${thumb}</div>` : say}${step}${diff}${tun}${note}${thread}${ask}${notes}${field}`;
   const extra = r ? `<div class="ag-extra">${under}</div>` : under;   // у переліку карток усе під заголовком — на всю ширину рядка, під значком і кнопками
   /* У переліку карток (`r`) картка — пункт списку, а заголовок — кнопка (дизайн §7): фокус і клавіатура живуть на ній. */
   const title = r ? `<button type="button" class="ag-t" data-fk="title:${esc(it.key)}">${esc(it.title)}</button>` : `<div class="ag-t">${esc(it.title)}</div>`;

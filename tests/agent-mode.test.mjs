@@ -2072,3 +2072,79 @@ test("ще не віддана картка переходить у свою н�
   assert.match(c.bodyHTML(), /“Always” permissions: 1/);
   c.dispose();
 });
+
+/* ── Відповідь із рядка переліку чекає запису нитки ── */
+test("`card-reply`: віддача лише після того, як репліка записана (повільний запис); не записалась — нічого не йде", async () => {
+  const gate = late();
+  const f = withCards(fake(), { cards: [{ card: P1, state: "waiting", on: "reply" }], row: null });
+  const c = mk(f, { onReply: async () => gate.promise });
+  await c.init();
+  const going = c.act("card-reply", { key: P1, text: "так" });
+  for (let i = 0; i < 8; i++) await tick();
+  assert.deepEqual(posts(f, "cards/send"), []);
+  gate.open(true);
+  assert.equal(await going, true);
+  assert.deepEqual(posts(f, "cards/send"), [{ cards: [P1] }]);
+  const said = [];
+  const g = withCards(fake(), { cards: [{ card: P1, state: "waiting", on: "reply" }], row: null });
+  const d = mk(g, { onReply: async () => false, onSendError: (x) => said.push(x) });
+  await d.init();
+  assert.equal(await d.act("card-reply", { key: P1, text: "так" }), false);
+  assert.deepEqual([posts(g, "cards/send"), said.length], [[], 1]);
+  c.dispose(); d.dispose();
+});
+
+/* ── «Чат», поки робиться картка ── */
+test("повідомлення з «Чату» за карткою в роботі стоїть у розмові бульбашкою «у черзі» з ×; рядка черги над полем тоді нема", async () => {
+  const batch = cardBatch({ turns: [{ id: "t1", state: "running", card: P1, pins: ["p1"], chat: "cc" }, { id: "t2", state: "queued", chat: "c1", reason: "task", text: "чи всюди однаково?", pins: [] }] });
+  const f = withCards(fake({ batch }), { cards: [{ card: P1, n: 1, state: "working" }] });
+  const c = mk(f, { pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "шапка" })) });
+  await c.init();
+  assert.match(c.bodyHTML(), /agc-user">чи всюди однаково\?<[^]*Queued[^]*data-agm-act="queue-cancel"[^]*Now: card #1/i);
+  assert.match(c.bodyHTML(), /aria-label="Remove from the queue"|data-agm-act="queue-cancel"[^>]*aria-label="[^"]+"/);
+  assert.doesNotMatch(c.composerParts({}).queue, /agc-queue/);
+  await c.act("queue-cancel");
+  assert.deepEqual(posts(f, "queue"), [{ cancel: true, chat: "c1" }]);
+  c.dispose();
+});
+
+/* ── Картинки «було / стало» на картці ── */
+const PIC = { turn: "t-000000000002", it: "it1", page: "", before: "chg-t-000000000002-b.jpg", after: "chg-t-000000000002-a0.jpg", box: { w: 200, h: 100, y: 0 } };
+
+test("відкрита картка показує картинку лише свого останнього ходу; `pictureOff` — жодної", async () => {
+  const view = { cards: [{ card: P1, state: "done", chat: "cc", picture: PIC }] };
+  const f = withCards(fake(), view);
+  const c = mk(f);
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  for (const id of ["t-000000000001", "t-000000000002"]) for (const ev of [{ type: "user", text: "go", turn: id }, { type: "turn", phase: "start", id }, { type: "turn", phase: "end", id, results: {} }]) f.emit(ev);
+  for (const turn of ["t-000000000001", "t-000000000002"]) f.emit({ type: "picture", seq: turn.endsWith("1") ? 1 : 2, task: "a", turn, total: 1, pins: 1, it: "it1", page: "", before: `chg-${turn}-b.jpg`, after: `chg-${turn}-a0.jpg`, box: { w: 200, h: 100 } });
+  assert.deepEqual([...c.bodyHTML().matchAll(/<section class="agc-shot" data-turn="([^"]+)"/g)].map((m) => m[1]), [PIC.turn]);
+  view.cards = [{ card: P1, state: "done", chat: "cc", pictureOff: "chat" }]; view.rev = "b";
+  await c.act("card-close"); await c.act("card-open", { key: P1 });
+  for (const ev of [{ type: "user", text: "go", turn: PIC.turn }, { type: "turn", phase: "start", id: PIC.turn }, { type: "turn", phase: "end", id: PIC.turn, results: {} }]) f.emit(ev);
+  f.emit({ type: "picture", seq: 1, task: "a", turn: PIC.turn, total: 1, pins: 1, it: "it1", page: "", before: PIC.before, after: PIC.after, box: PIC.box });
+  assert.doesNotMatch(c.bodyHTML(), /agc-shot/);
+  c.dispose();
+});
+
+test("віддача картки: знімок «було» готується першим піном до запиту; `sent` дістає хід із `picture`, інакше й на збої — `null`", async () => {
+  for (const [reply, fail, want] of [[{ turns: [{ id: "t-1", chat: "cc", card: P1, picture: true }] }, null, ["t-1", "cc"]],
+    [{ turns: [{ id: "t-1", chat: "cc", card: P1, picture: false }] }, null, [null, "cc"]],
+    [{ turns: [{ id: "t-1", chat: "cc", card: "local:p2", picture: true }] }, null, [null, "cc"]],
+    [null, "cards/send", [null, undefined]]]) {
+    for (const way of ["card-send", "send"]) {
+      const log = [];
+      const f = withCards(fake({ failOn: fail, replies: reply ? { "cards/send": reply } : {} }), { cards: [{ card: P1, state: "open" }, { card: "local:p2", state: "open" }], row: null });
+      const post = f.client.taskPost;
+      f.client.taskPost = async (t, p, b) => { if (p === "cards/send") log.push("post"); return post(t, p, b); };
+      const turnShot = { sendingCard: (id) => { log.push(["before", id]); return { sent: (turn, chat) => log.push(["sent", turn?.id ?? null, chat]) }; }, sending: () => null, cancelled: () => {} };
+      const c = mk(f, { turnShot, key: "S|a" });
+      await c.init();
+      if (way === "send") { await c.act("card-open", { key: P1 }); c.setText("x"); await c.act("send"); }
+      else await c.act("card-send", { keys: [P1, "local:p2"] });
+      assert.deepEqual(log, [["before", "p1"], "post", ["sent", ...want]], `${way} ${fail ?? reply.turns[0].card + reply.turns[0].picture}`);
+      c.dispose();
+    }
+  }
+});

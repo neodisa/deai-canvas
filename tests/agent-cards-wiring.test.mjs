@@ -35,17 +35,17 @@ test("«У панель» з композера відкриває вкладк�
   assert.deepEqual(did, [["tab", "chat"], ["open"]]);
 });
 
-test("відповідь на картці, де агент чекає, віддає картку; відхилена репліка — ні", async () => {
-  const sent = [];
+test("відповідь на картці, де агент чекає, іде `card-reply` (репліка й віддача — в контролері); не лягла — набране лишається", async () => {
+  const sent = [], drafts = {};
   let ok = true;
-  const on = run({ closeAgent() {}, islandEl: {}, agmSearchTab() {}, agmCardAct() {}, cardUndo() {}, agm: { act: async (n, d) => { sent.push([n, d.keys]); } },
-    agentUi: { cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }] }] } },
-    routePanelEvent: async () => ({ ok }), editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner" }, `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
-  await on({ type: "fe-reply", source: "pin", key: "pin:a" });
-  await on({ type: "fe-reply", source: "pin", key: "pin:b" });
+  const on = run({ closeAgent() {}, islandEl: {}, agmSearchTab() {}, agmCardAct() {}, cardUndo() {}, paintAgent() {}, agm: { act: async (n, d) => { sent.push([n, d.key]); return ok; } },
+    agentUi: { drafts, cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }] }] } },
+    routePanelEvent: async () => ({ ok: true }), editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner" }, `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
+  await on({ type: "fe-reply", source: "pin", key: "pin:a", text: "так" });
+  await on({ type: "fe-reply", source: "pin", key: "pin:b", text: "ні" });
   ok = false;
-  await on({ type: "fe-reply", source: "pin", key: "pin:a" });
-  assert.deepEqual(sent, [["card-send", ["local:a"]]]);
+  await on({ type: "fe-reply", source: "pin", key: "pin:a", text: "ще" });
+  assert.deepEqual([sent, drafts], [[["card-reply", "local:a"], ["card-reply", "local:a"]], { "pin:a": "ще" }]);
 });
 
 test("число пілюлі: картки, що чекають, і чати із запитом; запит із чату картки лічиться один раз", () => {

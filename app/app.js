@@ -57,7 +57,7 @@ import { GUARD_MS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds,
 import { pinTones } from './pin-tones.js';
 import { createTurnShot } from './turn-shot.js';
 import { createShotFrames } from './turn-shot-frames.js';
-import { attachPictures, findAndFlash, flashElement, markPictures, pictureUrl } from './turn-card.js';
+import { attachPictures, findAndFlash, flashElement, markPictures, pictureThumbHTML, pictureUrl, watchThumbs } from './turn-card.js';
 import { attachMenu } from './ds-menu.js';
 import { attachSegment } from './ds-segment.js';
 import { replyKey } from './ds-reply.js';   // окремий рядок: охоронець `comment-pins-wiring` чекає точний імпорт `attachReplyField, growReply, replyFieldHTML`
@@ -3803,8 +3803,25 @@ function agmPaintParts(ps) {
 const agmPinThread = (id) => (agentModel().sections && [...agentModel().sections.awaiting, ...agentModel().sections.queue, ...agentModel().sections.done].find((i) => i.key === `pin:${id}`)?.thread) || [];
 /** Закрита картка, якій дизайнер щось дописав: пін відкривається знову тим самим шляхом, що й кнопка «Відкрити знову». */
 const agmPinReopen = async (id) => (await agentCtx.handlers?.pin?.reopen?.(id))?.ok !== false;
-/** Відповідь на питання в нитці з відкритої картки — той самий запис, що й із поля рядка переліку. */
-const agmPinReply = async (id, text) => (await routePanelEvent({ type: 'fe-reply', id, key: `pin:${id}`, text, awaiting: false, source: 'pin' }, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR }))?.ok !== false;
+/** Відповідь на питання агента в нитці піна (поле рядка й поле картки): `true` — коли репліка вже лежить у файлі пінів, з якого сервер збирає хід. */
+const PIN_SAVE_TRIES = 20, PIN_SAVE_MS = 250;
+async function agmPinReply(id, text) {
+  const task = currentTaskId;
+  const saved = async () => {
+    try {
+      const r = await api(`/t/${encodeURIComponent(task)}/api/local-comments`);
+      return (r?.comments ?? r).find((c) => c?.id === id)?.replies?.filter((x) => String(x?.text ?? '').trim() === text.trim()).length ?? 0;
+    } catch { return -1; }
+  };
+  const had = await saved();
+  const res = await routePanelEvent({ type: 'fe-reply', id, key: `pin:${id}`, text, awaiting: false, source: 'pin' }, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });
+  if (had < 0 || res?.ok === false) return false;
+  for (let i = 0; i < PIN_SAVE_TRIES; i++) {
+    if (await saved() > had) return true;
+    await new Promise((done) => setTimeout(done, PIN_SAVE_MS));
+  }
+  return false;
+}
 /** Дані моделі карток: секції панелі, картки сервера, чипи чату й слухач. */
 const agmCardsData = (model) => ({ sections: model.sections, cards: agm.cards()?.cards, pending: agm.batch().pending, listener: agm.cards()?.listener ?? agm.batch().listener });
 /** Перелік карток для панелі (`ui.cards`); `null` — режиму агента на цій сторінці нема чи чати ще не прочитані: тоді панель, якою була. */
@@ -3814,7 +3831,7 @@ function agmCardList(model) {
   if (!agentUi.seenDone || agentUi.doneOpen) agentUi.seenDone = new Set(done);   // «щойно закрита» — та, що закрилась, відколи складку бачили розгорнутою
   return cardsModel({ ...agmCardsData(model), recent: new Set(done.filter((k) => !agentUi.seenDone.has(k))) });
 }
-const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
+const agmCardSig = () => (agentUi.cards ? JSON.stringify([agentUi.cards.groups.map((g) => [g.id, g.rows.map((r) => [r.item.key, r.state, r.send, r.cancel, r.inChat, r.askChat, r.who, r.since, r.step, r.reason, r.resetsAt, r.unread, r.unsent, r.next, r.words, r.ask && agm.askCardFor(r.ask)])]), agentUi.cards.done.map((r) => [r.item.key, r.recent, r.picture?.turn]), agentUi.alwaysHTML, agentUi.jobsHTML]) : '');
 /** Читач екрана чує зміни стану карток; вузол один на сторінку й не перемальовується. */
 let agmSaid = null;
 function agmAnnounce() {
@@ -3834,6 +3851,7 @@ function agmHead(model) {
   agentUi.notesHTML = !listed ? null : (r) => cardNotesHTML(r, { drop: `data-card-drop="${esc(r.key)}"` });
   agentUi.alwaysHTML = listed && agm.way() === 'inside' ? alwaysHTML(alwaysCount(agm.cards()?.always), 'data-ag="forget-always"') : '';
   agentUi.jobsHTML = listed && agm.way() === 'inside' ? agm.chatJobs().map((j) => waitRowHTML(j.state === 'running' ? 'comment' : 'clock', t(j.state === 'running' ? 'agkNowChat' : 'agkQueuedChat', j.text))).join('') : '';
+  agentUi.thumbHTML = (r) => pictureThumbHTML(r.picture, currentTaskId, r.item.n, t);
   agentUi.cardsWay = agm ? agm.way() : undefined;
   if (agm) agm.setCounts({ count: agentUi.cards?.count ?? 0 });
   agentUi.lead = agm ? agm.leadHTML() : '';
@@ -4484,15 +4502,17 @@ async function onAgentEvent(ev) {
   if (ev?.type === 'fe-undo') return cardUndo(ev);
   /* Відповідь на картці, де агент чекає, — це й віддача: спершу репліка в нитку, потім картка йде агенту. Репліка не лягла — нічого не віддаємо. */
   const answers = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && (r.state === 'waiting' || r.state === 'gone')) : null;
+  if (answers) {
+    if (await agm.act('card-reply', { key: answers.key, text: ev.text }) === false) { agentUi.drafts[ev.key] = ev.text; paintAgent(true); }
+    return null;
+  }
   /* Агент відповів і не закрив: відповідь з рядка — слова для розмови картки, а не репліка в нитку піна. */
   const said = ev?.type === 'fe-reply' && ev.source === 'pin' && agm ? [...(agentUi.cards?.groups ?? [])].flatMap((g) => g.rows).find((r) => r.item.key === ev.key && r.state === 'said') : null;
   if (said) {
     if (await agm.act('card-note', { key: said.key, text: ev.text }) === false) { agentUi.drafts[ev.key] = ev.text; paintAgent(true); }
     return null;
   }
-  const res = await routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
-  if (answers && res && res.ok !== false) await agm?.act('card-send', { keys: [answers.key] });
-  return res;
+  return routePanelEvent(ev, editCtlNow(), { ...agentCtx, me: myName() || OWNER_AUTHOR });   // без імені в шарі коментарів автор усе одно мусить бути непорожнім — інакше відповідь відхиляється; нейтральний `owner`, а не слово з `t()`
 }
 /** Кнопки карток: «↑», × чи «зупинити», «Відкрити чат», «Додати в чат», «Віддати всі». */
 function agmCardAct({ act, value }) {
@@ -4585,6 +4605,7 @@ function agmCloseCard() {
   agm.act('card-close');
 }
 agentCards.addEventListener('click', (e) => { if (e.target.closest?.('[data-agm-act="card-close"]')) agmCloseCard(); });
+watchThumbs(agentCards);
 agentEl.addEventListener('keydown', (e) => {
   /* Своя відповідь із набраним — як інші поля відповіді: Esc лише знімає фокус. */
   if (e.key === 'Escape' && !e.defaultPrevented && e.target.matches?.('.agc-custom') && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.blur(); return; }

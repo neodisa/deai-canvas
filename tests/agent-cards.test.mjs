@@ -99,3 +99,8 @@ test("S1: «Віддати всі» бере лише рядки «Відкри�
   const m = run([pin("a"), pin("b"), pin("c", "done")], { cards: [card("a", "open"), card("b", "waiting", { on: "words" }), card("c", "done", { unsent: "ще" })] });
   assert.deepEqual([m.sendKeys, row(m, "b").send, row(m, "c").send], [["local:a"], true, true]);
 });
+
+test("картинка картки їде в рядок", () => {
+  const m = run([pin("a", "done")], { cards: [card("a", "done", { picture: { turn: "t-1" } })] });
+  assert.equal(row(m, "a").picture.turn, "t-1");
+});

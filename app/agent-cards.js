@@ -19,7 +19,7 @@ const OF_STATE = Object.freeze({ said: "waiting", missed: "waiting", ask: "waiti
 function pinRow(item, { cards, pending, listener }) {
   const key = cardKey(item.id), c = cards.get(key) || null;
   const base = { key, send: false, cancel: false, askChat: null, ask: null, who: "", since: 0, inChat: pending.includes(item.id), chat: c?.chat || null,
-    reason: "", resetsAt: null, wait: "", step: null, unread: c?.unheard === true, unsent: typeof c?.unsent === "string" ? c.unsent : "", next: typeof c?.next === "string" ? c.next : "", words: typeof c?.words === "string" ? c.words : "" };
+    reason: "", resetsAt: null, wait: "", step: null, picture: c?.picture || null, unread: c?.unheard === true, unsent: typeof c?.unsent === "string" ? c.unsent : "", next: typeof c?.next === "string" ? c.next : "", words: typeof c?.words === "string" ? c.words : "" };
   const mine = c?.via !== "chat";                                  // хід чату з цим піном картка не знімає
   if (c?.state === "queued") return { ...base, state: "queued", cancel: mine, wait: c.wait || "" };
   if (c?.state === "working" && c.by !== "outside") return { ...base, state: "working", cancel: mine, step: c.step || null };
@@ -39,7 +39,7 @@ function pinRow(item, { cards, pending, listener }) {
 }
 
 /** Рядок без ключа картки (правка флоу, тюнер, командний коментар): стан — з самого елемента, «↑» нема. */
-const plainRow = (item) => ({ send: false, cancel: false, askChat: null, ask: null, who: "", inChat: false, key: null,
+const plainRow = (item) => ({ send: false, cancel: false, askChat: null, ask: null, who: "", inChat: false, key: null, picture: null,
   state: item.state === "done" || item.state === "withdrawn" ? "done" : item.state === "awaiting" ? "waiting" : item.state === "working" ? "working" : "plain" });
 
 /**

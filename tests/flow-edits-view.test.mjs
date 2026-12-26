@@ -984,3 +984,13 @@ test("пін у пачці «Тут» не рахується «очікує а�
   assert.equal(only.counts.open, 0); assert.equal(only.empty, null, "є що показати — «чисто» не пишемо");
   assert.equal(summaryOfSources([{ source: "pin", items: [item("a", true)] }], [], null, L, t).open, 0);
 });
+
+test("картки: готовий рядок із картинкою несе мініатюру поруч зі словами агента; без неї чи не в «Готових» — нема", () => {
+  const item = (state) => ({ key: "pin:p1", id: "p1", source: "pin", n: 1, state, title: "кнопка", where: "Головна", last: "зробив", thread: [], haystack: "" });
+  const model = panelModel([], [], {}, t);
+  const html = (state, picture) => panelHTML(model, t, { ...newUiState(), tab: "cards", doneOpen: true, thumbHTML: (r) => (r.picture ? `<b class="THUMB">${r.picture.turn}</b>` : ""),
+    cards: { groups: state === "done" ? [] : [{ id: "open", rows: [{ item: item(state), key: "local:p1", state, picture }] }], done: state === "done" ? [{ item: item(state), key: "local:p1", state, picture }] : [], sendKeys: [] } });
+  assert.match(html("done", { turn: "t-1" }), /<div class="ag-done"><div class="ag-say">зробив<\/div><b class="THUMB">t-1<\/b><\/div>/);
+  assert.doesNotMatch(html("done", null), /ag-done|THUMB/);
+  assert.doesNotMatch(html("open", { turn: "t-1" }), /THUMB/);
+});
