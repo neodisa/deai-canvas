@@ -8,12 +8,13 @@
  *       також після повторного відкриття картки й перезавантаження
  *   8 завершений хід, а картка чекає на дизайнера: острівець каже «Чекає»
  *   11 «План», вибраний на картці без розмови, переживає «назад»
+ *   12–13 останньою репліка агента, а хід урвано: картка повернута з причиною й «↑», а не «чекає»
  *   9–10 віддана з переліку картка йде суворішим із двох режимів (підвалу й власного): після збою, «Віддати всі», знята з черги
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -214,7 +215,7 @@ const until = async (read, want, why) => {
 };
 const lineOf = (page, text) => rowOf(page, text).locator(".ag-w").innerText();
 async function withCards(t, port, scenario, texts) {
-  const fake = FAKE(scenario);
+  const fake = typeof scenario === "string" ? FAKE(scenario) : fakeCustom(scenario);
   const { page } = await boot(browser, t, port, null, ["t1"], { DEAI_AGENT_CLAUDE_CMD: fake });
   await openInsideRaw(page);
   await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
@@ -285,6 +286,90 @@ test("11: «План», вибраний на картці без розмови
   const body = await sentBy(page, "cards/send", () => rowOf(page, "Альфа").locator("[data-card-send]").click());
   assert.deepEqual(Object.values(body.modes), ["plan"]);
   await until(() => modesRun(log), ["plan"], "claude запущено в режимі плану");
+  assert.deepEqual(page.__errors, []);
+});
+
+test("12: слова з поля рядка картці зі своїм «План»: вікно шле plan, і навіть коли запит каже «Правки», сервер бере режим картки", async (t) => {
+  const { page, log } = await withCards(t, PORT_BASE + 1100, "crash", ["Альфа"]);
+  await sentFromCard(page, "Альфа", "plan");
+  await until(() => modesRun(log), ["plan"], "з відкритої картки");
+  await rowOf(page, "Альфа").locator("[data-card-send]").waitFor({ timeout: 30000 });
+  await page.evaluate(async () => {                                 // відповідь агента в нитці: лише тоді в рядку є поле
+    const headers = { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "", "Content-Type": "application/json" };
+    const got = await (await fetch("/t/t1/api/local-comments", { headers })).json();
+    const comments = got.comments ?? got;
+    comments[0].replies = [...(comments[0].replies ?? []), { id: "r-ask", author: "AI", agent: true, text: "Який?", ts: "26.12.2026 12:00" }];
+    await fetch("/t/t1/api/local-comments", { method: "POST", headers, body: JSON.stringify({ comments }) });
+  });
+  await page.reload();
+  await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  const words = rowOf(page, "Альфа").locator(".ds-reply__ta");
+  await words.waitFor({ timeout: 20000 });
+  const got = [];
+  await page.route(/\/api\/agent\/cards\/(say|send)$/, async (route) => {      // режим картки змінився між малюванням і запитом: вікно ще каже «Правки»
+    const body = route.request().postDataJSON();
+    got.push(body);
+    await route.continue({ postData: JSON.stringify({ ...body, mode: "acceptEdits", modes: {} }) });
+  });
+  await words.fill("синій");
+  await words.press("Enter");
+  await until(() => modesRun(log), ["plan", "plan"], "слова з рядка");
+  assert.equal(got[0].text, "синій");
+  assert.equal(got[0].mode, "plan");
+  assert.deepEqual(Object.values(got[0].modes), ["plan"]);
+  await rowOf(page, "Альфа").locator("[data-card-send]").click({ timeout: 30000 });
+  await until(() => modesRun(log), ["plan", "plan", "plan"], "«↑» рядка");
+  assert.deepEqual(Object.values(got[1].modes), ["plan"]);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("13: агент написав у нитку, і хід урвав ліміт: рядок і картка кажуть причину й коли скинеться, слова збережені, «↑» віддає знову з ними", async (t) => {
+  const cut = { turns: [[{ op: "hold" }, { op: "rate", status: "rejected", resets: 7200 }, { op: "result", error: "limit" }]] };
+  const { page, log } = await withCards(t, PORT_BASE + 1200, cut, ["Альфа"]);
+  const said = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.kind === "user");
+  const runs = () => said().length;
+  await rowOf(page, "Альфа").locator("[data-card-send]").click();
+  await until(runs, 1, "перший хід");
+  await rowOf(page, "Альфа").locator("button.ag-t").click();
+  await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  await field(page).fill("ще слово");
+  await send(page).click();
+  await page.waitForFunction(() => /ще слово/.test(document.querySelector("#agent-panel .agc-kept")?.textContent ?? ""), null, { timeout: 20000 });
+  await page.locator(`${P} [data-agm-act="card-close"]`).click();
+  await page.waitForSelector(`${P} [data-agm="tabs"]`);
+  await page.evaluate(async () => {                                 // репліка агента про хід роботи, доки хід іще йде
+    const headers = { "X-Deai-UI": document.querySelector('meta[name="deai-ui"]')?.content ?? "", "Content-Type": "application/json" };
+    const got = await (await fetch("/t/t1/api/local-comments", { headers })).json();
+    const comments = got.comments ?? got;
+    comments[0].replies = [...(comments[0].replies ?? []), { id: "r-half", author: "AI", agent: true, text: "Половину зробив", ts: "26.12.2026 12:00" }];
+    await fetch("/t/t1/api/local-comments", { method: "POST", headers, body: JSON.stringify({ comments }) });
+  });
+  await page.reload();
+  await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await rowOf(page, "Альфа").waitFor({ timeout: 20000 });
+  writeFileSync(`${log}.release`, "");
+  const up = rowOf(page, "Альфа").locator("[data-card-send]");
+  await up.waitFor({ timeout: 30000 });
+  const line = await rowOf(page, "Альфа").innerText();
+  assert.match(line, /ліміт/);
+  assert.match(line, /\d\d:\d\d/);
+  assert.match(line, /ще слово/);
+  assert.equal(await up.isEnabled(), true);
+  assert.equal(await page.locator(`${P} .ag-body`).getByText("Чекають на вас").count(), 0);
+  assert.equal(await page.locator(`${P} [data-card-all]`).count(), 1);
+  await up.click();
+  await until(runs, 2, "«↑» рядка");
+  assert.match(JSON.parse(said().at(-1).msg).message.content.map((c) => c.text ?? "").join("\n"), /ще слово/);
+  await up.waitFor({ timeout: 30000 });                               // знову ліміт
+  await rowOf(page, "Альфа").locator("button.ag-t").click();
+  await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+  await page.waitForFunction(() => /ліміт/.test(document.querySelector("#agent-panel .agc-why")?.textContent ?? ""), null, { timeout: 20000 });
+  assert.equal(await field(page).inputValue(), "");
+  await page.waitForFunction(() => document.querySelector('#agent-panel [data-agm-act="send"]')?.disabled === false, null, { timeout: 20000 });
+  await send(page).click();
+  await until(runs, 3, "«↑» відкритої картки з порожнім полем");
   assert.deepEqual(page.__errors, []);
 });
 

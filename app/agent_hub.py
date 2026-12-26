@@ -2218,7 +2218,12 @@ class Hub:
                 'chat': (now or {}).get('chat') or (row.get('id') if row.get('turns') or row.get('last') or row.get('typed') else None),
                 'it': agent_batch.iteration_of(p), 'via': (now or before or {}).get('via'), 'endedAt': (before or {}).get('ended'),
                 'model': agent_models.answered(self._card_model(row, mark, now, before)),
-                **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=own, note=row.get('note'), team=kind == 'team')}
+                **agent_cards.state_of(p, live=now, mark=mark, gone=bool(mark and mark['gone']), ended=own, note=row.get('note'), team=kind == 'team'),
+                **agent_cards.seen_replies(p)}
+        if card['state'] == 'returned' and card['reason'] == 'limit':    # урваний лімітом хід: коли скинеться, знає лише машина
+            limit = self.limit_now()
+            if limit and limit['reason'] == 'limit' and limit['resetsAt'] is not None:
+                card['resetsAt'] = limit['resetsAt']
         if row:                                             # режим власної розмови картки, яким його показує її підвал
             card['mode'] = agent_runner.effective(row, kind == 'team', self.level)['mode']
         if card['state'] == 'working':

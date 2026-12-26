@@ -137,6 +137,8 @@ export function createAgentMode({
   /** Розмови, чиї запити видно в композерному виді: розмова на екрані; під переліком розмов — жодна. */
   const onScreen = () => new Set([...(st.history ? [] : [st.chatId]), onIsland()]);
   const behindCard = () => (!st.card && running()?.card ? chatTurns().filter(ofScreen) : []);
+  /** Хід відкритої картки урвано чи її знято з причиною: «↑» її поля й порожнім віддає картку знову, як «↑» на рядку. */
+  const again = () => { const c = st.card && arr(st.cards?.cards).find((x) => x.card === st.card.key); return !!c && (c.state === "returned" || (c.state === "open" && !!(c.reason || c.unsent))); };
   const composerOptsOf = ({ place = "panel", canIsland = false, pick = null } = {}) => {
     if (st.way !== "inside" || !usable()) return null;
     const q = queued();
@@ -144,7 +146,7 @@ export function createAgentMode({
     const who = () => ({ models: st.models, answered: st.chat.answered || rowOf()?.answered || (st.card ? cardOf(st.card.key)?.model : null) || null });
     if (st.card) {
       return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, config: shownConfig(), pins: [], text: st.text, ready: true, running: st.chat.turnOpen, queued: q, queuedPins: q ? pinInfo(q.pins || []) : [], place: "panel", canIsland: false,
-        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: keyPin(st.card.key)?.n ?? cardOf(st.card.key)?.n ?? "", team: isTeamKey(st.card.key) }, other: elsewhere(onScreen()) };
+        context: [], error: st.sendError || "", rate: st.chat.usage ? st.chat.usage.rate : null, card: { n: keyPin(st.card.key)?.n ?? cardOf(st.card.key)?.n ?? "", team: isTeamKey(st.card.key), again: again() }, other: elsewhere(onScreen()) };
     }
     const queuedElsewhere = chatTurns().filter((t) => !ofScreen(t)).length;
     return { ...who(), usage: st.chat.usage, ownOff: st.ownOff, canShrink: canShrink(), other: elsewhere(onScreen()), queuedElsewhere, config: shownConfig(), pins: pinInfo(st.batch.pending), text: st.text, ready: true, running: st.chat.turnOpen,
@@ -499,9 +501,9 @@ export function createAgentMode({
   /** «↑» поля відкритої картки: той самий `say`, з вибором режиму й моделі з її розмови. */
   async function sendNote() {
     const card = st.card;
-    if (!card || st.sending || !st.text.trim()) return;
+    if (!card || st.sending || (!st.text.trim() && !again())) return;
     st.sending = true; st.sendError = null;
-    try { await say(card.key, chosen()); } finally {
+    try { if (st.text.trim()) await say(card.key, chosen()); else await sendCards([card.key], true); } finally {
       st.sending = false;
       if (st.card === card && !st.chatId) { card.failed = null; card.row = null; await tryCardChat(card); }
       changed();
@@ -751,7 +753,7 @@ export function createAgentMode({
     /** Підпис пачки й ходів: ключ мемо моделі панелі (піни в пачці не рахуються «очікує агента»). Прапорець `external` сюди не входить. */
     batchSig: () => sigOf(st.batch),
     /** Чи активна «Відправити» просто зараз (для оновлення кнопки без перемальовки поля при наборі). */
-    canSendNow: () => st.way === "inside" && !st.waying && !st.sending && st.card ? !!st.text.trim() : st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: false }),
+    canSendNow: () => st.way === "inside" && !st.waying && !st.sending && st.card ? !!st.text.trim() || again() : st.way === "inside" && !st.waying && !st.sending && canSend({ pending: st.batch.pending.length, text: st.text, ready: usable(), queuedTurn: false }),
     asks: () => openAsks(st.chat).length,
     inBatch: (pinId) => notWaiting(pinId, st.batch),
     batch: () => st.batch,
@@ -1031,7 +1033,7 @@ export function createAgentMode({
   /** «↑» картки й «Віддати всі»: по ходу на картку («Тут») чи позначка для агента у вікні дизайнера («Зовні»). Що перелік показує з «↑», те й іде: другого
    *  відбору тут нема (вже віддане чи в черзі сервер пропускає сам). Повторний натиск, поки запит іде, нічого не шле; натиск, що нічого не відправив з іншої
    *  причини, каже чому. */
-  async function sendCards(keys) {
+  async function sendCards(keys, opened = false) {
     const cards = arr(keys).filter((k) => typeof k === "string" && !busyCard(k));
     if (disposed || !cards.length) return;
     const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* сповіщення не валить контролер */ } };
@@ -1042,9 +1044,9 @@ export function createAgentMode({
       const opts = chosen();                                      // до першого очікування: те, що було на кнопках у мить натиску
       /* Закрита картка з недонесеними словами: спершу пін відкривається знову, тим самим шляхом, що й кнопка «Відкрити знову». */
       for (const k of cards) { const stuck = await reopened(k); if (stuck || disposed) throw Object.assign(new Error(stuck), { code: stuck }); }
-      const own = await ownModes(opts.mode);
-      const modes = Object.fromEntries(cards.map((k) => [k, listMode(opts.mode, own.get(k))]).filter(([, mode]) => mode !== opts.mode));
-      await handOver({ cards, ...opts, modes });   // `modes` є (хай порожній) — віддача з переліку: сервер бере найсуворіший із `mode`, `modes[картка]` і рядка картки
+      const own = opened ? null : await ownModes(opts.mode);
+      const modes = own && Object.fromEntries(cards.map((k) => [k, listMode(opts.mode, own.get(k))]).filter(([, mode]) => mode !== opts.mode));
+      await handOver({ cards, ...opts, ...(modes ? { modes } : {}) });   // `modes` є (хай порожній) — віддача з переліку: сервер бере найсуворіший із `mode`, `modes[картка]` і рядка картки; з відкритої картки вирішує її кнопка
       if (opts.mode) for (const k of cards) choices.delete(k);
     } catch (e) {
       const code = e?.code || "error";

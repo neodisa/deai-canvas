@@ -18,6 +18,12 @@ export const listenerOf = (x) => ({ state: typeof x === "string" ? x : typeof x?
 export const GROUPS = Object.freeze(["waiting", "work", "open", "flow", "team"]);
 const OF_STATE = Object.freeze({ made: "waiting", said: "waiting", missed: "waiting", ask: "waiting", waiting: "waiting", working: "work", queued: "work", taken: "work", open: "open", returned: "open", unheard: "open", gone: "open" });
 
+/** Чи є в піна репліка, якої сервер, складаючи перелік, не бачив (файл пінів новіший за відповідь): `c.replies` — скільки він бачив, `c.lastReply` — id останньої. */
+function unseen(item, c) {
+  const thread = arr(item.thread), n = c.replies || 0;
+  return thread.length > n || (thread.length === n && !!c.lastReply && !thread.some((m) => m.id === c.lastReply));
+}
+
 /** Стан рядка піна з картки сервера `c` (`agent_cards.state_of`); картки ще нема у відповіді — пін відкритий. */
 function pinRow(item, { cards, pending, listener }) {
   const key = cardKey(item.id), c = cards.get(key) || null;
@@ -36,8 +42,9 @@ function pinRow(item, { cards, pending, listener }) {
     return c.gone ? { ...held, state: "gone", send: true } : { ...held, state: "taken" };
   }
   if (c?.state === "waiting") return { ...base, state: "waiting", cancel: "who" in c, who: holderName(c.who) };   // поле `who` є лише в картки, яку хтось тримає
-  if (item.state === "awaiting") return { ...base, state: "waiting" };                                            // файл пінів новіший за відповідь переліку
-  if (c?.state === "returned") return { ...base, state: "returned", send: true, reason: c.reason || "" };
+  /* Репліка агента останньою — «чекає», лише коли перелік її ще не бачив (або вважає картку зробленою: пін відкрили знову); інакше вирішує сервер. */
+  if (item.state === "awaiting" && (!c || c.state === "done" || unseen(item, c))) return { ...base, state: "waiting" };
+  if (c?.state === "returned") return { ...base, state: "returned", send: true, reason: c.reason || "", resetsAt: c.resetsAt ?? null };
   return { ...base, state: "open", send: true, reason: c?.state === "open" ? c.reason || "" : "", resetsAt: c?.resetsAt ?? null };
 }
 

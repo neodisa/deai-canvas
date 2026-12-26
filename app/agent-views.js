@@ -308,7 +308,7 @@ export function composerParts({ config = null, pins = [], text = "", ready = fal
   const screenChip = command || card ? "" : screenChipHTML(screen);
   const chips = screenChip + chipsHTML(pins) + contextChipsHTML(context);
   const place_ = card ? "" : placeButtonsHTML({ place, canIsland });
-  const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() ? "primary" : "ghost", size: "sm", disabled: !text.trim(), attrs: 'data-agm-act="send"' }) : "";
+  const sendCard = card ? buttonHTML({ label: tr("agmSend"), icon: "up", iconOnly: true, kind: text.trim() || card.again ? "primary" : "ghost", size: "sm", disabled: !text.trim() && !card.again, attrs: 'data-agm-act="send"' }) : "";
   const held = arr(queued?.context).length;
   if (held && Object.hasOwn(QUEUED_ERRORS, error)) error = `${error}+${held}`;
   return { queue: elsewhereHTML(other) + queueRowHTML(quietQueue ? null : queued, queuedPins, queuedMore, { elsewhere: queuedElsewhere }), chipsHTML: chips, chips: composerChipsHTML(chips, tr(screenChip ? "agmChipsAll" : "agmChipsLabel")), top: "",

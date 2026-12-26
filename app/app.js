@@ -4633,7 +4633,8 @@ const agentCtx = {
 /* Рядок, чиє поле відповіді — відповідь КАРТЦІ: агент питає чи сказав, картка щойно готова, або в ній уже є набране. Набране таких полів — чернетка
    картки в контролері: її ж показує відкрита картка. */
 const agmAnswerRows = () => [...(agentUi.cards?.groups ?? []).flatMap((g) => g.rows), ...(agentUi.cards?.done ?? [])]
-  .filter((r) => r.key && (['waiting', 'gone', 'said'].includes(r.state) || (r.state === 'done' && r.recent) || !!agm?.cardDraft?.(r.key)));
+  .filter((r) => r.key && (['waiting', 'gone', 'said'].includes(r.state) || (r.send && r.item.source === 'pin' && r.item.state === 'awaiting')   // урваний хід, а в нитці репліка агента: відповідь на неї — теж віддача
+    || (r.state === 'done' && r.recent) || !!agm?.cardDraft?.(r.key)));
 const agmAnswerRow = (itemKey) => agmAnswerRows().find((r) => r.item.key === itemKey);
 agentUi.cardDraft = (itemKey) => { const r = agmAnswerRow(itemKey); return r && agm ? agm.cardDraft(r.key) : undefined; };
 agentUi.onDraft = (itemKey, text) => { const r = agm && agmAnswerRow(itemKey); if (r) agm.act('card-draft', { key: r.key, text }); return !!r; };

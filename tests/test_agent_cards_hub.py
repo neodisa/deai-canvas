@@ -1033,6 +1033,29 @@ class StateList(Base):
         hub.index.update(row['id'], note={'reason': 'limit', 'resetsAt': 7, 'at': 2 ** 40})
         self.assertEqual({k: self.cards()[B][k] for k in ('state', 'reason', 'resetsAt')}, {'state': 'open', 'reason': 'limit', 'resetsAt': 7})
 
+    def test_the_card_says_which_replies_it_was_built_from(self):
+        self.hub_with_pins()
+        self.assertNotIn('replies', self.cards()[A])
+        self.host.pins[0]['replies'] = [{'id': 'r1', 'text': 'a'}, 'junk', {'text': 'b', 'agent': True}]
+        card = self.cards()[A]
+        self.assertEqual((card['replies'], 'lastReply' in card), (2, False), 'репліка без id лише рахується')
+        rev = self.view()['rev']
+        self.host.pins[0]['replies'][-1]['id'] = 'r2'
+        self.assertEqual((self.cards()[A]['replies'], self.cards()[A]['lastReply']), (2, 'r2'))
+        self.assertNotIn('same', self.view(rev))
+
+    def test_a_card_cut_short_by_the_limit_says_when_it_resets(self):
+        reset = int(time.time()) + 3600
+        hub = self.hub_with_pins({'turns': [[{'op': 'rate', 'status': 'rejected', 'resets': 3600}, {'op': 'result', 'error': 'limit'}]]})
+        hub.send_cards('s', 't', [A])
+        self.assertTrue(wait_for(lambda: hub.busy() == 0))
+        self.host.pins[0]['replies'] = [{'id': 'r1', 'text': 'half done', 'agent': True}]
+        card = self.cards()[A]
+        self.assertEqual((card['state'], card['reason'], card['lastReply']), ('returned', 'limit', 'r1'))
+        self.assertAlmostEqual(card['resetsAt'], reset, delta=30)
+        hub._limit = None
+        self.assertNotIn('resetsAt', self.cards()[A])
+
     def test_pins_that_were_not_read_are_not_an_empty_list(self):
         self.hub_with_pins()
         self.host.unreadable = True

@@ -116,6 +116,11 @@ class State(unittest.TestCase):
         self.assertEqual(self.of(replies=['a'], ended=stopped, mark=self.mark(0)), {'state': 'waiting', 'on': 'reply', 'who': None}, 'відтоді віддано назовні')
         self.assertEqual(self.of(ended=stopped, note={'reason': 'limit', 'resetsAt': None, 'at': 10}), {'state': 'open', 'reason': 'limit'})
 
+    def test_the_replies_the_list_has_seen(self):
+        for pin, want in (({}, {}), ({'replies': 'x'}, {}), ({'replies': [None]}, {}), ({'replies': [{'id': 'a'}, {'id': 'b'}, 3]}, {'replies': 2, 'lastReply': 'b'}),
+                          ({'replies': [{'id': 'a'}, {'text': 'b'}]}, {'replies': 2}), ({'replies': [{'id': 7}]}, {'replies': 1, 'lastReply': '7'})):
+            self.assertEqual(cards.seen_replies(pin), want, pin)
+
     def test_words_without_a_closed_pin_wait_for_the_designer(self):
         ended = {'result': 'back', 'reason': 'no-answer', 'at': 9, 'words': 'two options'}
         self.assertEqual(self.of(ended=ended), {'state': 'waiting', 'on': 'words'})

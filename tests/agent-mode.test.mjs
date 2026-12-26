@@ -3060,6 +3060,22 @@ test("віддача з переліку завжди несе `modes` (хай �
   c.dispose();
 });
 
+test("урвана чи знята з причиною картка: «↑» відкритої картки жива й з порожнім полем і віддає без `modes`; відкрита без причини — ні", async () => {
+  for (const [card, again] of [[{ state: "returned", reason: "limit" }, true], [{ state: "returned" }, true], [{ state: "open", reason: "auth" }, true], [{ state: "open", unsent: "ще" }, true],
+    [{ state: "open" }, false], [{ state: "waiting", on: "reply" }, false], [{ state: "working" }, false]]) {
+    const f = withCards(fake(), { cards: [{ card: "local:p1", chat: "cc", ...card }] });
+    const c = mk(f, { key: "S|a" });
+    await c.init();
+    await c.act("card-open", { key: "local:p1" });
+    assert.equal(c.canSendNow(), again, JSON.stringify(card));
+    assert.equal(/data-agm-act="send"[^>]*disabled|disabled[^>]*data-agm-act="send"/.test(c.composerHTML()), !again, JSON.stringify(card));
+    await c.act("send");
+    assert.deepEqual(posts(f, "cards/send").map((b) => [b.cards, "modes" in b]), again ? [[["local:p1"], false]] : [], JSON.stringify(card));
+    assert.equal(posts(f, "cards/say").length, 0);
+    c.dispose();
+  }
+});
+
 test("вибране картки без розмови поступається, щойно сервер показує для неї інший режим", async () => {
   const { c, word, listNow } = await fresh();
   await c.act("card-open", { key: "local:p1" });
