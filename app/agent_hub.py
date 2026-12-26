@@ -88,7 +88,6 @@ class Entry:
         self.heard = None                             # хід картки: скільки відповідей дизайнера розмова почує, коли він буде вдалим
         self.said_before = None                       # хід картки: скільки відповідей агента було в треді на старті; `None` — хід до нього не дійшов
         self.typed = None                             # набране на картці, яке взяв хід, коли вийшов із черги (`_pump`)
-        self.choosing = threading.Lock()              # режим і модель картки: вибір при віддачі й `config` не перетинаються
         self.started = 0                              # номер старту ходу (`Hub._order`)
         self.step = self.step_shown = None            # крок ходу, що йде, і той, що вже в переліку карток (міняється не частіше разу на секунду)
         self.step_at = 0.0
@@ -150,7 +149,6 @@ class Hub:
         self._auto = set()              # ходи, які картка дістала сама (`_go_on`), а не віддачею дизайнера
                                         # Такий хід існує лише заради слів: «↑» зі словами на ньому позначки не знімає, і `drop_note` прибирає його разом з усіма словами.
         self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що стартував після нього й вдався, його знімає
-        self._options = {}              # хід картки → `{chat, mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
         self._say_done, self._say_locks = {}, {}            # `cards/say`: віддачі з `note` (повтор не віддає вдруге) і замок на задачу
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
@@ -317,6 +315,7 @@ class Hub:
                                      mcp_servers=lambda: self.host.mcp_servers(e.space), system_prompt=lambda: self.host.system_prompt(e.space, e.task, **({'team': True} if agent_cards.kind_of(e.row.get('card')) == 'team' else {})),
                                      canvas_port=self.canvas_port, hooks_off=lambda: self.hooks_off(e.space), context=lambda: self.context_of(e.space),
                                      version=self.version, snapshot_s=self.snapshot_s, level=self.level,
+                                     row=lambda: self.index.get(e.id) or e.row, write=lambda key, value: self.index.update(e.id, **{key: value}),
                                      grace_s=self.grace_s, **extra)
             e.chat = agent_runner.Chat(spec, deps, lambda kind, payload: self._sink(e, kind, payload))
         return e.chat
@@ -351,7 +350,14 @@ class Hub:
         # `busy`: історія розмов каже «Працює» й не дає видалити (та сама умова, за якою `delete_chat` відмовляє)
         busy = 'running' if e and (e.turn_id is not None or live in ('running', 'waiting')) else 'queued' if row['id'] in queued else None
         # `pending`: відкриті запити (ті самі картки, що йшли подіями): перезавантажена вкладка відновлює їх звідси
-        return dict(row, answered=agent_models.answered(row.get('answered')), busy=busy, live=live, current=self._current.get((space, task)) == row['id'], always=agent_policy.always_summary(row.get('always')), pending=e.chat.pending() if e and e.chat else [])
+        return dict(self._shown(e, row), answered=agent_models.answered(row.get('answered')), busy=busy, live=live, current=self._current.get((space, task)) == row['id'], always=agent_policy.always_summary(row.get('always')), pending=e.chat.pending() if e and e.chat else [])
+
+    def _shown(self, e, row):
+        """Рядок чату, яким його бачить вікно: режим і рівень — з якими піде хід (`agent_runner.effective`), `held` — `{mode?, model?, effort?}`,
+        з чим ще не запущено хід, що йде."""
+        will = agent_runner.effective(row, agent_cards.kind_of(row.get('card')) == 'team', self.level)
+        held = e.chat.held if e and e.chat else {}
+        return dict(row, mode=will['mode'], effort=will['effort'], held={k: v for k, v in held.items() if k != 'autoCompact'})
 
     def new_chat_options(self):
         """З чим піде нова розмова: `{mode, model, effort}`; `model` і `effort` — `None`, коли вирішує `claude`."""
@@ -368,8 +374,7 @@ class Hub:
         row = self._new_row(space, task)
         with self._lock:
             self._current[(space, task)] = row['id']
-        self._entry(space, task, row['id'])
-        return row
+        return self._shown(self._entry(space, task, row['id']), row)
 
     def current_chat(self, space, task):
         with self._lock:
@@ -390,7 +395,7 @@ class Hub:
         e.norm.tell_commands()                        # B3a: перелік команд для меню «/» — після `_replay` (кільце з подією не відтворюється)
         if chat.state in ('closed', 'error') and chat.spec.session_id and not self._stop.is_set():
             self._spawn(self._reopen, (e,), 'agent-open')
-        return e.row
+        return self._shown(e, self.index.get(e.id) or e.row)
 
     def _spawn(self, target, args, name):
         """Потік запуску процесу: його знає хаб (`_starters`), тож `shutdown` дочекається його, а не залишить процес після вимкнення."""
@@ -951,18 +956,6 @@ class Hub:
                 names.update(row.get('always') or ())
         return names
 
-    def _apply_options(self, e, chat, turn_id):
-        """Режим і модель, з якими віддано картку, — її розмові, ДО запуску процесу; живий простий процес з іншими перезапускається з `--resume`.
-        Не задане лишається, як було в розмові. Умовчання нових чатів вибір картки не міняє."""
-        self._replay(e)                  # спершу історія з журналу, як у `config`
-        self._settle(e, chat)
-        with e.choosing:                 # `config` посеред цього кроку стане після нього, а не буде переписаний ним
-            options = self.options_of(turn_id)
-            for key, value in options.items():
-                chat.set_config(key, value)
-            if options:
-                self.index.update(e.id, **options)
-
     def _noted(self, space, task):
         """`{ключ: (id чату, позначка)}` карток, які колись прибрали з черги. Читається ДО віддачі: позначку, що зʼявиться після, вона не зітре."""
         return {key: (row['id'], row['note']) for key, row in self.index.cards(space, task).items() if row.get('note')}
@@ -1206,69 +1199,62 @@ class Hub:
         store = self.store(task_dir)
         entries = self._card_entries(space, task, cards)
         looked = store.looked()
-        card = chat = None
-        if note and options:                       # вибір із словами міняє розмову картки: під її `choosing` наступний хід його дочекається
-            card = entries[cards[0]]
-            chat = self._chat_of(card)
-            self._replay(card)
-        with card.choosing if card else contextlib.nullcontext():
-            with self._lock:
-                if any(e.deleting or self._entries.get(e.id) is not e for e in entries.values()):
-                    raise HubError('no-chat')
-                self._same_way(space, stored)
-                self._room_for_note(space, task, cards, note)      # ще раз під замком: поки картки готували, друге вікно могло дописати
-                if only_if and not only_if():
-                    return None
-                free = self._starts_now((space, task))             # до черги: після неї в задачі вже є хід
-                was = store.snapshot()['turns']                    # до черги: зайнятий пін є в одному з них, навіть коли його хід кінчиться цієї миті
-                undo = []
+        choices = {e.id: options for e in entries.values()} if options else {}      # і тим, що вже в черзі чи в роботі: перемагає останній вибір
+        with self._lock:
+            if any(e.deleting or self._entries.get(e.id) is not e for e in entries.values()):
+                raise HubError('no-chat')
+            self._same_way(space, stored)
+            self._room_for_note(space, task, cards, note)      # ще раз під замком: поки картки готували, друге вікно могло дописати
+            if only_if and not only_if():
+                return None
+            free = self._starts_now((space, task))             # до черги: після неї в задачі вже є хід
+            was = store.snapshot()['turns']                    # до черги: зайнятий пін є в одному з них, навіть коли його хід кінчиться цієї миті
+            undo = []
 
-                def rows_first(turns):
-                    """Рядки розмов — ДО черги: збій `chats.json` не лишає в файлі пачки хід, про який не знає жодна черга."""
-                    for i, t in enumerate(turns):
-                        t['picture'] = free and not i and not self._entries[t['chat']].leaving
-                    undo.append(self.index.handed_cards({t['chat']: (t['id'], None if t['picture'] else 'queued') for t in turns}))
-                    if note:                    # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
-                        for t in turns:
-                            self.index.add_typed(t['chat'], note)
+            def rows_first(turns):
+                """Рядки розмов — ДО черги: збій `chats.json` не лишає в файлі пачки хід, про який не знає жодна черга."""
+                for i, t in enumerate(turns):
+                    t['picture'] = free and not i and not self._entries[t['chat']].leaving
+                undo.append(self.index.handed_cards({t['chat']: (t['id'], None if t['picture'] else 'queued') for t in turns}, choices))
+                if note:                    # на рядок розмови в домі Deai: знятий, спинений чи збійний хід і рестарт слів не гублять
+                    for t in turns:
+                        self.index.add_typed(t['chat'], note)
 
-                try:
-                    turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins, first=rows_first)
-                except Exception:
-                    for step in undo:
-                        with contextlib.suppress(OSError):
-                            step()
-                    raise
-                self._options.update({t['id']: dict(options, chat=t['chat']) for t in turns})
-                self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
-                kept = {}
-                if note and skipped.get(cards[0]) == 'busy':
-                    del skipped[cards[0]]
-                    kept[cards[0]] = self._keep_words((space, task, cards[0]), entries[cards[0]].id, was, note, options)
-                after = (self._wishes.get((space, task, cards[0])) or {}).get('turn')      # хід, після якого картка піде
-                if only_if:
-                    self._auto.update(t['id'] for t in turns)
-                elif not note:                                     # «↑» на картці, що чекає: тепер це хід дизайнера
-                    self._auto.difference_update(t['id'] for t in was if t.get('card') in skipped)
-            # Хід уже поза чергою: вибір іде тією ж дорогою, що `config` розмови. Поза замком хаба (зупинка простого процесу триває, а потоки чату
-            # під своїм замком самі чекають на хаб), але під `choosing`: наступний хід картки чекає на нього, перш ніж візьме своє.
-            if card and kept.get(cards[0]) == 'next':
-                for key, value in options.items():
-                    with contextlib.suppress(OSError):   # `chats.json` не пишеться: слова лежать, вибір живе в чаті до його перестворення, рядок — старий
-                        self._choose(card, chat, key, value, only=after)
+            try:
+                turns, skipped = looked.queue_cards({k: e.id for k, e in entries.items()}, cards, pins, first=rows_first)
+            except Exception:
+                for step in undo:
+                    with contextlib.suppress(OSError):
+                        step()
+                raise
+            if choices and not turns:
+                with contextlib.suppress(OSError):      # ходу нема, слова лягли б і так; не записаний вибір рядок і не показує
+                    self.index.handed_cards({}, choices)
+            self._queue += [{'turn': t['id'], 'space': space, 'task': task, 'chat': t['chat'], 'at': self._clock()} for t in turns]
+            kept = {}
+            if note and skipped.get(cards[0]) == 'busy':
+                del skipped[cards[0]]
+                kept[cards[0]] = self._keep_words((space, task, cards[0]), entries[cards[0]].id, was, note)
+            if only_if:
+                self._auto.update(t['id'] for t in turns)
+            elif not note:                                     # «↑» на картці, що чекає: тепер це хід дизайнера
+                self._auto.difference_update(t['id'] for t in was if t.get('card') in skipped)
+        for e in entries.values():                  # поза замком хаба (зупинка простого процесу триває): живий чат дізнається про вибір одразу
+            if options and e.chat is not None:
+                self._replay(e)
+                e.chat.refresh()
         self._clear_notes(noted, [t['card'] for t in turns])
         self._pump()
         return {'turns': turns, 'handed': [], 'skipped': skipped, 'kept': kept}
 
-    def _keep_words(self, key, chat_id, turns, note, options):
-        """Слова картці, чий пін уже в живому ході. Її власний хід, що ще в черзі, понесе їх сам і з названим разом із ними (`joined`); інакше
+    def _keep_words(self, key, chat_id, turns, note):
+        """Слова картці, чий пін уже в живому ході. Її власний хід, що ще в черзі, понесе їх сам (`joined`); інакше
         вони лишаються, а картка піде з ними після цього ходу (`next`). Під замком хаба — тим самим, під яким `_pump` знімає хід із черги."""
         card, pin, team = key[2], agent_cards.pin_of(key[2]), agent_cards.kind_of(key[2]) == 'team'
         turn = next(t for t in turns if t['state'] in agent_batch.LIVE                # id командного коментаря й локального піна можуть збігтись
                     and (t.get('card') == card if team else agent_cards.kind_of(t.get('card')) != 'team' and pin in t['pins']))
         self.index.add_typed(chat_id, note)
         if turn.get('card') and any(q['turn'] == turn['id'] for q in self._queue):
-            self._options[turn['id']].update(options)
             return 'joined'
         self._wishes[key] = {'turn': turn['id'], 'done': False}
         return 'next'
@@ -1330,11 +1316,6 @@ class Hub:
         except agent_cards.NotWritten:
             raise HubError('cards-unwritable')
 
-    def options_of(self, turn_id):
-        """`{mode, model, effort}`, з якими віддано картку; не задано — `{}`."""
-        with self._lock:
-            return {k: v for k, v in (self._options.get(turn_id) or {}).items() if k != 'chat'}
-
     def cancel_card(self, space, task, card=None):
         """Зняти картку `card` (`None` — усі картки задачі): хід із черги прибрати; хід, що йде, — скасувати, і лише коли він цієї картки.
         → ключі, яких це торкнулось."""
@@ -1362,7 +1343,6 @@ class Hub:
         for q in [q for q in self._queue if (q['space'], q['task']) == (space, task) and q['turn'] not in waiting]:
             self._queue.remove(q)
             self._reason.pop(q['turn'], None)
-            self._options.pop(q['turn'], None)
 
     def _sealed(self, space, task, chat_id):
         """Запечатані для чату `chat_id` ходи задачі: хід у черзі, написаний в іншій розмові (текст лишається там, де його набрали), і хід, що вже
@@ -1452,7 +1432,6 @@ class Hub:
     def _abandon(self, item):
         """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, слот вільний, черга рухається далі. Піни ходу чату вертаються в пачку;
         картка просто знову відкрита."""
-        self._options.pop(item['turn'], None)
         try:
             store = self.store(self._task_dir(item['space'], item['task']))
             store.finish(item['turn'], self._pins_at_end(store, item['turn'], item['space'], item['task']), 'failed')
@@ -1507,7 +1486,7 @@ class Hub:
         chat = self._chat_of(e)
         if e.cancel_flag:
             raise HubError('cancelled')
-        self._apply_options(e, chat, item['turn'])
+        self._replay(e)                    # спершу історія з журналу, як у `config`
         self._open(e)
         self._settle(e, chat)
         if e.cancel_flag:
@@ -1771,7 +1750,6 @@ class Hub:
         """Слот задачі вільний: хід, що чекав задачу чи слот, стартує; «оновити, коли закінчать» іде, коли не лишилось нічого. `finished_turn` — хід, що
         закінчився: слот і ознаки чату знімаються лише за ним (новіший хід, якого `_pump` встиг призначити, не зачіпається), і ВСЕ під одним замком."""
         with self._lock:
-            self._options.pop(finished_turn, None)
             self._forget_wishes(lambda k, w: w['turn'] == finished_turn and not w['done'])
             if finished_turn is None or self._running.get((space, task)) == finished_turn:
                 self._running.pop((space, task), None)
@@ -1863,15 +1841,12 @@ class Hub:
         e = self._entry(space, task, chat_id)
         if e.chat is None:
             raise HubError('no-chat')
-        with e.choosing:                  # `config` після прийнятого плану пише свій режим ПІСЛЯ цього запису, а не перед ним
-            try:
-                mode = e.chat.answer_permission(request, kind)
-            except KeyError:
-                raise HubError('not-found')
-            except agent_policy.PolicyError:
-                raise HubError('bad-option')
-            if mode:                      # прийнятий план: режим переживає перезапуск канваса; умовчання нових чатів не чіпаємо
-                self.index.update(e.id, mode=mode)
+        try:
+            e.chat.answer_permission(request, kind)
+        except KeyError:
+            raise HubError('not-found')
+        except agent_policy.PolicyError:
+            raise HubError('bad-option')
 
     def answer_question(self, space, task, chat_id, request, action, answers=None):
         e = self._entry(space, task, chat_id)
@@ -1912,17 +1887,18 @@ class Hub:
             return False
         chat = self._chat_of(e)
         self._replay(e)                  # спершу історія з журналу: подія `config` у порожньому кільці сховала б її назавжди
-        with e.choosing:
-            if config_id == 'model' and not self._model_ok(value, (self.index.get(e.id) or e.row).get('model')):
+        row = self.index.get(e.id) or e.row
+        if config_id == 'model':
+            if not self._model_ok(value, row.get('model')):
                 raise HubError('bad-config')
-            if config_id == 'model':
-                stored = (self.index.get(e.id) or e.row).get('effort')
-                if stored and not self.level(value, stored):
-                    chat.drop_effort()                  # до вибору моделі: подія `config` вже понесе типовий рівень
-                    self.index.update(e.id, effort=None)
-            held = self._choose(e, chat, config_id, value)
-            if e.row.get('card'):             # вибір у розмові картки — лише про неї
-                return held
+            if row.get('effort') and not self.level(value, row['effort']):
+                self.index.update(e.id, effort=None)       # нова модель такого рівня не має: знову типовий
+        try:
+            held = chat.set_config(config_id, value)['held']
+        except ValueError:
+            raise HubError('bad-config')
+        if e.row.get('card'):             # вибір у розмові картки — лише про неї
+            return held
         try:
             if config_id == 'mode':
                 self.defaults.set_mode(value)
@@ -1930,18 +1906,6 @@ class Hub:
                 self.defaults.set_option('claude', config_id, value)
         except ValueError:
             pass
-        return held
-
-    def _choose(self, e, chat, config_id, value, only=None):
-        """Один вибір — розмові: чату (`held`, коли чекає кінця ходу), її рядку й ходам картки, що ще не взяли свого. Під `e.choosing`. `only` — вибір
-        із дописаними словами: з ходів — лише той, що вже був (пізніший несе свій); без цього запису він написав би в розмову старіше поверх цього."""
-        try:
-            held = chat.set_config(config_id, value)['held']
-        except ValueError:
-            raise HubError('bad-config')
-        self.index.update(e.id, **{config_id: value})
-        if e.row.get('card'):
-            self._choose_for_waiting(e, config_id, value, only)
         return held
 
     def _drop_always(self, chat_id):
@@ -1966,15 +1930,6 @@ class Hub:
             self._drop_always(row['id'])
         self._relend(space, task)
         return had
-
-    def _choose_for_waiting(self, e, key, value, only=None):
-        """Останній вибір перемагає: ходи цієї картки, що ще не стартували, підуть уже з ним, а не з тим, що був при віддачі."""
-        if key not in ('mode', 'model', 'effort'):
-            return
-        with self._lock:                      # за розмовою, а не за текою задачі: задачу могли перейменувати, поки хід чекав
-            for tid, options in list(self._options.items()):
-                if options['chat'] == e.id and only in (None, tid):
-                    self._options[tid] = {**options, key: value}
 
     def own_compaction_off(self, space):
         """Чи власні налаштування дизайнера вже вимикають автостиснення (тоді прапорець Deai нічого не ввімкне, і інтерфейс це каже). Лише читання;

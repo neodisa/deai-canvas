@@ -258,7 +258,7 @@ class AfterACrash(Base):
         self.answer(cid)
         self.assertTrue(self.finished('s', 't', turn['id']))
         chat = self.chat_of('s', 't', cid)
-        self.assertEqual((chat.state, chat.held), ('error', {'mode': 'acceptEdits'}))
+        self.assertEqual((chat.state, chat.wanted()['mode'], self.row(cid)['mode'], chat.held), ('error', 'acceptEdits', 'acceptEdits', {}))
         self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
         return hub, cid
 
@@ -273,14 +273,13 @@ class AfterACrash(Base):
                 os.remove(self.log)
 
     def test_the_other_settings_too(self):
-        """Один рядок на всі ключі: відкладене значення того самого ключа пізніший вибір прибирає."""
+        """Один рядок на всі ключі: пізніший вибір того самого ключа — єдиний, з яким стартує хід."""
         h = tr.Harness(self, plan(TEXT))
         for key, old, new in (('model', 'opus', 'sonnet'), ('effort', 'high', 'low'), ('autoCompact', 'off', 'on'), ('mode', 'acceptEdits', 'manual')):
             with self.subTest(key=key):
-                h.chat.held = {key: old, 'other': 'kept'}
+                h.chat.set_config(key, old)
                 h.chat.set_config(key, new)
-                self.assertEqual(h.chat.held, {'other': 'kept'})
-                self.assertEqual(h.chat._flags_for()[key], new)
+                self.assertEqual((h.chat.wanted()[key], h.chat.held), (new, {}))
 
 
 class Card(Base):
@@ -289,7 +288,7 @@ class Card(Base):
         cid = hub.send_cards('s', 't', [A], mode='plan')['turns'][0]['chat']
         self.answer(cid)
         self.assertTrue(self.all_over())
-        self.assertEqual(self.chat_of('s', 't', cid).held, {'mode': 'acceptEdits'})
+        self.assertEqual(self.rows()[A]['mode'], 'acceptEdits')
         self.runtime.sc = scenarios.write_scenario(self.home, plan(TEXT))
         hub.send_cards('s', 't', [A], mode='manual')
         self.assertTrue(self.all_over())
@@ -368,7 +367,7 @@ class Locks(unittest.TestCase):
             for t in threads[::1 if i % 2 else -1]:
                 t.start()
             self.finish(threads)
-            self.assertIn(out[0], ('acceptEdits', 'gone'))
+            self.assertIn(out[0], (None, 'gone'))
             h._close()
             self.assertEqual(h.chat._bridge.pending(), [])
 
