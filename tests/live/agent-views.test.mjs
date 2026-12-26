@@ -327,4 +327,30 @@ test("8: ✓ у «Флоу» й «Огляді» кладе картку в «Г
   assert.deepEqual(page.__errors, []);
 });
 
+test("9: місце ще не обране — у «Флоу» й «Огляді» пілюля відкриває панель, у «Макеті» — над острівцем; у «Флоу» без тих, хто чекає, пілюля лічить нові правки", async (t) => {
+  const env = await boot(browser, t, PORT_BASE + 750, "handshake", ["t1"], {}, { place: null });
+  const { page } = env;
+  const it1 = path.join(env.dirs.t1, "iterations", "it1");
+  writeFileSync(path.join(it1, "flow.json"), JSON.stringify(FLOW));
+  writeFileSync(path.join(it1, "flow-edits.json"), JSON.stringify(EDITS));
+  await page.reload(); await waitBarReady(page, 15000);
+  for (const v of ["flow", "overview"]) {
+    await view(page, v);
+    await page.locator(COUNTER).click();
+    await page.waitForSelector(`${P}:not([hidden])`);
+    assert.equal(await page.locator("#hud .ds-island__top").count(), 0, v);
+    await page.locator(COUNTER).click();
+    await page.waitForSelector(P, { state: "hidden" });
+  }
+  await view(page, "flow");
+  await page.waitForFunction(() => document.querySelector('#hud [data-island="agent"] .ds-island__tally')?.textContent.trim() === "1", null, { timeout: 15000 });
+  assert.equal(await page.locator('#hud .ds-island[data-state="waiting"]').count(), 0, "самі нові правки — не «Чекає»");
+  assert.equal(await page.locator('#hud [data-island="agent"] [data-am-state="ask"]').count(), 0, "і без бурштину");
+  await view(page, "layout");
+  await page.locator(COUNTER).click();
+  await page.waitForSelector("#hud .ds-island__top");
+  assert.equal(await page.locator(P).isHidden(), true);
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

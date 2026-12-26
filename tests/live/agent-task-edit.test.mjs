@@ -36,8 +36,7 @@ const lastToast = (page) => page.evaluate(() => window.__dcLastToast());
 const key = (k) => `#agent-panel .ag-it[data-key="${k}"]`;
 const pen = (k) => `${key(k)} [data-edit]`;
 const field = (k) => `${key(k)} .ag-edit`;
-/* Крок 6: пілюля у «Флоу» відкриває агента там, де його лишили (як у «Макеті»); тут потрібна панель. */
-const openPanel = async (page) => { await page.evaluate(() => localStorage.setItem("dc-agent-place", "panel")); await page.click(PILL); await page.waitForSelector("#agent-panel:not([hidden])"); };
+const openPanel = async (page) => { await page.click(PILL); await page.waitForSelector("#agent-panel:not([hidden])"); };
 /** Дії картки видно лише при наведенні (`.ag-act{display:none}`): наводимо й тиснемо справжнім кліком. */
 const clickPen = async (page, k) => { await page.hover(key(k)); await page.click(pen(k)); await page.waitForSelector(field(k)); };
 async function open({ note = true, seed = true } = {}) {

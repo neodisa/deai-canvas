@@ -1745,7 +1745,9 @@ function paintIslandAgent() {
   const cap = capOf(agmCapModel(islCards));
   const out = outsideModel({ sum, inside: agmAllowed() && (!agm || !agm.state.loaded || agm.way() === 'inside'), outside: agmAllowed() && !!agm && agm.state.loaded && agm.way() === 'outside', open: agentOpen || islandCmpOpen });   // B3a: «Зовні», «Флоу», «Огляд», «Дім» — одне правило числа; «Тут» — як було
   if (islCards) {
-    out.count = agentOpen || islandCmpOpen ? 0 : waitingCount(islCards, agm.askingChats());
+    /* «Флоу» й «Огляд»: коли ніхто не чекає, число — нові правки флоу, як було там доти (у них нема «↑», тож торець «Віддати всі» про них не скаже). */
+    const flowNew = mode3() === 'layout' ? 0 : summaryOfSources([agentSources()[0]], [], flowId, agentLookup, t).fresh;
+    out.count = agentOpen || islandCmpOpen ? 0 : waitingCount(islCards, agm.askingChats()) || flowNew;
     out.key = 'islCountWaiting';
   }
   const agent = islandAgentModel({ state, t, intro: performance.now() - islandBoot < INTRO_MS, open: agentOpen || islandCmpOpen || agmPress.waiting(), place: agentPlaceNow(),
@@ -4226,7 +4228,12 @@ function agmPressPaint() {
   if (islandReady) paintIslandAgent();
   else islandEl.querySelector('[data-island="agent"]')?.setAttribute('aria-pressed', String(agmPress.waiting()));
 }
-function agmSavedPlace() { try { return readPlace(localStorage); } catch (e) { return null; } }
+/** Обране місце агента. Доки дизайнер його не обирав, «Флоу» й «Огляд» відкривають панель (там правки флоу, а над полотном — його інструменти), «Макет» — над острівцем (C11). */
+function agmSavedPlace() {
+  let stored = null;
+  try { stored = readPlace(localStorage); } catch (e) { /* без сховища — типове місце */ }
+  return stored ?? (mode3() === 'layout' ? null : 'panel');
+}
 function agmPlaceKnown() {
   return placeKnown({ booting: curTask === null && !tasksErr, controller: !!agm, loaded: !!agm && agm.loaded(), failed: !!agm && agm.loadFailed(),
     way: agm ? agm.way() : undefined, runtimeSeen: !!agm && agm.state.runtime !== null });
@@ -4334,9 +4341,7 @@ outEl.addEventListener('click', async (ev) => {
 /** Де агент відкриється зараз: збережене місце (на машині), але панель — де «Тут» не пропонується (Флоу, Огляд, Дім, простір без теки, спосіб не «Тут») чи середовище не готове. Сховище не чіпає. */
 function agentPlaceNow() {
   const inside = !!agm && agmAllowed() && agm.way() === 'inside';
-  let stored = null;
-  try { stored = readPlace(localStorage); } catch (e) { /* без сховища — типове місце */ }
-  return placeOf({ stored, offered: inside || outWay(), usable: (inside && agm.canCompose()) || outWay() });   // B3a: «Зовні» теж пам'ятає місце — картка над острівцем чи внизу панелі
+  return placeOf({ stored: agmSavedPlace(), offered: inside || outWay(), usable: (inside && agm.canCompose()) || outWay() });   // B3a: «Зовні» теж пам'ятає місце — картка над острівцем чи внизу панелі
 }
 /** «В острівець» у шапці панелі: лише там, де острівцева секція можлива — композер «Тут» чи картка «Зовні». */
 const agmOffersIsland = () => (!!agm && agmAllowed() && agm.canCompose()) || outWay();

@@ -270,6 +270,8 @@ test("9: пігулка рахує ВСІ джерела: пін + пакет т
   assert.ok(total >= 2, JSON.stringify(s));
   /* Крок 6: у «Флоу» число пілюлі — за правилом «Макета» (спосіб «Тут»): лише картки, що чекають на дизайнера; відкриті піни й пакет тюнера не чекають. */
   await page.waitForSelector(`${PILL} .ds-island__tally`, { state: "detached", timeout: 15000 });
+  /* Відкриті піни тоді несе торець відправки «↑ N» (прототип v6): два піни, пакет тюнера не відправляється. */
+  await page.waitForFunction(() => document.querySelector('#hud [data-island="send"] .ds-island__send-n')?.textContent === "2", null, { timeout: 15000 });
   await pillClick(page);
   assert.equal(await page.locator("#agent-panel .ag-it").count(), total);
   await post("/api/tuner", { action: "clear" });
