@@ -173,6 +173,13 @@ test("кнопки «↑» картки команди — лише відкри
   }
 });
 
+test("набране картці команди, що не пішло, лежить у полі її рядка — і лише воно дає поле", () => {
+  const cards = run([item("c")], { cards: [card("c", "open")] });
+  const ui = Object.assign(newUiState(), { cards, cardsWay: "inside", cardDraft: (k) => (k === "team:c" ? "мої слова" : undefined) });
+  const h = panelHTML({ markState: "idle", scope: null, sections: { awaiting: [], queue: [], checks: [], orphans: 0, done: [] }, counts: { checks: 0 } }, t, ui);
+  assert.match(h, /<textarea[^>]*>мої слова<\/textarea>/);
+});
+
 test("доручений коментар команди без картки сервера не малюється старим рядком — ні під пошуком, ні під скоупом", () => {
   const assigned = [item("c1"), item("c2", { state: "awaiting" })];
   assert.deepEqual(groups(run(assigned, { cards: [] })), []);

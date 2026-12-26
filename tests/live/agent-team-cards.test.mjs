@@ -639,4 +639,52 @@ test("17: картка команди, що чекає, схована скоу�
   assert.deepEqual(page.__errors, []);
 });
 
+test("18: слова картці команди йдуть через `cards/say` з відкритої картки й рядка в усіх трьох видах: відмова лишає набране, прийняте — бульбашка й «забрати назад»", async (t) => {
+  const { page, db } = await bootViews(t, PORT_BASE + 1400, "long", [row("team-w", 1, "Підпис кнопки")]);
+  const said = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /agent\/cards\/(say|send)$/.test(new URL(r.url()).pathname)) said.push([new URL(r.url()).pathname.split("/").pop(), r.postDataJSON().text ?? null]); });
+  let refuse = null;
+  await page.route("**/api/agent/cards/say", (route) => (refuse ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: refuse }) }) : route.continue()));
+  const it = item(page, "Підпис кнопки");
+  const own = page.locator(`${P} [data-agm="composer"] .ds-reply__ta`);
+  const rowField = it.locator(".ds-reply__ta");
+  const toast = page.locator("#cv-toast");
+  await it.waitFor({ timeout: 40000 });
+  await it.locator("[data-card-send]").click();
+  await it.locator(".agc-card--perm, .ag-w").first().waitFor();
+  assert.equal(await rowField.count(), 0, "без набраного поля в рядку команди нема");
+  for (const [v, code, words] of [["layout", "team-one-at-a-time", /./], ["flow", "team-outside", /./], ["overview", "team-unavailable", /./]]) {
+    await view(page, v);
+    await tab(page, "cards");
+    await it.locator("button.ag-t").click();
+    await page.waitForSelector(`${P} .agc-cardhead`, { timeout: 20000 });
+    refuse = code;
+    said.length = 0;
+    await own.fill(`слова ${v}`);
+    await own.press("Enter");
+    await toast.filter({ hasText: words }).waitFor({ timeout: 10000 });
+    assert.equal(await own.inputValue(), `слова ${v}`, `${v}: відкрита картка — набране лишилось`);
+    await page.locator(`${P} [data-agm-act="card-close"]`).click();
+    await rowField.waitFor({ timeout: 10000 });
+    assert.equal(await rowField.inputValue(), `слова ${v}`, `${v}: і в рядку`);
+    await rowField.press("Enter");
+    await page.waitForTimeout(800);
+    assert.equal(await rowField.inputValue(), `слова ${v}`, `${v}: рядок — набране лишилось`);
+    assert.deepEqual(said, [["say", `слова ${v}`], ["say", `слова ${v}`]], v);
+    await shot(page, `v18-refused-${v}`);
+    refuse = null;
+    said.length = 0;
+    await rowField.press("Enter");
+    await it.locator(".agc-kept").filter({ hasText: `слова ${v}` }).waitFor({ timeout: 15000 });
+    /* Відправлене поле спорожніє (вузол під фокусом латка прибирає не одразу). */
+    await page.waitForFunction(() => [...document.querySelectorAll('#agent-panel .ag-body .ag-it[data-key="team:team-w"] .ds-reply__ta')].every((t) => t.value === ""), null, { timeout: 10000 });
+    assert.deepEqual(said, [["say", `слова ${v}`]], v);
+    await shot(page, `v18-kept-${v}`);
+    await it.locator(".agc-kept [data-card-drop]").click();
+    await it.locator(".agc-kept").waitFor({ state: "detached", timeout: 15000 });
+  }
+  assert.deepEqual(db.writes, [], "слова картці в нитку команди не пишуться");
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

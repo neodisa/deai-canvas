@@ -158,6 +158,27 @@ test("відповідь із рядка картки йде одним `card-sa
   assert.deepEqual([acted, plain], [[["card-say", "local:a", "так"]], ["pin:b"]]);
 });
 
+test("поле картки команди: слова йдуть `card-say`; у переліку карток у нитку команди з нього не пишеться нічого", async () => {
+  const acted = [], plain = [], ui = { cards: {} };
+  const on = run({ agm: { act: async (n, d) => { acted.push([n, d.key, d.text]); } }, agentUi: ui, agmAnswerRow: (k) => (k === "team:a" ? { key: "team:a" } : null), routePanelEvent: async (ev) => { plain.push(ev.key); },
+    editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner" }, `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
+  for (const key of ["team:a", "team:b"]) await on({ type: "fe-reply", source: "team", key, text: "так" });
+  assert.deepEqual([acted, plain], [[["card-say", "team:a", "так"]], []]);
+  ui.cards = null;                                                          // без карток — нитка команди, як була
+  await on({ type: "fe-reply", source: "team", key: "team:b", text: "так" });
+  assert.deepEqual(plain, ["team:b"]);
+});
+
+test("контролер знає коментар команди й екран; назва й місце рядка входять у відбиток", () => {
+  assert.match(SRC, /agm = createAgentMode\(\{[^\n]*teamComment: \(id\) => agmTeamComment\(id\),[^\n]*screen: agmScreen,/);
+  let title = "а", where = "x";
+  const at = SRC.indexOf("const agmCardSig = ");
+  const sig = run({ agm: { cardDraft: () => "" }, agmAnswerRows: () => [], agentUi: { get cards() { return { groups: [{ id: "team", rows: [{ item: { key: "team:a", title, where } }] }], done: [] }; } } },
+    `${SRC.slice(at, SRC.indexOf(";\n", at))};\nreturn agmCardSig;`);
+  const a = sig(); title = "б"; const b = sig(); where = "y";
+  assert.equal(new Set([a, b, sig()]).size, 3);
+});
+
 test("чернетки карток і картинка входять у відбиток переліку: пішла чи змінилась — перемальовка", () => {
   let draft = "а", turn = "t1";
   const at = SRC.indexOf("const agmCardSig = ");

@@ -272,4 +272,59 @@ test("6: картка, що чекає, схована скоупом флоу: 
   assert.deepEqual(page.__errors, []);
 });
 
+test("7: «Відповісти» на щойно готовій картці — в усіх трьох видах; схована скоупом флоу картка поля не має", async (t) => {
+  const { page, dirs } = await start(t, PORT_BASE + 600, "handshake");
+  writeFileSync(path.join(dirs.t1, "iterations", "it1", "flow-edits.json"), JSON.stringify({ version: 1, edits: [{ ...EDITS.edits[0], target: { node: "n2", field: "label", next: "Пошук" } }] }));
+  await page.reload(); await waitBarReady(page, 15000);
+  await openInside(page);
+  await addPin(page, "Заголовок більший", 200);
+  await persisted(page, "Заголовок більший");
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  const card = page.locator(`${P} .ag-it[data-key^="pin:"]`).filter({ hasText: "Заголовок більший" });
+  await card.hover();
+  await card.locator("[data-close]").click();
+  const field = card.locator(".ds-reply__ta");
+  await field.waitFor({ timeout: 20000 });
+  for (const v of ["layout", "flow", "overview", "flow"]) {
+    await view(page, v);
+    await field.waitFor({ timeout: 10000 });
+    assert.equal(await field.count(), 1, v);
+    await shot(page, `done-reply-${v}`);
+  }
+  await page.locator('#flow-root [data-node="n2"][data-flow]').click();
+  await card.waitFor({ state: "detached", timeout: 10000 });
+  assert.equal(await page.locator(`${P} .ag-body .ds-reply__ta`).evaluateAll((els) => els.filter((e) => e.closest('.ag-it[data-key^="pin:"]')).length), 0);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("8: ✓ у «Флоу» й «Огляді» кладе картку в «Готові» з «Відкрити знову», а не прибирає; відповідь з її рядка йде `cards/say` у кожному виді", async (t) => {
+  const { page } = await start(t, PORT_BASE + 700, "long");
+  const said = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /agent\/cards\/say$/.test(new URL(r.url()).pathname)) said.push(r.postDataJSON().text); });
+  await openInside(page);
+  const names = ["Перший пін", "Другий пін", "Третій пін"];
+  for (const [i, name] of names.entries()) { await addPin(page, name, 120 + i * 90); await persisted(page, name); }
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  for (const [i, v] of ["layout", "flow", "overview"].entries()) {
+    await view(page, v);
+    const row = page.locator(`${P} .ag-it[data-key^="pin:"]`).filter({ hasText: names[i] });
+    await row.waitFor({ timeout: 20000 });
+    await row.hover();
+    await row.locator("[data-close]").click();
+    const field = row.locator(".ds-reply__ta");
+    await field.waitFor({ timeout: 20000 });
+    await page.waitForTimeout(1500);                                          // наступний знімок коментарів рядка не забирає
+    assert.equal(await row.count(), 1, `${v}: картка лишилась у переліку`);
+    assert.equal(await row.locator("[data-reopen]").count(), 1, `${v}: «Відкрити знову»`);
+    assert.equal(await row.locator("[data-close]").count(), 0, v);
+    await shot(page, `closed-${v}`);
+    said.length = 0;
+    await field.fill(`ще раз ${v}`);
+    await field.press("Enter");
+    await page.waitForFunction((n) => { const r = [...document.querySelectorAll("#agent-panel .ag-it")].find((e) => e.textContent.includes(n)); return !!r && !r.querySelector("[data-reopen]"); }, names[i], { timeout: 30000 });
+    assert.deepEqual(said, [`ще раз ${v}`], v);
+  }
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();
