@@ -81,6 +81,13 @@ class CanvasHost:
         t = self.task(space, task)
         return agent_counts.read_local_checked(t) if t else None
 
+    def edit_pins(self, space, task, change):
+        """Змінити файл пінів задачі одним записом (`agent_counts.edit_local`); задачі нема — `OSError`."""
+        t = self.task(space, task)
+        if not t:
+            raise OSError('no task')
+        agent_counts.edit_local(t, change)
+
     def read_team(self, space, task):
         """Командні коментарі задачі: `(піни, чи повні)`, `'off'` — у просторі їх нема, `None` — не прочитано. Мережа: не кликати під замком."""
         return self._team(space, task)

@@ -10,6 +10,7 @@ import hashlib
 import itertools
 import json
 import os
+import re
 import queue
 import sys
 import threading
@@ -44,6 +45,17 @@ PREVIEW_CHARS = 400
 WAYS = ('inside', 'outside')
 CARDS_MAX = 200                 # карток в одній віддачі
 
+
+#: Ключ репліки `cards/say`, який робить вікно, і скільки віддач зі словами памʼятаємо, щоб повтор не віддав їх удруге.
+SAY_ID_RE = re.compile(r'[A-Za-z0-9_-]{8,64}\Z')
+SAID_KEPT = 200
+_ANY_WAY = object()                 # `send_cards`: спосіб наперед ніхто не вирішував
+SURROGATE_RE = re.compile(r'[\ud800-\udfff]')
+
+
+def _sound(text):
+    """Самотній сурогат (половина знака) не пишеться в UTF-8: на вході його заступає U+FFFD."""
+    return SURROGATE_RE.sub('\ufffd', text) if isinstance(text, str) else text
 
 class HubError(Exception):
     def __init__(self, code, detail=''):
@@ -140,6 +152,7 @@ class Hub:
         self._limit = None             # останній збій ліміту, входу чи оплати: `{reason, resetsAt, at}`; хід, що стартував після нього й вдався, його знімає
         self._options = {}              # хід картки → `{chat, mode, model, effort}`: лише в памʼяті, файл пачки пише й агент; після рестарту черги нема
         self._queue = []                # [{'turn', 'space', 'task', 'chat', 'at'}], порядок відправлення
+        self._say_done, self._say_locks = {}, {}            # `cards/say`: віддачі з `note` (повтор не віддає вдруге) і замок на задачу
         self._pictures = threading.Lock()   # «було» пишеться один раз: два вікна простору не проходять перевірку разом
         self._awaiting = collections.deque(maxlen=8)   # ходи, чиє «було» лягло, а рядка `picture` ще нема: їхній файл чекає на «стало»
         self._reason = {}               # turn id → 'slot' | 'task'
@@ -993,7 +1006,7 @@ class Hub:
         if self.host.get_way(space) != stored:
             raise HubError('way-changed')
 
-    def send_cards(self, space, task, cards, mode='', model='', effort='', note=''):
+    def send_cards(self, space, task, cards, mode='', model='', effort='', note='', as_of=_ANY_WAY):
         """Віддати картки, у порядку переліку. Або всі, або жодна: невідомий ключ, піна нема чи він закритий — нічого не віддано. «Тут» — по ходу
         на кожну; «Зовні» — ходів нема, картки позначені відданими й чекають, доки їх візьме агент дизайнера. Картка, що вже чекає чи в роботі,
         пропускається. `note` — слова, набрані на картці (рівно одна картка, «Тут»): лишаються в її розмові, у тред не пишуться.
@@ -1011,8 +1024,11 @@ class Hub:
             raise HubError('team-one-at-a-time')
         if note and len(cards) != 1:
             raise HubError('bad-request')
+        note = _sound(note)
         options = self._asked_options(mode, model, effort)
         stored = self.host.get_way(space)
+        if as_of is not _ANY_WAY and stored != as_of:            # `say` вирішив за тим способом і вже писав: вікно мусить перечитати
+            raise HubError('way-changed')
         if team and self._way_of(stored) == 'outside':
             raise HubError('team-outside')
         pins = self._pins_of(space, task, cards)
@@ -1024,6 +1040,104 @@ class Hub:
             if not all(self._model_ok(options['model'], rows[k].get('model') if k in rows else new) for k in cards):
                 raise HubError('bad-config')
         return self._queue_here(space, task, task_dir, cards, pins, stored, noted, options, note)
+
+    def say(self, space, task, card, text, say_id, author='', mode='', model='', effort=''):
+        """Слова дизайнера картці — одна операція: записати репліку в нитку (на питання агента й усе в «Зовні»), відкрити закритий коментар і віддати
+        картку; інакше слова йдуть з карткою (`note`). Спершу все, в чому можна відмовити без запису. `say_id` — ключ репліки: повтор удруге не пише.
+        Командна картка — рівно `send_cards` із `note`. → відповідь `send_cards` і `said`: `reply` | `note`. Понад відмови `send_cards` —
+        `bad-request` і `pin-unsaved` (файл пінів не записався: нічого не віддано)."""
+        if self._updating:
+            raise HubError('updating')
+        task_dir = self._task_dir(space, task)
+        if not agent_cards.pin_of(card):
+            raise HubError('bad-card')
+        if not (SAY_ID_RE.fullmatch(say_id or '') and isinstance(text, str) and text.strip()):
+            raise HubError('bad-request')
+        if len(text) > agent_batch.USER_TEXT_MAX:
+            raise HubError('note-too-long')
+        text, author = _sound(text), _sound(author)
+        with self._say_locks.setdefault((space, task, card), threading.Lock()):     # на картку: за чужим читанням командних ніхто не чекає
+            done = self._say_done.get((space, task, card, say_id))         # картку вже взято з цими словами: повтор (загублена відповідь) удруге її не віддає
+            if done is not None:
+                if done[0] != text:
+                    raise HubError('bad-request')
+                return done[1]
+            if agent_cards.kind_of(card) == 'team':
+                return self._said_once(space, task, card, say_id, text, dict(self.send_cards(space, task, [card], mode, model, effort, text), said='note'))
+            options = self._asked_options(mode, model, effort)
+            stored = self.host.get_way(space)
+            outside = self._way_of(stored) == 'outside'
+            pins = self.host.read_pins_checked(space, task)
+            if pins is None:
+                raise HubError('pins-unreadable')
+            pin = next((p for p in pins if isinstance(p, dict) and p.get('id') == agent_cards.pin_of(card)), None)
+            if pin is None:
+                raise HubError('no-card', card)
+            if outside and agent_cards.read(task_dir) is None:          # віддача впала б уже після запису
+                raise HubError('cards-unreadable')
+            rows = self.index.cards(space, task)
+            if not outside:
+                if not self.runtime.snapshot()['ready']:
+                    raise HubError('runtime-not-ready')
+                if options.get('model') and not self._model_ok(options['model'], rows[card].get('model') if card in rows else self.new_chat_options()['model']):
+                    raise HubError('bad-config')
+            written = next((r for r in (pin.get('replies') if isinstance(pin.get('replies'), list) else ()) if isinstance(r, dict) and r.get('id') == say_id), None)
+            if written is not None and written.get('text') != text:
+                raise HubError('bad-request')
+            there = written is not None
+            reply = there or outside or self._asks_reply(space, task, card, pin, rows)
+            if not reply:
+                self._room_for_note(space, task, [card], text)
+            # репліка вже в нитці — пишеться лише відкриття: коментар могли закрити, доки віддача не вдалась
+            self._write_say(space, task, agent_cards.pin_of(card), say_id if reply and not there else None, text, author)
+            out = self.send_cards(space, task, [card], mode, model, effort, '' if reply else text, as_of=stored)
+            if there:                                   # репліка вже в нитці, а картка в черзі чи в роботі: слова дійшли, це не відмова
+                out = dict(out, skipped={k: v for k, v in out['skipped'].items() if k != card})
+            return self._said_once(space, task, card, say_id, text, dict(out, said='reply' if reply else 'note'))
+
+    def _said_once(self, space, task, card, say_id, text, out):
+        """Запамʼятати відповідь, у якій картку справді взято (хід, віддача чи `kept`): відмову повтор мусить спитати наново."""
+        if card not in (out.get('skipped') or {}):
+            with self._lock:                                       # замки `say` — на картку, памʼять — спільна
+                self._say_done[(space, task, card, say_id)] = (text, out)
+                while len(self._say_done) > SAID_KEPT:
+                    self._say_done.pop(next(iter(self._say_done)))
+        return out
+
+    def _asks_reply(self, space, task, card, pin, rows):
+        """Чи стан картки — «агент питає в нитці» (`waiting`, `on: reply`)."""
+        store = self.store(self._task_dir(space, task))
+        marks = {h['card']: h for h in store.handed(polled=True)}
+        turns, queued, running, reasons, on_air = self._turns_now(space, task, store)
+        live, ended = self._by_pin(turns, queued, running, reasons, on_air)
+        view = self._card_of('local', pin, rows, marks, live, ended) or {}
+        return view.get('state') == 'waiting' and view.get('on') == 'reply'
+
+    def _write_say(self, space, task, pin_id, say_id, text, author):
+        """Репліка (коли є `say_id`) і відкриття закритого коментаря — одним записом; поля — як їх ставить шар коментарів."""
+        def change(data):
+            pin = next((p for p in data if isinstance(p, dict) and p.get('id') == pin_id), None)
+            if pin is None:
+                raise HubError('no-card', f'local:{pin_id}')
+            changed = False
+            if say_id:
+                if not isinstance(pin.get('replies'), list):
+                    pin['replies'] = []
+                pin['replies'].append({'id': say_id, 'author': agent_batch.one(author, 80) or 'owner', 'text': text, 'ts': time.strftime('%d.%m.%Y %H:%M')})
+                changed = True
+            if agent_batch.is_resolved(pin):
+                pin.update(status='open', resolvedV=None, resolveReason=None)
+                if isinstance(pin.get('meta'), dict):
+                    pin['meta'].pop('resolvedAt', None)
+                pin.pop('resolvedAt', None)
+                changed = True
+            return changed
+        try:
+            self.host.edit_pins(space, task, change)
+        except ValueError:
+            raise HubError('pins-unreadable')
+        except OSError:
+            raise HubError('pin-unsaved')
 
     @staticmethod
     def _asked_options(mode, model, effort):

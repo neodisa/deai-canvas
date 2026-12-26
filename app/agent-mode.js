@@ -46,7 +46,7 @@ export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
-  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, onReply = async () => true, snapMark = null, now = () => Date.now(),
+  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], teamComment = () => null, onTeamReply = () => {}, onTeamResolve = async () => {}, onReopen = async () => true, settled = async () => {}, settleMs = 3000, author = () => "", onSaid = () => {}, newId = () => crypto.randomUUID(), snapMark = null, now = () => Date.now(),
   tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), screen = () => null, warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
@@ -277,7 +277,7 @@ export function createAgentMode({
     return false;
   }
   /** Закрита картка спершу відкриває пін, тим самим шляхом, що й кнопка «Відкрити знову», і чекає запису: інакше віддача прочитає ще закритий. */
-  async function reopened(k) {
+  async function reopened(k) {                                                      // лише «↑» без слів: набране відкриває сам `cards/say`
     if (isTeamKey(k) || cardOf(k)?.state !== "done") return "";      // закритий коментар команди ми не відкриваємо: відмову скаже сервер
     if (!await onReopen(k.slice("local:".length))) return "no-card";                 // коментаря вже нема
     return await written(k, (c) => c.state === "done") ? "" : "pin-unsaved";         // є, та відкритим не записався
@@ -339,59 +339,64 @@ export function createAgentMode({
   }
   /** Віддача з `cards/send`. Картинка «було / стало»: знімок «було» готується першим піном до запиту, відправка його не чекає; хід без картинки, чужий
    *  першому піну чи збій — `sent(null)`, і ніщо на неї не чекає. */
-  async function handOver(body) {
-    const first = body.cards[0];
+  async function handOver(body, path = "cards/send") {
+    const first = body.card || body.cards[0];
     const shot = st.way === "inside" ? turnShot?.sendingCard(first.slice("local:".length)) : null;
     let out = null;
-    try { out = await client.taskPost(task, "cards/send", body); }
+    try { out = await client.taskPost(task, path, body); }
     finally { const t = out?.turns?.[0]; shot?.sent(t?.picture && (!t.card || t.card === first) ? t : null, t?.chat); }
     return out;
   }
-  /* Відповідь на картці має три стани: набрана (чернетка в `drafts` — одна для поля рядка й поля відкритої картки), записується (`saving`: картка зайнята
-   * для всіх виходів), записана (лише тоді набране зникає). */
+  /* Набране на картці: одна чернетка на картку для поля рядка й поля відкритої картки, тут. Разом із текстом живе його `id` (ключ репліки на сервері):
+   * той самий текст шле той самий `id`, інший — новий. `saving` — картка, чиї слова саме йдуть: зайнята для всіх виходів. */
   const saving = new Set();
   const draftKey = (k) => `${key}|${k}`;
+  const idKey = (k) => `id|${key}|${k}`;
   const busyCard = (k) => saving.has(k) || st.cardsBusy.has(k);
-  const forget = (k, text) => { drafts.set(draftKey(k), withoutSent(drafts.get(draftKey(k)), text)); if (st.card?.key === k) { st.text = drafts.get(draftKey(k)); changed(["composer"]); } };
+  const forget = (k, text) => {
+    drafts.set(draftKey(k), withoutSent(drafts.get(draftKey(k)), text));
+    drafts.set(idKey(k), "");
+    if (st.card?.key === k) { st.text = drafts.get(draftKey(k)); changed(["composer"]); }
+  };
   const setCardDraft = ({ key: k, text }) => { drafts.set(draftKey(k), String(text)); if (st.card?.key === k) { st.text = String(text); changed(["composer"]); } };
-  /** Відповідь дизайнера в нитку піна — одна для поля рядка й поля відкритої картки: записати й дочекатися запису; віддача — лише після `true`.
-   *  Не записалась — одне повідомлення, набране лишається в полі. Задачу змінили — тиша. */
-  async function savedReply(k, text) {
-    const ok = (await onReply(k.slice("local:".length), text, () => disposed)) === true;
-    if (disposed) return false;
-    if (!ok) { st.sendError = "pin-unsaved"; try { onSendError("pin-unsaved"); } catch { /* не валить */ } changed(["composer"]); }
-    return ok;
+  function sayId(k, text) {
+    const kept = drafts.get(idKey(k)), cut = kept.indexOf(" ");
+    if (cut > 0 && kept.slice(cut + 1) === text) return kept.slice(0, cut);
+    const id = newId();
+    drafts.set(idKey(k), `${id} ${text}`);
+    return id;
   }
-  /** Відповідь із рядка переліку: спершу записана репліка, потім віддача. `false` — не записалась (набране лишається чернеткою), `null` — картка вже зайнята. */
-  async function cardReply({ key: k, text }) {
-    if (disposed || dead || !String(text).trim()) return false;
+  /** Черга записів шару коментарів дописана (✓, натиснута щойно, не ляже поверх відкриття коментаря); не дочекались — `false`. */
+  const layerWritten = () => new Promise((done) => {
+    const late = setTimeout(() => done(false), settleMs);
+    Promise.resolve(settled()).then(() => { clearTimeout(late); done(true); }, () => { clearTimeout(late); done(false); });
+  });
+  /** Слова картці — один шлях для поля рядка й відкритої картки, «Тут» і «Зовні»: сервер сам пише репліку чи `note`, відкриває коментар і віддає
+   *  (`cards/say`). Відмова — одне повідомлення, хоч би що на екрані, набране лишається. `false` — не пішли, `null` — картка вже зайнята. */
+  async function say(k, opts = {}) {
+    const text = drafts.get(draftKey(k));
+    if (disposed || !text.trim()) return false;
     if (busyCard(k)) return null;
-    setCardDraft({ key: k, text });
+    const refused = (code) => { try { onSendError(code, true); } catch { /* не валить */ } };
+    if (dead || st.waying) { refused(dead ? "ui-token" : "way-changed"); return false; }
+    const id = sayId(k, text);
     saving.add(k);
     try {
-      if (!await savedReply(k, text)) return false;
-      forget(k, text);
-    } finally { saving.delete(k); }
-    await sendCards([k]);                                                 // `sendCards` займає картку сам, до першого `await`
-    return true;
-  }
-  /** Відповідь із рядка переліку, коли агент сказав і не закрив: слова йдуть розмові картки. `false` — не пішли, поле вертає їх. */
-  async function cardNote({ key: key_, text }) {
-    if (st.way !== "inside") return cardReply({ key: key_, text });              // «Зовні»: агент читає нитку, `note` сервер не приймає
-    if (disposed || dead || !String(text).trim()) return false;
-    const k = key_;
-    if (busyCard(k)) return null;
-    setCardDraft({ key: k, text });
-    saving.add(k);
-    try {
-      const r = await handOver({ cards: [k], note: text });
-      if (r?.skipped?.[k]) { onSendError("card-busy"); return false; }
+      if (!await layerWritten()) { if (!disposed) refused("pin-unsaved"); return false; }
+      if (disposed) return false;
+      const r = await handOver({ card: k, text, id, author: String(author() || ""), ...opts }, "cards/say");
+      if (r?.said === "note" && r.skipped?.[k]) { refused("card-busy"); return false; }
       forget(k, text);
     } catch (e) {
-      if (e?.code === "ui-token") swallow(e); else { try { onSendError(e?.code || "error"); } catch { /* не валить */ } }
+      const code = e?.code || "error";
+      if (code === "ui-token") swallow(e);
+      if (!disposed) refused(code);
+      if (code === "way-changed") await reloadChats().then(() => { st.way = st.wayNow || st.way; }, swallow);
       return false;
     } finally { saving.delete(k); }
+    if (disposed) return true;
     await loadBatch().catch(swallow);
+    try { onSaid(); } catch { /* не валить */ }                              // репліку й відкритий коментар показує шар коментарів — після переліку карток
     changed();
     return true;
   }
@@ -402,40 +407,15 @@ export function createAgentMode({
     if (command && had.trim()) return;
     drafts.set(key, had.trim() ? `${text}\n${had}` : text, flying);
   }
-  /** «↑» поля відкритої картки: слова йдуть разом із карткою (`cards/send` із `note`), у тред піна не пишуться; картку в черзі чи в роботі сервер тримає їх сам
-   *  (`kept`), що з ними — каже перелік (`next`, `unsent`). Закриту картку спершу відкриваємо знову. */
+  /** «↑» поля відкритої картки: той самий `say`, з вибором режиму й моделі з її розмови. */
   async function sendNote() {
-    const card = st.card, text = st.text;
-    if (!card || st.sending || st.waying || busyCard(card.key) || !text.trim()) return;
-    saving.add(card.key);
+    const card = st.card;
+    if (!card || st.sending || !st.text.trim()) return;
     st.sending = true; st.sendError = null;
-    const refused = (code) => { st.sendError = code; try { onSendError(code); } catch { /* не валить */ } };
-    try {
-      const config = cardConfig(card);
-      const opts = Object.fromEntries(["mode", "model", "effort"].map((n) => [n, config.held?.[n] ?? config[n]]).filter(([, v]) => typeof v === "string" && v));
-      const stuck = await reopened(card.key);
-      if (disposed) return;
-      if (stuck) { refused(stuck); return; }
-      /* Питання агента стоїть у нитці останнім: відповідь — репліка там, як із рядка переліку, і лише тоді віддача; так нитка не лишає питання без відповіді. */
-      const asked = cardOf(card.key)?.state === "waiting" && cardOf(card.key).on === "reply";
-      if (asked) {
-        if (!await savedReply(card.key, text)) return;
-        st.text = st.card === card ? withoutSent(st.text, text) : st.text;          // репліка вже в нитці: друга спроба її не повторює
-        if (key) drafts.set(draftKey(card.key), st.card === card ? st.text : withoutSent(drafts.get(draftKey(card.key)), text));
-      }
-      const r = await handOver({ cards: [card.key], ...(asked ? {} : { note: text }), ...opts });
-      if (r?.skipped?.[card.key]) { refused("card-busy"); return; }
-      if (!asked) {
-        st.text = st.card === card ? withoutSent(st.text, text) : st.text;
-        if (key) drafts.set(draftKey(card.key), st.card === card ? st.text : withoutSent(drafts.get(draftKey(card.key)), text));
-      }
-    } catch (e) {
-      const code = e?.code || "error";
-      if (code === "ui-token") swallow(e); else if (!disposed) refused(code);
-    } finally {
+    const config = cardConfig(card);
+    const opts = Object.fromEntries(["mode", "model", "effort"].map((n) => [n, config.held?.[n] ?? config[n]]).filter(([, v]) => typeof v === "string" && v));
+    try { await say(card.key, opts); } finally {
       st.sending = false;
-      saving.delete(card.key);
-      await loadBatch().catch(swallow);
       if (st.card === card && !st.chatId) await guard(async () => { await readCardRow(card); await showCardChat(); });
       changed();
     }
@@ -825,7 +805,6 @@ export function createAgentMode({
     },
     /** Сама дія. Кличе її лише `act`. */
     async perform(name, data) {
-      if (name === "card-note") return cardNote(data);
       if (name === "card-team-reply") { onTeamReply(data.id); return; }
       if (name === "card-resolve") { await onTeamResolve(data.id); await loadCards().catch(swallow); changed(); return; }
       if (name === "cards-reload") {                 // «Повторити»: сервер читає сховище зараз; доки читає — рядок це каже, далі — що вийшло
@@ -835,7 +814,7 @@ export function createAgentMode({
         } catch (e) { swallow(e); }
         changed(); return;
       }
-      if (name === "card-reply") return cardReply(data);
+      if (name === "card-say") { if (data.text !== undefined) setCardDraft(data); return say(data.key); }
       if (name === "card-draft") return setCardDraft(data);
       if (name === "card-answer") { await answerCard(data); return; }
       if (name === "drop-note") { await takeBack(() => client.taskPost(task, "cards/drop-note", { card: data.key })); return; }

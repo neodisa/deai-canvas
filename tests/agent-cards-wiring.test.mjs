@@ -36,31 +36,6 @@ test("«У панель» з композера відкриває вкладк�
   assert.deepEqual(did, [["tab", "chat"], ["open"]]);
 });
 
-test("відповідь із рядка картки йде контролеру: на питання — `card-reply`, на слова — `card-note`; відкрита правка — як була", async () => {
-  const sent = [], plain = [];
-  const on = run({ agm: {}, agmAnswer: async (n, k, ev) => { sent.push([n, k, ev.text]); }, routePanelEvent: async (ev) => { plain.push(ev.key); }, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner",
-    agentUi: { cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }, { item: { key: "pin:c" }, state: "said", key: "local:c" }] }] } } },
-    `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
-  for (const key of ["pin:a", "pin:b", "pin:c"]) await on({ type: "fe-reply", source: "pin", key, text: "так" });
-  assert.deepEqual([sent, plain], [[["card-reply", "local:a", "так"], ["card-note", "local:c", "так"]], ["pin:b"]]);
-});
-
-test("поле рядка тримає чернетку картки: набране йде в контролер, перелік малюється з неї", async () => {
-  const stored = { "local:a": "з картки" }, painted = [];
-  const agentUi = { drafts: {}, cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }] }] } };
-  const agm = { cardDraft: (k) => stored[k] || "", act: async (n, d) => { if (n === "card-draft") stored[d.key] = d.text; } };
-  const i = SRC.indexOf("const agmAnswerRows = "), j = SRC.indexOf("agentUi.onDraft = ", i), end = SRC.indexOf("\n", j) + 1;
-  const fill = run({ agentUi, agm, paintAgent: () => painted.push(1) }, `${SRC.slice(i, end)}return () => agmFillDrafts(agmAnswerRows());`);
-  assert.equal(fill(), true);
-  assert.deepEqual(agentUi.drafts, { "pin:a": "з картки" });
-  assert.equal(fill(), false, "без змін — без перемальовки");
-  agentUi.onDraft("pin:a", "у рядку"); agentUi.drafts["pin:a"] = "у рядку";
-  agentUi.onDraft("pin:b", "не картка");
-  assert.deepEqual(stored, { "local:a": "у рядку" });
-  assert.match(cut("function paintAgent("), /agmFillDrafts\(agmAnswerRows\(\)\)/);
-  assert.match(cut("async function agmAnswer("), /await null;[^\n]*\n  paintAgent\(true\);\n  await going;/);
-});
-
 test("число пілюлі: картки, що чекають, і чати із запитом; запит із чату картки лічиться один раз", () => {
   const model = { groups: [{ id: "waiting", rows: [{ askChat: "c1" }, { askChat: null }] }, { id: "work", rows: [{ askChat: null }] }] };
   assert.equal(waitingCount(model, new Set()), 2);
@@ -125,31 +100,77 @@ test("вибране в запиті переживає перемальовку
   assert.match(cut("function paintAgent("), /agmRedrawList\(model\);/);
 });
 
-/* `agmPinReply` на фальшивих пінах: відповідь «записана», лише коли вона є у файлі пінів; шар коментарів — як у коментатора. */
-function pinReply({ saves = true, readable = true, disk = [] } = {}) {
-  const log = [], layer = { comments: [{ id: "p", replies: [...disk] }], removeReply: (id, rid) => { log.push(`drop:${rid}`); layer.comments[0].replies = layer.comments[0].replies.filter((r) => r.id !== rid); return true; } };
-  let waits = 0, pending = null;
-  const i = SRC.indexOf("const PIN_SAVE_TRIES"), head = "async function agmPinReply(id, text, gone = () => false) {";
-  const fn = run({ currentTaskId: "t", encodeURIComponent, editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner", cmtLayer: () => layer,
-    api: async () => { if (!readable) throw new Error("down"); return { comments: [{ id: "p", replies: [...disk] }] }; },
-    routePanelEvent: async (ev) => { log.push("reply"); const r = { id: "new", text: ev.text }; layer.comments[0].replies.push(r); if (saves) pending = r; return { ok: true }; },
-    setTimeout: (done) => { waits += 1; if (waits === 3 && pending) disk.push(pending); done(); } },
-    `${SRC.slice(i, SRC.indexOf("\n", i) + 1)}${cut("function agmDropReply(")}${cut(head)}return agmPinReply;`);
-  return { fn, log, waits: () => waits, held: () => layer.comments[0].replies.map((r) => r.id) };
-}
-test("`agmPinReply`: `true` лише після запису; не записалось — `false` і репліки нема й у шарі; піни не читаються — репліки не пишемо; `gone` кінчає очікування", async () => {
-  const ok = pinReply();
-  assert.deepEqual([await ok.fn("p", "так"), ok.waits(), ok.held()], [true, 3, ["new"]]);
-  const lost = pinReply({ saves: false, disk: [{ id: "old", agent: true, text: "так" }] });
-  assert.deepEqual([await lost.fn("p", "так"), lost.waits() >= 20, lost.held()], [false, true, ["old"]]);
-  const blind = pinReply({ readable: false });
-  assert.deepEqual([await blind.fn("p", "так"), blind.log], [false, []]);
-  const left = pinReply({ saves: false });
-  assert.deepEqual([await left.fn("p", "так", () => true), left.waits()], [false, 0]);
+test("«щойно закрита»: відкрита знову й закрита ще раз картка — знову свіжа, хоч складку вже бачили", () => {
+  const agentUi = { seenDone: null, doneOpen: false };
+  const list = run({ agm: { loaded: () => true }, agentUi, agmCardsData: () => ({}), cardsModel: (x) => [...x.recent] }, `${cut("function agmCardList(model) {")}return agmCardList;`);
+  const model = (done, queue = []) => ({ sections: { awaiting: [], queue: queue.map((key) => ({ key })), done: done.map((key) => ({ key })) } });
+  assert.deepEqual(list(model(["a", "b"])), []);
+  assert.deepEqual(list(model(["b"], ["a"])), []);
+  assert.deepEqual(list(model(["a", "b"])), ["a"]);
+  assert.deepEqual(list(model([])), []);
+  assert.deepEqual(list(model(["b"])), [], "на мить порожній знімок пінів нічого свіжим не робить");
 });
-test("`agmPinReply`: відповідь уже записана (минулий раз не дочекались) — вдруге не пишеться; та сама після нового питання агента — пишеться", async () => {
-  const had = pinReply({ disk: [{ id: "q", agent: true, text: "Який?" }, { id: "a", text: "так" }] });
-  assert.deepEqual([await had.fn("p", "так"), had.log], [true, []]);
-  const again = pinReply({ disk: [{ id: "a", text: "так" }, { id: "q2", agent: true, text: "Точно?" }] });
-  assert.deepEqual([await again.fn("p", "так"), again.log], [true, ["reply"]]);
+
+/* Набране в рядку картки: функції оболонки на заглушках. */
+function answerShell({ stored = {}, typed = {}, fields = {} } = {}) {
+  const grown = [], cleared = [];
+  const agentUi = { drafts: { ...typed }, cards: { groups: [{ rows: [{ item: { key: "pin:a" }, state: "waiting", key: "local:a" }, { item: { key: "pin:b" }, state: "open", key: "local:b" }, { item: { key: "pin:e" }, state: "open", key: "local:e" }] }],
+    done: [{ item: { key: "pin:d" }, state: "done", recent: true, key: "local:d" }, { item: { key: "pin:o" }, state: "done", recent: false, key: "local:o" }] } };
+  const agm = { cardDraft: (k) => stored[k] || "", act: (n, d) => { if (n === "card-draft") stored[d.key] = d.text; } };
+  const agentCards = { querySelectorAll: () => Object.entries(fields).map(([key, ta]) => ({ dataset: { key }, querySelector: () => ta })) };
+  const i = SRC.indexOf("const agmAnswerRows = "), j = SRC.indexOf("\n}\n", SRC.indexOf("function agmSyncFields(")) + 3;
+  const api = run({ agentUi, agm, agentCards, growReply: (ta) => grown.push(ta), clearReply: (field) => cleared.push(field) }, `${SRC.slice(i, j)}return { agmAnswerRows, agmAdoptDrafts, agmSyncFields };`);
+  return { ...api, agentUi, grown, cleared, stored };
+}
+
+test("поле рядка картки: чернетку дає й приймає контролер; не картка — своя; відповідь-рядки — ті, що чекають, свіжоготові й із набраним", () => {
+  const sh = answerShell({ stored: { "local:e": "не пішло" } });
+  assert.deepEqual(sh.agmAnswerRows().map((r) => r.key), ["local:a", "local:e", "local:d"]);
+  assert.equal(sh.agentUi.cardDraft("pin:e"), "не пішло");
+  assert.equal(sh.agentUi.cardDraft("pin:a"), "");
+  assert.equal(sh.agentUi.cardDraft("pin:b"), undefined);
+  assert.equal(sh.agentUi.onDraft("pin:a", "так"), true);
+  assert.equal(sh.agentUi.onDraft("pin:b", "в нитку"), false);
+  assert.deepEqual(sh.stored, { "local:e": "не пішло", "local:a": "так" });
+});
+
+test("набране в нитці до того, як агент спитав, переходить у чернетку картки; свою чернетку картки не перетирає", () => {
+  const sh = answerShell({ typed: { "pin:a": "пів слова", "pin:b": "в нитку", "pin:e": "старе" }, stored: { "local:e": "нове" } });
+  sh.agmAdoptDrafts();
+  assert.deepEqual([sh.stored, sh.agentUi.drafts], [{ "local:e": "нове", "local:a": "пів слова" }, { "pin:b": "в нитку" }]);
+});
+
+test("після перемальовки поле картки показує чернетку, хоч би було під фокусом: пішла — порожнє, набрана деінде — зʼявилась", () => {
+  const field = (value) => { const send = { disabled: true }, box = { querySelector: () => send }; return { value, send, box, closest: () => box }; };
+  const fields = { "pin:a": field("вісім"), "pin:e": field(""), "pin:b": field("в нитку"), "pin:o": field("пішло") };
+  const sh = answerShell({ stored: { "local:e": "з картки" }, typed: { "pin:b": "в нитку" }, fields });
+  sh.agmSyncFields();
+  assert.deepEqual([sh.cleared, fields["pin:e"].value, fields["pin:e"].send.disabled, fields["pin:b"].value], [[fields["pin:a"].box, fields["pin:o"].box], "з картки", false, "в нитку"]);
+  assert.deepEqual(sh.grown, [fields["pin:e"]], "однакове не чіпаємо");
+  assert.match(cut("function paintAgent("), /agmAdoptDrafts\(\);[^]*agmRedrawList\(model\);\n  if \(agm\) agmSyncFields\(\);/);
+});
+
+test("відповідь із рядка картки йде одним `card-say`; відкрита правка без набраного — у нитку, як була", async () => {
+  const acted = [], plain = [];
+  const on = run({ agm: { act: async (n, d) => { acted.push([n, d.key, d.text]); } }, agmAnswerRow: (k) => (k === "pin:a" ? { key: "local:a" } : null), routePanelEvent: async (ev) => { plain.push(ev.key); },
+    editCtlNow() {}, agentCtx: {}, myName: () => "x", OWNER_AUTHOR: "owner" }, `${cut("async function onAgentEvent(ev) {")}return onAgentEvent;`);
+  for (const key of ["pin:a", "pin:b"]) await on({ type: "fe-reply", source: "pin", key, text: "так" });
+  assert.deepEqual([acted, plain], [[["card-say", "local:a", "так"]], ["pin:b"]]);
+});
+
+test("чернетки карток і картинка входять у відбиток переліку: пішла чи змінилась — перемальовка", () => {
+  let draft = "а", turn = "t1";
+  const at = SRC.indexOf("const agmCardSig = ");
+  const sig = run({ agm: { cardDraft: () => draft }, agmAnswerRows: () => [{ key: "local:a" }], agentUi: { get cards() { return { groups: [], done: [{ item: { key: "pin:a" }, recent: true, picture: { turn } }] }; } } },
+    `${SRC.slice(at, SRC.indexOf(";\n", at))};\nreturn agmCardSig;`);
+  const a = sig(); draft = "б"; const b = sig(); turn = "t2"; const c = sig();
+  assert.equal(new Set([a, b, c]).size, 3);
+});
+
+test("відмова слів картки — тост, хоч композер видно; інші відмови — як були", () => {
+  const toasts = [];
+  const fail = run({ agm: "me", composerVisible: () => true, toast: (x) => toasts.push(x), errorText: (c) => c }, `${cut("function agmSendFailed(")}return agmSendFailed;`);
+  fail("me", "a"); fail("me", "b", true);
+  assert.deepEqual(toasts, ["b"]);
+  assert.match(cut("function agmEnsure() {"), /settled: \(\) => cmtLayer\(\)\?\.store\?\.settled\?\.\(\), author: \(\) => myName\(\), onSaid: \(\) => cmtRefreshLocal\(\),/);
 });

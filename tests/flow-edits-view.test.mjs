@@ -691,6 +691,29 @@ test("bind: Enter у полі — fe-reply/fe-why з обрізаним текс
   assert.equal(typeof dispose, "function");
 });
 
+test("bind: поле картки (`ui.cardDraft`) веде чернетку контролера — набір і «Скасувати» йдуть у `onDraft`, відправка поле не чистить", () => {
+  const on = {};
+  const el = { addEventListener: (type, f) => { (on[type] ??= []).push(f); }, removeEventListener() {}, contains: () => true };
+  const ui = newUiState();
+  ui.model = MP([PIN({ state: "awaiting" })]);
+  const events = [], drafted = [];
+  ui.cardDraft = () => "";
+  ui.onDraft = (key, text) => { drafted.push([key, text]); return true; };
+  bindAgentPanel(el, { ui, onEvent: (ev) => events.push(ev), rerender() {} });
+  const send = { disabled: false }, foot = { inert: false };
+  const field = { dataset: { replyFor: "pin:p1" }, removeAttribute() {}, setAttribute() {}, contains: () => false, ownerDocument: { activeElement: null },
+    querySelector: (s) => (s === ".ds-reply__ta" ? ta : s === ".ds-reply__foot" ? foot : send) };
+  const ta = { value: "ні", style: {}, scrollHeight: 18, ownerDocument: { defaultView: { getComputedStyle: () => ({ maxHeight: "158px" }) } },
+    removeAttribute() {}, toggleAttribute() {}, focus() {}, matches: (s) => s === ".ds-reply__ta", closest: (s) => (s === ".ds-reply" ? field : s === ".ds-reply__ta" ? ta : null), blur() {} };
+  const fire = (type, ev) => { for (const f of on[type] ?? []) f(ev); };
+  fire("input", { target: ta });
+  fire("keydown", { key: "Enter", target: ta, preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual([events.map((e) => e.text), ta.value, ui.drafts["pin:p1"]], [["ні"], "ні", undefined], "поле чистить лише прийнята відповідь");
+  fire("click", { target: { closest: (s) => (s === ".ds-reply" ? field : s === "[data-reply-act]" ? { dataset: { replyAct: "cancel" } } : null) } });
+  assert.deepEqual([drafted, ta.value, ui.drafts["pin:p1"]], [[["pin:p1", "ні"], ["pin:p1", ""]], "", undefined]);
+  assert.match(HT(MP([PIN({ state: "awaiting" })]), Object.assign(newUiState(), { cardDraft: () => "з картки" })), /data-open[^>]*><textarea[^>]*>з картки</, "перелік малюється з чернетки картки");
+});
+
 /* ═══ Правка власних завдань агента (✎, подвійний клік, F2) ═══ */
 const NOTE = (id, patch = {}) => E(id, { kind: "note", flow: "f1", target: { flow: "f1" }, prev: null, ...patch });
 const cardOf = (html, key) => html.split('<div class="ag-it').find((c) => c.includes(`data-key="${key}"`)) ?? "";
@@ -993,4 +1016,15 @@ test("картки: готовий рядок із картинкою несе �
   assert.match(html("done", { turn: "t-1" }), /<div class="ag-done"><div class="ag-say">зробив<\/div><b class="THUMB">t-1<\/b><\/div>/);
   assert.doesNotMatch(html("done", null), /ag-done|THUMB/);
   assert.doesNotMatch(html("open", { turn: "t-1" }), /THUMB/);
+});
+
+test("картки: щойно готовий рядок із ключем має поле відповіді під словами; давній, командний і правка — ні; із чернеткою — має", () => {
+  const item = (key, source) => ({ key, id: key.slice(4), source, n: 1, state: "done", title: "кнопка", where: "Головна", last: "зробив", thread: [], haystack: "" });
+  const model = panelModel([], [], {}, t);
+  const html = (row, source = "pin", drafts = {}) => panelHTML(model, t, { ...newUiState(), tab: "cards", doneOpen: true, drafts,
+    cards: { groups: [], done: [{ item: item("pin:p1", source), state: "done", ...row }], sendKeys: [], count: 0 } });
+  assert.match(html({ key: "local:p1", recent: true }), /class="ag-say">зробив<\/div>[^]*ds-reply__ta/);
+  assert.doesNotMatch(html({ key: "local:p1", recent: false }), /ds-reply__ta/);
+  assert.doesNotMatch(html({ key: null, recent: true }, "team"), /ds-reply__ta/);
+  assert.match(html({ key: "local:p1", recent: false }, "pin", { "pin:p1": "набране" }), /ds-reply__ta/);
 });

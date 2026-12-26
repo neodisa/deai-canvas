@@ -274,6 +274,9 @@ const clock = (at) => (at > 0 ? new Date(at * 1000).toTimeString().slice(0, 5) :
 const rowWord = (r, t) => (!r || !r.key ? "" : r.state === "taken" ? t("agkTaken", r.who, clock(r.since)) : WORD_OF[r.state] ? t(WORD_OF[r.state]) : "");
 
 /** Кнопки картки, що ведуть її до агента: «↑», × (черга, віддача) чи «зупинити» (хід іде). Видно завжди; `data-fk` лишає фокус, коли кнопка міняє зміст. */
+/** Набране в полі рядка: на картці — чернетка контролера (`ui.cardDraft` дає її чи `undefined`), інакше своя. */
+const draftOf = (ui, key) => str(ui.cardDraft?.(key) ?? ui.drafts[key]);
+
 function goHTML(it, r, t) {
   if (!r || !r.key) return "";
   const n = it.n ?? "";
@@ -287,7 +290,7 @@ function goHTML(it, r, t) {
 function cardHTML(it, t, ui, r = null) {
   const open = ui.open === it.key;
   const live = it.state === "new" || it.state === "awaiting";
-  const draft = str(ui.drafts[it.key]);
+  const draft = draftOf(ui, it.key);
   const editing = ui.editing === it.key;                       // поле правки живе, поки його не закрили, — навіть якщо картка вже не редагована (агент узяв): відмова збереже чернетку
   const cls = ["ag-it", open || editing ? "on" : "", editing ? "ag-editing" : "", it.canEdit && !editing ? "ag-two" : "", `s-${it.state}`, it.overridden ? "ov" : ""].filter(Boolean).join(" ");
   const icon = it.type === "pin" || r?.team ? pinIcon(it, r)
@@ -322,8 +325,9 @@ function cardHTML(it, t, ui, r = null) {
   const ask = r && r.state === "ask" && r.ask && ui.askHTML ? ui.askHTML(r.ask) : "";   // запит агента відповідається прямо в картці
   /* Набрана відповідь не ховається, хоч би куди перейшла картка (агент міг закрити коментар, поки дизайнер писав). */
   const made = r?.state === "made" ? teamMadeHTML(it.id) : "";
-  /* Коментар команди в переліку карток поля не має в жодному стані — ні з чернеткою: єдине поле такого коментаря пише в нитку команди. */
-  const field = !(ui.cards && it.type === "team") && ((live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said")
+  /* Коментар команди в переліку карток має поле лише для набраних КАРТЦІ слів (не пішли — вони тут і лежать): будь-яке інше поле такого коментаря пише в нитку команди. */
+  const field = (ui.cards && it.type === "team" ? !!(r && ui.cardDraft?.(it.key))
+    : (live && it.source !== "tuner" && (open || it.state === "awaiting")) || (r && draft !== "") || r?.state === "said" || (r?.state === "done" && r.recent && r.key))
     ? replyFieldHTML({ id: it.key, value: draft, placeholder: t("agReply"), sendLabel: t("agSend"), cancelLabel: t("cmtCancel"), attrs: `data-rep="${esc(it.id)}"` })   // спека пінів 4: поле ДС, Enter надсилає
     : "";
   if (editing) {
@@ -367,7 +371,7 @@ function cardsBodyHTML(model, t, ui) {
   if (c.done.length) {
     const open = ui.doneOpen || model.forceDone;
     const fold = foldHTML("fold-done", t("agkDone"), c.done.length, open).replace('data-ag="fold-done"', 'data-ag="fold-done" data-fk="fold-done"');
-    parts.push(`<section class="ag-grp" data-key="grp:done"><h3 class="ag-foldh" data-key="foldh">${fold}</h3>${list("done", c.done.filter((r) => open || r.recent || str(ui.drafts[r.item.key]) !== ""))}</section>`);
+    parts.push(`<section class="ag-grp" data-key="grp:done"><h3 class="ag-foldh" data-key="foldh">${fold}</h3>${list("done", c.done.filter((r) => open || r.recent || draftOf(ui, r.item.key) !== ""))}</section>`);
   }
   return parts.join("");
 }
@@ -626,12 +630,13 @@ export function bindAgentPanel(el, { ui, onEvent, rerender }) {
     onSend: (key, text, field) => {
       const item = find(key);
       if (!item) return;
+      if (ui.cardDraft?.(key) !== undefined) { emit(replyEventFor(item, text)); return; }   // поле картки чистить лише прийнята відповідь
       ui.drafts[key] = "";
       emit(replyEventFor(item, text));
       clearReply(field);
     },
-    onCancel: (key) => { ui.drafts[key] = ""; ui.onDraft?.(key, ""); },
-    onDraft: (key, text) => { ui.drafts[key] = text; ui.onDraft?.(key, text); },
+    onCancel: (key) => { if (!ui.onDraft?.(key, "")) ui.drafts[key] = ""; },
+    onDraft: (key, text) => { if (!ui.onDraft?.(key, text)) ui.drafts[key] = text; },
   });
   /* Правка тексту власного завдання (✎ / подвійний клік / F2): поле з чернеткою `ui.editDraft`; збереження — подія `fe-text`, відмова повертає поле (routePanelEvent). */
   const editTa = () => el.querySelector(".ag-edit");

@@ -559,3 +559,73 @@ test("refresh без змін у файлі нікого не сповіщає (
   assert.equal(told, 1);
   assert.equal(s.load()[0].replies.length, 1);
 });
+
+test("`settled` чекає запис, поставлений у чергу цієї миті", async () => {
+  const server = fakeServer([pin("a")]);
+  const s = await store(server);
+  const real = globalThis.fetch;
+  let open;
+  const gate = new Promise((done) => { open = done; });
+  globalThis.fetch = async (url, opts) => { if (opts?.method === "POST") await gate; return real(url, opts); };
+  const saving = s.save([...s.load(), pin("b")]);
+  let settled = false;
+  const waiting = s.settled().then(() => { settled = true; });
+  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false, "запис ще йде");
+  open();
+  await Promise.all([saving, waiting]);
+  assert.ok(server.rows.some((c) => c.id === "b"), "на мить `settled` файл уже з піном");
+});
+
+/* Сервер із відбитком файла: `POST` із застарілим `rev` — 409 без запису. `meanwhile(n)` — чужий запис між читанням і `POST` номер `n`. */
+function revServer(initial, meanwhile = () => {}) {
+  const state = { rows: initial.map((c) => ({ ...c })), rev: 1, posts: [] };
+  globalThis.fetch = async (url, opts) => {
+    if (!opts || opts.method !== "POST") {
+      const copy = JSON.parse(JSON.stringify(state.rows));
+      const rev = String(state.rev);
+      return { ok: true, status: 200, json: async () => ({ comments: copy, rev }) };
+    }
+    const body = JSON.parse(opts.body);
+    state.posts.push(body.rev);
+    meanwhile(state.posts.length, state);
+    if (body.rev !== undefined && body.rev !== String(state.rev)) return { ok: false, status: 409, json: async () => ({ error: "stale" }) };
+    state.rows = body.comments;
+    state.rev += 1;
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  return state;
+}
+const foreign = (state, n) => { state.rows = [...state.rows.filter((c) => c.id !== "a"), pin("a", { replies: [...(state.rows.find((c) => c.id === "a")?.replies ?? []), { id: `r${n}`, author: "AI", agent: true, text: "так", ts: "25.12.2026 12:00" }] })]; state.rev += 1; };
+
+for (const [name, times, posts] of [["раз", 1, ["1", "2"]], ["двічі", 2, ["1", "2", "3"]], ["щоразу", 99, ["1", "2", "3", "4", undefined]]]) {
+  test(`файл змінився між читанням і записом (${name}): злиття наново проти тієї самої бази; чужа репліка й свій пін у файлі`, async () => {
+    const server = revServer([pin("a")], (n, state) => { if (n <= times) foreign(state, n); });
+    const s = await store(server);
+    await s.save([...s.load(), pin("b")]);
+    assert.deepEqual(server.posts, posts);
+    assert.ok(server.rows.some((c) => c.id === "b"), "свій пін");
+    const got = (server.rows.find((c) => c.id === "a").replies ?? []).map((r) => r.id);
+    const last = Math.min(times, posts.length);
+    /* Пʼятий запис іде без `rev`: репліку, дописану між його читанням і записом, він перетирає — не гірше, ніж було. */
+    assert.deepEqual(got.sort(), Array.from({ length: times > 4 ? 4 : last }, (_, i) => `r${i + 1}`));
+  });
+}
+
+test("`remove` так само: відмова за `rev` — читає наново й прибирає лише назване", async () => {
+  const server = revServer([pin("a"), pin("b")], (n, state) => { if (n === 1) foreign(state, n); });
+  const s = await store(server);
+  await s.remove(["b"]);
+  assert.deepEqual(server.posts, ["1", "2"]);
+  assert.deepEqual(server.rows.map((c) => [c.id, (c.replies ?? []).map((r) => r.id)]), [["a", ["r1"]]]);
+});
+
+test("інша відмова запису — не привід писати вдруге", async () => {
+  const server = revServer([pin("a")]);
+  const s = await store(server);
+  const real = globalThis.fetch;
+  let posts = 0;
+  globalThis.fetch = async (url, opts) => { if (opts?.method !== "POST") return real(url, opts); posts += 1; return { ok: false, status: 500, json: async () => ({}) }; };
+  await assert.rejects(s.save([...s.load(), pin("b")]));
+  assert.equal(posts, 1);
+});

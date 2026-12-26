@@ -101,7 +101,7 @@ test("4: слова закритій картці відкривають пін 
   await field(page).waitFor();
   await field(page).fill("ще раз, будь ласка");
   const sent = [];
-  page.on("response", (r) => { if (/\/agent\/cards\/send$/.test(new URL(r.url()).pathname)) sent.push(r.status()); });
+  page.on("response", (r) => { if (/\/agent\/cards\/say$/.test(new URL(r.url()).pathname)) sent.push(r.status()); });
   await send(page).click();
   await page.waitForFunction(() => document.querySelector("#agent-panel .ds-composer__field textarea")?.value === "", null, { timeout: 30000 });
   assert.deepEqual(sent, [200]);
