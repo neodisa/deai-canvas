@@ -10,6 +10,8 @@ import re
 
 import flow_edits as fe
 
+from atomic_io import WRITE_LOCK, atomic_write_json
+
 LOCAL_FILE = '.dc-local-comments.json'
 #: Адресат «Агент» командного піна; той самий рядок, що `serve.ASSIGNEE_CLAUDE` (тест звіряє).
 ASSIGNEE = 'claude'
@@ -33,6 +35,29 @@ def read_local_checked(task):
     except (OSError, ValueError, RecursionError):
         return None
     return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else None
+
+
+def edit_local(task, change):
+    """Одне «прочитати — змінити — записати» файла локальних пінів. `change(список)` міняє його на місці й каже, чи є що писати. Під `WRITE_LOCK`
+    (його бере й `POST /api/local-comments`); писар з іншого процесу (CLI агента) видно за байтами — тоді читаємо наново. Не список — `ValueError`,
+    файл не читається чи не вгамовується — `OSError`. Запис атомарний, `indent=1`, як у канваса."""
+    path = os.path.join(task['dir'], LOCAL_FILE)
+
+    def raw():
+        with open(path, 'rb') as fh:
+            return fh.read()
+    with WRITE_LOCK:
+        for _ in range(3):
+            before = raw()
+            data = json.loads(before.decode('utf-8'))
+            if not isinstance(data, list):
+                raise ValueError('pins is not a list')
+            if not change(data):
+                return
+            if raw() == before:
+                atomic_write_json(path, data, indent=1)
+                return
+        raise OSError('pins file keeps changing')
 
 
 def open_pins(pins):

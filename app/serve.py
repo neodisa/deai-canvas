@@ -9151,7 +9151,8 @@ class Handler(SimpleHTTPRequestHandler):
                                 if isinstance(r, dict) else r for r in o['replies']]
             return o
         comments = [_scrub(c) for c in comments]
-        atomic_write_json(self._local_file(task), comments, indent=1)
+        with WRITE_LOCK:                          # `cards/say` читає, міняє й пише цей файл під тим самим замком
+            atomic_write_json(self._local_file(task), comments, indent=1)
         self._send_json({'ok': True, 'count': len(comments)})
 
     # ---------- Повні знімки локальних пінів (0.35.1): `.dc-local-shots/<id>.jpg` у теці задачі ----------
