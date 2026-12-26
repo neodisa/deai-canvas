@@ -78,7 +78,7 @@ async function boot(t, base, { context = true } = {}) {
   await inFrame(kit.page).locator("#t").waitFor();
   await openInside(kit.page);
   /** Запуски підробки: по рядку `argv` на процес. */
-  kit.launches = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.kind === "argv").map((l) => l.msg).filter((m) => !m.includes("--no-session-persistence"));   // старт проби переліку моделей — не розмова
+  kit.launches = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.kind === "argv").map((l) => l.msg);   // старт проби переліку моделей — не розмова
   return kit;
 }
 

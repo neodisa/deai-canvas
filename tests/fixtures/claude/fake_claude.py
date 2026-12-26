@@ -550,7 +550,8 @@ class Fake:
         self.sysrow('compact_boundary', compact_metadata={'trigger': op.get('trigger', 'auto'), 'pre_tokens': 154000, 'preserved': 'PRIVATE-MARKER'})
 
     def serve(self):
-        self.log('argv', self.flags)
+        # Проба переліку моделей — не запуск розмови: окремим видом рядка, щоб тести, які рахують запуски й читають їхні прапорці, її не бачили.
+        self.log('probe' if '--no-session-persistence' in self.flags else 'argv', self.flags)
         self.log('env', sorted(os.environ))
         self.log('path', os.environ.get('PATH', ''))
         self.log('pid', os.getpid())

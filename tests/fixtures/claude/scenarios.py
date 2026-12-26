@@ -37,6 +37,7 @@ SCENARIOS = {
     'perm_slow': {'turns': [[write_tool(), {'op': 'sleep', 's': 1.5}, text('ok')]]},
     'slow_abort': {'int_delay': 0.6, 'turns': [[text('x'), {'op': 'wait'}]]},
     'denials': {'denials': True, 'turns': [[text('x')]]},
+    'mute': {'turns': [[{'op': 'thinking', 'text': 'hmm'}]]},          # хід без жодного слова
     'two_turns': {'turns': [[text('one')], [text('two')]]},
     'perm_write': {'turns': [[write_tool(), text('ok')]]},
     'perm_two_writes': {'turns': [[write_tool('toolu_1'), write_tool('toolu_2', path='<TASK>/b.css'), text('ok')]]},

@@ -145,6 +145,8 @@ def state_of(pin, *, live=None, mark=None, gone=False, ended=None, note=None):
     if noted:
         return {'state': 'open', 'reason': note['reason'], **({'resetsAt': note['resetsAt']} if note['resetsAt'] is not None else {})}
     if ended and ended['result'] == 'back':
+        if ended['reason'] == 'no-answer' and ended.get('words'):   # агент відповів словами, та піна не закрив: чекає на дизайнера, доки той не діяв
+            return {'state': 'open'} if ended.get('over') else {'state': 'waiting', 'on': 'words'}
         return {'state': 'returned', 'reason': ended['reason']}
     return {'state': 'open'}
 

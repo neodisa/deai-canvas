@@ -56,8 +56,8 @@ def _count(v):
 
 
 def _last_ok(v):
-    """Підсумок останнього ходу картки: `{turn, result, reason, words, at}` і, коли хтось відповів, `model`."""
-    return (isinstance(v, dict) and set(v) - {'model'} == {'turn', 'result', 'reason', 'words', 'at'} and ('model' not in v or _value_ok(v['model'])) and isinstance(v['turn'], str) and len(v['turn']) <= 40
+    """Підсумок останнього ходу картки: `{turn, result, reason, words, at}`, коли хтось відповів — `model`, і `hash` тексту коментаря на старті ходу."""
+    return (isinstance(v, dict) and set(v) - {'model', 'hash'} == {'turn', 'result', 'reason', 'words', 'at'} and ('hash' not in v or isinstance(v['hash'], str) and len(v['hash']) <= 40) and ('model' not in v or _value_ok(v['model'])) and isinstance(v['turn'], str) and len(v['turn']) <= 40
             and v['result'] in CARD_RESULTS and (v['reason'] is None or v['reason'] in CARD_REASONS)
             and isinstance(v['words'], str) and len(v['words']) <= WORDS_MAX and _count(v['at']))
 

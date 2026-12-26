@@ -86,6 +86,16 @@ test("піни в групі стоять за номером — і в тако
 
 test("закрита картка з недонесеними словами — «Чекають на вас» із «↑», а не «Готові»; `next` і `unsent` їдуть у рядок", () => {
   const m = run([pin("a", "done"), pin("b", "new", { n: 2 })], { cards: [card("a", "done", { unsent: "ще слово" }), card("b", "queued", { next: "і ще" })] });
-  assert.deepEqual([group(m, "waiting"), row(m, "a").state, row(m, "a").send, m.sendKeys, m.done.length], [["a"], "missed", true, ["local:a"], 0]);
+  assert.deepEqual([group(m, "waiting"), row(m, "a").state, row(m, "a").send, m.sendKeys, m.done.length], [["a"], "missed", true, [], 0]);
   assert.equal(row(m, "b").next, "і ще");
+});
+
+test("агент сказав і не закрив (`on: \"words\"`) — «Чекають на вас» зі своєю «↑», зі словами; це не картка запиту", () => {
+  const m = run([pin("a")], { cards: [card("a", "waiting", { on: "words", words: "чи так?" })] });
+  assert.deepEqual([group(m, "waiting"), row(m, "a").state, row(m, "a").send, row(m, "a").ask, row(m, "a").words], [["a"], "said", true, null, "чи так?"]);
+});
+
+test("S1: «Віддати всі» бере лише рядки «Відкритих»: ні недонесені слова закритої картки, ні слова агента без закриття", () => {
+  const m = run([pin("a"), pin("b"), pin("c", "done")], { cards: [card("a", "open"), card("b", "waiting", { on: "words" }), card("c", "done", { unsent: "ще" })] });
+  assert.deepEqual([m.sendKeys, row(m, "b").send, row(m, "c").send], [["local:a"], true, true]);
 });

@@ -86,7 +86,7 @@ test("2–4: агент чекає, бере, питає, отримує від�
   assert.equal(await phrase(page).count(), 0);
 
   await agent.call("comment_reply", { id: String(card.id).slice(0, 8), text: "Уточніть, будь ласка", task: "t1" });
-  await word(page, "Альфа", "^#1 · Головна$");
+  await word(page, "Альфа", "^#1 · Головна · чекає$");
   const field = rowOf(page, "Альфа").locator(".ds-reply__ta");
   await field.waitFor({ timeout: 25000 });
   const sent = [];

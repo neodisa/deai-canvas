@@ -152,7 +152,7 @@ class Probe(Base):
     def test_the_command_the_folder_the_env_and_the_one_line(self):
         m = self.make()
         self.settled(m)
-        argv = self.rows('argv')[0]
+        argv = self.rows('probe')[0]
         self.assertEqual(argv, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
                                 '--strict-mcp-config', '--setting-sources', 'user', '--settings', '{"disableAllHooks":true}'])
         self.assertEqual(os.path.realpath(self.rows('cwd')[0]), os.path.realpath(self.probe_dir))

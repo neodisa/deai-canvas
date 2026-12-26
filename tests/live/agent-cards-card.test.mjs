@@ -53,6 +53,7 @@ test("2: дозвіл відповідається прямо в картці п
   const row = rowOf(page, "Бета");
   await row.locator(".agc-card--perm").waitFor({ timeout: 20000 });
   assert.equal(await row.locator('[data-option="allow_always"]').getAttribute("data-tip"), "Завжди для цього");
+  assert.equal(await page.evaluate(() => { const p = document.querySelector("#agent-panel").getBoundingClientRect(); return [...document.querySelectorAll("#agent-panel .ag-it .agc-card button")].every((b) => { const r = b.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right; }); }), true, "кнопки запиту не виходять за панель");
   await page.waitForTimeout(700);
   await row.locator('[data-option="allow_once"]').click();
   await row.locator(".agc-card--perm").waitFor({ state: "detached", timeout: 20000 });
