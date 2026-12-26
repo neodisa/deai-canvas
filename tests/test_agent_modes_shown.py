@@ -147,13 +147,13 @@ class Handover(Base):
         self.assertEqual(hub.cancel_card('s', 't', B), [B])
         self.assertEqual(self.card_row(B)['mode'], 'acceptEdits')
 
-    def test_a_plain_send_of_a_card_at_work_changes_nothing(self):
+    def test_a_plain_send_of_a_card_at_work_is_for_its_next_turn(self):
         hub = self.hub_with_pins('long_perm')
         self.working(A)
         was = self.card_row(A)['mode']
         other = 'plan' if was != 'plan' else 'manual'
         self.assertEqual(hub.send_cards('s', 't', [A], mode=other)['skipped'], {A: 'busy'})
-        self.assertEqual((self.card_row(A)['mode'], self.card_row(A)['held']), (was, {}))
+        self.assertEqual((self.card_row(A)['mode'], self.card_row(A)['held']), (other, {'mode': other}))
 
 
 class TeamMode(Base):
@@ -189,17 +189,17 @@ class Unapplied(Base):
             go.wait(10)
             return spawn(*a)
 
-        def slow_apply():                # лише відкриття чужим викликом: хід картки тим часом уже бачить чат вільним
+        def slow_apply(held):            # лише відкриття чужим викликом: хід картки тим часом уже бачить чат вільним
             if threading.current_thread().name.startswith('agent-open-'):
                 late.wait(10)
-            return apply_held()
+            return apply_held(held)
 
         chat._spawn, chat._apply_held = slow_spawn, slow_apply
         hub.open_chat('s', 't', self.chat_id(A))
         self.assertTrue(spawning.wait(5))
         seen = len(self.runs())
         hub.send_cards('s', 't', [A], mode='plan')
-        self.assertTrue(wait_for(lambda: chat.held.get('mode') == 'plan'))
+        self.assertTrue(wait_for(lambda: self.card_row(A)['mode'] == 'plan'))
         go.set()
         self.assertEqual(self.next_run(seen)[0], 'plan')
 

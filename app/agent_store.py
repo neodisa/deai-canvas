@@ -299,17 +299,22 @@ class ChatIndex:
             for chat_id, fields in before.items():
                 self.update(chat_id, **fields)
 
-    def handed_cards(self, marks):
+    def handed_cards(self, marks, choices=None):
         """Нова віддача карток, одним записом: стара пара йде, `shot` — хід, чия пара тепер стане на картку, `pictureOff` — чому її не буде.
-        `marks` — `{chat_id: (хід або None, 'queued' або None)}`.
+        `marks` — `{chat_id: (хід або None, 'queued' або None)}`;
+        `choices` — `{chat_id: {mode?, model?, effort?}}`: вибране з віддачею, тим самим записом.
         → `undo()`: повертає рядки, якими вони були (черга так і не записалась), разом із набраним, що відтоді дописали."""
         with self._lock:
             rows, touched, before = self._all(), False, {}
             for row in rows:
-                if row['id'] not in marks or not row.get('card'):
+                marked, chosen = row['id'] in marks, (choices or {}).get(row['id'], {})
+                if not (marked or chosen) or not row.get('card'):
                     continue
-                before[row['id']] = {k: row.get(k) for k in ('shot', 'pictureOff', 'picture', 'typed')}
-                for k, v in zip(('shot', 'pictureOff', 'picture'), (*marks[row['id']], None)):
+                before[row['id']] = {k: row.get(k) for k in (*(('shot', 'pictureOff', 'picture', 'typed') if marked else ()), *chosen)}
+                if any(row.get(k) != v for k, v in chosen.items()):
+                    row.update(chosen)
+                    touched = True
+                for k, v in zip(('shot', 'pictureOff', 'picture'), (*marks[row['id']], None) if marked else ()):
                     if v is None:
                         touched = row.pop(k, None) is not None or touched
                     else:

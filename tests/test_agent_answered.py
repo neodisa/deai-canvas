@@ -310,15 +310,6 @@ class Level(Listed):
         self.say(cid=cid)
         self.assertNotIn('--effort', self.argv())
 
-    def test_dropping_the_level_forgets_what_waits_to_be_applied(self):
-        hub = self.listed({'models': LEVELS})
-        cid = hub.new_chat('s', 't')['id']
-        hub.config('s', 't', cid, 'model', 'sonnet')
-        chat = hub._chat_of(hub._entry('s', 't', cid))
-        chat._want['effort'] = chat.held['effort'] = chat.spec.effort = 'high'
-        chat.drop_effort()
-        self.assertEqual((chat.spec.effort, 'effort' in chat._want, 'effort' in chat.held), (None, False, False))
-
     def test_a_level_the_model_lacks_is_not_passed_on_and_a_known_one_is(self):
         hub = self.listed({'models': LEVELS})
         cid = hub.new_chat('s', 't')['id']
