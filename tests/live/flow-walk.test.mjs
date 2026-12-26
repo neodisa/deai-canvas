@@ -64,7 +64,7 @@ const freeNode = (page) => page.evaluate(() => {
 });
 const start = async (page) => { await page.locator(BTN).click(); await page.waitForSelector(`${WALK}:not([hidden])`); };
 
-test.before(async () => { await setupFlowFixture({ portBase: 57700 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 57700, spaces: true }); });
 test.after(async () => { await teardownFlowFixture(); });
 
 test("кнопка лише при шляху ≥ 3; старт показує панельку «Крок 1 з 5»; → і ← ходять шляхом, чипи гілок на розвилці; Esc виходить і знімає замок", async () => {

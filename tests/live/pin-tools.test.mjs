@@ -88,7 +88,7 @@ async function openComposeInFlow(page, ref = "a") {
   return page.locator(COMPOSE);
 }
 
-test.before(async () => { await setupFlowFixture({ portBase: 57500 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 57500, spaces: true }); });
 test.after(async () => { await teardownFlowFixture(); });
 
 /* ═══════════ типове середовище: приціл G ═══════════ */
@@ -101,7 +101,7 @@ test("G вмикає приціл: жодна панель не відкрива
   assert.equal(await cmtShown(page), false, "приціл не відкриває «Коментарі»");
   assert.equal(String(await aimOn(page)), "true", "пігулка «Агент» притиснута (приціл)");
   assert.equal(await page.locator(COUNTER).getAttribute("aria-pressed"), "false", "лічильник — панель «Агент», не приціл");
-  assert.equal(await teamEntryPresent(page), true, "про командний канал ніхто не заявляв («не знаємо») — вхід у список команди є; приціл його не відкриває");
+  assert.equal(await teamEntryPresent(page), false, "макет без командного каналу: входу в список команди нема (DВ4); кнопка групи є — це приціл на агента");
   assert.equal(await frameLayer(page), true, "режим коментатора увімкнено");
   await page.keyboard.press("g");
   await waitAim(page, false);

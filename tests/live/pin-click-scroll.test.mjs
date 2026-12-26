@@ -10,8 +10,8 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import { startServer, taskFixture } from "./fixture.mjs";
-import { toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
+import { taskFixture } from "./fixture.mjs";
+import { startServerWithTeamChannel, toggleTeamComments, TEAM_COMMENTS_ENTRY } from "./_comments-entry.mjs";
 
 const PAGE = () => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:40px">
 <main><h1 id="t">Заголовок</h1><p id="p">Абзац для коментаря</p></main></body></html>`;
@@ -32,8 +32,9 @@ test("клік по піну влучає, хоча макет шле scroll к�
   writeFileSync(path.join(dir, ".dc-local-comments.json"), JSON.stringify([
     { id: "k1", author: "Клод", status: "open", text: "Піну не можна губити клік", fp, htmlSnapshot: null, bornV: 1, ts: "13.11.2026 10:00",
       meta: { iteration: "1", version: "1/kartka", seq: 1, viewport: { w: 1440, h: 900 } } }]));
-  const { child, url } = await startServer(dir, { portBase: 49500 });
-  t.after(() => child.kill());
+  const server = await startServerWithTeamChannel(dir, { portBase: 49500 });   // картка піна в «Агенті» — з шаром просторів, як працюють дизайнери; команда — для входу в список
+  const { url } = server;
+  t.after(() => server.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   t.after(() => page.close());
   await page.goto(`${url}/app/`);
@@ -50,7 +51,8 @@ test("клік по піну влучає, хоча макет шле scroll к�
     return { x: f.x + r.x + r.width / 2, y: f.y + r.y + r.height / 2 };
   });
   for (let i = 0; i < 5; i++) {
-    await page.evaluate(() => { document.querySelectorAll("#agent-panel .ag-it.on").forEach((e) => e.classList.toggle("on", false)); });
+    /* Кожна спроба — із закритою панеллю: лише клік, що дійшов, відкриває її знову (клас на картці руками не знімаємо — незмінний рядок перелік не переписує). */
+    if (i) { await page.click('#agent-panel [data-ag="close"]'); await page.waitForSelector("#agent-panel", { state: "hidden" }); await pause(300); }
     const b = await box();
     await page.mouse.move(b.x, b.y, { steps: 4 });
     await pause(120);

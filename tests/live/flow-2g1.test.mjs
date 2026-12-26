@@ -39,7 +39,7 @@ const WALK = ".fv-walk:not([hidden])";
 const WALKBTN = "#flow-head #walkbtn";
 const CYR = /[Ѐ-ӿ]/;
 
-test.before(async () => { await setupFlowFixture({ portBase: 60300 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 60300, spaces: true }); });
 test.after(async () => { await teardownFlowFixture(); });
 
 const flowEdit = (page) => page.evaluate(() => window.__dcFlowUndo());
