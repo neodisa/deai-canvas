@@ -9124,11 +9124,16 @@ class Handler(SimpleHTTPRequestHandler):
     def _local_comments_get(self):
         tid, task = self._current_task()
         f = self._local_file(task)
+        data, rev = [], ''                        # `rev` — відбиток байтів: з ним `POST` не перетре того, чого не бачив
         try:
-            data = json.loads(open(f, encoding='utf-8').read()) if os.path.isfile(f) else []
-        except (OSError, json.JSONDecodeError):
+            if os.path.isfile(f):
+                with open(f, 'rb') as fh:
+                    raw = fh.read()
+                rev = hashlib.md5(raw).hexdigest()
+                data = json.loads(raw.decode('utf-8'))
+        except (OSError, ValueError):
             data = []
-        self._send_json({'comments': data})
+        self._send_json({'comments': data, 'rev': rev})
 
     def _local_comments_post(self, payload):
         tid, task = self._current_task()
@@ -9151,7 +9156,11 @@ class Handler(SimpleHTTPRequestHandler):
                                 if isinstance(r, dict) else r for r in o['replies']]
             return o
         comments = [_scrub(c) for c in comments]
+        rev = payload.get('rev')
         with WRITE_LOCK:                          # `cards/say` читає, міняє й пише цей файл під тим самим замком
+            if isinstance(rev, str) and rev != (_file_hash(self._local_file(task)) or ''):
+                self._send_json({'ok': False, 'error': 'stale'}, status=409)   # файл змінився після читання: писар зливає наново
+                return
             atomic_write_json(self._local_file(task), comments, indent=1)
         self._send_json({'ok': True, 'count': len(comments)})
 

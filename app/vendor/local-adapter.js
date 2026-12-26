@@ -138,6 +138,7 @@
     return out;
   }
 
+  var TRIES = 5;
   function LocalStore(opts) {
     var endpoint = (opts && opts.endpoint) || '/api/local-comments';
     /* Файли повних знімків: `opts.shotsEndpoint` або `endpoint` із хвостом `/api/local-comments` (і query) → `/api/local-shots`. */
@@ -165,14 +166,15 @@
     function fetchServer() {
       return fetch(endpoint)
         .then(function (r) { return r.json(); })
-        .then(function (d) { return (d && d.comments) || []; });
+        .then(function (d) { return { rows: (d && d.comments) || [], rev: d && d.rev }; });
     }
-    function write(list) {
+    /* `rev` — відбиток файла, який читали: якщо його відтоді змінив хтось інший, сервер відповідає 409 і не пише (`stale`). */
+    function write(list, rev) {
       return fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ comments: list }),
+        body: JSON.stringify({ comments: list, rev: rev }),
       }).then(function (r) {
-        if (!r.ok) throw new Error('local save failed');
+        if (!r.ok) { var e = new Error('local save failed'); e.stale = r.status === 409 && rev !== undefined; throw e; }
         /* Шару — копія без `clean`: чужі поля піна (`replies` від Клода) він
            має бачити, як бачив до цього; базі — знімок у формі `clean`. */
         base = snap(list); cache = JSON.parse(JSON.stringify(list)); notify();
@@ -187,8 +189,20 @@
        СПРАВДІ змінила відносно своєї бази. Ні `updated_at`, ні ревізій у пінах
        немає — і вигадувати їх не довелось. З 1.47 — по полях, а не цілим піном
        (fb-30092026-423d00, `mergePin`). */
+    /* ⛔ ЧИТАННЯ Й ЗАПИС — НЕ ОДНА ДІЯ. Між ними пише інша вкладка, `cards/say` чи агент, і повний список перетирав їхні репліки.
+       `change(файл)` — злиття; відмова за `rev` — читаємо й зливаємо наново проти тієї самої бази, до `TRIES` разів, останній — без `rev`
+       (не гірше, ніж без нього). Сервер не відповів на читання — пишемо `fallback()`, як раніше. */
+    function apply(change, fallback, n) {
+      var turn = n || 1;
+      return fetchServer().then(function (got) {
+        return write(change(got.rows), turn < TRIES ? got.rev : undefined).catch(function (e) {
+          if (e && e.stale) return apply(change, fallback, turn + 1);
+          throw e;
+        });
+      }, function () { return write(fallback()); });
+    }
     function mergeThenWrite(list, known) {
-      return fetchServer().then(function (server) {
+      return apply(function (server) {
         /* База й знімок вкладки — в ОДНІЙ формі (`clean`): файл міг записати
            не цей адаптер (інша форма, інший порядок ключів), і тоді кожен пін
            здавався б «зміненим вкладкою» — повертались і воскресіння, і відкат
@@ -214,14 +228,14 @@
           var old = was[c.id];
           if (!old || JSON.stringify(old) !== JSON.stringify(c)) out.push(c);
         }
-        return write(out);
-      }, function () { return write(list); });        // сервер не відповів — як раніше
+        return out;
+      }, function () { return list; });
     }
     /* `cache` і `base` — РІЗНІ масиви: шар дописує новий пін прямо в масив
        із `load()`, і коли це був масив бази, новий пін вважався «видаленим
        іншою вкладкою» (рятував його досі лише `_el`, що робив рядки різними). */
     var ready = fetchServer()
-      .then(function (rows) { base = snap(rows); cache = rows; notify(); })
+      .then(function (got) { base = snap(got.rows); cache = got.rows; notify(); })
       .catch(function () { cache = []; base = []; });
     return {
       /* Черга записів цієї миті дописана: оболонка чекає на це, перш ніж сервер сам змінить той самий файл. */
@@ -231,7 +245,8 @@
       /* Перечитати файл зараз. Цей адаптер не опитує сервер сам, тож без цього
          вкладка «Огляду» не бачила пінів, лишених у живому виді (ревʼю T-45, D2). */
       refresh: function () {
-        return fetchServer().then(function (rows) {
+        return fetchServer().then(function (got) {
+          var rows = got.rows;
           /* Нічого не змінилось — нікого не будимо: шар перемальовував би піни й панель щоразу, а дизайнер губив би виділення й фокус. */
           var fresh = snap(rows);
           if (same(fresh, base) && same(snap(cache), base)) return;
@@ -276,9 +291,8 @@
         cache = cache.filter(function (c) { return ids.indexOf(c.id) < 0; });
         notify();
         return serial(function () {
-          return fetchServer().then(function (server) {
-            return write(server.filter(function (c) { return ids.indexOf(c.id) < 0; }));
-          }, function () { return write(snap(cache)); });
+          return apply(function (server) { return server.filter(function (c) { return ids.indexOf(c.id) < 0; }); },
+            function () { return snap(cache); });
         });
       },
     };

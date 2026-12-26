@@ -12,6 +12,7 @@ import test_agent_hub as th  # noqa: E402
 import test_agent_http as hh  # noqa: E402
 import test_agent_cards_hub as ch  # noqa: E402
 import agent_batch  # noqa: E402
+import agent_cards  # noqa: E402
 import agent_counts  # noqa: E402
 import agent_hub  # noqa: E402
 
@@ -197,6 +198,122 @@ class Say(Base):
         self.say()
         self.assertEqual(self.say(say_id=ID2)['skipped'], {A: 'handed'})
 
+    def closed(self):
+        d = self.saved()
+        d[0]['status'] = 'resolved'
+        self.put(d)
+
+    def test_a_retry_reopens_the_comment_closed_after_the_reply_was_written(self):
+        self.hub_with_file([self.one(replies=[{'id': 'q', 'text': '?', 'agent': True}])])
+        with mock.patch.object(self.hub, 'send_cards', side_effect=agent_hub.HubError('way-changed')):
+            self.refused(self.say, 'way-changed')
+        self.closed()
+        out = self.say()
+        self.assertEqual((out['said'], [t['card'] for t in out['turns']], self.saved()[0]['status'], self.texts()[1:]), ('reply', [A], 'open', [(ID, 'ще трохи')]))
+
+    def test_unreadable_cards_outside_are_refused_before_writing(self):
+        self.hub_with_file([self.one(status='resolved')], way='outside')
+        with open(os.path.join(self.task['dir'], agent_cards.CARDS_FILE), 'w', encoding='utf-8') as f:
+            f.write('{broken')
+        self.refused(self.say, 'cards-unreadable')
+        self.assertEqual((self.saved()[0]['status'], self.texts()), ('resolved', []))
+
+    def test_a_way_changed_after_the_decision_says_so(self):
+        for first, then in ((None, 'outside'), ('outside', 'inside')):
+            self.hub_with_file(way=first)
+            real = self.hub.send_cards
+
+            def late(*a, **kw):
+                self.host.ways['s'] = then
+                return real(*a, **kw)
+            with mock.patch.object(self.hub, 'send_cards', side_effect=late):
+                self.refused(self.say, 'way-changed')
+
+    def test_one_card_does_not_wait_behind_another(self):
+        self.hub_with_file()
+        gate, started = threading.Event(), threading.Event()
+
+        def read(space, task):
+            started.set()
+            gate.wait(5)
+            return ([{'id': 't-1', 'text': 'x', 'status': 'open'}], True)
+        self.host.read_team = read
+
+        def team():
+            try:
+                self.say(card='team:t-1', say_id=ID2)
+            except agent_hub.HubError:
+                pass
+        other = threading.Thread(target=team)
+        other.start()
+        self.assertTrue(started.wait(5))
+        done = threading.Thread(target=self.say)
+        done.start()
+        done.join(2)
+        waited = done.is_alive()
+        gate.set()
+        other.join(10)
+        done.join(10)
+        self.assertFalse(waited)
+
+    def test_a_lone_surrogate_is_replaced(self):
+        for way in (None, 'outside'):
+            self.hub_with_file(way=way)
+            self.say('a\ud800b', author='x\udfff')
+            if way:
+                self.assertEqual((self.saved()[0]['replies'][-1]['text'], self.saved()[0]['replies'][-1]['author']), ('a\ufffdb', 'x\ufffd'))
+            else:
+                self.assertEqual(self.rows()[A]['typed'], ['a\ufffdb'])
+        self.hub_with_file()
+        self.hub.send_cards('s', 't', [A], note='c\udc00')
+        self.assertEqual(self.rows()[A]['typed'], ['c\ufffd'])
+
+    def test_the_same_id_with_other_words_is_refused(self):
+        self.hub_with_file()
+        self.say('first')
+        self.refused(lambda: self.say('second'), 'bad-request')
+        self.assertEqual(self.rows()[A]['typed'], ['first'])
+        self.hub_with_file(way='outside')
+        self.say('first')
+        self.hub._say_done.clear()
+        self.closed()
+        self.refused(lambda: self.say('second'), 'bad-request')
+        self.assertEqual((self.saved()[0]['status'], self.texts()), ('resolved', [(ID, 'first')]))
+
+    def test_a_team_card_is_remembered(self):
+        self.hub_with_file()
+        taken = {'turns': [{'card': 'team:t-1'}], 'handed': [], 'skipped': {}, 'kept': {}}
+        with mock.patch.object(self.hub, 'send_cards', return_value=taken) as send:
+            self.assertEqual(self.say(card='team:t-1'), self.say(card='team:t-1'))
+        self.assertEqual((send.call_count, self.texts()), (1, []))
+
+    def test_a_comment_gone_between_read_and_write_hands_nothing_over(self):
+        self.hub_with_file()
+        real = self.host.edit_pins
+
+        def edit(space, task, change):
+            self.put([])
+            return real(space, task, change)
+        self.host.edit_pins = edit
+        with mock.patch.object(self.hub, 'send_cards') as send:
+            self.refused(self.say, 'no-card')
+        send.assert_not_called()
+
+    def test_a_file_broken_between_read_and_write_is_unreadable(self):
+        self.hub_with_file()
+
+        def edit(space, task, change):
+            raise ValueError('broken')
+        self.host.edit_pins = edit
+        self.refused(self.say, 'pins-unreadable')
+
+    def test_the_memory_is_bounded(self):
+        self.hub_with_file()
+        taken = {'skipped': {}}
+        for n in range(agent_hub.SAID_KEPT + 5):
+            self.hub._said_once('s', 't', A, f'say-{n:08d}', 'x', taken)
+        self.assertEqual(len(self.hub._say_done), agent_hub.SAID_KEPT)
+
     def test_the_same_word_typed_twice_is_written_twice(self):
         self.hub_with_file(way='outside')
         self.say('ні')
@@ -309,7 +426,90 @@ class EditLocal(unittest.TestCase):
             agent_counts.edit_local(self.task, lambda data: True)
 
 
+class Lock(unittest.TestCase):
+    def test_two_edits_do_not_overlap_and_a_post_waits_for_an_edit(self):
+        import shutil
+        import tempfile
+        folder = tempfile.mkdtemp(prefix='pins-')
+        self.addCleanup(shutil.rmtree, folder, True)
+        with open(os.path.join(folder, agent_counts.LOCAL_FILE), 'w', encoding='utf-8') as f:
+            json.dump([], f)
+        inside, gate = threading.Event(), threading.Event()
+
+        def first(data):
+            inside.set()
+            gate.wait(5)
+            data.append(1)
+            return True
+        entered = []
+        a = threading.Thread(target=lambda: agent_counts.edit_local({'dir': folder}, first))
+        a.start()
+        self.assertTrue(inside.wait(5))
+        b = threading.Thread(target=lambda: agent_counts.edit_local({'dir': folder}, lambda d: entered.append(1) or d.append(2) or True))
+        b.start()
+        b.join(0.3)
+        early = list(entered)
+        gate.set()
+        a.join(5)
+        b.join(5)
+        with open(os.path.join(folder, agent_counts.LOCAL_FILE), encoding='utf-8') as f:
+            self.assertEqual((early, json.load(f)), ([], [1, 2]))
+
+
+class Host(unittest.TestCase):
+    def test_edit_pins_without_a_task_is_not_written(self):
+        import agent_host
+        host = agent_host.CanvasHost.__new__(agent_host.CanvasHost)
+        host.task = lambda space, task: None
+        with self.assertRaises(OSError):
+            host.edit_pins('s', 't', lambda data: True)
+
+
 class Route(hh.Http):
+    def test_the_pins_file_says_its_revision_and_a_stale_post_writes_nothing(self):
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        url = '/t/a/api/local-comments'
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        if os.path.exists(path):
+            os.remove(path)
+        st, d = self.call('GET', url)
+        self.assertEqual((st, d), (200, {'comments': [], 'rev': ''}))
+        st, d = self.call('POST', url, {'comments': [{'id': 'a'}], 'rev': ''})
+        self.assertEqual(st, 200)
+        rev = self.call('GET', url)[1]['rev']
+        self.assertTrue(rev)
+        st, d = self.call('POST', url, {'comments': [{'id': 'b'}], 'rev': ''})
+        self.assertEqual((st, d['error']), (409, 'stale'))
+        self.assertEqual(self.call('GET', url)[1], {'comments': [{'id': 'a'}], 'rev': rev})
+        self.assertEqual(self.call('POST', url, {'comments': [{'id': 'b'}], 'rev': rev})[0], 200)
+        self.assertEqual(self.call('POST', url, {'comments': [{'id': 'c'}]})[0], 200)
+        self.assertEqual(self.call('GET', url)[1]['comments'], [{'id': 'c'}])
+
+    def test_a_post_waits_for_the_write_lock(self):
+        from atomic_io import WRITE_LOCK
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        done = []
+        with WRITE_LOCK:
+            worker = threading.Thread(target=lambda: done.append(self.call('POST', '/t/a/api/local-comments', {'comments': []})[0]))
+            worker.start()
+            worker.join(0.5)
+            early = list(done)
+        worker.join(10)
+        self.assertEqual((early, done), ([], [200]))
+
+    def test_an_id_of_65_characters_and_an_unsaved_file_over_the_wire(self):
+        path = os.path.join(self.a_dir, '.dc-local-comments.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump([{'id': 'c-1', 'text': 'fix', 'status': 'open', 'replies': [{'id': 'q', 'text': '?', 'agent': True}], 'meta': {'seq': 1}}], f)
+        self.addCleanup(os.remove, path)
+        say = '/t/a/api/agent/cards/say'
+        st, d = self.call('POST', say, {'card': 'local:c-1', 'text': 'x', 'id': 'i' * 65})
+        self.assertEqual((st, d['error']), (400, 'bad-request'))
+        with mock.patch.object(agent_counts, 'edit_local', side_effect=OSError('disk')):
+            st, d = self.call('POST', say, {'card': 'local:c-1', 'text': 'x', 'id': ID})
+        self.assertIn((st, d['error']), [(503, 'pin-unsaved'), (503, 'runtime-not-ready')])
+
     def test_say_over_the_wire(self):
         path = os.path.join(self.a_dir, '.dc-local-comments.json')
         with open(path, 'w', encoding='utf-8') as f:

@@ -233,4 +233,33 @@ test("10: задачу змінили під час запиту — без то
   }
 });
 
+test("11: друга сторінка тримає свій запис, поки йде `cards/say`, — у файлі і репліка, і відкриття, і її зміна", { timeout: 180000 }, async (t) => {
+  const page = await done(t, 1100);
+  await outside(page);
+  await tick(page);
+  await page.waitForTimeout(1500);                                // закриття записане
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await waitBarReady(other, 15000);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const posts = [];
+  await other.route("**/api/local-comments", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts.push(1);
+    if (posts.length === 1) await gate;
+    return route.continue().catch(() => {});
+  });
+  await addPin(other, "Бета", 200);
+  await until(other, async () => posts.length === 1);             // її читання вже було, запис чекає
+  await answer(page, "ще трохи");
+  await until(page, async () => (await comments(page)).some((c) => (c.replies ?? []).length));
+  release();
+  await until(page, async () => (await comments(page)).length === 2);
+  const rows = await comments(page);
+  const first = rows.find((c) => c.text.includes("Альфа"));
+  assert.deepEqual([first.status, first.replies.map((r) => r.text), rows.some((c) => c.text.includes("Бета"))], ["open", ["ще трохи"], true]);
+  assert.ok(posts.length >= 2, "відмова 409 і повтор");
+});
+
 guardRealDeai();
