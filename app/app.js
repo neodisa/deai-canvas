@@ -463,6 +463,7 @@ const agmUiDead = (e) => { if (e?.code === 'ui-token') { agmUiStale = true; if (
 /* Запити агентів, що чекають дизайнера (всі задачі всіх просторів): `agmAsksTotal` — число для бейджа Dock (його єдиний письменник — `paintBadge`), `agmAskSeen` — запити, про які вже був тост,
    `agmAsksSeq` — номер останнього опиту (відповідь, що спізнилась, відкидається), `agmAsksFirst` — перший опит уже пішов (`agmAsksFirstPoll`). */
 let agmAskSeen = new Set(), agmAsksSeq = 0, agmAsksTotal = 0, agmAsksFirst = false;
+let agmAskToast = null, agmAsksOpen = new Set();   // тост про запит на екрані й усі відкриті запити з останнього опиту
 /* «Перший запуск» (0.33.0): відповідь `GET /api/setup` — шлях SETUP.md для промпта привітання й стан знімків «Огляду».
    `data: null` — ще не питали чи сервер не відповів: тоді нічого не блокуємо. `asked` — питали в цій сесії (повтор лише `fresh`).
    Оголошено ТУТ з тієї ж причини, що й `agentsSt`: `paintHome` читає його з першого виклику. */
@@ -3656,6 +3657,7 @@ function paintAgent(force = false) {
   agmEnsure();   // ДО раннього виходу: після перемикання задачі контролер мусить бути від НОВОЇ, навіть коли панель закрита (лічильники острівця)
   if (agm) agm.setShown(agentOpen || islandCmpOpen);
   if (!agentOpen) return;
+  agmAskToastDrop();                                  // панель на екрані: тост про запит цієї задачі вже зайвий
   agentEl.setAttribute('aria-label', t('agTitle'));
   const model = agentModel();
   agmHead(model);
@@ -3752,7 +3754,7 @@ function agmDrop() {
   if (agm) agmPress.cancel();   // інша задача, простір чи вид: натискання, що чекало цього контролера, більше нічого не відкриває
   /* Чернетку ведуть правки й відправка (контролер), тож тут нічого не зберігаємо: `dispose` лише дописує відкладені записи. Текст, що відправляється, давно зник із чернетки (`sendStart`). */
   agmComposing = false;
-  if (agm) { agmTabs.set(agm.key, agm.tab()); agm.dispose(); }
+  if (agm) { agmTabs.set(agm.key, agm.keptTab()); agm.dispose(); }
   agm = null; agmHeadSig = '';
   ctxView.leave();   // поповер — про простір і задачу, яких уже нема на екрані
   agmParts.clear();
@@ -3997,7 +3999,7 @@ function agmPaintComposer() {
   const slot = composerEl;
   if (!agm || !composerPlaced()) return;   // композер ніде не стоїть (панель закрита, острівцевого нема): малювати нікуди
   if (!agm.hostWanted()) return;
-  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: mode3() === 'layout' ? { on: !!composerPick?.active, can: !composerPickBlocked() } : null };   // вибирати елемент є на чому лише у «Макеті»
+  const opts = { place: islandCmpOpen ? 'island' : 'panel', canIsland: agmOffersIsland(), pick: mode3() === 'layout' && !agm.openedCard() ? { on: !!composerPick?.active, can: !composerPickBlocked() } : null };   // вибирати елемент є на чому лише у «Макеті»; поле картки — слова лише їй
   composerPickCan = opts.pick ? opts.pick.can : null;
   if (!opts.pick) composerPick?.cancel();
   const parts = agm.composerParts(opts);
@@ -4099,6 +4101,8 @@ function agmRefocus(key) {
     const el = boxes[0].querySelector(sel) || boxes[1].querySelector(sel);
     if (el) { el.focus({ preventScroll: true }); return; }
   }
+  /* У відкритій картці натиснута кнопка могла зникнути: фокус — у її поле, а без поля — на «Назад»; з body Esc картку не закриває. */
+  if (agm?.openedCard()) ((!composerEl.hidden && composerEl.querySelector('.ds-reply__ta')) || agentEl.querySelector('[data-agm-act="card-close"]'))?.focus({ preventScroll: true });
 }
 
 /** Id УСІХ пінів зі знімка коментарів — для контролера (видалений коментар із карткою в черзі); `null`, коли знімок не живий: рамка ще вантажиться чи знімок чужий. */
@@ -4687,7 +4691,7 @@ document.addEventListener('keydown', (e) => {
 function agmCloseCard() {
   const k = agm?.openedCard();
   if (!k) return;
-  agentUi.wantFocus = `card:pin:${k.slice('local:'.length)}`;
+  agentUi.wantFocus = `card:${k.replace(/^local:/, 'pin:')}`;   // рядок переліку: `pin:<id>` чи `team:<id>`
   agm.act('card-close');
 }
 agentCards.addEventListener('click', (e) => { if (e.target.closest?.('[data-agm-act="card-close"]')) agmCloseCard(); });
@@ -4730,7 +4734,7 @@ function slashClose() {
 /** Звіряє меню з полем: рахує збіги, малює список ПЕРЕД полем (у потоці, не поверх: секція над острівцем обрізала б накладене) й веде ARIA комбобокса на самому полі. */
 function slashSync() {
   const ta = slashField();
-  const items = ta && agm && agm.state?.chat && document.activeElement === ta ? slashMatches({ text: ta.value, caret: ta.selectionStart, commands: slashDescribed(agm.state.chat.commands, t) }) : [];
+  const items = ta && agm && !agm.openedCard() && agm.state?.chat && document.activeElement === ta ? slashMatches({ text: ta.value, caret: ta.selectionStart, commands: slashDescribed(agm.state.chat.commands, t) }) : [];
   if (!items.length) { if (slashOpen() || slashEl.isConnected) slashClose(); return; }
   if (!slashItems.length || items.map((i) => i.name).join() !== slashItems.map((i) => i.name).join()) slashAt = 0;
   slashItems = items;
@@ -10763,7 +10767,7 @@ const ASK_TOAST_MS = 10 * 60 * 1000;
 const AGM_NOTE_MS = 20000;
 /** DS-тост із хрестиком: запит чи підсумок оновлення важливі, 4 с мало (як `pollAgentShow`, а не однорядковий `toast`). */
 function agmNote(text, action = null, onAction = () => {}, ms = AGM_NOTE_MS) {
-  showToast(dsToastHost(), { text, action, closeLabel: t('agShowClose'), ms, onAction });
+  return showToast(dsToastHost(), { text, action, closeLabel: t('agShowClose'), ms, onAction });
 }
 /** Назва задачі запиту: вкладка, список задач цього простору, картки «Задач»; чужий простір чи невідома задача — порожньо (сирий id не показуємо). */
 function agmAskTitle(a) {
@@ -10775,6 +10779,13 @@ function agmAskTitle(a) {
 }
 /** Картка запиту поточної задачі видима, коли панель відкрита на «Тут» цієї задачі й лише для чату, який вона показує (`chat` у запиті до `askToasts`). Закрита панель, «Зовні» чи інший екран картки не показують: тоді тост потрібен і для відкритої задачі. */
 function agmCardVisible() { return (agentOpen || islCardsOn) && !homeOpen && agmAllowed() && !!agm && agm.way() === 'inside'; }
+/** Тост про запит стоїть, доки хоч один із його запитів відкритий (`agmAsksOpen`) і не на екрані: відповіли деінде, хід спинили чи агент тієї задачі зʼявився — зникає. */
+function agmAskToastDrop() {
+  if (!agmAskToast) return;
+  const here = agmCardVisible() && agentOpen ? `${spaceNow()?.id ?? ''}/${currentTaskId}/` : null;
+  if (agmAskToast.keys.some((k) => agmAsksOpen.has(k) && !(here && k.startsWith(here)))) return;
+  agmAskToast.handle?.dismiss(); agmAskToast = null;
+}
 async function pollAgentAsks() {
   if (spacesResp?.off || !spaceNow()) return;   // без шару просторів чи простору агентних чатів не буває (`agmAllowed()` потребує шляху простору): опит був би чистим шумом, а A3 живий тест 28 забороняє будь-який `/api/agent/`. `spacesResp` сам може бути порожнім на сторінці, відкритій прямо на задачі, тож шар «вимкнений» лише коли це відомо, а простір береться з `spaceNow()`
   if (agmUiStale) return;
@@ -10784,16 +10795,18 @@ async function pollAgentAsks() {
   if (seq !== agmAsksSeq) return;
   const asks = Array.isArray(r?.asks) ? r.asks : [];
   agm?.setAsks(asks);
+  agmAsksOpen = new Set(asks.map((a) => `${a?.space}/${a?.task}/${a?.request}`));
+  agmAskToastDrop();
   paintIslandAgent();                  // слово «Чекає» — з самого опиту
   const total = asksByTask(asks, null).total;
   if (total !== agmAsksTotal) { agmAsksTotal = total; paintBadge(); }
   if (document.visibilityState !== 'visible') return;
   const sp = spaceNow()?.id ?? '';
-  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agm.state.chatId || '' } : null, agmAskSeen);
+  const out = askToasts(asks, agmCardVisible() ? { space: sp, task: currentTaskId, chat: agentOpen ? null : agm.state.chatId || '' } : null, agmAskSeen);   // панель показує запити всіх розмов задачі, картки над острівцем — лише розмови «Чату»
   agmAskSeen = out.seen;
   const plan = askToastPlan(out.fresh, { here: sp, titleOf: agmAskTitle });
   const want = plan?.go ? out.fresh.find((a) => a.space === sp && a.task === plan.go)?.chat : null;
-  if (plan) agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => agmGoToAsk(plan.go, want), ASK_TOAST_MS);
+  if (plan) agmAskToast = { keys: out.fresh.map((a) => a.key), handle: agmNote(t(plan.key, plan.arg), plan.go ? t('agmAskGo') : null, () => agmGoToAsk(plan.go, want), ASK_TOAST_MS) };
 }
 /** «Відкрити» з тоста: задача, а в ній — та розмова, що питає (вона може бути не поточною). */
 function agmGoToAsk(task, chat) {

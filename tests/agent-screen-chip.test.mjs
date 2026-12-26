@@ -85,7 +85,7 @@ test("екран: у «Макеті» — відкрита сторінка з �
 });
 
 test("вибір елемента пропонується лише в «Макеті»; піти з нього — вибір знято", () => {
-  assert.match(SRC, /pick: mode3\(\) === 'layout' \? \{ on: !!composerPick\?\.active, can: !composerPickBlocked\(\) \} : null \};/);
+  assert.match(SRC, /pick: mode3\(\) === 'layout' && !agm\.openedCard\(\) \? \{ on: !!composerPick\?\.active, can: !composerPickBlocked\(\) \} : null \};/);
   assert.match(SRC, /if \(!opts\.pick\) composerPick\?\.cancel\(\);/);
 });
 

@@ -51,6 +51,7 @@ const ROUTE_ERRORS = Object.freeze({
   "context-count": "agmErrContextCount", "context-total": "agmErrContextBig", "context-element": "agmErrContextBig", "bad-context": "agmErrContextBad",
   "team-one-at-a-time": "agkErrTeamOne", "team-outside": "agkErrTeamOutside", "team-unavailable": "agkErrTeamDown", "no-card": "agkErrNoCard", "pin-unsaved": "agkErrUnsaved", "bad-card": "agkErrNoCard", "way-changed": "agkErrWay", "pins-unreadable": "agkErrPins", "cards-unreadable": "agkErrMarks", "cards-unwritable": "agkErrMarks",
   "pick-count": "agmErrContextCount", "pick-total": "agmErrContextBig", "message-too-large": "agmErrTooLarge",
+  "note-too-long": "agkErrNoteLong", "card-busy": "agkErrBusy",
 });
 const ACT_KEYS = Object.freeze({ read: "agmActRead", edit: "agmActEdit", delete: "agmActDelete", move: "agmActMove", search: "agmActSearch", execute: "agmActExecute", fetch: "agmActFetch", think: "agmActThink" });
 /** Стан рантайму A1 → ключ рядка (лише те, що вміє стрім-рантайм: ні вузла, ні адаптера, ні встановлення). */
@@ -367,7 +368,7 @@ export function queueRowHTML(turn, pins = [], more = [], { elsewhere = 0 } = {})
 /** Інша розмова цієї задачі чекає на дизайнера: її картка дозволу чи питання — там, тож звідси одна кнопка туди. `other` — `{chat, title}`. */
 export function elsewhereHTML(other) {
   if (!other) return "";
-  return `<div class="agc-elsewhere" role="status"><span class="agc-elsewhere__t">${esc(tr("agmElsewhere", name40(other.title) || tr("agmHistUntitled")))}</span>`
+  return `<div class="agc-elsewhere" role="status"><span class="agc-elsewhere__t">${esc(tr(other.card ? "agmElsewhereCard" : "agmElsewhere", name40(other.title) || tr("agmHistUntitled")))}</span>`
     + buttonHTML({ label: tr("agmElsewhereOpen"), kind: "line", size: "sm", attrs: `data-agm-act="chat-open" data-chat="${esc(other.chat)}"` }) + "</div>";
 }
 

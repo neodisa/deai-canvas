@@ -4,6 +4,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { waitingCount } from "../app/agent-cards.js";
 import { young } from "../app/island-cards.js";
+import { askToasts, askToastPlan } from "../app/agent-chat-model.js";
 
 const SRC = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const cut = (head) => { const i = SRC.indexOf(head); assert.ok(i >= 0, `у app.js нема «${head}»`); return SRC.slice(i, SRC.indexOf("\n}\n", i) + 3); };
@@ -205,4 +206,69 @@ test("набране в рядку, що ще не відповідь картц
   const take = run({ agentUi }, `${cut("function agmTakeRowDraft(")}return agmTakeRowDraft;`);
   assert.deepEqual([take("local:x"), take("local:w"), agentUi.drafts, take("local:w")], ["", "з рядка", {}, ""]);
   assert.match(cut("function agmEnsure() {"), /takeRowDraft: \(k\) => agmTakeRowDraft\(k\),/);
+});
+
+test("«Назад» з картки вертає фокус на заголовок її рядка — місцевої й командної", () => {
+  for (const [card, want] of [["local:p1", "card:pin:p1"], ["team:t9", "card:team:t9"]]) {
+    const agentUi = {}, did = [];
+    run({ agm: { openedCard: () => card, act: (n) => did.push(n) }, agentUi }, `${cut("function agmCloseCard() {")}agmCloseCard();`);
+    assert.deepEqual([agentUi.wantFocus, did], [want, ["card-close"]]);
+  }
+});
+
+test("у відкритій картці кнопка, що зникла, не кидає фокус на body: поле картки, а без нього — «Назад»", () => {
+  for (const [field, opened, want] of [[true, "local:p1", "field"], [false, "local:p1", "back"], [true, null, ""]]) {
+    let got = "";
+    const node = (name) => ({ focus: () => { got = name; } });
+    const body = {}, composerEl = { hidden: false, contains: () => false, querySelector: (s) => (s === ".ds-reply__ta" && field ? node("field") : null) };
+    const agentEl = { contains: () => false, querySelector: (s) => (s === '[data-agm-act="card-close"]' ? node("back") : null) };
+    run({ document: { activeElement: body, body }, composerEl, agentEl, agm: { openedCard: () => opened } }, `let agmFocusIn = agentEl;\n${cut("function agmRefocus(key) {")}agmRefocus('[data-agm-act="drop-note"]');`);
+    assert.equal(got, want, `${field} ${opened}`);
+  }
+});
+
+test("відкрита картка знімає вибір елемента: кнопки вибору в її полі нема", () => {
+  for (const [opened, want] of [[null, { on: true, can: true }], ["local:p1", null]]) {
+    let pick, cancelled = 0;
+    run({ composerEl: {}, agm: { openedCard: () => opened, hostWanted: () => true, composerParts: (o) => { pick = o.pick; return null; } }, composerPlaced: () => true, islandCmpOpen: false,
+      agmOffersIsland: () => false, mode3: () => "layout", composerPick: { active: true, cancel: () => { cancelled += 1; } }, composerPickBlocked: () => false },
+    `let composerPickCan = null;\n${cut("function agmPaintComposer() {").split("  if (!parts) composerPick?.cancel();")[0]}}\nagmPaintComposer();`);
+    assert.deepEqual([pick, cancelled], [want, want ? 0 : 1], String(opened));
+  }
+});
+
+test("у полі відкритої картки меню команд «/» не відкривається: там слова картці", () => {
+  for (const [opened, want] of [[null, 1], ["local:p1", 0]]) {
+    let asked = 0;
+    const ta = { value: "/c", selectionStart: 2 };
+    run({ slashField: () => ta, agm: { openedCard: () => opened, state: { chat: { commands: [] } } }, document: { activeElement: ta }, slashMatches: () => { asked += 1; return []; }, slashDescribed: (x) => x, t: (k) => k,
+      slashOpen: () => false, slashEl: { isConnected: false }, slashClose() {} }, `${cut("function slashSync() {")}slashSync();`);
+    assert.equal(asked, want);
+  }
+});
+
+test("тост про запит: агент задачі на екрані — жодного про її запити; тост, що вже стоїть, зникає, щойно він неправда", async () => {
+  const src = `let agmAskToast = null, agmAsksOpen = new Set(), agmAskSeen = new Set(), agmAsksSeq = 0, agmAsksTotal = 0;\n${cut("function agmAskToastDrop() {")}async ${cut("function pollAgentAsks() {")}`;
+  const env = { asks: [], visible: false, panel: true, notes: [], gone: 0 };
+  const make = () => run({ spacesResp: null, spaceNow: () => ({ id: "S" }), agmUiStale: false, agmClient: { machineGet: async () => ({ asks: env.asks }) }, agm: { setAsks() {}, state: { chatId: "c1" } },
+    paintIslandAgent() {}, asksByTask: () => ({ total: env.asks.length }), paintBadge() {}, document: { visibilityState: "visible" }, agmCardVisible: () => env.visible, env, currentTaskId: "t",
+    askToasts, askToastPlan, agmAskTitle: () => "Т", t: (k) => k, agmNote: (text) => { env.notes.push(text); return { dismiss: () => { env.gone += 1; } }; }, agmGoToAsk() {}, ASK_TOAST_MS: 1 },
+  `${src.replaceAll("agentOpen", "env.panel")}return pollAgentAsks;`);
+  const a = { space: "S", task: "t", chat: "cc", request: "r1", type: "permission" }, b = { space: "S", task: "u", chat: "d", request: "r2", type: "ask" };
+  let poll = make();
+  env.visible = true; env.asks = [a]; await poll();
+  assert.deepEqual(env.notes, [], "картка іншої розмови тієї ж задачі — панель показує її сама");
+  env.panel = false; await poll();
+  assert.equal(env.notes.length, 1, "лише картки над острівцем (розмова «Чату»): запит картки не видно");
+  env.panel = true; await poll();
+  assert.equal(env.gone, 1, "агент задачі зʼявився на екрані");
+  for (const [next, gone] of [[[], 1], [[b], 0]]) {
+    poll = make(); env.visible = false; env.gone = 0; env.asks = [a, b]; await poll();
+    env.asks = next; await poll();
+    assert.equal(env.gone, gone, "кілька запитів: тост стоїть, доки хоч один відкритий");
+  }
+});
+
+test("мертвого ключа «Відкрити чат» у словнику нема", () => {
+  assert.doesNotMatch(readFileSync(new URL("../app/i18n.js", import.meta.url), "utf8"), /\bagkOpenChat:/);
 });

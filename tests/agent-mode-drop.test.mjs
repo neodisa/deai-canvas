@@ -18,7 +18,7 @@ return { drop: agmDrop, get: () => ({ agm, agmHeadSig, agmFrame, agmComposing, i
 
 function setup({ composing = true, text = "half-typed", sending = false, withAgm = true, frame = 7, cmp = false } = {}) {
   const st = { disposed: 0, cleared: 0, cancelled: [], segs: 0, composerCleared: 0, composerRemoved: 0, top: 0, pressCancelled: 0, popLeft: 0 };
-  const agm = withAgm ? { key: "k1", state: { text, sending }, tab: () => "chat", dispose: () => { st.disposed += 1; } } : null;
+  const agm = withAgm ? { key: "k1", state: { text, sending }, tab: () => "chat", keptTab: () => "chat", dispose: () => { st.disposed += 1; } } : null;
   const deps = {
     agmParts: new Set(["composer", "head"]), agmDestroySegs: () => { st.segs += 1; },
     agentUi: { lead: "x", statusHTML: "y", tab: "chat" }, agentEl: { dataset: { agcTab: "chat", agcFail: "1" } },

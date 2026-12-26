@@ -224,7 +224,7 @@ test("спосіб: машинний маршрут із простором; «�
   assert.equal(c.tab(), "cards", "невідома вкладка (і стара «open») читається як «Картки»");
   await c.act("tab", { value: "chat" });
   await c.act("way", { value: "inside" });
-  assert.equal(c.tab(), "cards", "перемикання на «Тут» показує картки");
+  assert.equal(c.tab(), "chat", "вертаючись у «Тут», дизайнер бачить вкладку, що була");
   assert.equal(f.calls.filter((x) => x[0] === "stream").length, 2);
 });
 
@@ -2494,4 +2494,114 @@ test("картка команди: нитка колеги — один раз �
   assert.ok(!html.includes("чужа-місцева"));
   assert.ok(!html.includes('class="agc-work"'));
   c.dispose();
+});
+
+/* ── «Зовні»: лише перелік ── */
+const listedOnly = (c) => [c.openedCard(), c.tab(), c.historyOpen()];
+
+test("«Зовні»: вкладка «Чат» і відкрита картка закриваються, набране лишається; «Тут» вертає ту вкладку, що була", async () => {
+  for (const from of ["chat", "card"]) {
+    const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+    const c = mk(f, { key: "S|a", tab: from === "chat" ? "chat" : "cards" });
+    await c.init();
+    if (from === "card") await c.act("card-open", { key: P1 });
+    c.setText("набране");
+    await c.act("way", { value: "outside" });
+    assert.deepEqual(listedOnly(c), [null, "cards", false], from);
+    await c.act("way", { value: "inside" });
+    assert.equal(c.tab(), from === "chat" ? "chat" : "cards", from);
+    if (from === "card") { await c.act("card-open", { key: P1 }); assert.equal(c.state.text, "набране"); }
+    else assert.equal(c.state.text, "набране");
+    c.dispose();
+  }
+});
+
+test("«Зовні» на завантаженні з набраним у «Чаті» — перелік; `way-changed` з відкритої картки чи з «↑» переліку — теж", async () => {
+  const drafts = createDrafts();
+  drafts.set("S|a", "набране");
+  const a = mk(fake({ way: "outside" }), { key: "S|a", tab: "cards", drafts });
+  await a.init();
+  assert.deepEqual(listedOnly(a), [null, "cards", false]);
+  await a.act("way", { value: "inside" });
+  assert.deepEqual([a.tab(), a.state.text], ["chat", "набране"]);
+  a.dispose();
+  for (const act of [["card-say", { key: P1, text: "так" }], ["card-send", { keys: [P1] }]]) {
+    const f = withCards(fake({ failOn: act[0] === "card-say" ? "cards/say" : "cards/send", failCode: "way-changed" }), SAY());
+    const get = f.client.taskGet.bind(f.client);
+    let way = "inside";
+    f.client.taskGet = async (t, p) => { const v = await get(t, p); return p === "chats" ? { ...v, way } : v; };
+    const { c } = await sayer(f);
+    if (act[0] === "card-say") await c.act("card-open", { key: P1 }); else await c.act("tab", { value: "chat" });
+    way = "outside";
+    await c.act(...act);
+    assert.deepEqual([c.way(), ...listedOnly(c)], ["outside", null, "cards", false], act[0]);
+    c.dispose();
+  }
+});
+
+/* ── Картка, що не відкрилась ── */
+const ROW = { id: "cc", card: P1, sessionId: "s", mode: "plan", model: "opus", effort: "high", live: "closed", pending: [] };
+
+test("`cards/chat` відмовив: помилка видна одразу тостом і не виринає потім у «Чаті»; другий клік відкриває", async () => {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] }, ROW);
+  const get = f.client.taskGet.bind(f.client);
+  let down = true;
+  f.client.taskGet = async (t, p) => { if (down && p.startsWith("cards/chat?")) { const e = new Error("x"); e.code = "boom"; throw e; } return get(t, p); };
+  const toasts = [], painted = [];
+  const c = mk(f, { key: "S|a", tab: "cards", onSendError: (code, always) => toasts.push([code, always]), onChange: (parts) => painted.push(parts) });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  assert.deepEqual([c.openedCard(), toasts, c.state.error], [null, [["boom", true]], null]);
+  down = false;
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.openedCard(), P1);
+  c.dispose();
+});
+
+test("`chat open` відмовив: помилка на екрані, картка не каже «ще не брався», «↑» несе налаштування її розмови, опит пробує ще раз", async () => {
+  const f = withCards(fake({ failOn: "chat", failCode: "boom", failTimes: 2 }), { cards: [{ card: P1, state: "open", chat: "cc" }] }, ROW);
+  const get = f.client.taskGet.bind(f.client);
+  f.client.taskGet = async (t, p) => (p === "cards?rev=r" ? { rev: "r", same: true } : get(t, p));          // перелік не міняється: повтор іде не через нього
+  let clock = 0;
+  const painted = [];
+  const c = mk(f, { key: "S|a", now: () => (clock += 10000), onChange: (parts) => painted.push(parts.includes("chat") ? c.bodyHTML() : "") });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  assert.equal(c.openedCard(), P1);
+  assert.match(painted.findLast(Boolean), /agc-turn--err/, "помилку намальовано, а не лише записано в стані");
+  assert.match(c.bodyHTML(), /agc-turn--err|agc-err/);
+  assert.doesNotMatch(c.bodyHTML(), /agc-cardempty/);
+  assert.deepEqual([c.composerParts({}) !== null, c.state.chatId], [true, null]);
+  await c.act("card-draft", { key: P1, text: "так" });
+  await c.act("send");
+  assert.deepEqual([posts(f, "cards/say")[0].mode, posts(f, "cards/say")[0].model, posts(f, "cards/say")[0].effort], ["plan", "opus", "high"]);
+  await c.poll();
+  assert.equal(c.state.chatId, "cc", "повтор удався");
+  assert.doesNotMatch(c.bodyHTML(), /agc-turn--err/);
+  c.dispose();
+});
+
+test("розмова картки, що чекає, називається карткою, а не «Без назви»", async () => {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "waiting", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "Заголовок зробити більшим" })) });
+  await c.init();
+  setLang("uk");
+  c.setAsks([{ space: "S", task: "a", chat: "cc", card: P1, request: "r1", type: "permission" }]);
+  assert.match(c.composerParts({}).queue + c.composerParts({}).top, /Картка «Заголовок зробити більшим» чекає на вашу відповідь/);
+  c.setAsks([{ space: "S", task: "a", chat: "nameless", request: "r2", type: "permission" }]);
+  assert.match(c.composerParts({}).queue + c.composerParts({}).top, /Розмова «Без назви» чекає/);
+  setLang("en");
+  c.dispose();
+});
+
+test("довгі слова й зайнята картка мають свій текст відмови, а набране лишається в полі", async () => {
+  for (const code of ["note-too-long", "card-busy"]) {
+    const lines = errorLineHTML(code);
+    assert.notEqual(lines, errorLineHTML("unknown-code"), code);
+    const f = withCards(fake(code === "card-busy" ? { replies: { "cards/say": { said: "note", turns: [], skipped: { [P1]: "live" } } } } : { failOn: "cards/say", failCode: code }), SAY());
+    const { c, said } = await sayer(f);
+    await c.act("card-say", { key: P1, text: "довгі слова" });
+    assert.deepEqual([said.map((x) => x[0]), c.cardDraft(P1)], [[code], "довгі слова"]);
+    c.dispose();
+  }
 });
