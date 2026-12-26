@@ -2295,3 +2295,46 @@ test("самі пропуски — не слова; `way-changed` перечи�
   assert.ok(chats() > was, "спосіб перечитано");
   y.c.dispose();
 });
+
+/* ── Репліка, яку несе хід, стоїть у розмові картки раз ── */
+const HEARD = (replies, rest = "") => ({ type: "user", text: [...replies.map((r) => r.text), rest].filter(Boolean).join("\n"), turn: "t", card: P1, pins: [{ id: "p1", n: 1, text: "заголовок" }], replies, rest });
+async function opened(events, thread) {
+  const f = withCards(fake(), { cards: [{ card: P1, state: "open", chat: "cc" }] });
+  const c = mk(f, { key: "S|a", pinInfo: (ids) => ids.map((id) => ({ id, n: 1, text: "заголовок" })), pinThread: () => thread });
+  await c.init();
+  await c.act("card-open", { key: P1 });
+  for (const ev of events) f.emit(ev);
+  const html = c.bodyHTML();
+  c.dispose();
+  return [...html.matchAll(/<div class="agc-user">([^<]*)<|<div class="agc-msg agc-msg--agent">(?:<b>([^<]*)<\/b> )?(?:<p[^>]*>)?([^<]*)/g)].map((m) => (m[1] !== undefined ? `me:${m[1]}` : `${m[2] ?? "agent"}:${m[3]}`));
+}
+const ME = (id, text) => ({ id, who: "me", name: "Ви", text }), BOT = (id, text) => ({ id, who: "agent", name: "Агент", text });
+
+test("репліка, з якої почався хід, і пізніше слово того ж ходу — по одній, у порядку; коментар-запит стоїть перший", async () => {
+  const thread = [BOT("q", "Який?"), ME("r1", "вісім")];
+  assert.deepEqual(await opened([HEARD([{ id: "r1", text: "вісім" }], "і ще")], thread), ["me:заголовок", "agent:Який?", "me:вісім", "me:і ще"]);
+});
+
+test("той самий текст двічі навмисно — дві бульбашки; хід, що повторив недослухане, другої не додає; нитка довша за перенесене лишає своє", async () => {
+  const thread = [ME("r0", "давнє"), ME("r1", "ні"), ME("r2", "ні")];
+  assert.deepEqual(await opened([HEARD([{ id: "r1", text: "ні" }]), HEARD([{ id: "r1", text: "ні" }, { id: "r2", text: "ні" }])], thread), ["me:заголовок", "me:давнє", "me:ні", "me:ні"]);
+});
+
+test("репліка іншої людини — з іменем і раз; прибрана з коментаря — те, що поніс хід; другий хід після відповіді агента — нижче неї", async () => {
+  const thread = [{ id: "o1", who: "other", name: "Анна", text: "я теж" }, ME("r2", "друге")];
+  const events = [HEARD([{ id: "o1", text: "я теж" }, { id: "gone", text: "стерте" }]), { type: "text", id: "m", text: "Зроблено" }, HEARD([{ id: "r2", text: "друге" }])];
+  assert.deepEqual(await opened(events, thread), ["me:заголовок", "Анна:я теж", "me:стерте", "agent:Зроблено", "me:друге"]);
+});
+
+test("відкрита картка бере набране в її рядку, коли своєї чернетки нема; свою не перетирає", async () => {
+  for (const [kept, want] of [["", "з рядка"], ["з картки", "з картки"]]) {
+    const f = withCards(fake(), { cards: [{ card: P1, state: "working", chat: "cc" }] });
+    const taken = [];
+    const c = mk(f, { key: "S|a", takeRowDraft: (k) => { taken.push(k); return "з рядка"; } });
+    await c.init();
+    if (kept) await c.act("card-draft", { key: P1, text: kept });
+    await c.act("card-open", { key: P1 });
+    assert.deepEqual([c.state.text, c.cardDraft(P1), taken], [want, want, kept ? [] : [P1]]);
+    c.dispose();
+  }
+});

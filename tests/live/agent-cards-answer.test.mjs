@@ -262,4 +262,45 @@ test("11: друга сторінка тримає свій запис, поки
   assert.ok(posts.length >= 2, "відмова 409 і повтор");
 });
 
+const bubbles = async (page) => (await page.locator(`${P} .agc-user`).allInnerTexts()).map((x) => x.trim());
+const open = async (page) => { await rowOf(page).locator("button.ag-t").click(); await page.locator(`${P} .agc-cardhead`).waitFor({ timeout: 20000 }); };
+const own = (page) => page.locator(`${P} [data-agm="composer"] .ds-reply__ta`);
+
+test("12: відповідь на питання з відкритої картки стоїть у розмові раз — одразу й після перезавантаження; те саме слово вдруге — друга", { timeout: 180000 }, async (t) => {
+  const page = await asked(t, 1200);
+  await open(page);
+  await own(page).fill("вісім");
+  await own(page).press("Enter");
+  await until(page, async () => (await replies(page)).includes("вісім"));
+  await page.locator(`${P} .agc-user`).filter({ hasText: "вісім" }).first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(3000);
+  assert.deepEqual(await bubbles(page), ["Альфа", "вісім"]);
+  if (process.env.CARD_SHOT) await page.screenshot({ path: process.env.CARD_SHOT });
+  await page.reload();
+  await waitBarReady(page, 15000);
+  if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await open(page);
+  await page.waitForTimeout(3000);
+  assert.deepEqual(await bubbles(page), ["Альфа", "вісім"]);
+  assert.deepEqual(page.__errors, []);
+});
+
+test("13: картка в роботі — набране в її рядку стоїть у полі відкритої картки", { timeout: 180000 }, async (t) => {
+  const { page } = await boot(browser, t, PORT_BASE + 200, "long");
+  await openInsideRaw(page);
+  await page.waitForSelector(`${P} [data-agm="tabs"] [data-value="cards"]`, { timeout: 20000 });
+  await addPin(page, "Альфа", 80);
+  await persisted(page, "Альфа");
+  await rowOf(page).locator("[data-card-send]").click();
+  await page.waitForTimeout(3000);
+  await thread(page, [{ id: "r1", author: "AI", agent: true, text: "Який?", ts: "25.12.2026 12:00" }]);
+  await field(page).fill("набране в рядку");
+  await field(page).blur();
+  await open(page);
+  await own(page).waitFor({ timeout: 20000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await own(page).inputValue(), "набране в рядку");
+  assert.deepEqual(page.__errors, []);
+});
+
 guardRealDeai();

@@ -31,9 +31,10 @@ function itemOf(c, source, { t, lookup, me, inBatch = null }) {
   const rs = repliesOf(c), lastR = rs[rs.length - 1];
   const head = source === "team" ? str(c.author) : c.n == null ? "" : `#${c.n}`;
   const where = [head, page].filter((x) => x !== "").join(" · ");
-  const thread = rs.map((r) => (r.agent === true ? { who: "agent", name: t("agTitle"), text: str(r.text) }
+  const said = (r) => (r.agent === true ? { who: "agent", name: t("agTitle"), text: str(r.text) }
     : !me || !str(r.author) || r.author === me ? { who: "me", name: t("agYou"), text: str(r.text) }
-      : { who: "other", name: str(r.author), text: str(r.text) }));
+      : { who: "other", name: str(r.author), text: str(r.text) });
+  const thread = rs.map((r) => (r.id ? { id: String(r.id), ...said(r) } : said(r)));
   return {
     key: `${source}:${c.id}`, source, id: c.id, n: c.n, at: stampMs(c.ts), type: source, state, title: str(c.text), where,
     inBatch: source === "pin" && typeof inBatch === "function" && inBatch(c.id) === true,                 // піни в пачці чи в ході режиму «Тут»: острівець не рахує їх «очікує агента»

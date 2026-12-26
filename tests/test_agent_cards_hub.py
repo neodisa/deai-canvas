@@ -1189,6 +1189,17 @@ class CardWords(Base):
         self.send(A)
         self.assertEqual([(e['text'], e['card']) for e in self.said(hub)], [('перше', A), ('друге', A)])
 
+    def test_the_turn_names_the_replies_it_carries_and_keeps_the_typed_words_apart(self):
+        """Вікно показує кожну репліку раз: за її id, а не за текстом. Репліка без id лишається в нитці й у переліку ходу її нема."""
+        hub = self.hub_with_pins()
+        self.host.pins[0]['replies'] = [{'id': 'r1', 'text': 'вісім'}, {'text': 'без id'}, {'id': 'a1', 'text': 'агент', 'agent': True}, {'id': 'r2', 'text': 'вісім'}]
+        hub.send_cards('s', 't', [A], note='ще слово')
+        self.assertTrue(self.all_over())
+        self.host.pins[0]['replies'].append({'id': 'r3', 'text': 'друге'})
+        self.send(A)
+        self.assertEqual([(e['replies'], e['rest']) for e in self.said(hub)],
+                         [([{'id': 'r1', 'text': 'вісім'}, {'id': 'r2', 'text': 'вісім'}], 'ще слово'), ([{'id': 'r3', 'text': 'друге'}], '')])
+
     def test_words_typed_on_a_card_go_to_its_turn_and_nowhere_else(self):
         hub = self.hub_with_pins()
         hub.send_cards('s', 't', [A], note='make it wider')

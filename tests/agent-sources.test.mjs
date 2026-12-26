@@ -45,6 +45,7 @@ test("where, вузли, нитка, last, прапорці дій", () => {
   assert.equal(p.where, "#3 · Екран welcome");
   assert.deepEqual([p.flow, p.nodes], ["f1", ["n1"]]);
   assert.deepEqual(p.thread.map((x) => [x.who, x.name, x.text]), [["agent", t("agTitle"), "Питання?"], ["other", "Анна", "я теж"]]);
+  assert.deepEqual(p.thread.map((x) => x.id), ["r1", "r2"], "за id картка не показує репліку двічі");
   assert.deepEqual([p.canClose, p.canReopen, p.canTakeBack, p.canUndo, p.canHistory, p.canReset], [true, false, false, false, false, false]);
   const [tm] = run(C({ id: "b", author: "Анна", _aud: "project", meta: { version: "1/welcome", assignee: "claude" } })).team;
   assert.equal(tm.where, "Анна · Екран welcome");

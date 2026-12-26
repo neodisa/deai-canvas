@@ -45,7 +45,7 @@ export const isStale = (ctl, key) => !!ctl && ctl.key !== key;
 const BODY_MAX = 64 * 1024;
 
 export function createAgentMode({
-  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], onReopen = async () => true, settled = async () => {}, settleMs = 3000, author = () => "", onSaid = () => {}, newId = () => crypto.randomUUID(), snapMark = null, now = () => Date.now(),
+  client, task, space = "", key = "", onChange = () => {}, onSendError = () => {}, onLostText = () => {}, drafts = createDrafts(), pinInfo = () => [], pinIds = () => null, pinThread = () => [], onReopen = async () => true, settled = async () => {}, settleMs = 3000, author = () => "", onSaid = () => {}, newId = () => crypto.randomUUID(), takeRowDraft = () => "", snapMark = null, now = () => Date.now(),
   tab = "cards", turnShot = null, contexts = createContextStore(), sleep = defaultSleep, onAnswered = () => {}, openedChats = new Set(), warn = (...a) => console.warn(...a), warned = SEAM_WARNED,
 }) {
   const st = {
@@ -294,6 +294,8 @@ export function createAgentMode({
       const card = { key: k, row: null, back: st.card ? st.card.back : st.chatId, choice: {} };
       if (!await guard(async () => { await Promise.all([readCardRow(card), loadCards()]); return true; })) return;
       if (key) drafts.set(textKey(), st.text);
+      /* Набране в рядку, який ще не відповідь картці (вона в роботі чи в черзі), — та сама чернетка: інакше набране в картці мовчки заступило б його. */
+      if (key && !drafts.get(draftKey(k))) { const typed = takeRowDraft(k); if (typed) drafts.set(draftKey(k), typed); }
       st.card = card;
       st.text = key ? drafts.get(textKey()) : "";
       st.tab = "chat";
@@ -774,7 +776,8 @@ export function createAgentMode({
       if (st.history) return historyHTML({ rows: st.chats, current: st.chatId, confirm: st.histConfirm, shown: st.histShown, now: now() }) + line;
       if (st.card) {
         const id = st.card.key.slice("local:".length), c = cardOf(st.card.key) || {};
-        return ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(pinThread(id)) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id, pictureTurn: c.picture?.turn ?? "" }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
+        const thread = arr(pinThread(id)), carried = new Set(st.chat.rows.flatMap((r) => arr(r.replies).map((x) => x.id)));
+        return ownWordsHTML(pinInfo([id])[0]?.text) + threadHTML(thread.filter((m) => !carried.has(m.id))) + (st.chat.rows.length ? chatHTML(st.chat, { conversation: st.chatId, results: false, own: id, thread, pictureTurn: c.picture?.turn ?? "" }) : c.state === "queued" ? "" : cardEmptyHTML()) + line
           + (c.state === "queued" ? waitRowHTML("clock", queuedBehind(c)) : "") + cardNotesHTML({ ...c, unread: c.unheard }, { drop: `data-agm-act="drop-note" data-key="${esc(st.card.key)}"` })
           + alwaysHTML(alwaysCount(st.card.row?.always), 'data-agm-act="forget-chat"');
       }

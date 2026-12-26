@@ -173,3 +173,10 @@ test("відмова слів картки — тост, хоч композер
   assert.deepEqual(toasts, ["b"]);
   assert.match(cut("function agmEnsure() {"), /settled: \(\) => cmtLayer\(\)\?\.store\?\.settled\?\.\(\), author: \(\) => myName\(\), onSaid: \(\) => cmtRefreshLocal\(\),/);
 });
+
+test("набране в рядку, що ще не відповідь картці: відкриття картки забирає його звідси", () => {
+  const agentUi = { drafts: { "pin:w": "з рядка" }, cards: { groups: [{ rows: [{ item: { key: "pin:w" }, state: "working", key: "local:w" }] }], done: [] } };
+  const take = run({ agentUi }, `${cut("function agmTakeRowDraft(")}return agmTakeRowDraft;`);
+  assert.deepEqual([take("local:x"), take("local:w"), agentUi.drafts, take("local:w")], ["", "з рядка", {}, ""]);
+  assert.match(cut("function agmEnsure() {"), /takeRowDraft: \(k\) => agmTakeRowDraft\(k\),/);
+});

@@ -455,15 +455,21 @@ export function crashCardHTML() {
 /** Повідомлення чату за видом рядка моделі; `ctx.userRow` — останнє повідомлення дизайнера (для результатів пінів). */
 export function messageHTML(row, ctx = {}) {
   switch (row.kind) {
-    case "user": if (ctx.own) {                                     // розмова картки: лише нові слова; сам коментар уже стоїть першим
+    case "user": { let heard = "";
+    if (ctx.own) {                                               // розмова картки: лише нові слова; сам коментар уже стоїть першим
       const rest = arr(row.pins).filter((p) => p.id !== ctx.own);
-      if (!rest.length && !arr(row.context).length) return ownWordsHTML(row.text);
+      /* Репліки, які поніс хід, стоять тут, на своєму місці в розмові, а не в нитці вгорі; кожна — раз, хоч би її ніс і наступний хід. */
+      if (row.replies) {
+        heard = row.replies.filter((r) => !ctx.shown?.has(r.id)).map((r) => { ctx.shown?.add(r.id); return threadHTML([ctx.thread?.get(r.id) ?? { who: "me", text: r.text }]); }).join("");
+        row = { ...row, text: row.rest };
+      }
+      if (!rest.length && !arr(row.context).length) return heard + ownWordsHTML(row.text);
       row = { ...row, pins: rest };
     }
-    return `<div class="agc-msg agc-msg--user">${row.text ? `<div class="agc-user">${esc(row.text)}</div>` : ""}${row.context && row.context.length
+    return heard + `<div class="agc-msg agc-msg--user">${row.text ? `<div class="agc-user">${esc(row.text)}</div>` : ""}${row.context && row.context.length
       ? `<div class="agc-ub">${contextRows(row.context, "agc-ubr")}</div>` : ""}${row.pins && row.pins.length
       ? `<div class="agc-ub">${row.pins.map((p) => `<div class="agc-ubr">${bubble(p.n)}<span class="agc-ubr__t">${esc(p.text || "")}</span>`
-        + `${ctx.edited && ctx.edited.has(p.id) ? `<span class="agc-ubr__edit">${esc(tr("agmPinEdited"))}</span>` : ""}</div>`).join("")}</div>` : ""}</div>`;
+        + `${ctx.edited && ctx.edited.has(p.id) ? `<span class="agc-ubr__edit">${esc(tr("agmPinEdited"))}</span>` : ""}</div>`).join("")}</div>` : ""}</div>`; }
     case "text": return `<div class="agc-msg agc-msg--agent">${renderText(row.text)}</div>`;
     case "permission": return permissionCardHTML(row, ctx.conversation);
     case "ask": return askCardHTML(row, ctx.conversation);
@@ -483,8 +489,9 @@ export function messageHTML(row, ctx = {}) {
  * Весь чат: блоки по порядку (службові рядки злито в «Деталі»), «Працює…» поки хід іде, картка збою наприкінці. `edited` — id пінів, текст яких змінили
  * після відправки: їхній рядок у повідомленні ходу, що йде, каже «змінено після відправки» (агент тримає старий текст).
  */
-export function chatHTML(chat, { edited = [], conversation = null, results = true, own = null, pictureTurn = null } = {}) {   // `results: false` — розмова картки: «повернуто в пачку» й «Повторити» там ні до чого, стан каже сама картка
+export function chatHTML(chat, { edited = [], conversation = null, results = true, own = null, pictureTurn = null, thread = null } = {}) {   // `results: false` — розмова картки: «повернуто в пачку» й «Повторити» там ні до чого, стан каже сама картка
   let userRow = null;
+  const byId = new Map(arr(thread).filter((m) => m.id).map((m) => [m.id, m])), shown = new Set();
   const lastUser = [...chat.rows].reverse().find((r) => r.kind === "user");
   const mark = chat.turnOpen && edited.length ? new Set(edited) : null;
   const crash = crashed(chat);
@@ -503,7 +510,7 @@ export function chatHTML(chat, { edited = [], conversation = null, results = tru
     if (b.kind === "user") { userRow = b; deniedShown = false; }
     if (pictureTurn !== null && b.kind === "picture" && b.turn !== pictureTurn) return "";   // картка показує лише картинку останньої зміни
     if (!results && b.kind === "turnEnd" && !b.error && !b.cancelled) return "";
-    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation, own });
+    return messageHTML(b, { userRow, edited: b === lastUser ? mark : null, conversation, own, thread: byId, shown });
   });
   if (chat.turnOpen) out.push(lastUser && lastUser.command === "shrink" ? compactingHTML() : workingHTML(activity(chat)));
   if (crash) out.push(crashCardHTML());
