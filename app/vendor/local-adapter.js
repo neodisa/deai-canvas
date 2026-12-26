@@ -163,10 +163,14 @@
       return p;
     }
     function notify() { for (var i = 0; i < subs.length; i++) { try { subs[i](cache); } catch (e) {} } }
+    var seen = false;                                        // чи ця вкладка хоч раз прочитала файл
     function fetchServer() {
       return fetch(endpoint)
-        .then(function (r) { return r.json(); })
-        .then(function (d) { return { rows: (d && d.comments) || [], rev: d && d.rev }; });
+        .then(function (r) {
+          if (!r.ok) throw new Error('local read failed');     // тіло відмови — не «пінів нема»
+          return r.json();
+        })
+        .then(function (d) { seen = true; return { rows: (d && d.comments) || [], rev: d && d.rev }; });
     }
     /* `rev` — відбиток файла, який читали: якщо його відтоді змінив хтось інший, сервер відповідає 409 і не пише (`stale`). */
     function write(list, rev) {
@@ -191,7 +195,8 @@
        (fb-30092026-423d00, `mergePin`). */
     /* ⛔ ЧИТАННЯ Й ЗАПИС — НЕ ОДНА ДІЯ. Між ними пише інша вкладка, `cards/say` чи агент, і повний список перетирав їхні репліки.
        `change(файл)` — злиття; відмова за `rev` — читаємо й зливаємо наново проти тієї самої бази, до `TRIES` разів, останній — без `rev`
-       (не гірше, ніж без нього). Сервер не відповів на читання — пишемо `fallback()`, як раніше. */
+       (не гірше, ніж без нього). Читання не вдалось — `fallback()` пишемо лише на першому кроці й лише коли файл уже колись читали: на повторі
+       він стер би саме ту чужу зміну, а без жодного читання — весь файл. Інакше запис невдалий, як відмова `POST`. */
     function apply(change, fallback, n) {
       var turn = n || 1;
       return fetchServer().then(function (got) {
@@ -199,7 +204,10 @@
           if (e && e.stale) return apply(change, fallback, turn + 1);
           throw e;
         });
-      }, function () { return write(fallback()); });
+      }, function (e) {
+        if (turn > 1 || !seen) throw e;
+        return write(fallback());
+      });
     }
     function mergeThenWrite(list, known) {
       return apply(function (server) {

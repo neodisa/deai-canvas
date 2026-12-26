@@ -629,3 +629,57 @@ test("інша відмова запису — не привід писати в
   await assert.rejects(s.save([...s.load(), pin("b")]));
   assert.equal(posts, 1);
 });
+
+/* Наосліп не пишемо: відповідь не 2xx — не «пінів нема»; невдале читання на повторі чи в адаптері, що файла ще не бачив, — невдалий запис. */
+function flaky(initial, meanwhile) {
+  const state = revServer(initial, meanwhile);
+  const real = globalThis.fetch;
+  state.gets = 0;
+  state.fails = () => false;          // `fails(n)` — чи відповідає читання номер `n` статусом 500
+  globalThis.fetch = async (url, opts) => {
+    if (opts?.method !== "POST" && state.fails(++state.gets)) return { ok: false, status: 500, json: async () => ({ error: "boom" }) };
+    return real(url, opts);
+  };
+  return state;
+}
+const ids = (server) => server.rows.map((c) => c.id).sort();
+
+test("читання повтору відповіло 500 — запис невдалий, чужий пін цілий; наступний вдалий запис доносить свій", async () => {
+  const server = flaky([pin("a"), pin("z")], (n, st) => { if (n === 1) { st.rows = [...st.rows, pin("foreign")]; st.rev += 1; } });
+  const s = await store(server);
+  const list = [...s.load(), pin("mine")];
+  server.fails = (n) => n === 3;                  // 1 — старт, 2 — злиття, 3 — повтор після 409
+  await assert.rejects(s.save(list));
+  assert.deepEqual([ids(server), server.posts], [["a", "foreign", "z"], ["1"]]);
+  await s.save(list);
+  assert.deepEqual(ids(server), ["a", "foreign", "mine", "z"]);
+});
+
+test("перше читання злиття впало, а файл уже читали — пишемо як раніше; відповідь не 2xx не читається як порожній файл", async () => {
+  const server = flaky([pin("a")]);
+  const s = await store(server);
+  server.fails = (n) => n === 2;
+  await s.save([...s.load(), pin("b")]);
+  assert.deepEqual([ids(server), server.posts], [["a", "b"], [undefined]]);
+});
+
+test("файл ще не читали (старт упав): ні `save`, ні `remove` наосліп не пишуть; коли читання оживає — пін доходить", async () => {
+  const server = flaky([pin("a"), pin("z")]);
+  server.fails = () => true;
+  const s = await store(server);
+  assert.deepEqual(s.load(), []);
+  await assert.rejects(s.save([pin("mine")]));
+  await assert.rejects(s.remove(["a"]));
+  assert.deepEqual(server.posts, []);
+  server.fails = () => false;
+  await s.save([pin("mine")]);
+  assert.deepEqual(ids(server), ["a", "mine", "z"]);
+});
+
+test("`refresh` на відповідь не 2xx відмовляє й памʼять вкладки не спорожнює", async () => {
+  const server = flaky([pin("a")]);
+  const s = await store(server);
+  server.fails = () => true;
+  await assert.rejects(s.refresh());
+  assert.deepEqual(s.load().map((c) => c.id), ["a"]);
+});
