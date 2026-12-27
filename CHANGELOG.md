@@ -75,6 +75,11 @@ Not on Windows yet: there the panel says so and runs nothing. The Dock badge for
   A pressed tool is marked by `aria-pressed` alone.
 
 ### Виправлено
+- **A damaged comments file no longer costs you the comments.** When the file of a task's own comments could not be read (edited by hand, cut short, saved with a BOM),
+  the canvas showed «no comments» and the next save wrote over all of them. Now an open tab writes its comments back, a second open tab keeps its own as well, and
+  the damaged file is kept beside the new one as `.dc-local-comments.broken-….json`: never in git, a preview or a publication. A tab opened after the damage starts
+  empty; what was there is in that copy. The agent's commands that close or answer a comment no longer overwrite what you saved in the same moment, and at the end of
+  a turn such comments are no longer reported as deleted. A comment deleted or closed just before the damage may come back once.
 - **The press that starts a comment is no longer lost.** C, G, the «Агент» pill and «+» in «Коментарі» did nothing when pressed in the first moments after a switch to
   «Огляд» or «Флоу», after a change of task, or while the mockup reloaded: the layer that takes the click was not up yet, so the aim looked as if it had gone off by
   itself. Now the press is remembered and the button shows the aim as on at once; the aim starts the moment the view is ready, and the crosshair on the mockup
