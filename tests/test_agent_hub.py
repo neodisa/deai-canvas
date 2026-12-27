@@ -1919,9 +1919,9 @@ class TickRace(Base):
 class Ticks(Base):
     """Серцебиття раз на хвилину й «Агент мовчить» (спека A5, A8a): годинник підроблений, `tick()` викликаємо руками."""
 
-    def make_quiet(self, **kw):
+    def make_quiet(self, start=0.0, **kw):
         self.now = [0.0]                                  # зсув годинника: канвас бачить час `monotonic() + зсув`, а рядки процесу — справжній
-        hub = self.make('long', clock=lambda: time.monotonic() + self.now[0], **kw)
+        hub = self.make('long', clock=lambda: time.monotonic() - start + self.now[0], **kw)
         t1 = hub.send('s', 't', 'go')
         self.assertTrue(wait_for(lambda: self.turn_state('s', 't', t1['id']) == 'running'))
         self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'running'))
@@ -1931,8 +1931,9 @@ class Ticks(Base):
         return [e for e in hub.ring('s', 't', hub.current_chat('s', 't')).since(0) if e['type'] == 'silent']
 
     def test_a_running_chat_is_re_recorded_every_beat_interval(self):
-        hub, t1 = self.make_quiet(beat_s=60)
-        hub.tick()                                       # перший удар (годинник стоїть на 1000, а ключа ще не було)
+        hub, t1 = self.make_quiet(start=time.monotonic(), beat_s=60)      # годинник від нуля, як у щойно запущеному Python 3.9
+        hub.tick()                                       # перший удар не чекає хвилини від запуску канваса
+        self.assertTrue(wait_for(lambda: len(self.host.beats) >= 2), 'один удар на зміну стану (потік подій) і один від тіку')
         self.host.beats.clear()
         self.now[0] += 30
         hub.tick()

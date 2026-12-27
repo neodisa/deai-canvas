@@ -2403,7 +2403,7 @@ class Hub:
             elif c.state in ('running', 'waiting'):
                 if e.row.get('card') and e.turn_id is not None:
                     self._stop_if_gone(e)
-                if now - self._beat_at.get(e.id, 0) >= self.beat_s:
+                if now - self._beat_at.get(e.id, float('-inf')) >= self.beat_s:      # «ще не було» — не «було о нулі»: у Python 3.9 годинник іде від запуску
                     self._beat_at[e.id] = now
                     self._beat(e, 'in_progress' if c.state == 'running' else 'waiting')
                 last = max(e.last_event, c.last_event_at())       # останній рядок від процесу теж рахується: довгий інструмент без подій — не мовчання
