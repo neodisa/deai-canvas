@@ -440,8 +440,9 @@ class AgentHttp(Http):
         err = Stderr(self)
         chat = self.turn_chat()
         # чужі потоки-обробники (сервери інших тестів цього процесу) не рахуємо: лише ті, що зʼявилися після цієї точки
-        before = [t for t in threading.enumerate() if 'process_request_thread' in t.name]       # самі обʼєкти: ідентифікатор потоку може повторитись
-        handlers = lambda: sum(1 for t in threading.enumerate() if 'process_request_thread' in t.name and t not in before)  # noqa: E731
+        serving = lambda t: getattr(getattr(t, '_target', None), '__name__', '') == 'process_request_thread'  # noqa: E731 — імʼя потоку в Python 3.9 цілі не називає
+        before = [t for t in threading.enumerate() if serving(t)]       # самі обʼєкти: ідентифікатор потоку може повторитись
+        handlers = lambda: sum(1 for t in threading.enumerate() if serving(t) and t not in before)  # noqa: E731
         self.assertTrue(wait_for(lambda: handlers() == 0, 5))        # усі попередні запити цього сервера відпрацювали
         with mock.patch.object(agent_routes, 'SSE_PING_S', 0.05), mock.patch.object(agent_routes, 'SSE_WAIT_S', 0.05):
             s = socket.create_connection(('127.0.0.1', self.port), timeout=5)

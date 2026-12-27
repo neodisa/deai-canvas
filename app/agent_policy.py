@@ -186,6 +186,8 @@ def tool_parts(name):
 def inside(path, root):
     """Шлях лежить у `root` (після `realpath`: `..` і симлінки не обходять межу)."""
     try:
+        if '\0' in path:                 # такий шлях не відкрити; `realpath` Python 3.9 приймає його мовчки
+            return False
         p, r = os.path.realpath(path), os.path.realpath(root)
         return os.path.commonpath([p, r]) == r
     except (ValueError, OSError, TypeError):
