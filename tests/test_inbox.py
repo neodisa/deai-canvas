@@ -835,6 +835,64 @@ class ReplyLocal(InboxCase):
         self.assertEqual([r['text'] for r in rs], ['людина', 'раз', 'два'])
         self.assertEqual(len({r['id'] for r in rs}), 3)
 
+    def _tab_writes_during_the_write(self, times):
+        """Вкладка дописує пін МІЖ читанням і записом самого CLI (`times` разів)."""
+        real_find, real_open, armed, left = inbox.find_target, inbox._is_open, [], [times]
+
+        def find(*a, **k):
+            got = real_find(*a, **k)
+            armed.append(1)
+            return got
+
+        def is_open(p):
+            if armed and left[0]:
+                left[0] -= 1
+                self.set_local(self.local_pins() + [_pin(f'99999999-tab{left[0]}', 'з вкладки')])
+            return real_open(p)
+        patches = [mock.patch.object(inbox, name, side_effect=fn) for name, fn in (('find_target', find), ('_is_open', is_open))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return patches
+
+    def test_a_write_during_the_write_is_not_lost(self):
+        for argv in (['reply', '111111', '--text', 'відповідь'], ['resolve', '111111', '--reason', 'ок', '--it', '1']):
+            with self.subTest(argv[0]):
+                self.set_local([_pin(self.PIN, 'перший')])
+                patches = self._tab_writes_during_the_write(1)
+                rc, out, _ = self.run_main(argv)
+                self.assertEqual(rc, 0, out)
+                after = self.local_pins()
+                self.assertEqual([p['id'] for p in after], [self.PIN, '99999999-tab0'])
+                self.assertTrue(after[0].get('replies') or after[0]['status'] == 'resolved')
+                for patch in patches:       # не `stopall`: він зняв би й підміни фікстури
+                    patch.stop()
+
+    def test_a_file_that_keeps_changing_is_not_written(self):
+        self._tab_writes_during_the_write(99)
+        rc, out, _ = self.run_main(['reply', '111111', '--text', 'відповідь'])
+        self.assertEqual(rc, 1, out)
+        self.assertIn('локальний файл не переписано', out)
+        self.assertNotIn('відповідь', self.local_bytes().decode('utf-8'))
+
+    def test_a_damaged_file_is_named_and_left_alone(self):
+        with open(self.local_file, 'wb') as f:
+            f.write(b'[{"id": "11111111-aaaa"')
+        for argv in (['reply', '111111', '--text', 'х'], ['resolve', '111111', '--reason', 'х', '--it', '1']):
+            rc, out, _ = self.run_main(argv)
+            self.assertEqual(rc, 1, out)
+            self.assertIn('локальний файл коментарів не читається', out)
+            self.assertEqual(self.local_bytes(), b'[{"id": "11111111-aaaa"')
+
+    def test_a_bom_is_no_damage_and_the_write_leaves_none(self):
+        with open(self.local_file, 'rb') as f:
+            raw = f.read()
+        with open(self.local_file, 'wb') as f:
+            f.write(b'\xef\xbb\xbf' + raw)
+        rc, out, _ = self.run_main(['reply', '111111', '--text', 'х'])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.local_bytes()[:1], b'[')
+
     def test_a_write_between_the_lookup_and_the_write_is_not_lost(self):
         """Файл перечитується безпосередньо перед записом: вкладка канваса дописала пін, поки йшов пошук."""
         real = inbox.find_target

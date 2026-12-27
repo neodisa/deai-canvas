@@ -1490,12 +1490,12 @@ class Hub:
         return True
 
     def _pins_at_end(self, store, turn_id, space, task, fresh=False):
-        """Піни на кінець ходу. Для ходу картки — `None`, коли вони не прочитались. Командні читаються лише після ходу, що скінчився добре (`fresh`):
+        """Піни на кінець ходу. `None`, коли вони не прочитались (інакше зіпсований файл читався б як «коментарі видалено»). Командні читаються лише після ходу, що скінчився добре (`fresh`):
         збійний і спинений повертає картку й без того."""
         card = (store.get(turn_id) or {}).get('card')
         if agent_cards.kind_of(card) == 'team':
             return self._turn_pins(space, task, card) if fresh else None
-        return (self.host.read_pins_checked if card else self.host.read_pins)(space, task)
+        return self.host.read_pins_checked(space, task)
 
     def _abandon(self, item):
         """Чат ходу зник, поки хід чекав (його видалили): хід `failed`, слот вільний, черга рухається далі. Піни ходу чату вертаються в пачку;

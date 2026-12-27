@@ -442,7 +442,7 @@ def _main(argv):
 
     lf = os.path.join(task['dir'], '.dc-local-comments.json')
     try:
-        ld = json.loads(open(lf, encoding='utf-8').read()) if os.path.isfile(lf) else []
+        ld = json.loads(open(lf, encoding='utf-8-sig').read()) if os.path.isfile(lf) else []
         local = len([p for p in ld if p.get('status') != 'resolved'])
     except (OSError, ValueError):
         local = 0

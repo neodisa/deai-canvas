@@ -6556,7 +6556,7 @@ class GitignoreSeed(unittest.TestCase):
     # пушити ні те, ні те. Перевіряємо тим, чим міряє сам git, а не наявністю
     # рядка у файлі: правило можна написати й помилитись у ньому.
 
-    WORK_FILES = ('.dc-tuner.json', '.dc-local-comments.json')
+    WORK_FILES = ('.dc-tuner.json', '.dc-local-comments.json', '.dc-local-comments.broken-0a1b2c3d.json')
 
     def test_working_files_do_not_land_in_the_commit(self):
         import serve

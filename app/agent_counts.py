@@ -30,7 +30,7 @@ def read_local_checked(task):
     try:
         if not os.path.isfile(path):
             return []
-        with open(path, encoding='utf-8') as fh:
+        with open(path, encoding='utf-8-sig') as fh:          # BOM — не пошкодження
             data = json.load(fh)
     except (OSError, ValueError, RecursionError):
         return None
@@ -49,7 +49,7 @@ def edit_local(task, change):
     with WRITE_LOCK:
         for _ in range(3):
             before = raw()
-            data = json.loads(before.decode('utf-8'))
+            data = json.loads(before.decode('utf-8-sig'))
             if not isinstance(data, list):
                 raise ValueError('pins is not a list')
             if not change(data):

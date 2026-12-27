@@ -244,6 +244,8 @@ def _ssl_context():
 #: дзеркало їх теж не бере; статична публікація крапкові теки не возить (`_is_tool_junk`).
 TASK_IGNORE = ('publish/', '*.bak', '*.tmp', '.DS_Store', 'comments-for-ai*',
                '.vercel/', '.dc-tuner.json', '.dc-local-comments.json',
+               # відкладені байти зіпсованого файла пінів (`keep_broken_pins`): те саме листування
+               '.dc-local-comments.broken-*',
                '.pages.lock', '.dc-local-shots/', '.trash/',
                # журнал правок флоу — особисте листування власника з агентом (Р18); `*.bak` уже вище, замок — dot-файл
                'flow-edits.json', '.flow-edits.lock', '.flow-edits.broken-*',
@@ -556,6 +558,30 @@ def _file_hash(path):
             return hashlib.md5(f.read()).hexdigest()
     except OSError:
         return None
+
+
+def _pins_from(raw):
+    """Список пінів із байтів файла (BOM — не пошкодження). `None` — не прочитати: це НЕ «пінів нема»."""
+    try:
+        data = json.loads(raw.decode('utf-8-sig'))
+    except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, list) else None
+
+
+def keep_broken_pins(path, raw):
+    """Відкласти байти зіпсованого файла пінів поруч із ним ПЕРЕД записом поверх: ті самі байти — те саме імʼя, права — як в оригіналу.
+    Не вийшло — `OSError`, і писати поверх не можна."""
+    folder = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix='.dc-local-comments.broken-', suffix=TMP_SUFFIX)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(raw)
+        os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        os.replace(tmp, os.path.join(folder, f'.dc-local-comments.broken-{hashlib.md5(raw).hexdigest()[:8]}.json'))
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def tasks_path():
@@ -9131,9 +9157,12 @@ class Handler(SimpleHTTPRequestHandler):
                 with open(f, 'rb') as fh:
                     raw = fh.read()
                 rev = hashlib.md5(raw).hexdigest()
-                data = json.loads(raw.decode('utf-8'))
-        except (OSError, ValueError):
-            data = []
+                data = _pins_from(raw)
+        except OSError:
+            data = None
+        if data is None:                          # «порожньо» тут коштувало б дизайнерові всіх пінів: вкладка сприйняла б це як видалення
+            self._send_json({'error': 'unreadable', 'rev': rev}, status=503)
+            return
         self._send_json({'comments': data, 'rev': rev})
 
     def _local_comments_post(self, payload):
@@ -9162,7 +9191,21 @@ class Handler(SimpleHTTPRequestHandler):
             if isinstance(rev, str) and rev != (_file_hash(self._local_file(task)) or ''):
                 self._send_json({'ok': False, 'error': 'stale'}, status=409)   # файл змінився після читання: писар зливає наново
                 return
-            atomic_write_json(self._local_file(task), comments, indent=1)
+            path = self._local_file(task)
+            try:
+                if os.path.isfile(path):
+                    with open(path, 'rb') as fh:
+                        raw = fh.read()
+                    if _pins_from(raw) is None:
+                        try:
+                            ensure_task_gitignore(task['dir'])     # правило — раніше за копію
+                        except (OSError, ValueError):
+                            pass
+                        keep_broken_pins(path, raw)
+            except OSError:
+                self._send_json({'ok': False, 'error': 'unreadable'}, status=503)    # копії нема — зіпсований файл лишається як є
+                return
+            atomic_write_json(path, comments, indent=1)
         self._send_json({'ok': True, 'count': len(comments)})
 
     # ---------- Повні знімки локальних пінів (0.35.1): `.dc-local-shots/<id>.jpg` у теці задачі ----------

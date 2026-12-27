@@ -167,8 +167,13 @@
     function fetchServer() {
       return fetch(endpoint)
         .then(function (r) {
-          if (!r.ok) throw new Error('local read failed');     // тіло відмови — не «пінів нема»
-          return r.json();
+          if (r.ok) return r.json();
+          var fail = new Error('local read failed');           // тіло відмови — не «пінів нема»
+          /* `unreadable` — файл зіпсований: запис поверх сервер приймає, бо перед ним відкладає байти (`rev` — того, зіпсованого). */
+          return Promise.resolve().then(function () { return r.json(); }).then(function (d) {
+            if (d && d.error === 'unreadable') { fail.unreadable = true; fail.rev = d.rev; }
+            throw fail;
+          }, function () { throw fail; });
         })
         .then(function (d) { seen = true; return { rows: (d && d.comments) || [], rev: d && d.rev }; });
     }
@@ -196,15 +201,22 @@
     /* ⛔ ЧИТАННЯ Й ЗАПИС — НЕ ОДНА ДІЯ. Між ними пише інша вкладка, `cards/say` чи агент, і повний список перетирав їхні репліки.
        `change(файл)` — злиття; відмова за `rev` — читаємо й зливаємо наново проти тієї самої бази, до `TRIES` разів, останній — без `rev`
        (не гірше, ніж без нього). Читання не вдалось — `fallback()` пишемо лише на першому кроці й лише коли файл уже колись читали: на повторі
-       він стер би саме ту чужу зміну, а без жодного читання — весь файл. Інакше запис невдалий, як відмова `POST`. */
-    function apply(change, fallback, n) {
+       він стер би саме ту чужу зміну, а без жодного читання — весь файл. Інакше запис невдалий, як відмова `POST`.
+       Виняток — `unreadable`: пише й вкладка без читання, коли це новий коментар (`fresh`), і з `rev`, щоб не перетерти полагоджене. */
+    function apply(change, fallback, fresh, n) {
       var turn = n || 1;
       return fetchServer().then(function (got) {
         return write(change(got.rows), turn < TRIES ? got.rev : undefined).catch(function (e) {
-          if (e && e.stale) return apply(change, fallback, turn + 1);
+          if (e && e.stale) return apply(change, fallback, fresh, turn + 1);
           throw e;
         });
       }, function (e) {
+        if (e.unreadable && (seen || fresh) && turn < TRIES) {
+          return write(fallback(), e.rev).catch(function (w) {
+            if (w && w.stale) return apply(change, fallback, fresh, turn + 1);
+            throw w;
+          });
+        }
         if (turn > 1 || !seen) throw e;
         return write(fallback());
       });
@@ -237,7 +249,7 @@
           if (!old || JSON.stringify(old) !== JSON.stringify(c)) out.push(c);
         }
         return out;
-      }, function () { return list; });
+      }, function () { return list; }, true);
     }
     /* `cache` і `base` — РІЗНІ масиви: шар дописує новий пін прямо в масив
        із `load()`, і коли це був масив бази, новий пін вважався «видаленим

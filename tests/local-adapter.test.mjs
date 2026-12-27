@@ -683,3 +683,74 @@ test("`refresh` на відповідь не 2xx відмовляє й памʼ�
   await assert.rejects(s.refresh());
   assert.deepEqual(s.load().map((c) => c.id), ["a"]);
 });
+
+/* ---- Зіпсований файл пінів ----
+   Виправлений сервер: `503 {error: "unreadable", rev}`, а запис поверх зберігає байти поруч. Старий (процес ще не
+   перезапущено): будь-яка інша відмова без цього слова. */
+function damagedServer({ error = "unreadable" } = {}) {
+  const state = { rows: null, rev: "broken", posts: [], repairOnPost: null };
+  globalThis.fetch = async (url, opts) => {
+    if (!opts || opts.method !== "POST") {
+      if (state.rows === null) {
+        return { ok: false, status: error ? 503 : 500,
+                 json: async () => { if (!error) throw new SyntaxError("not json"); return { error, rev: state.rev }; } };
+      }
+      const copy = JSON.parse(JSON.stringify(state.rows));
+      return { ok: true, json: async () => ({ comments: copy, rev: state.rev }) };
+    }
+    if (state.repairOnPost) { state.rows = state.repairOnPost; state.rev = "repaired"; state.repairOnPost = null; }
+    const body = JSON.parse(opts.body);
+    if (body.rev !== undefined && body.rev !== state.rev) return { ok: false, status: 409 };
+    state.posts.push(body.comments);
+    state.rows = body.comments;
+    state.rev = "written-" + state.posts.length;
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  return state;
+}
+
+test("вкладка, що читала коментарі, пише СВІЙ список поверх зіпсованого файла", async () => {
+  for (const error of ["unreadable", null]) {
+    const server = damagedServer({ error });
+    server.rows = [pin("a"), pin("b")];
+    const s = await store(server);
+    server.rows = null;
+    await s.save(s.load().concat([pin("c")]));
+    assert.deepEqual(ids(server), ["a", "b", "c"]);
+  }
+});
+
+test("свіжа вкладка зберігає новий коментар, коли сервер каже unreadable", async () => {
+  const server = damagedServer();
+  const s = await store(server);
+  await s.save(s.load().concat([pin("new")]));
+  assert.deepEqual(ids(server), ["new"]);
+});
+
+test("свіжа вкладка: інші відмови читання не пишуть нічого, і видалення теж", async () => {
+  const old = damagedServer({ error: null });
+  const a = await store(old);
+  await assert.rejects(a.save([pin("new")]));
+  assert.equal(old.posts.length, 0);
+  const server = damagedServer();
+  const b = await store(server);
+  await assert.rejects(b.remove(["a"]));
+  assert.equal(server.posts.length, 0);
+});
+
+test("файл полагодили між читанням і записом: свіжа вкладка зливає, а не перетирає", async () => {
+  const server = damagedServer();
+  const s = await store(server);
+  server.repairOnPost = [pin("a"), pin("b")];
+  await s.save([pin("new")]);
+  assert.deepEqual(ids(server), ["a", "b", "new"]);
+});
+
+test("unreadable — не порожньо: перечитування нічого не стирає у вкладці", async () => {
+  const server = damagedServer();
+  server.rows = [pin("a")];
+  const s = await store(server);
+  server.rows = null;
+  await assert.rejects(s.refresh());
+  assert.deepEqual(s.load().map((c) => c.id), ["a"]);
+});

@@ -230,6 +230,18 @@ class Send(Base):
         self.assertEqual(hub.busy(), 0)
         self.assertIn(('s', 't', 'done'), self.host.beats)
 
+    def test_an_unreadable_pins_file_at_the_end_of_a_chat_turn_does_not_call_the_comments_deleted(self):
+        hub = self.make()
+        self.host.pins, self.host.sync_gate = [pin('c-1')], threading.Event()
+        store = hub.store(self.host.task_dir('s', 't'))
+        store.add(['c-1'])
+        turn = hub.send('s', 't', 'go')
+        self.assertTrue(wait_for(lambda: self.host.syncs))
+        self.host.pins, self.host.unreadable = [], True          # файл зіпсували під час ходу
+        self.host.sync_gate.set()
+        self.assertTrue(self.finished('s', 't', turn['id']))
+        self.assertEqual(store.get(turn['id'])['results'], {'c-1': 'back'})
+
     def test_a_failing_sync_never_blocks_the_turn_end_and_only_the_exception_name_is_logged(self):
         hub = self.make()
         self.host.sync_error = RuntimeError('token=SECRET-VALUE in https://x/y')
