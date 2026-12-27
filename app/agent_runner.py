@@ -67,7 +67,7 @@ class ChatSpec:
     autoCompact: str = 'on'              # «Стискати автоматично»: `off` — `autoCompactEnabled: false` у нашому `--settings`
     always: tuple = ()                    # «Завжди для цього»: імена інструментів; вузол агента (A2) дописує їх у індекс чатів і подає назад при відновленні
     ctx: str = ''                        # підпис контексту простору, який розмові вже сказано (D2); порожній — нічого не казали
-    items: dict | None = None             # що розмові сказано про кожен пункт контексту (`context_launch.merge`); `None` — не записано
+    items: object = None                  # що розмові сказано про кожен пункт контексту (`context_launch.merge`); `None` — не записано
     team: bool = False                    # розмова командної картки: команді без «так» дизайнера не йде нічого
 
     def __post_init__(self):
