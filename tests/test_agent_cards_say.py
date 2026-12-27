@@ -64,6 +64,18 @@ class Base(ch.Base):
 
 
 class Say(Base):
+    def test_a_chat_turn_over_nested_comments_does_not_call_them_deleted(self):
+        hub = self.hub_with_file()
+        self.host.sync_gate = threading.Event()
+        store = hub.store(self.task['dir'])
+        store.add(['c-1'])
+        turn = hub.send('s', 't', 'go')
+        self.assertTrue(th.wait_for(lambda: self.host.syncs))
+        self.put([[self.one()]])                                   # файл зіпсували під час ходу
+        self.host.sync_gate.set()
+        self.assertTrue(self.finished('s', 't', turn['id']))
+        self.assertEqual(store.get(turn['id'])['results'], {'c-1': 'back'})
+
     def test_a_question_in_the_thread_is_answered_with_a_reply_and_the_card_goes(self):
         self.hub_with_file([self.one(replies=[{'id': 'q', 'text': 'який?', 'agent': True}])])
         out = self.say()

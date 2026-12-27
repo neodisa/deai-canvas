@@ -563,10 +563,9 @@ def _file_hash(path):
 def _pins_from(raw):
     """Список пінів із байтів файла (BOM — не пошкодження). `None` — не прочитати: це НЕ «пінів нема»."""
     try:
-        data = json.loads(raw.decode('utf-8-sig'))
+        return agent_counts.pins_list(json.loads(raw.decode('utf-8-sig')))
     except (ValueError, RecursionError):
         return None
-    return data if isinstance(data, list) else None
 
 
 def keep_broken_pins(path, raw):

@@ -98,6 +98,24 @@ class Damaged(hh.Http):
         self.put(b'[{"id": "one"}, null, 5]')
         self.assertEqual(self.call('GET', URL)[1]['comments'], [{'id': 'one'}, None, 5])
 
+    def test_comments_nested_in_the_list_are_damage_and_are_kept(self):
+        for raw in (b'[[{"id": "a"}, {"id": "b"}]]', b'[{"id": "a"}, [{"id": "b"}]]', b'[{"id": "a"}, "b"]', b'[[[]]]'):
+            self._clean()
+            self.put(raw)
+            st, d = self.call('GET', URL)
+            self.assertEqual((st, d.get('error')), (503, 'unreadable'), raw)
+            self.assertIsNone(agent_counts.read_local_checked({'dir': self.a_dir}), raw)
+            with self.assertRaises(ValueError):
+                agent_counts.edit_local({'dir': self.a_dir}, lambda data: True)
+            self.assertEqual(self.call('POST', URL, {'comments': [{'id': 'd'}], 'rev': d['rev']})[0], 200)
+            self.assertEqual(self.raw(self.copy_path(raw)), raw)
+
+    def test_junk_that_carries_no_words_leaves_the_comments_readable(self):
+        self.put(b'[{"id": "a"}, null, 0, 7, false, true, "", []]')
+        self.assertEqual(self.call('GET', URL)[0], 200)
+        self.assertEqual(agent_counts.read_local_checked({'dir': self.a_dir}), [{'id': 'a'}])
+        agent_counts.edit_local({'dir': self.a_dir}, lambda data: True)
+
     @unittest.skipIf(getattr(os, 'geteuid', lambda: 0)() == 0, 'root reads anything')
     def test_a_file_that_cannot_be_opened_is_unreadable_and_not_empty(self):
         self.put(b'[{"id": "one"}]')

@@ -24,8 +24,17 @@ def read_local(task):
     return read_local_checked(task) or []
 
 
+def pins_list(data):
+    """`data`, коли це список пінів; `None` — файл зіпсований. Непорожній список чи рядок серед пінів може нести чиїсь слова (вкладені
+    `[[…]]`): вкладка такого не покаже й наступним записом прибрала б, тож це пошкодження. `null`, числа, булі й порожнє — просто сміття.
+    Одне правило для сервера й писарів агента."""
+    if not isinstance(data, list) or any(isinstance(p, (list, str)) and p for p in data):
+        return None
+    return data
+
+
 def read_local_checked(task):
-    """Те саме, але `None`, коли файл є й не прочитався чи в ньому не список: «не знаємо» — не те, що «пінів нема»."""
+    """Те саме, але `None`, коли файл є й не прочитався чи зіпсований (`pins_list`): «не знаємо» — не те, що «пінів нема»."""
     path = os.path.join(task['dir'], LOCAL_FILE)
     try:
         if not os.path.isfile(path):
@@ -34,12 +43,12 @@ def read_local_checked(task):
             data = json.load(fh)
     except (OSError, ValueError, RecursionError):
         return None
-    return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else None
+    return None if pins_list(data) is None else [p for p in data if isinstance(p, dict)]
 
 
 def edit_local(task, change):
     """Одне «прочитати — змінити — записати» файла локальних пінів. `change(список)` міняє його на місці й каже, чи є що писати. Під `WRITE_LOCK`
-    (його бере й `POST /api/local-comments`); писар з іншого процесу (CLI агента) видно за байтами — тоді читаємо наново. Не список — `ValueError`,
+    (його бере й `POST /api/local-comments`); писар з іншого процесу (CLI агента) видно за байтами — тоді читаємо наново. Зіпсований (`pins_list`) — `ValueError`,
     файл не читається чи не вгамовується — `OSError`. Запис атомарний, `indent=1`, як у канваса."""
     path = os.path.join(task['dir'], LOCAL_FILE)
 
@@ -50,8 +59,8 @@ def edit_local(task, change):
         for _ in range(3):
             before = raw()
             data = json.loads(before.decode('utf-8-sig'))
-            if not isinstance(data, list):
-                raise ValueError('pins is not a list')
+            if pins_list(data) is None:
+                raise ValueError('pins file is damaged')
             if not change(data):
                 return
             if raw() == before:
