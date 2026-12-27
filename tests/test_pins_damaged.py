@@ -6,6 +6,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,6 +81,34 @@ class Damaged(hh.Http):
         self.assertEqual(self.raw(self.copies()[0]), raw)
         self.assertEqual(stat.S_IMODE(os.stat(self.copies()[0]).st_mode), 0o640)
         self.assertEqual(json.loads(self.raw()), [{'id': 'n2'}])
+
+    def test_a_read_names_the_kept_copies_and_a_repeat_of_the_same_bytes_is_news(self):
+        self.put(b'[]')
+        self.assertNotIn('broken', self.call('GET', URL)[1])
+        marks = []
+        for _ in (1, 2):
+            self.put(BROKEN[0])
+            self.call('POST', URL, {'comments': []})
+            marks.append(self.call('GET', URL)[1]['broken'])
+            time.sleep(0.02)
+        self.assertEqual((len(marks[0]), len(marks[1])), (1, 1))
+        self.assertNotEqual(marks[0], marks[1])
+
+    def test_a_list_with_junk_is_served_as_it_is(self):
+        self.put(b'[{"id": "one"}, null, 5]')
+        self.assertEqual(self.call('GET', URL)[1]['comments'], [{'id': 'one'}, None, 5])
+
+    @unittest.skipIf(getattr(os, 'geteuid', lambda: 0)() == 0, 'root reads anything')
+    def test_a_file_that_cannot_be_opened_is_unreadable_and_not_empty(self):
+        self.put(b'[{"id": "one"}]')
+        os.chmod(self.path, 0)
+        self.addCleanup(os.chmod, self.path, 0o600)
+        st, d = self.call('GET', URL)
+        self.assertEqual((st, d), (503, {'error': 'unreadable', 'rev': ''}))
+
+    def test_the_tab_badge_reads_a_file_with_a_bom(self):
+        self.put(BOM + b'[{"id": "one", "replies": [{"id": "r1", "agent": true}]}]')
+        self.assertEqual([x['id'] for x in serve.local_agent_news(self.path)], ['r1'])
 
     def test_the_copy_is_as_private_as_the_file(self):
         self.put(BROKEN[0])

@@ -2906,7 +2906,7 @@ function cmtMarkSeen(ids) {
 }
 /** Свіжість локальних (Б2.1): комбіноване сховище перечитує локальні піни з диска (їх міг дописати Claude).
  *  Під екраном «Задачі» — тиша: макет схований, а вихід (`leaveHome` → `render()`) однаково перезавантажує рамку. */
-const cmtRefreshLocal = () => { if (homeOpen) return; try { const st = cmtLayer()?.store; (st?.refreshLocal || st?.refresh)?.call(st); } catch (e) {} };
+const cmtRefreshLocal = () => { if (homeOpen) return; try { const st = cmtLayer()?.store; (st?.refreshLocal || st?.refresh)?.call(st)?.catch?.(() => {}); } catch (e) {} };   // читання не вдалось — вкладка лишає своє, наступний focus прочитає знову
 /** Знімок коментатора поточного виду змінився: маркер, свіжі, число острівця, дерево, тост. */
 let cmtNewsTask = null;
 let cmtNewsPagesKey = '{}';

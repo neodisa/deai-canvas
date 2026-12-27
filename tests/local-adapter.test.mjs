@@ -688,7 +688,7 @@ test("`refresh` на відповідь не 2xx відмовляє й памʼ�
    Виправлений сервер: `503 {error: "unreadable", rev}`, а запис поверх зберігає байти поруч. Старий (процес ще не
    перезапущено): будь-яка інша відмова без цього слова. */
 function damagedServer({ error = "unreadable" } = {}) {
-  const state = { rows: null, rev: "broken", posts: [], repairOnPost: null };
+  const state = { rows: null, rev: "broken", posts: [], repairOnPost: null, broken: [] };
   globalThis.fetch = async (url, opts) => {
     if (!opts || opts.method !== "POST") {
       if (state.rows === null) {
@@ -696,11 +696,13 @@ function damagedServer({ error = "unreadable" } = {}) {
                  json: async () => { if (!error) throw new SyntaxError("not json"); return { error, rev: state.rev }; } };
       }
       const copy = JSON.parse(JSON.stringify(state.rows));
-      return { ok: true, json: async () => ({ comments: copy, rev: state.rev }) };
+      const marks = state.broken.length ? { broken: [...state.broken] } : {};
+      return { ok: true, json: async () => ({ comments: copy, rev: state.rev, ...marks }) };
     }
     if (state.repairOnPost) { state.rows = state.repairOnPost; state.rev = "repaired"; state.repairOnPost = null; }
     const body = JSON.parse(opts.body);
     if (body.rev !== undefined && body.rev !== state.rev) return { ok: false, status: 409 };
+    if (state.rows === null) state.broken.push("copy-" + (state.broken.length + 1));
     state.posts.push(body.comments);
     state.rows = body.comments;
     state.rev = "written-" + state.posts.length;
@@ -753,4 +755,115 @@ test("unreadable — не порожньо: перечитування нічо�
   server.rows = null;
   await assert.rejects(s.refresh());
   assert.deepEqual(s.load().map((c) => c.id), ["a"]);
+});
+
+/* ---- Після запису поверх зіпсованого файла ----
+   Його міг зробити той, хто тримав не все. GET тоді віддає `broken` — відкладені копії; поява нової означає
+   «рядка нема» ≠ «видалили». */
+async function twoTabsDamage(initial) {
+  const server = damagedServer();
+  server.rows = initial;
+  const a = await store(server);
+  const damage = () => { server.rows = null; server.rev = "broken"; };
+  return { server, a, damage };
+}
+const add = (s, id) => s.save(s.load().concat([pin(id)]));
+
+test("стара вкладка після запису свіжої повертає свої коментарі", async () => {
+  const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b"), pin("c")]);
+  damage();
+  await add(await store(server), "new");
+  await add(a, "d");
+  assert.deepEqual(ids(server), ["a", "b", "c", "d", "new"]);
+});
+
+test("дві вкладки, що читали, кожна зі своїм коментарем: жоден не губиться", async () => {
+  const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b")]);
+  const b = await store(server);
+  await add(b, "d");
+  damage();
+  await add(a, "e");
+  await add(b, "f");
+  assert.deepEqual(ids(server), ["a", "b", "d", "e", "f"]);
+});
+
+test("refresh після запису свіжої вкладки повертає рядки, а не викидає їх", async () => {
+  const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b"), pin("c")]);
+  damage();
+  await add(await store(server), "new");
+  await a.refresh();
+  assert.deepEqual(ids(server), ["a", "b", "c", "new"]);
+  assert.deepEqual(a.load().map((c) => c.id).sort(), ["a", "b", "c", "new"]);
+});
+
+test("закритий агентом після відновлення лишається закритим", async () => {
+  const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b")]);
+  damage();
+  await add(await store(server), "a");
+  server.rows = [pin("a", { status: "resolved" })];
+  server.rev = "agent";
+  await add(a, "c");
+  assert.deepEqual(ids(server), ["a", "b", "c"]);
+  assert.equal(server.rows.find((c) => c.id === "a").status, "resolved");
+});
+
+test("видалення після того, як вкладка врахувала відновлення, — видалення", async () => {
+  for (const take of ["save", "refresh"]) {
+    const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b")]);
+    damage();
+    await add(await store(server), "new");
+    await (take === "save" ? add(a, "c") : a.refresh());
+    server.rows = server.rows.filter((c) => c.id !== "b");
+    server.rev = "deleted-elsewhere";
+    await add(a, "z");
+    await a.refresh();
+    assert.equal(ids(server).includes("b"), false, take);
+  }
+});
+
+test("refresh без пропажі теж враховує відновлення", async () => {
+  const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b")]);
+  damage();
+  server.rows = [pin("a"), pin("b")];
+  server.rev = "repaired";
+  server.broken.push("copy-hand");
+  await a.refresh();
+  server.rows = [pin("a")];
+  server.rev = "deleted-elsewhere";
+  await a.refresh();
+  assert.deepEqual(a.load().map((c) => c.id), ["a"]);
+  assert.deepEqual(ids(server), ["a"]);
+});
+
+test("remove старої вкладки після відновлення не викидає решту", async () => {
+  const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b"), pin("c")]);
+  damage();
+  await add(await store(server), "new");
+  await a.remove(["a"]);
+  assert.deepEqual(ids(server), ["b", "c", "new"]);
+});
+
+test("refresh після відновлення не пише наосліп, якщо файл знову не читається", async () => {
+  const { server, a, damage } = await twoTabsDamage([pin("a"), pin("b")]);
+  damage();
+  await add(await store(server), "new");
+  const real = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (!opts && ++reads === 2) damage();
+    return real(url, opts);
+  };
+  const posts = server.posts.length;
+  await assert.rejects(a.refresh());
+  assert.equal(server.posts.length, posts);
+});
+
+test("не-обʼєкти у списку не валять запис", async () => {
+  const server = fakeServer([]);
+  server.rows = [pin("a"), null, 5, "x", []];               // `fakeServer` копіює рядки обʼєктами
+  const s = await store(server);
+  assert.deepEqual(s.load().map((c) => c.id), ["a"]);
+  await add(s, "b");
+  await s.remove(["a"]);
+  assert.deepEqual(ids(server), ["b"]);
 });

@@ -584,6 +584,20 @@ def keep_broken_pins(path, raw):
             os.remove(tmp)
 
 
+def broken_pins_marks(path):
+    """Позначки відновлень теки задачі — відкладені копії зі своїм часом (ті самі байти вдруге — нова позначка), у сталому порядку.
+    За новою вкладка відрізняє «пін видалили» від «пін пропав із зіпсованим файлом»."""
+    marks = []
+    try:
+        with os.scandir(os.path.dirname(path)) as entries:
+            for e in entries:
+                if re.fullmatch(r'\.dc-local-comments\.broken-[0-9a-f]{8}\.json', e.name):
+                    marks.append(f'{e.name}@{e.stat().st_mtime_ns}')
+    except OSError:
+        return []                                  # не знаємо — поводимось, як без відновлень
+    return sorted(marks)
+
+
 def tasks_path():
     """Файл задач, що діє для ЦЬОГО запиту (потоку). Звідси `load_tasks()`/`save_tasks()`
     автоматично працюють з файлом простору запиту — у `cfg` нічого не додається, файл лишається
@@ -4214,7 +4228,7 @@ def local_agent_news(path):
     try:
         if not os.path.isfile(path):
             return None
-        with open(path, encoding='utf-8') as fh:
+        with open(path, encoding='utf-8-sig') as fh:          # BOM — не пошкодження
             data = json.load(fh)
     except (OSError, ValueError):
         return None
@@ -9152,18 +9166,20 @@ class Handler(SimpleHTTPRequestHandler):
         tid, task = self._current_task()
         f = self._local_file(task)
         data, rev = [], ''                        # `rev` — відбиток байтів: з ним `POST` не перетре того, чого не бачив
-        try:
-            if os.path.isfile(f):
-                with open(f, 'rb') as fh:
-                    raw = fh.read()
-                rev = hashlib.md5(raw).hexdigest()
-                data = _pins_from(raw)
-        except OSError:
-            data = None
+        with WRITE_LOCK:                          # файл і позначки — одного моменту: `POST` між ними не вклиниться
+            try:
+                if os.path.isfile(f):
+                    with open(f, 'rb') as fh:
+                        raw = fh.read()
+                    rev = hashlib.md5(raw).hexdigest()
+                    data = _pins_from(raw)
+            except OSError:
+                data = None
+            marks = broken_pins_marks(f)
         if data is None:                          # «порожньо» тут коштувало б дизайнерові всіх пінів: вкладка сприйняла б це як видалення
             self._send_json({'error': 'unreadable', 'rev': rev}, status=503)
             return
-        self._send_json({'comments': data, 'rev': rev})
+        self._send_json({'comments': data, 'rev': rev, **({'broken': marks} if marks else {})})
 
     def _local_comments_post(self, payload):
         tid, task = self._current_task()

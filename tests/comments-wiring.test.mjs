@@ -152,6 +152,21 @@ test("ревʼю T9: оновлення на focus працює й без ком
   assert.equal(calls.length, 2, "під «Задачами» focus не кличе сховище");
 });
 
+test("відмова читання на focus тиха: відхилення refresh не летить у кільце помилок", async () => {
+  const line = /^const cmtRefreshLocal = .*$/m.exec(src);
+  const loose = [];
+  const note = (e) => loose.push(e);
+  process.on("unhandledRejection", note);
+  try {
+    for (const store of [{ refresh: () => Promise.reject(new Error("local read failed")) },
+                         { refreshLocal: () => Promise.reject(new Error("local read failed")) }]) {
+      new Function("cmtLayer", "homeOpen", `${line[0]}\nreturn cmtRefreshLocal;`)(() => ({ store }), false)();
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  } finally { process.off("unhandledRejection", note); }
+  assert.deepEqual(loose, []);
+});
+
 /* --- Числа на вкладках (Б2, Task 10) --- */
 function pollHarness({ tabs, current = "T0", space = "s1", visible = true, replies = {}, seenStore = {}, clock = { t: 1e6 }, onApi } ) {
   const calls = []; const saved = [];
