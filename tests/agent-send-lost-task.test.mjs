@@ -22,7 +22,7 @@ test("S-6: тост про невдалу відправку — коли ком
 });
 
 test("S-6: проводка — кожен контролер повідомляє про свій збій сам за себе", () => {
-  assert.match(fn("agmEnsure"), /onSendError: \(code\) => agmSendFailed\(own, code\),/);
+  assert.match(fn("agmEnsure"), /onSendError: \(code, always\) => agmSendFailed\(own, code, always\),/);
   assert.match(fn("agmEnsure"), /\n  own = agm;\n/);
 });
 

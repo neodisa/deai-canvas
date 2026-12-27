@@ -221,7 +221,7 @@ test("проводка в app.js: тост про запит ВІДКРИТОЇ 
   assert.match(first, /agmAsksFirst \|\| spacesResp\?\.off \|\| !spaceNow\(\)/);
   assert.match(first, /agmAsksFirst = true;\n  pollAgentAsks\(\);/, "один раз, одразу");
   assert.match(appJs, /applyBootPlace\(loc\);\n    await render\(\);\n    agmAsksFirstPoll\(\);/, "перший опит — одразу після першого render() сторінки");
-  assert.match(poll, /agmCardVisible\(\) \? \{ space: sp, task: currentTaskId, chat: agm\.state\.chatId \|\| '' \} : null/);
+  assert.match(poll, /agmCardVisible\(\) \? \{ space: sp, task: currentTaskId, chat: agentOpen \? null : agm\.state\.chatId \|\| '' \} : null/);
   const vis = /function agmCardVisible[^\n]*\n/.exec(appJs)[0];
   assert.match(vis, /agentOpen/);
   assert.match(vis, /agm\.way\(\) === 'inside'/);

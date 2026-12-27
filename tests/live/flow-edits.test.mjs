@@ -1416,9 +1416,10 @@ test("Б17b-undo-gone. ↶ картки відмовляє (запису в жу
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const AGENT_HOME = mkdtempSync(path.join(tmpdir(), "dc-agent-home-"));
 /** `python3 -B bin/inbox.py …` → `{code, out, err}`. Оточення: тимчасовий дім, реєстр задач сервера фікстури, жодних облікових і мережі. */
+let agentDeaiHome = null;                                   // Б18 на сервері з шаром просторів: CLI агента читає той самий реєстр, що й сервер
 const agent = (...args) => new Promise((resolve, reject) => {
   const c = spawn("python3", ["-B", path.join(ROOT, "bin", "inbox.py"), ...args], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, HOME: AGENT_HOME, DEAI_HOME: path.join(AGENT_HOME, ".deai"), DC_TASKS_FILE: tasksFile, DC_NO_OVERVIEW: "1",
+    env: { ...process.env, HOME: AGENT_HOME, DEAI_HOME: agentDeaiHome || path.join(AGENT_HOME, ".deai"), DC_TASKS_FILE: tasksFile, DC_NO_OVERVIEW: "1",
       SUPABASE_URL: "", SUPABASE_KEY: "", JIRA_EMAIL: "", JIRA_TOKEN: "", DEAI_NO_UPDATE_CHECK: "1", PYTHONDONTWRITEBYTECODE: "1" } });
   let out = "", err = "";
   c.stdout.on("data", (d) => { out += d; }); c.stderr.on("data", (d) => { err += d; });
@@ -1487,6 +1488,12 @@ test("Б18-F2. F2 на вибраному екрані у «Флоу» відк�
 });
 
 test("Б18. наскрізний сценарій правки: жест → журнал → агент → відповідь → історія → повернення (справжні знімки)", async (t) => {
+  /* Наскрізний сценарій іде на сервері З ШАРОМ ПРОСТОРІВ, як працюють дизайнери: лише там панель «Агент» — перелік карток. Та сама тека задачі. */
+  const own = await startServer(taskDir, { portBase: PORT_BASE + 70, spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { fixture: { dir: taskDir, title: "Фікстура" } } }] });
+  const was = { base, tasksFile };
+  t.after(() => { ({ base, tasksFile } = was); agentDeaiHome = null; own.child.kill(); });
+  ({ url: base, tasksFile } = own);
+  agentDeaiHome = own.deaiHome;
   put("it1", "flow.json", FLOW_V3());
   const rep = await runShoot({ dir: path.join(taskDir, "iterations", "it1"), it: "it1", url: base, all: true, now: "28.11.2026 12:00", launch: () => chromium.launch(), onProgress: () => {} });
   assert.deepEqual(rep.failed, [], JSON.stringify(rep.failed));
@@ -1742,7 +1749,7 @@ test("Б18. наскрізний сценарій правки: жест → ж�
       await card(L).and(page.locator(".s-awaiting")).waitFor();
       assert.equal(await page.locator('#hud .ds-island[data-state="waiting"]').count(), 1, "пілюля: «Чекає» — очікує відповіді");
       assert.equal(await page.locator(tally).count(), 0, "правка з питанням чекає власника, а не агента: у «Зовні» числа нема (B3a)");
-      assert.equal(await page.locator("#agent-panel .ag-sec").first().textContent(), await page.evaluate(() => window.__dcT("agAwaiting")));
+      assert.equal(await page.locator("#agent-panel .ag-sec").first().textContent(), await page.evaluate(() => window.__dcT("agkWaiting")));   // крок 6: перелік карток, групи прототипу v6 (ia.md, правило 1)
       assert.equal(await card(L).locator(".ag-ic .ag-dot").count(), 1, "v6: крапка лише в очікуючої картки");
       assert.equal(await card(L).locator("time, .pill, .ag-n, .ag-time").count(), 0, "v6: без пілюль, часу й номера");
       assert.doesNotMatch(await card(L).innerText(), /#\d/);

@@ -49,7 +49,6 @@ from serve import (load_tasks,  # noqa: E402
 import flow_edits as fe  # noqa: E402  (формат, `landed`, замок і єдиний шлях запису агента — спільні з сервером)
 import agent_counts  # noqa: E402  (ті самі числа «що чекає», що в стані канваса для агента)
 import spaces  # noqa: E402
-from atomic_io import atomic_write_json  # noqa: E402
 
 LOCAL_FILE = agent_counts.LOCAL_FILE
 #: Коротший префікс — уже не адреса піна, а випадковий збіг. inbox друкує 8.
@@ -809,13 +808,20 @@ def find_target(prefix, local, project_loader):
     return None, 'не знайдено серед пінів поточної задачі'
 
 
+def _local_to_write(task):
+    """Піни для `resolve`/`reply`. Зіпсований файл — не «пінів нема»: про це кажемо вголос, і писати в нього нема чого."""
+    local = agent_counts.read_local_checked(task)
+    if local is None:
+        print(f'✗ локальний файл коментарів не читається, нічого в нього не записано: {_local_path(task)}')
+    return local or []
+
+
 def write_local_resolved(path, ids, n, reason, now_ms):
     """Переписати локальний файл: закрити названі піни, решту не чіпати.
 
-    Файл перечитується ТУТ, безпосередньо перед записом, а не береться з
-    пошуку: між пошуком і записом міг піти запит у Supabase, а вкладка канваса
-    — дописати пін. Вікно read-modify-write звужене до мілісекунд, але НЕ
-    закрите: спільного лока між цим процесом і вкладкою немає.
+    Файл перечитується ТУТ, а не береться з пошуку: між пошуком і записом міг
+    піти запит у Supabase, а вкладка канваса — дописати пін. Запис — через
+    `agent_counts.edit_local`: чужий запис між читанням і нашим видно за байтами.
 
     Прямий запис безпечний щодо вкладки: `app/vendor/local-adapter.js` перед
     своїм POST зливає тристоронньо, і пін, якого вкладка не міняла, лишається
@@ -825,25 +831,27 @@ def write_local_resolved(path, ids, n, reason, now_ms):
     — як у `serve._local_comments_post`, інакше кожне закриття з CLI давало б
     діф на весь файл.
     """
-    with open(path, encoding='utf-8') as f:
-        data = json.load(f)
     done, already = [], []
-    for p in data:
-        if not (isinstance(p, dict) and p.get('id') in ids):
-            continue
-        if not _is_open(p):
-            # Закрили між пошуком і записом (вкладка): чужу причину не затираємо.
-            already.append(p['id'])
-            continue
-        p['status'] = 'resolved'
-        p['resolvedV'] = n
-        p['resolveReason'] = reason
-        meta = p.get('meta') if isinstance(p.get('meta'), dict) else {}
-        meta['resolvedAt'] = now_ms
-        p['meta'] = meta
-        done.append(p['id'])
-    if done:
-        atomic_write_json(path, data, indent=1)
+
+    def change(data):
+        done.clear()                                   # файл змінився під нами — `edit_local` кличе нас наново
+        already.clear()
+        for p in data:
+            if not (isinstance(p, dict) and p.get('id') in ids):
+                continue
+            if not _is_open(p):
+                # Закрили між пошуком і записом (вкладка): чужу причину не затираємо.
+                already.append(p['id'])
+                continue
+            p['status'] = 'resolved'
+            p['resolvedV'] = n
+            p['resolveReason'] = reason
+            meta = p.get('meta') if isinstance(p.get('meta'), dict) else {}
+            meta['resolvedAt'] = now_ms
+            p['meta'] = meta
+            done.append(p['id'])
+        return bool(done)
+    agent_counts.edit_local({'dir': os.path.dirname(path)}, change)
     return done, already
 
 
@@ -888,8 +896,7 @@ def cmd_resolve(a, rp=None):
         return 1
     reason = a.reason.strip()
     path = _local_path(task)
-    local = read_local(task)
-    local = [p for p in local if isinstance(p, dict)] if isinstance(local, list) else []
+    local = _local_to_write(task)
     cache = {}
 
     def project_loader():
@@ -967,7 +974,7 @@ def cmd_resolve(a, rp=None):
                   f'{json.dumps(reason, ensure_ascii=False)}')
             continue
         try:
-            pc.resolve(task, tid, p['id'], reason, iteration=n)
+            pc.resolve(task, tid, p['id'], reason, iteration=n, **({'team': True} if getattr(a, 'team', False) else {}))
             print(f'✓ {p["id"][:8]} закрито (проєкт{"," + it_tag if it_tag else ""}): «{reason}»')
         except Exception as e:  # noqa: BLE001 — кожен пін звітує сам за себе
             print(f'✗ {p["id"][:8]}: {pc.label} не прийняв ({_say(e)})')
@@ -982,25 +989,30 @@ def cmd_resolve(a, rp=None):
 def write_local_reply(path, pin_id, text, now):
     """Дописати відповідь агента під ВІДКРИТИЙ локальний пін: `{id: uuid4, author: 'AI', text, ts, agent: true}`.
 
-    Файл перечитується ТУТ, безпосередньо перед записом (як у `write_local_resolved`): пошук цілі був раніше, а вкладка канваса
-    могла за цей час дописати пін чи відповідь. Запис — `atomic_write_json` (`indent=1`, як у `serve._local_comments_post`).
+    Файл перечитується ТУТ (як у `write_local_resolved`): пошук цілі був раніше, а вкладка канваса могла за цей час дописати
+    пін чи відповідь. Запис — `agent_counts.edit_local` (`indent=1`, як у `serve._local_comments_post`).
     Вкладка зливає тристоронньо (`mergeReplies` у `local-adapter.js`), тож додана тут відповідь не губиться.
 
     `now` — `datetime`. → ('ok', id відповіді) · ('closed', None) — закрили між пошуком і записом · ('missing', None) — піна вже нема."""
-    with open(path, encoding='utf-8') as f:
-        data = json.load(f)
-    for p in data if isinstance(data, list) else ():
-        if not (isinstance(p, dict) and p.get('id') == pin_id):
-            continue
-        if not _is_open(p):
-            return 'closed', None
-        rid = str(uuid.uuid4())
-        if not isinstance(p.get('replies'), list):
-            p['replies'] = []
-        p['replies'].append({'id': rid, 'author': 'AI', 'text': text, 'ts': now.strftime(TS_FORMAT), 'agent': True})
-        atomic_write_json(path, data, indent=1)
-        return 'ok', rid
-    return 'missing', None
+    out = []
+
+    def change(data):
+        out[:] = 'missing', None
+        for p in data:
+            if not (isinstance(p, dict) and p.get('id') == pin_id):
+                continue
+            if not _is_open(p):
+                out[:] = 'closed', None
+                return False
+            rid = str(uuid.uuid4())
+            if not isinstance(p.get('replies'), list):
+                p['replies'] = []
+            p['replies'].append({'id': rid, 'author': 'AI', 'text': text, 'ts': now.strftime(TS_FORMAT), 'agent': True})
+            out[:] = 'ok', rid
+            return True
+        return False
+    agent_counts.edit_local({'dir': os.path.dirname(path)}, change)
+    return tuple(out)
 
 
 def cmd_reply(a):
@@ -1015,8 +1027,7 @@ def cmd_reply(a):
     tid, task = got
     text = a.text.strip()
     path = _local_path(task)
-    local = read_local(task)
-    local = [p for p in local if isinstance(p, dict)] if isinstance(local, list) else []
+    local = _local_to_write(task)
     cache = {}
 
     def project_loader():
@@ -1070,7 +1081,7 @@ def cmd_reply(a):
         print('[dry-run] нічого не записано')
         return 0
     try:
-        done = pc.reply(task, tid, found['id'], text)
+        done = pc.reply(task, tid, found['id'], text, **({'team': True} if getattr(a, 'team', False) else {}))
     except Exception as e:  # noqa: BLE001
         print(f'✗ {short}: {pc.label} не прийняв ({_say(e)})')
         return 1
@@ -1162,18 +1173,19 @@ def build_parser():
     return ap, rp
 
 
-def main(argv=None):
+def main(argv=None, team=False):
     # Простір, який `resolve_task` фіксує на потоці, не сміє пережити команду (`main()` кличуть
     # і в процесі — тести, інші скрипти).
     try:
-        return _main(argv)
+        return _main(argv, team)
     finally:
         spaces.clear_request_space()
 
 
-def _main(argv):
+def _main(argv, team=False):
     ap, rp = build_parser()
     a = ap.parse_args(argv)
+    a.team = team is True      # лише виклик з коду (`mcp_tools`, після згоди дизайнера): прапорця в оболонки нема
     if a.cmd == 'resolve':
         if not a.reason.strip():
             rp.error('--reason порожній: напиши, що зроблено')

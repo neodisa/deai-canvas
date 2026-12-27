@@ -88,7 +88,7 @@ async function openComposeInFlow(page, ref = "a") {
   return page.locator(COMPOSE);
 }
 
-test.before(async () => { await setupFlowFixture({ portBase: 57500 }); });
+test.before(async () => { await setupFlowFixture({ portBase: 57500, spaces: true }); });
 test.after(async () => { await teardownFlowFixture(); });
 
 /* ═══════════ типове середовище: приціл G ═══════════ */
@@ -477,6 +477,10 @@ test("відповідь агента на пін НЕ рахується на �
   await openLayoutPage(page, "holovna");                                  // у «Макеті» локальні піни перечитує рамка на `focus` вікна (на полотні «Флоу» знімок не оновлюється)
   await page.waitForFunction(() => window.__dcAgentSources().pin === 1, null, { timeout: 15000 });
   await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("dc-seen")));   // база «бачив» записана
+  /* Панель відкрита ДО відповіді агента, картка згорнута: нова відповідь у згорнутому рядку — ще не «бачена». */
+  await seedPanelPlaceNow(page);
+  await page.click('#hud [data-act="agent"]');
+  await page.waitForSelector('#agent-panel:not([hidden]) .ag-it[data-src="pin"]');
   const rows = readLocalComments(page);
   rows[0].replies = [{ id: "r-new-1", author: "Claude", agent: true, text: "Це та кнопка?", ts: "28.11.2026 12:05" }];
   writeLocalComments(page, rows);                                    // агент пише у файл напряму; вікно підхоплює на `focus`
@@ -486,17 +490,19 @@ test("відповідь агента на пін НЕ рахується на �
   await page.waitForFunction(() => (window.__dcCmtSnap()?.comments ?? []).some((c) => (c.replies ?? []).length === 1), null, { timeout: 12000 });   // відповідь дійшла до оболонки
   await page.waitForTimeout(500);
   assert.equal(await newCount(), null, "відповідь агента підняла «нове» на «Коментарях»: вона належить пігулці «Агент»");
+  await page.waitForFunction(() => /Це та кнопка\?/.test(document.querySelector('#agent-panel .ag-it[data-src="pin"]')?.textContent ?? ""), null, { timeout: 15000 });   // відповідь дійшла до переліку
+  await page.waitForTimeout(700);
+  assert.equal((await seenText()).includes("r-new-1"), false, "згорнута картка у відкритій панелі позначила відповідь «баченою»");
+  assert.equal(await page.locator('#agent-panel .ag-it.on').count(), 0, "картка згорнута");
   await toggleTeamComments(page);
   await page.waitForSelector("#cmt-panel:not([hidden])");
   assert.equal(await cmtShown(page), true);
   assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Коментарів» позначило відповідь агента «баченою»");
   await toggleTeamComments(page);              // закрити панель
   await page.waitForFunction(() => document.getElementById("cmt-panel")?.hidden || getComputedStyle(document.getElementById("cmt-panel")).display === "none");
-  await seedPanelPlaceNow(page);
-  await page.click('#hud [data-act="agent"]');
+  await page.click('#hud [data-act="agent"]');   // пігулка «Чекає» веде до картки й розгортає її
   await page.waitForSelector("#agent-panel:not([hidden])");
-  assert.equal((await seenText()).includes("r-new-1"), false, "відкриття «Агента» без розгортання картки позначило відповідь «баченою»");
-  await page.locator('#agent-panel .ag-it[data-src="pin"]').first().click();   // розгортання картки
+  await page.locator('#agent-panel .ag-it[data-src="pin"].on').getByText("Це та кнопка?").first().waitFor({ state: "visible", timeout: 8000 });
   await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("dc-seen") && (localStorage.getItem(k) ?? "").includes("r-new-1")), null, { timeout: 8000 });
   assert.equal(await newCount(), null);
   assert.equal(await cmtShown(page), false, "«Коментарі» не відкривались");

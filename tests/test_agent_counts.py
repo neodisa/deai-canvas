@@ -55,7 +55,7 @@ class Files(unittest.TestCase):
             with self.subTest(raw=raw):
                 _write(path, raw)
                 self.assertEqual(ac.read_local(self.task), [])
-        _write(path, [{'id': 'a', 'status': 'open'}, 'junk', 5, {'id': 'b', 'status': 'resolved'}])
+        _write(path, [{'id': 'a', 'status': 'open'}, '', None, 5, {'id': 'b', 'status': 'resolved'}])
         self.assertEqual([p['id'] for p in ac.read_local(self.task)], ['a', 'b'])
 
     def test_open_and_team_counts(self):

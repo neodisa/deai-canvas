@@ -9,15 +9,15 @@
 import "./_env.mjs";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort } from "./_port.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 let sharedHome = null;
-/** Одна тимчасова домівка `.deai` на процес тестів — для серверів без ізоляції, коли прогон не дав власної (див. `legacyHome`). */
-const throwawayHome = () => (sharedHome ??= realpathSync(mkdtempSync(path.join(tmpdir(), "dc-live-deai-"))));
+/** Одна тимчасова `HOME` на процес тестів — для серверів без ізоляції (див. `legacyHome`). */
+const throwawayHome = () => (sharedHome ??= realpathSync(mkdtempSync(path.join(tmpdir(), "dc-live-home-"))));
 
 /** Вигадані адреса й ключ Supabase простору ЛІГА. Хост не існує, а сторінкові запити до нього перехоплює `_liga-supabase.mjs` —
  *  справжньої мережі й справжнього проєкту тут нема. 4d-4b: рантайм оригіналів кореня `tasks.json` НЕ читає — адреса й ключ живуть у
@@ -165,10 +165,11 @@ export async function startServer(taskDir, { portBase, extraTasks = {}, title = 
   writeFileSync(path.join(claudeBin, "claude"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${claudeBin}/calls.log"\nexit 1\n`);
   chmodSync(path.join(claudeBin, "claude"), 0o755);
   const childPath = `${claudeBin}${path.delimiter}${(env.PATH ?? process.env.PATH) || ""}`;
-  /* Сервер без ізоляції (без `spaces`/`liga`/`supabase`/`machine`) раніше успадковував `DEAI_HOME` прогону, а без нього — справжній `~/.deai`. Тепер: явний `env.DEAI_HOME`; інакше `DEAI_HOME` прогону, ЯКЩО він не справжній
-     `~/.deai` (рекомендований запуск — з тимчасовим); інакше ОДНА тимчасова домівка на процес тестів (спільна між серверами файла: старі тести покладаються на збережений між серверами стан, свіжа домівка на кожен сервер
-     повертала б їм вітальні діалоги). `HOME` не чіпаємо (git і старі тести). */
-  const legacyHome = env.DEAI_HOME ?? (process.env.DEAI_HOME && path.resolve(process.env.DEAI_HOME) !== path.resolve(homedir(), ".deai") ? process.env.DEAI_HOME : throwawayHome());
+  /* Сервер без ізоляції (без `spaces`/`liga`/`supabase`/`machine`) — це канвас БЕЗ шару просторів: `spaces.enabled()` вимикає шар лише тоді, коли є
+     `DC_TASKS_FILE` і НЕМА `DEAI_HOME`. Тому `DEAI_HOME` тут порожній (і чужий, з оточення прогону, теж не проходить: із ним шар вмикається, і старі тести
+     перевіряють уже інший канвас), а справжній `~/.deai` недосяжний завдяки тимчасовій `HOME` — ОДНІЙ на процес тестів, спільній між серверами файла.
+     Кому потрібен шар — `spaces` або явний `env.DEAI_HOME`. */
+  const legacyHome = env.DEAI_HOME || path.join(throwawayHome(), ".deai");
   const tasksFile = machine ? machine.legacyFile : path.join(cfgDir, "tasks.json");
   /* 4d-4b: `supabase: true` без `spaces` — ТА САМА задача, але в МІГРОВАНІЙ ЛІЗІ (простір `liga`, `legacy: true`, явні записи ролей), бо
      оригіналів кореня рантайм не читає, а при вимкненому шарі (лише `DC_TASKS_FILE`) ролей ЛІГИ нема взагалі. */
@@ -211,7 +212,11 @@ export async function startServer(taskDir, { portBase, extraTasks = {}, title = 
         DC_MIRRORS_DIR: path.join(iso.home, ".mirrors"), GIT_SSH_COMMAND: "false", GIT_TERMINAL_PROMPT: "0",
         GIT_AUTHOR_NAME: "Live", GIT_AUTHOR_EMAIL: "live@example.invalid",
         GIT_COMMITTER_NAME: "Live", GIT_COMMITTER_EMAIL: "live@example.invalid",
-      } : { DEAI_HOME: legacyHome }),
+      } : {
+        HOME: throwawayHome(), DEAI_HOME: "",
+        GIT_AUTHOR_NAME: "Live", GIT_AUTHOR_EMAIL: "live@example.invalid",      // тимчасова домівка не має `~/.gitconfig`
+        GIT_COMMITTER_NAME: "Live", GIT_COMMITTER_EMAIL: "live@example.invalid",
+      }),
       ...env,
       PATH: childPath,                                  // заглушка `claude` — ПЕРША в `PATH` (після `...env`: його власний `PATH` уже врахований у `childPath`)
     },

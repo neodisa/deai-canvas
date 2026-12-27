@@ -22,7 +22,7 @@ test("розділ «Режим агента» — у групі ПРОСТОР�
   assert.ok(SECTIONS.includes("agent"));
   assert.equal(readSec("agent"), "agent");
   const it = navItems();
-  assert.deepEqual(it.map((x) => x.id).slice(2, 5), ["agents", "agent", "app"]);
+  assert.deepEqual(it.map((x) => x.id).slice(2, 5), ["agents", "agent", "ctx"]);
   assert.deepEqual(it.find((x) => x.id === "agent"), { group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent" });
   for (const lang of ["uk", "en"]) assert.equal(typeof DICT[lang].setSecAgent, "string", lang);
 });

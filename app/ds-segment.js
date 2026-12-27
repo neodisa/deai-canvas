@@ -7,7 +7,7 @@ import { esc } from "./esc.js";
 import { ico } from "./icons.js";
 import { badgeHTML } from "./ds-tag.js";
 
-export function segmentHTML({ label = "", items = [], value = null, size = "ctl", attrs = "" } = {}) {
+export function segmentHTML({ label = "", items = [], value = null, size = "ctl", full = false, attrs = "" } = {}) {
   if (!label) throw new Error("segment needs a label (aria-label)");
   if (size !== "ctl" && size !== "sm") throw new RangeError(`segment size: ${size}`);
   const opts = items.map((it) => {
@@ -22,7 +22,7 @@ export function segmentHTML({ label = "", items = [], value = null, size = "ctl"
       + (it.why ? `<span class="ds-seg__why">${esc(it.why)}</span>` : "")
       + "</button>";
   }).join("");
-  return `<div class="ds-seg${size === "sm" ? " ds-seg--sm" : ""}" role="radiogroup" aria-label="${esc(label)}"`
+  return `<div class="ds-seg${size === "sm" ? " ds-seg--sm" : ""}${full ? " ds-seg--full" : ""}" role="radiogroup" aria-label="${esc(label)}"`
     + `${attrs ? ` ${attrs}` : ""}><span class="ds-seg__thumb" aria-hidden="true"></span>${opts}</div>`;
 }
 

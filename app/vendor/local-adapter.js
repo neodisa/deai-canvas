@@ -138,6 +138,7 @@
     return out;
   }
 
+  var TRIES = 5;
   function LocalStore(opts) {
     var endpoint = (opts && opts.endpoint) || '/api/local-comments';
     /* Файли повних знімків: `opts.shotsEndpoint` або `endpoint` із хвостом `/api/local-comments` (і query) → `/api/local-shots`. */
@@ -148,6 +149,12 @@
        сервером. Саме вона дає різницю між «клієнт змінив пін» і «клієнт про
        пін не в курсі» — сервер із повного масиву цього не бачить. */
     var base = [];
+    /* Позначки відновлень (`broken` у GET), за яких складено базу. Зʼявилась нова — хтось писав поверх зіпсованого файла й міг мати не все:
+       «вкладка пін знала, не міняла, а у файлі його нема» тоді НЕ означає «видалили», і рядок повертається у файл. Врахована позначка
+       запамʼятовується — повернення одне на відновлення. Свідома ціна: пін, справді видалений іншою вкладкою між відновленням і цим
+       читанням, може один раз повернутись. */
+    var baseMarks = [];
+    function recovered(now, known) { return now.some(function (m) { return known.indexOf(m) < 0; }); }
     var subs = [];
     /* ⛔ ЗАПИСИ ПО ЧЕРЗІ. Коментатор у `removeComment` кличе `remove([id])` і
        одразу `save(list)`, не чекаючи першого. Обидва GET приходили ДО обох
@@ -162,20 +169,37 @@
       return p;
     }
     function notify() { for (var i = 0; i < subs.length; i++) { try { subs[i](cache); } catch (e) {} } }
+    var seen = false;                                        // чи ця вкладка хоч раз прочитала файл
     function fetchServer() {
       return fetch(endpoint)
-        .then(function (r) { return r.json(); })
-        .then(function (d) { return (d && d.comments) || []; });
+        .then(function (r) {
+          if (r.ok) return r.json();
+          var fail = new Error('local read failed');           // тіло відмови — не «пінів нема»
+          /* `unreadable` — файл зіпсований: запис поверх сервер приймає, бо перед ним відкладає байти (`rev` — того, зіпсованого). */
+          return Promise.resolve().then(function () { return r.json(); }).then(function (d) {
+            if (d && d.error === 'unreadable') { fail.unreadable = true; fail.rev = d.rev; }
+            throw fail;
+          }, function () { throw fail; });
+        })
+        .then(function (d) {
+          seen = true;
+          /* Не-обʼєкт (`null`, число) — не коментар: інакше на ньому падав би кожен запис. */
+          var rows = ((d && d.comments) || []).filter(function (c) { return c && typeof c === 'object' && !Array.isArray(c); });
+          return { rows: rows, rev: d && d.rev, marks: (d && d.broken) || [] };
+        });
     }
-    function write(list) {
+    /* `rev` — відбиток файла, який читали: якщо його відтоді змінив хтось інший, сервер відповідає 409 і не пише (`stale`). */
+    function write(list, rev, marks) {
       return fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ comments: list }),
+        body: JSON.stringify({ comments: list, rev: rev }),
       }).then(function (r) {
-        if (!r.ok) throw new Error('local save failed');
+        if (!r.ok) { var e = new Error('local save failed'); e.stale = r.status === 409 && rev !== undefined; throw e; }
         /* Шару — копія без `clean`: чужі поля піна (`replies` від Клода) він
            має бачити, як бачив до цього; базі — знімок у формі `clean`. */
-        base = snap(list); cache = JSON.parse(JSON.stringify(list)); notify();
+        base = snap(list); cache = JSON.parse(JSON.stringify(list));
+        if (marks) baseMarks = marks;                       // запис без читання позначок не враховував
+        notify();
       });
     }
     /* ⛔ ТРЬОХСТОРОННЄ ЗЛИТТЯ ПЕРЕД ЗАПИСОМ.
@@ -187,8 +211,34 @@
        СПРАВДІ змінила відносно своєї бази. Ні `updated_at`, ні ревізій у пінах
        немає — і вигадувати їх не довелось. З 1.47 — по полях, а не цілим піном
        (fb-30092026-423d00, `mergePin`). */
-    function mergeThenWrite(list, known) {
-      return fetchServer().then(function (server) {
+    /* ⛔ ЧИТАННЯ Й ЗАПИС — НЕ ОДНА ДІЯ. Між ними пише інша вкладка, `cards/say` чи агент, і повний список перетирав їхні репліки.
+       `change(файл)` — злиття; відмова за `rev` — читаємо й зливаємо наново проти тієї самої бази, до `TRIES` разів, останній — без `rev`
+       (не гірше, ніж без нього). Читання не вдалось — `fallback()` пишемо лише на першому кроці й лише коли файл уже колись читали: на повторі
+       він стер би саме ту чужу зміну, а без жодного читання — весь файл. Інакше запис невдалий, як відмова `POST`.
+       Виняток — `unreadable`: пише й вкладка без читання, коли це новий коментар (`fresh`), і з `rev`, щоб не перетерти полагоджене.
+       Без `fallback` (повернення рядків із `refresh`) наосліп не пишемо ніколи. */
+    function apply(change, fallback, fresh, n) {
+      var turn = n || 1;
+      return fetchServer().then(function (got) {
+        return write(change(got.rows, got.marks), turn < TRIES ? got.rev : undefined, got.marks).catch(function (e) {
+          if (e && e.stale) return apply(change, fallback, fresh, turn + 1);
+          throw e;
+        });
+      }, function (e) {
+        if (!fallback) throw e;
+        if (e.unreadable && (seen || fresh) && turn < TRIES) {
+          return write(fallback(), e.rev).catch(function (w) {
+            if (w && w.stale) return apply(change, fallback, fresh, turn + 1);
+            throw w;
+          });
+        }
+        if (turn > 1 || !seen) throw e;
+        return write(fallback());
+      });
+    }
+    function mergeThenWrite(list, known, knownMarks, fallback) {
+      return apply(function (server, marks) {
+        var lost = recovered(marks, knownMarks);
         /* База й знімок вкладки — в ОДНІЙ формі (`clean`): файл міг записати
            не цей адаптер (інша форма, інший порядок ключів), і тоді кожен пін
            здавався б «зміненим вкладкою» — повертались і воскресіння, і відкат
@@ -212,24 +262,38 @@
              («Огляд» і живий вид пишуть в один файл): не воскрешаємо
              (ревʼю T-45, D2). Був і змінений тут — правка вкладки виграє. */
           var old = was[c.id];
-          if (!old || JSON.stringify(old) !== JSON.stringify(c)) out.push(c);
+          if (lost || !old || JSON.stringify(old) !== JSON.stringify(c)) out.push(c);
         }
-        return write(out);
-      }, function () { return write(list); });        // сервер не відповів — як раніше
+        return out;
+      }, fallback, true);
     }
     /* `cache` і `base` — РІЗНІ масиви: шар дописує новий пін прямо в масив
        із `load()`, і коли це був масив бази, новий пін вважався «видаленим
        іншою вкладкою» (рятував його досі лише `_el`, що робив рядки різними). */
     var ready = fetchServer()
-      .then(function (rows) { base = snap(rows); cache = rows; notify(); })
+      .then(function (got) { base = snap(got.rows); baseMarks = got.marks; cache = got.rows; notify(); })
       .catch(function () { cache = []; base = []; });
     return {
+      /* Черга записів цієї миті дописана: оболонка чекає на це, перш ніж сервер сам змінить той самий файл. */
+      settled: function () { return queue.then(function () {}); },
       ready: ready,
       load: function () { return cache; },
       /* Перечитати файл зараз. Цей адаптер не опитує сервер сам, тож без цього
          вкладка «Огляду» не бачила пінів, лишених у живому виді (ревʼю T-45, D2). */
       refresh: function () {
-        return fetchServer().then(function (rows) { base = snap(rows); cache = rows; notify(); });
+        return fetchServer().then(function (got) {
+          var rows = got.rows;
+          var have = byId(rows);
+          if (recovered(got.marks, baseMarks) && base.some(function (c) { return !have[c.id]; })) {
+            /* Після відновлення бракує своїх рядків: не `cache = rows`, а та сама черга й те саме злиття, що в `save`. */
+            return serial(function () { return mergeThenWrite(snap(base), base, baseMarks, null); });
+          }
+          baseMarks = got.marks;
+          /* Нічого не змінилось — нікого не будимо: шар перемальовував би піни й панель щоразу, а дизайнер губив би виділення й фокус. */
+          var fresh = snap(rows);
+          if (same(fresh, base) && same(snap(cache), base)) return;
+          base = fresh; cache = rows; notify();
+        });
       },
       /* Повний знімок локального піна → `POST <shotsEndpoint>` `{id, dataUrl}` → сервер кладе файл поруч із задачею й дає `url`.
          Повертає АБСОЛЮТНУ адресу (оболонка приймає лише data:image чи http(s)). Не кидає: будь-яка невдача — `null`. */
@@ -257,21 +321,26 @@
            приходить уже ПІСЛЯ запису першого, база «закрито», а список вкладки
            ще «відкрито» — і злиття проти свіжої бази прочитало б це як «вкладка
            відкрила пін» (ревʼю батча 1.47, D2). */
-        var known = base;
+        var known = base, knownMarks = baseMarks;
         var sent = snap(next);                        // шар зараз обвішає `next` якорями
         cache = next; notify();                       // UI не мусить чекати мережі
-        return serial(function () { return mergeThenWrite(sent, known); });
+        return serial(function () { return mergeThenWrite(sent, known, knownMarks, function () { return sent; }); });
       },
       /* `remove` — ЯВНИЙ намір, на відміну від «пін просто відсутній у моєму
          знімку». Тому тут злиття не потрібне: беремо серверний список і
          викидаємо саме названі id. */
       remove: function (ids) {
+        var known = base, knownMarks = baseMarks;
         cache = cache.filter(function (c) { return ids.indexOf(c.id) < 0; });
         notify();
         return serial(function () {
-          return fetchServer().then(function (server) {
-            return write(server.filter(function (c) { return ids.indexOf(c.id) < 0; }));
-          }, function () { return write(snap(cache)); });
+          return apply(function (server, marks) {
+            function stays(c) { return ids.indexOf(c.id) < 0; }
+            var out = server.filter(stays);
+            if (!recovered(marks, knownMarks)) return out;
+            var have = byId(server);                     // після відновлення свої рядки, яких у файлі нема, повертаються й тут
+            return out.concat(known.filter(function (c) { return !have[c.id] && stays(c); }));
+          }, function () { return snap(cache); });
         });
       },
     };

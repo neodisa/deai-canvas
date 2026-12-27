@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setLang } from "../app/i18n.js";
-import { GUARD_MS, MAX_CARDS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, pickedStillValid, printOf, printsOf, scopeOf, shownIds, stampShown } from "../app/island-cards.js";
+import { GUARD_MS, MAX_CARDS, answerGate, cardFocusKey, cardRefocus, cardsHTML, changedIds, clickGuard, holdAfter, idOf, islandCards, printOf, printsOf, scopeOf, shownIds, stampShown } from "../app/island-cards.js";
 
 setLang("uk");
 const PERM = (n, over = {}) => ({ kind: "permission", request: `p${n}`, answered: null, tool: "Bash", what: "run", target: "npm test", options: [{ kind: "allow_once" }, { kind: "reject_once" }], ...over });
@@ -232,12 +232,8 @@ test("F-4: клік по підміненій картці: утримання �
   assert.equal(g({ shownAt: 1000, until: 0, shown: "" }).why, "content", "відбитка нема — відмова");
 });
 
-test("F-7: збережену форму повертаємо лише для запитів, що лишились ТИМИ САМИМИ (відбиток), решту відкидаємо", () => {
-  const was = printsOf([ASK(1), ASK(2)]);
-  const picked = { "q1|k|v|a": true, "q2|k|c": "текст", "q9|k|v|a": true };
-  assert.deepEqual(pickedStillValid({ picked, prints: was, now: printsOf([ASK(1), ASK(2)]) }), { "q1|k|v|a": true, "q2|k|c": "текст" }, "q9 не було серед відбитків");
-  assert.deepEqual(pickedStillValid({ picked, prints: was, now: printsOf([ASK(1), ASK(2, { message: "Інше?" })]) }), { "q1|k|v|a": true }, "q2 став іншим запитом під тим самим id");
-  assert.deepEqual(pickedStillValid({ picked, prints: was, now: printsOf([ASK(1)]) }), { "q1|k|v|a": true }, "q2 закрито");
-  assert.deepEqual(pickedStillValid({ picked, prints: new Map(), now: was }), {});
-  assert.deepEqual(pickedStillValid(), {});
+test("картка питання над острівцем: свої імена радіо й своя розмова на самій картці", () => {
+  const html = cardsHTML({ show: true, scope: "t|c1", rows: [{ kind: "ask", request: "r1", answered: null, message: "?", questions: [{ key: "q0", label: "?", multi: false, custom: false, options: [{ value: "a", label: "А" }] }] }] }, "Картки", "c1");
+  assert.match(html, /name="agc-q-isl-r1-0"/, "спільне імʼя з карткою схованого чату зняло б там вибір");
+  assert.match(html, /<div class="agc-card agc-card--ask" data-request="r1" data-conversation="c1">/);
 });

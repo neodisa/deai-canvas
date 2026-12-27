@@ -237,3 +237,29 @@ test("ітерація й сторінка в назвах кнопок — те
   assert.match(html, /data-agm-act="shot-zoom"[^>]*aria-label="What changed: After · v&quot;1 \/ a&quot;/);
   assert.match(html, /data-agm-act="shot-show"[^>]*aria-label="Show on the mockup · v&quot;1 \/ a&quot;/);
 });
+
+test("мініатюра картки: картинка «стало» лінивим завантаженням; чуже імʼя файла — нічого", async () => {
+  const { pictureThumbHTML } = await import("../app/turn-card.js");
+  const pic = { turn: "t-000000000002", before: "chg-t-000000000002-b.jpg", after: "chg-t-000000000002-a0.jpg" };
+  const html = pictureThumbHTML(pic, "a b", 3, (k, n) => `${k}:${n}`);
+  assert.match(html, /^<button type="button" class="ag-mini" data-fk="mini:t-000000000002" aria-label="agkMini:3"[^>]*><img src="\/t\/a%20b\/api\/local-shots\/chg-t-000000000002-a0\.jpg" alt="" loading="lazy"><\/button>$/);
+  assert.equal(pictureThumbHTML({ ...pic, after: "../x.jpg" }, "a", 3, () => ""), "");
+  assert.equal(pictureThumbHTML(null, "a", 3, () => ""), "");
+});
+
+test("мініатюра, що не завантажилась, ховається; 404 запамʼятано й удруге її нема; інший збій — лише сховано", async () => {
+  const { pictureThumbHTML, watchThumbs } = await import("../app/turn-card.js");
+  for (const [turn, is404] of [["t-0000000000a1", true], ["t-0000000000a2", false]]) {
+    const pic = { turn, before: `chg-${turn}-b.jpg`, after: `chg-${turn}-a0.jpg` };
+    let on = null;
+    const asked = [];
+    watchThumbs({ addEventListener: (type, f, capture) => { on = { type, f, capture }; } }, async (src) => { asked.push(src); return is404; });
+    assert.deepEqual([on.type, on.capture], ["error", true]);
+    const button = { hidden: false, dataset: { fk: `mini:${turn}` } };
+    on.f({ target: { closest: (s) => (s === ".ag-mini" ? button : null), getAttribute: () => "src" } });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual([button.hidden, asked, pictureThumbHTML(pic, "a", 1, () => "x") === ""], [true, ["src"], is404], turn);
+    on.f({ target: { closest: () => null } });
+    assert.equal(asked.length, 1, "чужі картинки не питаємо");
+  }
+});

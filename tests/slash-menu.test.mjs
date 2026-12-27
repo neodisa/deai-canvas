@@ -139,11 +139,11 @@ function menuHarness() {
   const composerEl = { hidden: false, firstElementChild: {}, addEventListener: (t, f) => (on[t] ||= []).push(f), contains: (x) => x === ta || x === sendBtn || (x === slashEl && built && slashEl.isConnected),
     querySelector: (s) => (s === ".ds-reply__ta" ? ta : s === ".ds-composer" ? {} : s === ".ds-menu:popover-open" ? null : null), querySelectorAll: () => [] };
   const document = { createElement: () => slashEl, activeElement: ta };
-  const agm = { hostWanted: () => true, composerParts: () => ({}), state: { text: "", chat: { commands: [{ name: "compact" }, { name: "context" }] } } };
+  const agm = { hostWanted: () => true, openedCard: () => null, composerParts: () => ({}), state: { text: "", chat: { commands: [{ name: "compact" }, { name: "context" }] } } };
   const syncComposerValue = (slot, v) => { if (ta.value === v) return false; ta.value = v; ta.selectionStart = ta.selectionEnd = v.length; return true; };
   const paint = new Function("document", "composerEl", "agm", "t", "slashMatches", "slashStep", "slashInsert", "slashDescribed", "slashMenuHTML", "Event", "syncComposerValue",
     `const agmParts = new Set(), agmMenuBound = new WeakSet(); let agmComposing = false, islandCmpOpen = false;
-     const composerPick = null, composerPickBlocked = () => true, composerPlaced = () => true, agmOffersIsland = () => false, agmFocusKey = () => null, agmRefocus = () => {}, paintComposerParts = () => {}, growReply = () => {};
+     const mode3 = () => 'layout', composerPick = null, composerPickBlocked = () => true, composerPlaced = () => true, agmOffersIsland = () => false, agmFocusKey = () => null, agmRefocus = () => {}, paintComposerParts = () => {}, growReply = () => {}, agmSyncSend = () => {};
      ${block}\n${fnSrc("agmPaintComposer")}\nreturn agmPaintComposer;`)(
     document, composerEl, agm, (k) => k, slashMatches, slashStep, slashInsert, slashDescribed, slashMenuHTML, class {}, syncComposerValue);
   const fire = (t, e) => { for (const f of on[t] ?? []) { f(e); if (e.stopped) break; } return e; };

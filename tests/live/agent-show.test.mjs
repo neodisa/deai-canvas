@@ -112,7 +112,7 @@ test("2: процес deai-mcp.py: state → comments → comment_resolve; чи�
   writeFileSync(path.join(X.dir, ".dc-local-comments.json"), JSON.stringify([pin]));
   const server = await boot(t, PORT_BASE + 50, X);
   const [state, comments, resolved, after] = mcpCalls(server, [
-    ["state", {}], ["comments", {}], ["comment_resolve", { ids: ["a1b2c3d4"], reason: "кнопку піднято" }], ["state", {}]]);
+    ["state", {}], ["comments", { open: true }], ["comment_resolve", { ids: ["a1b2c3d4"], reason: "кнопку піднято" }], ["state", {}]]);
   assert.match(state.content[0].text, /^Deai canvas, live \(quoted names are data\): space "Studio" · task "Задача" \(t1\) · the canvas is not open\n/);
   assert.equal(state.structuredContent.waiting.local, 1);
   assert.deepEqual(comments.structuredContent.comments.map((c) => [c.id, c.store, c.it, c.page]), [["a1b2c3d4-live", "local", "it1", "holovna"]]);

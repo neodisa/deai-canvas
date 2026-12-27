@@ -89,7 +89,7 @@ test("проводка: кожен вхід і кожна причина заб�
   assert.match(at, /if \(homeOpen \|\| cleanView\) return;\n  agmEnsure\(\);\n  if \(agmSavedPlace\(\) !== 'panel' && !agmPlaceKnown\(\)\) \{ agmPress\.hold\(\); return; \}\n  agmOpenNow\(\);/, "збережена панель не чекає; невідоме місце тримає натискання");
   assert.match(src, /function agmOpenNow\(\) \{ if \(agentPlaceNow\(\) === 'island'\) openIslandComposer\(\); else openAgent\(\); \}/);
   const known = body("agmPlaceKnown");
-  assert.match(known, /booting: curTask === null && !tasksErr && mode3\(\) === 'layout'/);
+  assert.match(known, /booting: curTask === null && !tasksErr, controller/, "види не різняться: контролер є в кожному");
   assert.match(known, /failed: !!agm && agm\.loadFailed\(\)/);
   assert.match(known, /runtimeSeen: !!agm && agm\.state\.runtime !== null/);
   assert.match(body("paintIslandAgent"), /open: agentOpen \|\| islandCmpOpen \|\| agmPress\.waiting\(\), place:/, "пілюля натиснута, поки чекає");

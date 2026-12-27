@@ -287,6 +287,7 @@ def("camera", () => ({
   parts: [circ(8, 8.875, 2.5 - e)],
 }));
 def("stop", () => ({ solid: [fillBox(5, 5, 11, 11, 1.5)] }));
+def("bolt", () => ({ body: [poly([P(9.125, 1.875), P(3.625, 9.125), P(7.375, 9.125), P(6.875, 14.125), P(12.375, 6.875), P(8.625, 6.875)])] }));
 def("lock", () => ({ body: [box(3, 7, 13, 14)], parts: [new Path().M(P(5.375, 7 + e)).L(P(5.375, 5.25)).A(P(8, 5.25), 2.625, 0, true).L(P(10.625, 7 + e))] }));
 def("clean", () => {
   const lo = 2 + e, hi = 14 - e, a = 3.75;
@@ -404,7 +405,7 @@ export const APP_NAMES = {
   overview: "overview", grid: "grid", flow: "flow", desktop: "desktop", tablet: "tablet", mobile: "mobile", inspect: "inspect",
   clean: "clean", ruler: "ruler", sliders: "sliders", pin: "comment", ask: "ask", comment: "comment", cloud: "cloud", up: "arrow-up",
   down: "arrow-down", download: "download", ext: "external", link: "link", plus: "plus", dots: "dots", chevdown: "chevron-down",
-  chevright: "chevron-right", chevleft: "chevron-left", camera: "camera", refresh: "refresh", stop: "stop", lock: "lock", warn: "warn",
+  chevright: "chevron-right", chevleft: "chevron-left", camera: "camera", refresh: "refresh", stop: "stop", bolt: "bolt", lock: "lock", warn: "warn",
   check: "check", x: "x", bug: "bug", gear: "gear", search: "search", help: "help", panel: "panel", pencil: "pencil", copy: "copy",
   trash: "trash", eye: "eye", dot: "dot", globe: "language", figma: null, element: "element", text: "text", layers: "layers",
   area: "area", freeze: "freeze", lang: "language", palette: "palette", keyboard: "keyboard", puzzle: "puzzle", code: "code",

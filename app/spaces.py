@@ -35,7 +35,7 @@ import threading
 import unicodedata
 
 import agent_behaviour
-from atomic_io import WRITE_LOCK, atomic_write_json
+from atomic_io import WRITE_LOCK as _THREAD_LOCK, SharedLock, atomic_write_json
 
 APP = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(APP)
@@ -87,6 +87,16 @@ class RoleOff(OSError):
 
 def home():
     return os.path.expanduser(os.environ.get('DEAI_HOME') or '~/.deai')
+
+
+def lock_path(name):
+    """Файл міжпроцесного замка `name` у `<DEAI_HOME>`; шар вимкнено — `None` (у домівку не пишемо)."""
+    return os.path.join(home(), name) if layer_on() else None
+
+
+#: Замок реєстру: той самий замок потоків, що й у писарів стану (`atomic_io`), плюс `flock` — другий канвас на тому самому
+#: `DEAI_HOME` інакше затер би реєстр цілим.
+WRITE_LOCK = SharedLock(_THREAD_LOCK, lambda: lock_path('spaces.lock'))
 
 
 def registry_path():
@@ -1017,6 +1027,39 @@ def set_agent_behaviour(sid, hooks=None, skills=None):
         if changed:
             _write_locked(reg)
     return agent_behaviour_of(sid)
+
+
+def change_context(sid, op):
+    """Одна зміна контексту (`space_context.apply`) під локом реєстру, поверх того, що там ЗАРАЗ: два вікна не затирають одне
+    одного. Шляхи в `op` уже перевірені (диск під локом не читається). Відмова — `space_context.Refused`; → новий контекст."""
+    import space_context
+    _require_layer()
+    with WRITE_LOCK:
+        reg = _read_registry()
+        try:
+            sp = _space(reg, sid)
+        except KeyError:
+            raise InputError('unknown-space')
+        out, changed = space_context.apply(space_context.norm(sp.get('context')), op)
+        if changed:
+            sp['context'] = out
+            _write_locked(reg)
+    return out
+
+
+def set_context_written(sid, record):
+    """Що з `.claude/settings.local.json` простору дописали МИ (`context_settings`): лише за цим записом потім і прибираємо."""
+    _require_layer()
+    with WRITE_LOCK:
+        reg = _read_registry()
+        sp = _space(reg, sid)
+        if sp.get('contextWritten') == (record or None):
+            return
+        if record:
+            sp['contextWritten'] = record
+        else:
+            sp.pop('contextWritten', None)
+        _write_locked(reg)
 
 
 def default_new_task_space():

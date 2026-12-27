@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { P, ROOT, addPin, batchOf, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
+import { addToChat, P, ROOT, addPin, batchOf, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
 
 const SKILLS_PORT_BASE = 50200;
 const BATCH_PORT_BASE = 50100;
@@ -48,7 +48,7 @@ test("1: команда йде сама рядком; пачка лишаєть�
   await openInside(page);
   await addPin(page, "пін у пачку", 80);
   await persisted(page, "пін у пачку");
-  await page.waitForSelector(`${P} [data-agm-act="batch-remove"]`, { timeout: 20000 });
+  await addToChat(page, "пін у пачку");
   await field(page).fill("/compact");
   await page.waitForSelector(`${P} [data-agm-act="send"][aria-label="Надіслати команду. Пачка лишиться"]`, { timeout: 5000 });   // смуга композера перемальовується наступним кадром
   assert.equal((await send(page).innerText()).trim(), "");

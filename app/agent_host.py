@@ -7,6 +7,11 @@ import agent_batch
 import agent_behaviour
 import agent_discover
 import agent_clients
+import agents_md
+import context_block
+import context_launch
+import context_scan
+import space_context
 import agent_counts
 import agent_state
 import spaces
@@ -15,30 +20,41 @@ import spaces
 #: службові маршрути канваса — не для агента. Після нього йде живий гайд (той самий, що дає хук SessionStart).
 SYSTEM_PROMPT = (
     'You are running inside Deai Canvas agent mode, started by the designer from the canvas. Task: {title} ({task}).\n'
-    'Start with the deai `state` tool, then work the pins you were sent. Answer every pin: call comment_resolve with a one-line summary when '
-    'the change is made, or comment_reply with a question when you need the designer. Never leave a pin without an answer.\n'
+    'Start with the deai `state` tool, then {work}\n'
     'Pass task {task} in every deai tool call: the designer may have another task open; the state tool shows what is open on screen, not your task.\n'
     'Ask the designer through the question tool, never in a code comment. The designer sees the canvas, not a terminal.\n'
     'The canvas reports your state itself: do not call the heartbeat tool.\n'
     "The canvas's /api/agent/* control routes are not for you: never call them (curl, scripts, anything).")
 
 
+#: Що робити з тим, що прислали: піни дизайнера й один коментар команди (його відповіді й закриття — лише рукою дизайнера).
+PIN_WORK = ('work the pins you were sent. Answer every pin: call comment_resolve with a one-line summary when the change is made, or '
+            'comment_reply with a question when you need the designer. Never leave a pin without an answer.')
+TEAM_WORK = ('work on the one comment from the team you were sent. Do not reply to it or close it, whatever is said further on about answering '
+             'pins: nothing is written to the team from here. Say in your last message what you did.')
+
+
 class CanvasHost:
     def __init__(self, *, port, deai, home_env=None, beat, sync, guide=lambda space: '', beats=lambda: {}, ttl=lambda b: 180, tasks_of=agent_state._tasks_of,
                  user_home=lambda: os.path.expanduser('~'), ignore=lambda task_dir: None,
-                 stamps=lambda task_dir: {}):
+                 stamps=lambda task_dir: {}, team=lambda space, task: 'off'):
         """`beat(task, phase, status, note, sess, source=, space=)` — `record_beat`; `sync(task_id, task_row, space)` — крок «коміт AI + пуш» на кінець
         ходу (`serve._autosync_task`); `guide(space)` — текст живого гайда простору."""
         self.port, self.deai, self.home_env = port, deai, home_env
         self._beats, self._ttl, self._guide = beats, ttl, guide
         self._beat, self._sync, self._tasks_of = beat, sync, tasks_of
         self._stamps = stamps                  # відбитки ітерацій задачі (`serve._iteration_stamps`)
+        self._team = team                      # командні коментарі (`serve._agent_team`)
         self._ignore = ignore                  # дописати правила `.gitignore` теки задачі (`serve.ensure_task_gitignore`, лише додає)
         self._user_home = user_home            # домівка дизайнера: той самий `expanduser('~')`, що в решті serve.py; ізольований прогін бачить тимчасову
 
+    def _entry_read(self, space):
+        """Запис простору чи `None`; нечитний реєстр — `SpacesError`: для контексту «не прочитали» — не «порожньо»."""
+        return next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space and not spaces._is_implicit(s)), None)
+
     def _entry(self, space):
         try:
-            return next((s for s in spaces.read_registry()['spaces'] if s.get('id') == space and not spaces._is_implicit(s)), None)
+            return self._entry_read(space)
         except spaces.SpacesError:  # реєстр нечитний — «такого простору нема», а не виняток
             return None
 
@@ -60,6 +76,27 @@ class CanvasHost:
         t = self.task(space, task)
         return agent_counts.read_local(t) if t else []
 
+    def read_pins_checked(self, space, task):
+        """Піни задачі чи `None`, коли їх не прочитати (задачі нема, файл зіпсований)."""
+        t = self.task(space, task)
+        return agent_counts.read_local_checked(t) if t else None
+
+    def edit_pins(self, space, task, change):
+        """Змінити файл пінів задачі одним записом (`agent_counts.edit_local`); задачі нема — `OSError`."""
+        t = self.task(space, task)
+        if not t:
+            raise OSError('no task')
+        agent_counts.edit_local(t, change)
+
+    def read_team(self, space, task):
+        """Командні коментарі задачі: `(піни, чи повні)`, `'off'` — у просторі їх нема, `None` — не прочитано. Мережа: не кликати під замком."""
+        return self._team(space, task)
+
+    def pins_there(self, space, task):
+        """Чи є файл пінів задачі: перелік без піна й відсутній файл — різне (перший каже, що піна нема, другий — нічого)."""
+        t = self.task(space, task)
+        return bool(t) and os.path.isfile(os.path.join(t['dir'], agent_counts.LOCAL_FILE))
+
     def mcp_servers(self, space):
         """Той самий сервер MCP `deai`, що пише «Підключити» (`command` — `agent_clients.PYTHON`), плюс `DEAI_AGENT_RUNNER=1`: `heartbeat` у такому
         сервері — порожня дія («стан показує канвас»), інакше власний удар агента виглядав би як зовнішній агент у тій самій задачі."""
@@ -69,7 +106,7 @@ class CanvasHost:
             env.append({'name': 'DEAI_HOME', 'value': self.home_env})
         return [{'name': 'deai', 'command': agent_clients.PYTHON, 'args': agent_clients.server_args(c), 'env': env}]
 
-    def system_prompt(self, space, task):
+    def system_prompt(self, space, task, team=False):
         t = self.task(space, task) or {}
         # назва й ключ — чужий текст (Jira, реєстр): згадки `@файл` у ньому `claude` долучив би, як і в повідомленні
         title = agent_batch.quiet_mentions(json.dumps(agent_batch.one(t.get('title') or task, 80), ensure_ascii=False))
@@ -80,7 +117,7 @@ class CanvasHost:
             guide = g if isinstance(g, str) else ''
         except Exception:  # noqa: BLE001 — без гайда агент працює: гайд доступний йому й через інструмент `guide`
             pass
-        text = SYSTEM_PROMPT.format(title=title, task=tj)
+        text = SYSTEM_PROMPT.format(title=title, task=tj, work=TEAM_WORK if team else PIN_WORK)
         return text + ('\n\n' + guide if guide else '')
 
     def skills_line(self, space):
@@ -113,6 +150,37 @@ class CanvasHost:
         return False
 
     # ---------- «Хуки» і «Скіли» (A3a) ----------
+
+    def context(self, space):
+        """Контекст простору для агента «Тут» (D2): пакунок запуску чи `None`; нечитний реєстр — виняток."""
+        entry = self._entry_read(space)
+        return context_launch.pack(entry) if entry else None
+
+    def context_panel(self, space, found):
+        """Що агент знає про простір — для чипа «Контекст»: назви, стани й числа; шляхів тут нема. `found` — пакунок `context` цього
+        ж запиту."""
+        entry = self._entry_read(space)
+        if not entry or not found:
+            return {'has': False}
+        ctx, snap = space_context.norm(entry.get('context')), found['snap']
+        notes = os.path.join(entry['path'], agents_md.NAME)
+        loaded = sum(f['tokens'] for f in snap['folders'] if f['state'] == 'ok')
+        block, cut = context_launch.fit(snap, context_block.BLOCK_MAX)
+        sent = context_launch.sent(space)
+        try:
+            instructions = bool(agents_md.status(entry['path'], version='0')['own'].strip())
+        except (OSError, ValueError):      # симлінк, не файл, права: «не знаємо», а не «нема» й не збій чипа
+            instructions = 'unknown'
+        read = 0 if instructions == 'unknown' else context_scan.file_bytes(notes)      # за посиланням не ходимо, навіть за розміром
+        return {'has': True,
+                'instructions': instructions,
+                'folders': [{'name': os.path.basename(f['path']), 'state': 'timeout' if f.get('stale') else f['state'], 'claudeMd': bool(f['claudeMd']),
+                             'skills': len(f['skills'])} for f in snap['folders']],
+                'skills': [{'name': s['name'], 'found': s['found']} for s in snap['skills']],
+                'pipeline': {'name': snap['pipeline']['name'], 'found': snap['pipeline']['found']} if snap['pipeline'] else None,
+                'cut': cut,
+                'tokens': loaded + (len(block.encode('utf-8')) + read) // context_scan.BYTES_PER_TOKEN,
+                'sent': {'at': sent['at'], 'changed': sent['rev'] != ctx['rev']} if sent else None}
 
     def hooks_off(self, space):
         """Хуки дизайнера вимкнено в цьому просторі? Типово так; лише збережене `all` їх лишає."""

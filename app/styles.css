@@ -53,6 +53,7 @@
      (`body.with-insp …`). На відміну від лівої панелі, рейки в цієї немає —
      вона або є цілком, або її нема в DOM зовсім (`inspectHTML` віддає `''`). */
   --insp-w:308px;
+  --agent-w:var(--insp-w);   /* ширина панелі «Агент»; обирає людина (`panel-resize.js`) */
   /* Семантична шкала z-index замість 100/90/200/300 «на око»: порядок
      читається з імен, і новий шар не треба вгадувати числом. */
   --z-canvas:1; --z-panel:20; --z-widget:60; --z-bar:100;
@@ -1294,6 +1295,15 @@ body.with-panel.panel-collapsed.with-hist .cv-canvas,body.with-panel.panel-colla
   transition:background var(--dur) var(--ease)}
 #panel-resize:hover::after,#panel-resize:focus-visible::after,body.panel-dragging #panel-resize::after{background:var(--sel)}
 #panel-resize:focus-visible{outline:none}
+body.with-agent{--insp-w:var(--agent-w)}
+#agent-resize{display:none;position:fixed;top:var(--h-top);bottom:0;right:calc(var(--insp-w) - 4px);width:8px;
+  cursor:col-resize;z-index:calc(var(--z-panel) + 1);touch-action:none}
+#agent-resize::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:2px;background:transparent;
+  transition:background var(--dur) var(--ease)}
+#agent-resize:hover::after,#agent-resize:focus-visible::after,#agent-resize:active::after{background:var(--sel)}
+#agent-resize:focus-visible{outline:none}
+body.with-agent #agent-resize{display:block}
+body.with-agent.home-open #agent-resize,html.cv-clean #agent-resize{display:none}
 body.panel-dragging{user-select:none}
 body.panel-dragging .panel{transition:none}
 /* Плашка пошуку в макеті (0.40, `app/find-bar.js`): справа вгорі над сценою; зсувається лівіше правих панелей. */
@@ -2153,6 +2163,68 @@ body:not(.home-open) .cn-drawer{display:none}
    (`#th-menu`, як у картки задачі); питання «Вимкнути?» стоїть у самій картці (`.mc--ask` + `.cfm`). Пунктирна картка — роль без модуля.
    Червоний — лише крапка стану й причина помилки (текст `--bad` дає AA лише на `--s1`, тож причину на `--s2` не фарбуємо). */
 .mg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
+/* «Контекст» простору (D1): поле інструкцій, рядок шляху, меню скілів; решта — рядки `set-row` і частини ДС. */
+/* Рядки тривоги, оцінка в голові й шлях файла тримаються тієї самої колонки, що й картки. */
+.th-head:has(>[data-ctx="head"]),[data-ctx="alerts"]>.note{max-width:760px}
+[data-ctx="main"]>.note{max-width:760px}
+.ctx-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--ds-g-3) var(--ds-g-5);max-width:760px;min-height:28px;margin:var(--ds-g-7) 0 var(--ds-g-4)}
+.ctx-h .sub{margin:0}
+.ctx-meta{display:flex;align-items:center;gap:var(--ds-g-4);flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.ctx-tok,.ctx-st,.ctx-tk{color:var(--ds-fg-2);font-size:var(--ds-fs-2);font-variant-numeric:tabular-nums}
+.ctx-tok--warn,.ctx-st--warn,.ctx-tk--warn{color:var(--ds-warn)}
+.ctx-ta{box-sizing:border-box;display:block;width:100%;min-height:104px;padding:var(--ds-g-5) var(--ds-g-6);border:0;border-radius:var(--r-lg);background:none;color:var(--ds-fg-1);font:inherit;line-height:1.55;resize:vertical}
+.ctx-ta:focus-visible,.ctx-input:focus-visible{outline:2px solid var(--ds-focus);outline-offset:-2px}
+.ctx-input{box-sizing:border-box;width:100%;min-height:var(--h-sm);padding:var(--ds-g-2) var(--ds-g-4);border:1px solid var(--line2);border-radius:var(--ds-r-2);background:none;color:var(--ds-fg-1);font:inherit}
+.ctx-input[aria-invalid="true"]{border-color:var(--ds-danger)}
+.ctx-input[aria-invalid="true"]:focus-visible{outline-color:var(--ds-danger)}
+.ctx-path{font-family:var(--ds-mono)}
+.ctx-err{color:var(--ds-danger);font-size:var(--ds-fs-2)}
+.ctx-st{display:inline-flex;align-items:center;gap:var(--ds-g-3)}
+.ctx-st>.ico{color:var(--ds-ok)}
+.ctx-st--warn>.ico{color:inherit}
+.set-row>.ctx-tk{min-width:64px;text-align:right}
+.set-row.ctx-empty{min-height:64px}
+.set-row.ctx-add:not(.ctx-add--in){min-height:48px;padding-top:var(--ds-g-4);padding-bottom:var(--ds-g-4)}
+[data-ctx] .set-row-t .ds-badge{margin-left:var(--ds-g-2);vertical-align:1px}
+.ctx-acts{display:contents}
+.ctx-spin{width:12px;height:12px;border-radius:var(--ds-r-full);border:1.5px solid var(--line2);border-top-color:var(--ds-fg-1);animation:ctx-rot calc(var(--ds-d-4)*3) var(--ds-ease-in-out) infinite}
+@keyframes ctx-rot{to{transform:rotate(1turn)}}
+.ctx-file{max-width:760px;margin:var(--ds-g-3) 0 0;color:var(--ds-fg-3);font-family:var(--ds-mono);font-size:var(--ds-fs-2);overflow-wrap:anywhere}
+.ctx-add--in{align-items:flex-start}
+/* Ряд із полем шляху — 32 px, як решта полів налаштувань; кнопки з рамкою в розділі — тієї самої ваги, що «Додати теку». */
+.ctx-add--in .ctx-input{min-height:var(--h-ctl)}
+.ctx-add--in .ds-btn{--_h:var(--ds-h-3)}
+[data-ctx] .ds-btn--line{font-weight:var(--ds-fw-1)}
+/* Рядок теки: шлях — один рядок із трикрапкою (кінець шляху — назва над ним), те, що після нього, не зрізається. */
+.ctx-sub{display:flex;min-width:0}
+.ctx-short{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctx-rest{flex:none;white-space:pre}
+.ctx-mk{opacity:0;transition:opacity var(--ds-d-1) var(--ds-ease-out)}
+.ctx-sk:hover .ctx-mk,.ctx-sk:focus-within .ctx-mk{opacity:1}
+@media (hover:none){.ctx-mk{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ctx-spin{animation:none}.ctx-mk{transition:none}}
+.ctx-spin--lg{width:18px;height:18px}
+/* Заглушки пошуку — як у прототипі: дві смуги різної висоти, у трьох рядків різна довжина. */
+.ctx-skel i{display:block;width:150px;max-width:100%;height:9px;border-radius:var(--ds-r-2);background:var(--line)}
+.ctx-skel i+i{width:260px;height:7px;margin-top:6px;opacity:.7}
+.ctx-skel:nth-child(3) i{width:120px}
+.ctx-skel:nth-child(3) i+i{width:220px}
+.ctx-skel:nth-child(4) i{width:170px}
+.ctx-skel:nth-child(4) i+i{width:240px}
+/* Без `color-scheme` порожня позначка — білий квадрат (так само, як радіо в «Режимі агента»). */
+.ctx-box{flex:none;width:16px;height:16px;margin:0;color-scheme:dark;accent-color:var(--sel)}
+.ctx-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.ctx-found{cursor:pointer}
+.ctx-found--off{cursor:default}
+.ctx-grp{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:var(--ds-g-4);min-height:34px;margin:0;padding:0 14px;border-bottom:1px solid var(--line);color:var(--ds-fg-2);font-size:var(--ds-fs-2);font-weight:600}
+.ctx-grp>.ctx-tk{font-weight:400}
+.ctx-found .ctx-box:not(:checked)~.set-row-l .set-row-t{color:var(--ds-fg-2)}
+.set-row.ctx-foot>.ctx-tk{text-align:left}
+/* Оцінка в голові стоїть біля правого краю (з кнопкою пошуку поруч); порожнє місце кнопки її не відсуває. */
+.th-head>[data-ctx="head"]{margin-left:auto}
+[data-ctx="findbtn"]:empty{display:none}
+[data-ctx] .set-row-s,[data-ctx] .set-row-t,.ctx-found>.ctx-tk,.ctx-err{overflow-wrap:anywhere}
+[data-ctx] .ctl[aria-disabled="true"]{cursor:default;opacity:.55}
 h2.sub{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
 /* «Хуки» і «Скіли» в «Режимі агента» (A5): голова частини — заголовок і керування в один ряд, як у погодженому прототипі. */
 .agb-head{max-width:760px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 10px}
@@ -2735,10 +2807,39 @@ body.ft-dragging{user-select:none;cursor:grabbing}
 .ag-top .am-slot{color:var(--hi)}
 .ag-title{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--hi);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-search{flex:1;min-width:0;display:flex;align-items:center;height:28px;padding:0 9px;border-radius:var(--r-sm);background:var(--s1);border:1px solid var(--line2)}
+.ag-top--search{padding:0 6px}
+.ag-top--search>:not(.ag-search){display:none}
+.ag-search>.ico{flex:none;margin-right:6px;color:var(--dim)}
+.ag-search .ag-ib{width:22px;height:22px;margin-right:-6px}
 .ag-q{flex:1;min-width:0;border:0;background:none;color:var(--hi);outline:none;font:inherit;font-size:12.5px}
 .ag-q::placeholder{color:var(--dim)}
 .ag-ib{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer}
 .ag-ib:hover,.ag-ib:focus-visible{background:var(--s3);color:var(--hi)}
+/* чип «Контекст» (D2) і його поповер: чип ДС у власному рядку під шапкою панелі */
+.ag-ctxbar{flex:none;padding:var(--ds-g-4) var(--ds-g-5)}
+.ag-ctx__dot{flex:none;width:6px;height:6px;border-radius:var(--ds-r-full);background:var(--ds-ok)}
+.ag-ctx__dot[data-tone="warn"]{background:var(--ds-warn)}
+.ag-ctx__dot[data-tone="idle"]{background:var(--ds-fg-3)}
+body:has(#ag-ctxpop:popover-open) .ag-ctx{background-color:var(--ds-hover)}
+.ag-ctxpop{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:292px;max-width:calc(100vw - var(--ds-g-6));overflow:hidden;padding:var(--ds-g-3) 0;border:1px solid var(--ds-line-1);border-radius:var(--ds-r-3);background:var(--ds-bg-overlay);box-shadow:var(--ds-e-2);color:var(--ds-fg-1);font-family:var(--ds-font);font-size:var(--ds-fs-2);line-height:var(--ds-lh-2)}
+.ag-ctxpop:popover-open{display:flex;flex-direction:column}
+.ag-ctxpop__h{display:flex;justify-content:space-between;gap:var(--ds-g-3);padding:var(--ds-g-3) var(--ds-g-5) var(--ds-g-4)}
+.ag-ctxpop__h b{font-weight:var(--ds-fw-3)}
+.ag-ctxpop__h span{color:var(--ds-fg-2)}
+.ag-ctxpop__b{min-height:0;overflow:auto}
+.ag-ctxpop__b:focus-visible{outline:2px solid var(--ds-focus);outline-offset:-2px}
+.ag-ctxpop__l{list-style:none;margin:0;padding:0}
+.ag-ctxpop__l--top{margin-bottom:var(--ds-g-3);padding-bottom:var(--ds-g-3);border-bottom:1px solid var(--ds-line-1)}
+.ag-ctxrow{display:grid;grid-template-columns:18px minmax(0,1fr) fit-content(60%);column-gap:var(--ds-g-4);align-items:center;min-height:var(--ds-h-2);padding:0 var(--ds-g-5)}
+.ag-ctxrow>.ico{justify-self:center;color:var(--ds-ok)}
+.ag-ctxrow[data-state="warn"]>.ico{color:var(--ds-warn)}
+.ag-ctxrow[data-state="unknown"]>.ico,.ag-ctxrow[data-state="idle"]>.ico{color:var(--ds-fg-3)}
+.ag-ctxrow__n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-ctxrow__v{display:flex;justify-content:flex-end;min-width:0;white-space:nowrap;color:var(--ds-fg-2)}
+.ag-ctxrow__cut{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ag-ctxrow__keep{flex:none;white-space:pre}
+.ag-ctxpop__f{display:flex;flex:none;justify-content:flex-end;margin-top:var(--ds-g-3);padding:var(--ds-g-4) var(--ds-g-5) var(--ds-g-2);border-top:1px solid var(--ds-line-1)}
+.ag-ctxpop__f .ds-btn{font-size:var(--ds-fs-2);font-weight:var(--ds-fw-1)}
 .ag-ib .am-slot{color:var(--hi)}
 /* Натиснута кнопка-іконка («око» коментарів, «Додати коментар» превʼю) — так само, як `.insp-ib` інспектора; після `:hover`, тож
    під курсором натиснуте не блідне. */
@@ -2798,11 +2899,6 @@ body.with-panel.with-agent .cv-stage,
 body.with-panel.with-agent .cv-canvas,body.with-panel.with-agent #flow-root{width:calc(100% - var(--panel-w) - var(--insp-w))}
 body.with-panel.panel-collapsed.with-agent .cv-stage,
 body.with-panel.panel-collapsed.with-agent .cv-canvas,body.with-panel.panel-collapsed.with-agent #flow-root{width:calc(100% - var(--panel-rail-w) - var(--insp-w))}
-/* Вузьке вікно: капсула острівця стоїть по центру вікна й заходить на лівий край панелі — кнопка вибору переїздить праворуч, перед «Модель». */
-@media (max-width:899px){
-  .agc-host .ds-composer__l{margin-inline-start:auto}
-  .agc-host .ds-composer__l:not(:empty)+.ds-composer__r{margin-inline-start:0}
-}
 .insp.ag{border:0;border-left:1px solid var(--line);border-radius:0;background:var(--s2);overflow:visible}
 /* Бейдж об'єкта на полотні: біля лівого верхнього кута вузла (`translate(-30%,-55%)` від кута); бурштинова рамка — є відповідь, якої чекають. */
 .fv-obadges{position:absolute;inset:0;pointer-events:none}

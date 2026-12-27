@@ -10,6 +10,8 @@ import re
 
 import flow_edits as fe
 
+from atomic_io import WRITE_LOCK, atomic_write_json
+
 LOCAL_FILE = '.dc-local-comments.json'
 #: Адресат «Агент» командного піна; той самий рядок, що `serve.ASSIGNEE_CLAUDE` (тест звіряє).
 ASSIGNEE = 'claude'
@@ -19,15 +21,52 @@ NAME_RE = re.compile(r'^[\w-]+\Z')
 
 def read_local(task):
     """Локальні піни задачі (`<dir>/.dc-local-comments.json`): лише обʼєкти; нема файла, нечитний чи не список — `[]`."""
+    return read_local_checked(task) or []
+
+
+def pins_list(data):
+    """`data`, коли це список пінів; `None` — файл зіпсований. Непорожній список чи рядок серед пінів може нести чиїсь слова (вкладені
+    `[[…]]`): вкладка такого не покаже й наступним записом прибрала б, тож це пошкодження. `null`, числа, булі й порожнє — просто сміття.
+    Одне правило для сервера й писарів агента."""
+    if not isinstance(data, list) or any(isinstance(p, (list, str)) and p for p in data):
+        return None
+    return data
+
+
+def read_local_checked(task):
+    """Те саме, але `None`, коли файл є й не прочитався чи зіпсований (`pins_list`): «не знаємо» — не те, що «пінів нема»."""
     path = os.path.join(task['dir'], LOCAL_FILE)
     try:
         if not os.path.isfile(path):
             return []
-        with open(path, encoding='utf-8') as fh:
+        with open(path, encoding='utf-8-sig') as fh:          # BOM — не пошкодження
             data = json.load(fh)
     except (OSError, ValueError, RecursionError):
-        return []
-    return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else []
+        return None
+    return None if pins_list(data) is None else [p for p in data if isinstance(p, dict)]
+
+
+def edit_local(task, change):
+    """Одне «прочитати — змінити — записати» файла локальних пінів. `change(список)` міняє його на місці й каже, чи є що писати. Під `WRITE_LOCK`
+    (його бере й `POST /api/local-comments`); писар з іншого процесу (CLI агента) видно за байтами — тоді читаємо наново. Зіпсований (`pins_list`) — `ValueError`,
+    файл не читається чи не вгамовується — `OSError`. Запис атомарний, `indent=1`, як у канваса."""
+    path = os.path.join(task['dir'], LOCAL_FILE)
+
+    def raw():
+        with open(path, 'rb') as fh:
+            return fh.read()
+    with WRITE_LOCK:
+        for _ in range(3):
+            before = raw()
+            data = json.loads(before.decode('utf-8-sig'))
+            if pins_list(data) is None:
+                raise ValueError('pins file is damaged')
+            if not change(data):
+                return
+            if raw() == before:
+                atomic_write_json(path, data, indent=1)
+                return
+        raise OSError('pins file keeps changing')
 
 
 def open_pins(pins):

@@ -32,7 +32,7 @@ function setup() {
     return el;
   };
   const hover = (el) => { handlers.pointerover({ target: { closest: (sel) => (sel === TIP_SELECTOR ? el : null) } }); timers.filter((t) => !t.dead && !t.ran).forEach((t) => { t.ran = true; t.fn(); }); };
-  return { tip, MO, mk, hover, api, handlers, mutate: (records) => MO.all.at(-1).cb(records) };
+  return { tip, MO, mk, hover, api, handlers, timers, mutate: (records) => MO.all.at(-1).cb(records) };
 }
 
 test("зміна data-tip і data-tip-kbd видимого елемента: текст і клавіша переписуються, плашка ставиться знову (без нової затримки)", () => {
@@ -103,4 +103,15 @@ test("`destroy` знімає видиму підказку й відключає
   const painted = s.tip.painted;
   s.mutate([{ type: "attributes", target: el }]);
   assert.equal(s.tip.painted, painted);
+});
+
+test("фокус, що прийшов під час відкриття чи закриття меню, не відкриває плашку в ту саму мить: браузер не дає показати поповер посеред показу іншого", () => {
+  const s = setup(), a = s.mk({ "data-tip": "A" }), b = s.mk({ "data-tip": "B" });
+  s.hover(a);                                                        // плашка видима: наступний показ без затримки
+  const painted = s.tip.painted;
+  const before = s.timers.length;
+  s.handlers.focusin({ target: { closest: (sel) => (sel === TIP_SELECTOR ? b : null), matches: () => true } });
+  assert.equal(s.tip.painted, painted, "не синхронно");
+  s.timers.slice(before).filter((t) => !t.dead).forEach((t) => t.fn());
+  assert.equal(s.tip.painted, painted + 1, "а наступним кроком — так");
 });

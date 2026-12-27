@@ -48,6 +48,22 @@ class Flags(unittest.TestCase):
                              '--mcp-config', '/cfg.json', '--permission-prompt-tool', 'mcp__deai_perm__approve', '--settings', '{"disableAllHooks":true}',
                              '--append-system-prompt', 'hi'])
 
+    def test_the_context_of_a_space_adds_two_rules_a_folder_and_no_working_directory(self):
+        allow, deny = ['Read(//w/a b/**)'], ['Edit(//w/a b/**)']
+        f = self.flags(allow=allow, deny=deny, auto_compact=False, hooks_off=False)
+        self.assertEqual(f.count('--settings'), 1)
+        self.assertEqual(json.loads(self.pair(f, '--settings')), {'autoCompactEnabled': False, 'permissions': {'allow': allow, 'deny': deny}})
+        self.assertNotIn('--add-dir', f)
+
+    def test_folders_nobody_may_read_now_still_carry_their_deny(self):
+        f = self.flags(allow=[], deny=['Edit(//w/a/**)'])
+        self.assertEqual(json.loads(self.pair(f, '--settings'))['permissions'], {'deny': ['Edit(//w/a/**)']})
+
+    def test_without_a_context_the_command_is_the_same_byte_for_byte(self):
+        for kw in ({}, {'hooks_off': False}, {'append_prompt': 'hi', 'auto_compact': False}):
+            self.assertEqual(self.flags(allow=(), deny=(), **kw), self.flags(**kw))
+            self.assertNotIn('permissions', ''.join(self.flags(**kw)))
+
     def test_optional_flags_are_absent_when_unset(self):
         f = self.flags(hooks_off=False)
         for name in ('--model', '--effort', '--resume', '--settings', '--append-system-prompt', '--strict-mcp-config'):

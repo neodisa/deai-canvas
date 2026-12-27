@@ -57,8 +57,23 @@ export async function openInsideRaw(page) {
   await page.waitForSelector(`${P}:not([hidden]) [data-agm="ways"]`);
   await page.locator(`${P} [data-agm="ways"] [data-value="inside"]`).click();
 }
+/** Вкладка «Чат»: типова тепер «Картки», а поле й розмова — тут. */
+export async function toChat(page) {
+  await page.locator(`${P} [data-agm="tabs"] [data-value="chat"]`).click();
+}
+/** Пін у поле чату («Додати в чат» на його картці): сам у поле він більше не лягає. Лишає панель на вкладці «Чат». Пін мусить уже лежати в задачі. */
+export async function addToChat(page, text) {
+  const had = await page.locator(`${P} [data-agm-act="batch-remove"]`).count();
+  await page.locator(`${P} [data-agm="tabs"] [data-value="cards"]`).click();
+  const row = page.locator(`${P} .ag-it`).filter({ hasText: text });
+  await row.hover();
+  await row.locator("[data-card-tochat]").click();
+  await toChat(page);
+  await page.waitForFunction((n) => document.querySelectorAll('#agent-panel [data-agm-act="batch-remove"]').length === n, had + 1, { timeout: 20000 });
+}
 export async function openInside(page) {
   await openInsideRaw(page);
+  await toChat(page);
   await page.waitForSelector(`${P} [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
 }
 export const field = (page) => page.locator(`${P} [data-agm="composer"] .ds-reply__ta`);
@@ -71,6 +86,7 @@ export async function goTask(page, id) {
   await page.waitForFunction((v) => document.querySelector(`#tabs [data-act='tab'][data-val='${v}'][aria-selected='true'], #tabs [data-act='tab'][data-val='${v}'].on, #tabs [data-act='tab'][data-val='${v}'][aria-current]`) !== null, id, { timeout: 15000 }).catch(() => {});
   await page.waitForSelector(COUNTER, { timeout: 15000 });
   if (await page.locator(P).isHidden()) await page.locator(COUNTER).click();
+  await toChat(page);
   await page.waitForSelector(`${P}:not([hidden]) [data-agm="composer"] .ds-reply__ta`, { timeout: 20000 });
 }
 

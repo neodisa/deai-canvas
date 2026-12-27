@@ -10,7 +10,7 @@ export const newChat = () => ({ rows: [], byId: new Map(), closedReq: new Set(),
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 
 /** Картка дозволу чи питання без підсумку (зокрема «в дорозі»: натиснута, відповіді ще нема). */
-const isOpenCard = (r) => (r.kind === "permission" || r.kind === "ask") && (r.answered === null || r.answered === "pending");
+export const isOpenCard = (r) => (r.kind === "permission" || r.kind === "ask") && (r.answered === null || r.answered === "pending");
 
 /** Накопичити подію в стані чату (мутує й повертає `chat`). `reset` — чистий аркуш: клієнт відстав за кільце й перечитує потік із нуля. */
 export function applyEvent(chat, ev) {
@@ -26,7 +26,7 @@ export function applyEvent(chat, ev) {
       if (ev.phase === "reload") Object.assign(chat, { rows: [], byId: new Map(), turnOpen: false, pendingError: null });
       break;
     }
-    case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null, ...(typeof ev.command === "string" ? { command: ev.command } : {}), ...(Array.isArray(ev.context) ? { context: ev.context } : {}) }); break;
+    case "user": push({ kind: "user", text: String(ev.text || ""), pins: arr(ev.pins), replay: !!ev.replay, turn: ev.turn || null, ...(typeof ev.command === "string" ? { command: ev.command } : {}), ...(Array.isArray(ev.context) ? { context: ev.context } : {}), ...(Array.isArray(ev.replies) ? { replies: ev.replies, rest: String(ev.rest || "") } : {}) }); break;
     case "compacted": push({ kind: "compacted" }); if (chat.usage) chat.usage = { ...chat.usage, used: null }; break;
     case "text": case "thought": {
       const last = lastRow();
@@ -58,6 +58,7 @@ export function applyEvent(chat, ev) {
     case "turn":
       chat.turnOpen = ev.phase === "start";
       if (ev.phase === "end") {
+        if (ev.model) chat.answered = ev.model;                  // хто відповів; хід без відповіді попереднього не стирає
         // одна невдача — один рядок: помилка, що прийшла під час ходу, іде в підсумок ходу, а не окремою карткою
         const had = chat.pendingError;
         const err = ev.error ? (had || { errKind: String(ev.error), text: "" }) : null;
@@ -171,7 +172,7 @@ export function resultCounts(results) {
 export const canSend = ({ pending = 0, text = "", ready = false, queuedTurn = false }) => !!ready && (pending > 0 || String(text).trim() !== "" || queuedTurn);
 
 /** Піни, що не мають лічитися «очікує агента», коли вони в пачці/ході (щоб Dock-бейдж не брехав). */
-export const notWaiting = (pinId, batch) => !!batch && (arr(batch.pending).includes(pinId) || arr(batch.turns).some((t) => arr(t.pins).includes(pinId)));
+export const notWaiting = (pinId, batch) => !!batch && (arr(batch.pending).includes(pinId) || arr(batch.turns).some((t) => !String(t.card || "").startsWith("team:") && arr(t.pins).includes(pinId)));   // хід картки команди про місцевий пін того самого id нічого не каже
 
 /** Відкриті запити на всій машині → крапка вкладки задачі та тост фонової задачі. */
 export function asksByTask(asks, current) {

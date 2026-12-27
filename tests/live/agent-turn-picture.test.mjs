@@ -13,7 +13,7 @@ import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { guardRealDeai } from "./_spaces-kit.mjs";
-import { COUNTER, P, addPin, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
+import { addToChat, COUNTER, P, addPin, boot as bootKit, field, openInside, persisted, send } from "./_agent-kit.mjs";
 import { waitBarReady } from "./_spaces-kit.mjs";
 
 const CARD_PORT_BASE = 17100;
@@ -91,6 +91,7 @@ test("1: картка «Що змінилось» — дві різні карт
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await page.evaluate(() => { window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => e.duration))).observe({ entryTypes: ["longtask"] }); });
   await send(page).click();
   await page.waitForSelector(`${P} .agc-card [data-agm-act="perm"]`);
@@ -146,6 +147,7 @@ async function started(t, base, body, on = browser) {
   await openInside(kit.page);
   await addPin(kit.page, "bigger title", 30, 40);
   await persisted(kit.page, "bigger title");
+  await addToChat(kit.page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await send(kit.page).click();
   await kit.page.waitForSelector(`${P} .agc-card [data-agm-act="perm"]`);
   await kit.page.waitForTimeout(13000);
@@ -257,6 +259,7 @@ test("7: прихована сторінка пише, вкладає рамку
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   const entries = await page.evaluate(() => history.length);
   await send(page).click();
   await page.waitForSelector(`${P} .agc-card [data-agm-act="perm"]`);
@@ -311,6 +314,7 @@ test("13: канвас, відкритий на `127.0.0.1`, кадрів не �
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await send(page).click();
   await page.waitForSelector(`${P} .agc-card [data-agm-act="perm"]`);
   await page.waitForTimeout(3000);
@@ -331,6 +335,7 @@ test("14: прихований кадр читає сховище, яке бач
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await send(page).click();
   await page.waitForSelector(`${P} .agc-card [data-agm-act="perm"]`);
   await page.waitForTimeout(13000);
@@ -369,6 +374,7 @@ async function cards(t, base, kind, change) {
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await send(page).click();
   await page.waitForSelector(`${P} .agc-card [data-agm-act="perm"]`);
   await page.waitForTimeout(13000);
@@ -401,6 +407,7 @@ test("10: прихований кадр з `autofocus` і `focus()` не заб�
   await page.waitForTimeout(1500);                               // видима сторінка теж кличе `focus()` за 500 мс: це її право, не кадру
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await send(page).click();
   await field(page).focus();
   await page.waitForSelector("iframe[data-turn-shot]", { state: "attached" });
@@ -433,6 +440,7 @@ test("15: без розділення сховищ канвас, яким кор
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   await send(page).click();
   await page.waitForSelector(`${P} .agc-card [data-agm-act="perm"]`);
   await page.waitForTimeout(8000);
@@ -458,6 +466,7 @@ for (const [name, [port, grab]] of Object.entries(GRABS)) {
     await openInside(page);
     await addPin(page, "bigger title", 30, 40);
     await persisted(page, "bigger title");
+    await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
     const posts = [];
     page.on("request", (r) => { if (r.url().endsWith("/api/agent/picture")) posts.push(r.postDataJSON().side); });
     await send(page).click();
@@ -486,6 +495,7 @@ test("17: короткий хід — запис одразу після пер�
   await openInside(page);
   await addPin(page, "bigger title", 30, 40);
   await persisted(page, "bigger title");
+  await addToChat(page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   /* Жодних «3 секунд» тут не обіцяно: тримаємо лише «запис ПІСЛЯ першого погляду пари не губить». Тому пишемо не за годинником, а коли прихований кадр уже раз подивився на сторінку: пізніше за це пара ще жива, раніше — її нема (відбиток не той). */
   await page.evaluate(() => { window.__looked = false; addEventListener("message", (e) => { if (e.data?.dc === "looked") window.__looked = true; }); });
   await send(page).click();
@@ -579,6 +589,7 @@ async function sent(t, base, body) {
   await openInside(kit.page);
   await addPin(kit.page, "bigger title", 30, 40);
   await persisted(kit.page, "bigger title");
+  await addToChat(kit.page, "bigger title");   // пін у поле чату: сам він туди більше не лягає
   const posts = [];
   kit.page.on("request", (r) => { if (r.url().endsWith("/api/agent/picture")) posts.push(r.postDataJSON().side); });
   await send(kit.page).click();
@@ -676,6 +687,7 @@ test("23: друге вікно того самого простору шле в
   await page.waitForTimeout(12000);                              // «було» ходу, що йде, вже віддане
   await addPin(page, "second pin", 200, 40);
   await persisted(page, "second pin");
+  await addToChat(page, "second pin");
   await send(page).click();
   await until(page, () => new Set(first.filter((p) => p.side === "before").map((p) => p.turn)).size === 2);
   const queued = first.filter((p) => p.side === "before").at(-1);

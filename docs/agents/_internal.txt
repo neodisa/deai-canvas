@@ -31,3 +31,7 @@ bin/registry.py — legacy task registry of one team, run by a person
 bin/roots.py — legacy work roots of one team, run by a person
 bin/overview_push.py — background push of task cards to the team dashboard
 bin/deai-permission-mcp.py — the stdio permission bridge that `claude` itself starts from the agent-mode MCP config (not a tool for agents or people)
+/api/space-context — the «Контекст» section of Settings (project folders and skills of a space); an agent gets the result at session start and through the guide
+/api/space-instructions — the «Інструкції» field of that section: the designer's own part of the space AGENTS.md, which every agent reads there
+/api/space-skills — the list behind «Додати скіл» in that section
+/api/space-find — «Знайти контекст» of that section: offers for the person to tick; nothing an agent asks for

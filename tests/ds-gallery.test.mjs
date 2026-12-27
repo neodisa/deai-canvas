@@ -13,7 +13,7 @@ const APP = new URL("../app/", import.meta.url);
 const BUILDER_OF = {
   buttonHTML: "button", splitButtonHTML: "split", badgeHTML: "badge", kbdHTML: "kbd", chipHTML: "chip",
   fieldHTML: "field", segmentHTML: "segment",
-  menuHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
+  menuHTML: "menu", searchMenuHTML: "menu", searchListHTML: "menu", tipHTML: "tooltip", toastHTML: "toast", toastHostHTML: "toast", dialogHTML: "dialog",
   paletteHTML: "palette", paletteListHTML: "palette",
   rowHTML: "row", treeHTML: "tree", rowGhostHTML: "tree", rowLineHTML: "tree",
   tabsHTML: "tabs", tabListHTML: "tabs", panelHTML: "panel", gripHTML: "grip",

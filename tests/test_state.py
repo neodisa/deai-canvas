@@ -444,6 +444,14 @@ class TaskFlag(unittest.TestCase):
         self.assertIn('Ітерації (2)', out)
         self.assertIn('1 локальних', out)
 
+    def test_a_pins_file_with_a_bom_is_counted(self):
+        path = os.path.join(self.tmp, 'beta', '.dc-local-comments.json')
+        with open(path, 'rb') as fh:
+            raw = fh.read()
+        with open(path, 'wb') as fh:
+            fh.write(b'\xef\xbb\xbf' + raw)
+        self.assertIn('1 локальних', self.run_main(['--task', 'beta'])[1])
+
     def test_unknown_task_is_exit_2_and_says_nothing_about_current(self):
         rc, out, err = self.run_main(['--task', 'nope'])
         self.assertEqual(rc, 2)

@@ -666,6 +666,12 @@ class Disconnect(Base):
         ac.disconnect(self.space, 'cursor', C)
         self.assertFalse(os.path.exists(self.p('.cursor/hooks.json')))   # лишився тільки `version: 1` — порожній для Cursor
 
+    def test_a_file_of_the_designer_that_gets_our_install_path_is_hidden_from_git(self):
+        self.git_init()
+        self.put('.mcp.json', '{"mcpServers": {"figma": {}}}')
+        ac.connect(self.space, 'claude', C)
+        self.assertIn('/.mcp.json', self.exclude_lines())
+
     def test_only_our_exclude_line_goes(self):
         self.git_init()
         with open(os.path.join(self.space, '.git', 'info', 'exclude'), 'a', encoding='utf-8') as fh:
@@ -701,7 +707,7 @@ class Exclude(Base):
         ac.connect(self.space, 'kiro', C)
         ac._exclude(self.space, '.kiro/settings/mcp.json')
         with open(path, encoding='utf-8') as fh:
-            self.assertEqual(fh.read(), '/mine\n/.kiro/settings/mcp.json\n')
+            self.assertEqual(fh.read(), '/mine\n' + ac.EXCLUDE_MARK + '\n/.kiro/settings/mcp.json\n')
 
     def test_a_broken_git_file_gets_no_exclude(self):
         self.put('.git', 'gitdir: /elsewhere\n')
@@ -808,6 +814,131 @@ class Exclude(Base):
         os.remove(path)
         os.makedirs(path)                                         # тека замість файла: дописати не вийде
         self.assertEqual(ac.connect(self.space, 'kiro', C)['state'], 'ok')
+
+
+class DesignersFile(Base):
+    """Файл, який був і без нас: ховаємо його від git, лише поки в ньому є наше, і прибираємо тільки свою позначену пару рядків."""
+    def setUp(self):
+        super().setUp()
+        self.git_init()
+        self.exclude = os.path.join(self.space, '.git', 'info', 'exclude')
+        self.put('.mcp.json', '{"mcpServers": {"figma": {}}}')
+
+    def rows(self, path=None):
+        with open(path or self.exclude, 'rb') as fh:
+            return [ln for ln in fh.read().decode('utf-8').splitlines() if ln.startswith(('/', '# Deai'))]
+
+    def write(self, data, path=None):
+        with open(path or self.exclude, 'wb') as fh:
+            fh.write(data)
+
+    def both(self):
+        ac.connect(self.space, 'claude', C)
+        ac.disconnect(self.space, 'claude', C)
+
+    def test_our_marked_pair_goes_when_we_leave_the_file(self):
+        ac.connect(self.space, 'claude', C)
+        self.assertIn(ac.EXCLUDE_MARK + '\n/.mcp.json\n', self.get('.git/info/exclude').decode())
+        ac.connect(self.space, 'claude', C)
+        self.assertEqual(self.rows().count('/.mcp.json'), 1)
+        ac.disconnect(self.space, 'claude', C)
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.doc('.mcp.json'), {'mcpServers': {'figma': {}}})
+
+    def test_the_designers_own_line_stays(self):
+        self.write(b'/.mcp.json\n')
+        self.both()
+        self.assertEqual(self.get('.git/info/exclude'), b'/.mcp.json\n')
+
+    def test_a_removed_or_moved_mark_leaves_the_line(self):
+        mark = ac.EXCLUDE_MARK.encode()
+        for edit in (lambda d: d.replace(mark + b'\n', b''), lambda d: d.replace(mark + b'\n', mark + b'\n/between\n')):
+            self.write(b'')
+            ac.connect(self.space, 'claude', C)
+            self.write(edit(self.get('.git/info/exclude')))
+            ac.disconnect(self.space, 'claude', C)
+            self.assertIn('/.mcp.json', self.rows())
+
+    def test_crlf_and_no_final_newline(self):
+        self.write(b'/a\r\n/b')
+        self.both()
+        self.assertEqual(self.get('.git/info/exclude'), b'/a\r\n/b\n')
+        ac.connect(self.space, 'claude', C)
+        self.write(self.get('.git/info/exclude').replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')[:-2])   # редактор переписав кінці рядків
+        ac.disconnect(self.space, 'claude', C)
+        self.assertEqual(self.rows(), ['/a', '/b'])
+
+    def test_a_file_that_becomes_empty_takes_the_mark_with_it(self):
+        self.put('.mcp.json', '{}')
+        self.both()
+        self.assertFalse(os.path.exists(self.p('.mcp.json')))
+        self.assertEqual(self.rows(), [])
+
+    def test_a_file_we_made_and_the_designer_added_to_is_let_go_like_any_other(self):
+        os.remove(self.p('.mcp.json'))
+        ac.connect(self.space, 'claude', C)
+        doc = self.doc('.mcp.json')
+        doc['mcpServers']['figma'] = {}
+        self.put('.mcp.json', json.dumps(doc))
+        ac.disconnect(self.space, 'claude', C)
+        self.assertEqual(self.doc('.mcp.json'), {'mcpServers': {'figma': {}}})
+        self.assertEqual(self.rows(), [])
+
+    def test_the_pair_goes_even_when_our_records_were_removed_by_hand(self):
+        ac.connect(self.space, 'claude', C)
+        self.put('.mcp.json', '{"mcpServers": {"figma": {}}}')
+        ac.disconnect(self.space, 'claude', C)
+        self.assertEqual(self.rows(), [])
+
+    def test_anything_of_ours_keeps_the_pair(self):
+        rel = '.claude/settings.local.json'
+        self.put(rel, '{"env": {}}')
+        claude_hook.connect(self.space, PORT)
+        ac._exclude(self.space, rel)
+        ac.release(self.space, rel)
+        self.assertIn('/' + rel, self.rows(), 'наш хук ще там')
+        claude_hook.disconnect(self.space, PORT)
+        self.put(rel, '{"permissions": {"deny": ["Edit(//w/**)"]}}')
+        ac.release(self.space, rel, ['Edit(//w/**)'])
+        self.assertIn('/' + rel, self.rows(), 'наше правило ще там')
+        self.put(rel, '{ broken')
+        ac.release(self.space, rel)
+        self.assertIn('/' + rel, self.rows(), 'нечитний файл лишається схованим')
+        self.put(rel, '{"env": {}}')
+        ac.release(self.space, rel, None)
+        self.assertIn('/' + rel, self.rows(), 'не знаємо своїх правил — не чіпаємо')
+        ac.release(self.space, rel, ['Edit(//w/**)'])
+        self.assertEqual(self.rows(), [])
+
+    def test_disconnect_keeps_the_pair_when_the_registry_cannot_be_read(self):
+        ac.connect(self.space, 'claude', C)
+        with mock.patch.object(ac.spaces, 'layer_on', return_value=True), \
+                mock.patch.object(ac.spaces, 'read_registry', side_effect=ac.spaces.SpacesError('spaces-unreadable', 'x')):
+            ac.disconnect(self.space, 'claude', C)
+        self.assertIn('/.mcp.json', self.rows())
+
+    def test_a_worktree_shares_the_exclude_and_gets_it_back(self):
+        main, wt = os.path.join(self.root, 'main'), os.path.join(self.root, 'wt')
+        os.makedirs(main)
+        git('init', '-q', cwd=main)
+        git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x', cwd=main)
+        git('worktree', 'add', '-q', wt, cwd=main)
+        self.space, shared = wt, os.path.join(main, '.git', 'info', 'exclude')
+        self.put('.kiro/settings/mcp.json', '{"mcpServers": {"figma": {}}}')
+        ac.connect(wt, 'kiro', C)
+        self.assertEqual(self.rows(shared), [ac.EXCLUDE_MARK, '/.kiro/settings/mcp.json'])
+        ac.disconnect(wt, 'kiro', C)
+        self.assertEqual(self.rows(shared), [])
+
+    def test_a_space_inside_a_bigger_repository(self):
+        shutil.rmtree(os.path.join(self.space, '.git'))
+        self.outer_repo()
+        outer = os.path.join(self.root, '.git', 'info', 'exclude')
+        self.put('.kiro/settings/mcp.json', '{"mcpServers": {"figma": {}}}')
+        ac.connect(self.space, 'kiro', C)
+        self.assertEqual(self.rows(outer), [ac.EXCLUDE_MARK, '/space/.kiro/settings/mcp.json'])
+        ac.disconnect(self.space, 'kiro', C)
+        self.assertEqual(self.rows(outer), [])
 
 
 class Upgrade(Base):

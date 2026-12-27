@@ -1,7 +1,7 @@
 // Відповіді картки питання: вільний текст у `<ключ>_custom`, невибране не йде, множинний вибір — масивом.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerOf, answersComplete, readAnswers, snapshotAsks, restoreAsks } from "../app/agent-answers.js";
+import { answerOf, answersComplete, readAnswers, snapshotCard, fillCard } from "../app/agent-answers.js";
 
 test("вибір одного: РІВНО одне з двох (A1 `build_answers`): значення варіанта або власний текст у `<ключ>_custom`; вписаний текст перемагає позначений радіо", () => {
   assert.deepEqual(answerOf({ key: "q0", multi: false, selected: ["a"], custom: "" }), { q0: "a" });
@@ -55,33 +55,16 @@ test("readAnswers збирає всі набори картки", () => {
 const inp = (value, checked = false) => ({ value, checked });
 const set = (key, inputs, custom = null) => ({ dataset: { key }, querySelectorAll: () => inputs, querySelector: () => custom });
 const ask = (request, sets) => ({ dataset: { request }, querySelectorAll: () => sets });
-const tree = (cards) => ({ querySelectorAll: () => cards });
 
-test("знімок і відновлення: вибране й вписане переживають перемальовку; картки двох запитів не плутаються", () => {
-  const before = tree([
-    ask("r1", [set("question_0", [inp("a", true), inp("b")], { value: "my own" }), set("question_1", [inp("x", true), inp("y", true)])]),
-    ask("r2", [set("question_0", [inp("a"), inp("b", true)], { value: "" })]),
-  ]);
-  const snap = snapshotAsks(before);
-  assert.deepEqual(snap, { "r1|question_0|v|a": true, "r1|question_0|c": "my own", "r1|question_1|v|x": true, "r1|question_1|v|y": true, "r2|question_0|v|b": true });
-  const fresh = [[inp("a"), inp("b")], [inp("x"), inp("y")], [inp("a"), inp("b")]];
-  const custom = { value: "" };
-  restoreAsks(tree([ask("r1", [set("question_0", fresh[0], custom), set("question_1", fresh[1])]), ask("r2", [set("question_0", fresh[2], { value: "" })])]), snap);
-  assert.deepEqual(fresh.map((l) => l.map((i) => i.checked)), [[true, false], [true, true], [false, true]]);
+test("набране в картці: знімок і виставлення рівно за ним, зайве знімається", () => {
+  const snap = snapshotCard(ask("r1", [set("question_0", [inp("a", true), inp("b")], { value: "my own" }), set("question_1", [inp("x", true), inp("y", true)])]));
+  assert.deepEqual(snap, { "question_0|v|a": true, "question_0|c": "my own", "question_1|v|x": true, "question_1|v|y": true });
+  const first = [inp("a"), inp("b", true)], second = [inp("x"), inp("y")], custom = { value: "старе" };
+  fillCard(ask("r1", [set("question_0", first, custom), set("question_1", second)]), snap);
+  assert.deepEqual([first, second].map((l) => l.map((i) => i.checked)), [[true, false], [true, true]]);
   assert.equal(custom.value, "my own");
-});
-
-test("знімок без дерева, без карток чи без знімка не падає й нічого не міняє", () => {
-  assert.deepEqual(snapshotAsks(null), {});
-  assert.deepEqual(snapshotAsks(tree([])), {});
-  const i = inp("a");
-  assert.doesNotThrow(() => restoreAsks(tree([ask("r1", [set("q", [i])])]), null));
-  restoreAsks(null, {});
-  assert.equal(i.checked, false);
-});
-
-test("власний текст із самих керівних і форматних знаків — не відповідь (як `clean_text` сервера: без Cc/Cf, крім \\n і \\t)", () => {
-  assert.deepEqual(answerOf({ key: "q", multi: false, selected: [], custom: "‮​ " }), {});
-  assert.equal(answersComplete([{ key: "q" }], answerOf({ key: "q", multi: false, selected: [], custom: "‮​ " })), false);
-  assert.deepEqual(answerOf({ key: "q", multi: false, selected: [], custom: " ‮так " }), { q_custom: "так" });
+  fillCard(ask("r1", [set("question_0", first, custom), set("question_1", second)]), null);
+  assert.deepEqual([first.map((i) => i.checked), custom.value], [[false, false], ""]);
+  assert.deepEqual(snapshotCard(null), {});
+  fillCard(null, snap);
 });

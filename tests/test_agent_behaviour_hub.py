@@ -12,6 +12,7 @@ import agent_hub  # noqa: E402
 import agent_routes  # noqa: E402
 import own_agent  # noqa: E402
 import test_agent_hub as base  # noqa: E402  (модуль, не клас: його тести тут не збираються вдруге)
+import scenarios  # noqa: E402
 
 SID = base.SID
 OFF = '{"disableAllHooks":true}'
@@ -25,7 +26,7 @@ class Fail(ValueError):
 
 class Hooks(base.Base):
     def argvs(self):
-        return [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        return [scenarios.without_standing_rule(m['msg']) for m in self.log_lines() if m['kind'] == 'argv']
 
     @staticmethod
     def settings(argv):

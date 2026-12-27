@@ -3,7 +3,7 @@
  */
 import { cardView, isOwn } from "./connections-model.js";
 
-export const SECTIONS = ["space", "mods", "agents", "agent", "app", "upd", "keys"];
+export const SECTIONS = ["space", "mods", "agents", "agent", "ctx", "app", "upd", "keys"];
 export const SEC_KEY = "deai.settingsSec";
 
 /** Збережене значення → розділ; невідоме (чи не рядок) — `mods`. */
@@ -14,16 +14,18 @@ const ITEMS = [
   { group: "space", id: "mods", icon: "puzzle", labelKey: "setSecMods" },
   { group: "space", id: "agents", icon: "doc", labelKey: "setSecAgents" },
   { group: "space", id: "agent", icon: "agent", labelKey: "setSecAgent" },
+  { group: "space", id: "ctx", icon: "layers", labelKey: "setSecCtx" },
   { group: "app", id: "app", icon: "desktop", labelKey: "setSecApp" },
   { group: "app", id: "upd", icon: "refresh", labelKey: "setSecUpd" },
   { group: "app", id: "keys", icon: "keyboard", labelKey: "setSecKeys" },
 ];
 
 /** Навігація: `[{group, id, icon, labelKey, badge?: {kind:'count', n} | {kind:'dot'}}]`. */
-export function navItems({ trustWaiting = 0, agentsOutdated = false } = {}) {
+export function navItems({ trustWaiting = 0, agentsOutdated = false, contextBroken = false } = {}) {
   return ITEMS.map((x) => {
     if (x.id === "mods" && trustWaiting > 0) return { ...x, badge: { kind: "count", n: trustWaiting } };
     if (x.id === "agents" && agentsOutdated) return { ...x, badge: { kind: "dot" } };
+    if (x.id === "ctx" && contextBroken) return { ...x, badge: { kind: "dot" } };
     return { ...x };
   });
 }

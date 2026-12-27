@@ -41,3 +41,24 @@ export function parseStoredW(raw) {
   const n = Number(raw);
   return n >= PANEL_W_MIN && n <= PANEL_W_MAX ? n : null;
 }
+
+/* Права панель «Агент» (U1): своя ширина 280…560, решта правих панелей лишаються на `--insp-w`. */
+export const AGENT_W_DEFAULT = 308;
+export const AGENT_W_MIN = 280;
+export const AGENT_W_MAX = 560;
+
+/** `{min, max}` для вікна `vw` і лівої панелі `leftW`; нижче 280 панель не стискається. */
+export function agentWBounds({ vw, leftW = 0 }) {
+  return { min: AGENT_W_MIN, max: Math.max(AGENT_W_MIN, Math.min(AGENT_W_MAX, vw - leftW - STAGE_MIN)) };
+}
+
+export function clampAgentW(want, ctx) {
+  const { min, max } = agentWBounds(ctx);
+  return Math.round(Math.min(max, Math.max(min, want)));
+}
+
+export function parseStoredAgentW(raw) {
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return n >= AGENT_W_MIN && n <= AGENT_W_MAX ? n : null;
+}

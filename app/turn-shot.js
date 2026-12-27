@@ -183,6 +183,14 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
     };
   }
 
+  /** Віддача однієї картки. Картинка — лише коли її пін на сторінці, відкритій у ЦЬОМУ вікні: інакше якорем став би перший-ліпший текст деінде.
+   *  → `{sent(turn, chat)}`, як у `sending`; `sent(null)` забуває підготовлене «було». */
+  function sendingCard(pinId) {
+    let here = false;
+    try { here = !!page()?.win.CommentLayer?.comments?.some((c) => c.id === pinId && c._el?.isConnected); } catch { here = false; }
+    return here ? sending([pinId]) : { sent: () => Promise.resolve() };
+  }
+
   /** Хід знято з черги: пара зі знімком сховищ не чекає своїх шести годин. */
   function cancelled(turn) {
     const e = entries.find((x) => x.turn === turn);
@@ -230,5 +238,5 @@ export function createTurnShot({ page, frames, stamp, turnStamps, post, pictureD
     } finally { busy = false; }
   }
 
-  return { sending, cancelled, tick };
+  return { sending, sendingCard, cancelled, tick };
 }

@@ -1651,5 +1651,49 @@ class CommentNewsRouteTest(ServerEnv):
         self.assertEqual(len(json.loads(self.news()[1])['items']), serve.MAX_NEWS)
 
 
+class AgentTeamRead(unittest.TestCase):
+    """`serve._agent_team`: командні коментарі для вузла агента."""
+
+    def read(self, pins=None, error=None, tid='zz'):
+        pc = mock.Mock()
+        if error:
+            pc.pins.side_effect = error
+        else:
+            pc.pins.return_value = pins
+        with mock.patch.object(serve, 'ProjectComments', return_value=pc), mock.patch.object(serve, 'load_tasks', return_value={}), \
+                mock.patch.object(serve, 'task_for', return_value=(tid, {'dir': '/x'})), mock.patch.object(spaces, 'request_space'), \
+                mock.patch.object(spaces, 'active_space', return_value={'id': 's'}):
+            return serve._agent_team('s', 'zz')
+
+    def pins(self, **over):
+        out = serve.ModulePins([{'id': 'a'}])
+        for k, v in over.items():
+            setattr(out, k, v)
+        return out
+
+    def test_the_pins_and_whether_they_are_all(self):
+        self.assertEqual(self.read(self.pins()), ([{'id': 'a'}], True))
+        for over in ({'skipped': 1}, {'truncated': 2}):
+            self.assertEqual(self.read(self.pins(**over)), ([{'id': 'a'}], False), over)
+
+    def test_no_team_comments_and_not_read(self):
+        self.assertEqual(self.read(error=spaces.RoleOff('integrations-off')), 'off')
+        self.assertIsNone(self.read(error=OSError('net')))
+        self.assertIsNone(self.read(error=dm.ModuleError('module-error', message='x')))
+
+
+class RepliesUnread(unittest.TestCase):
+    """Відповіді тредів не прочитались — для вузла агента це «не прочитано», а не «відповідей нема»."""
+
+    read = AgentTeamRead.read
+
+    def test_the_mark_of_the_module_is_kept_and_counts_as_not_read(self):
+        raw = type('L', (list,), {'replies_unread': True})([{'id': 'a', 'text': 'x'}])
+        pins = serve.agent_pins(raw)
+        self.assertTrue(pins.replies_unread)
+        self.assertFalse(serve.agent_pins([{'id': 'a'}]).replies_unread)
+        self.assertIsNone(self.read(pins))
+
+
 if __name__ == '__main__':
     unittest.main()

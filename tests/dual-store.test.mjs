@@ -20,7 +20,7 @@ function fake(rows = [], { notifyOnSave = false, shots = false } = {}) {
     save: (list) => { s.log.push(["save", list.map((c) => ({ ...c }))]); s.cache = list.map((c) => ({ ...c })); if (notifyOnSave) s.subs.forEach((f) => f(s.cache)); return Promise.resolve(); },
     remove: (ids) => { s.log.push(["remove", ids]); s.cache = s.cache.filter((c) => !ids.includes(c.id)); return Promise.resolve(); },
     subscribe: (f) => s.subs.push(f),
-    refresh: () => { s.log.push(["refresh"]); return Promise.resolve(); },
+    refresh: (force) => { s.log.push(["refresh"]); s.force = force; return Promise.resolve(); },
     close: () => s.log.push(["close"]),
   };
   if (shots) s.store.uploadShot = (id, d) => { s.log.push(["shot", id]); return Promise.resolve("https://x/" + id); };
@@ -145,7 +145,8 @@ test("сповіщення будь-якого під-сховища — сві�
   d.subscribe((u) => { got = u.map((c) => c.id + ":" + c._aud); });
   T.cache = [P("t1"), P("t2")]; T.subs.forEach((f) => f(T.cache));
   assert.deepEqual(plain(got), ["l1:local", "t1:project", "t2:project"]);
-  await d.refresh();
+  await d.refresh(true);
+  assert.deepEqual([L.force, T.force], [true, true], "«повз знімок» доходить до обох");
   await d.refreshLocal();                                     // лише локальне: командне — це трафік
   d.close();
   assert.deepEqual(plain([L.log.filter((e) => e[0] !== "save").map((e) => e[0]), T.log.map((e) => e[0])]),
@@ -324,4 +325,21 @@ test("supportsReplies: local так; project лише з team.supportsReplies ==
   const noTeam = load()({ local: L.store });
   assert.equal(noTeam.supportsReplies("project"), false);
   assert.equal(noTeam.supportsReplies("local"), true);
+});
+
+test("settled — черга записів локального сховища; без неї — одразу", async () => {
+  const L = fake([P("l1")]);
+  let open;
+  L.store.settled = () => new Promise((done) => { open = done; });
+  const d = load()({ local: L.store });
+  await d.ready;
+  let done = false;
+  const going = d.settled().then(() => { done = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(done, false);
+  open();
+  await going;
+  assert.equal(done, true);
+  delete L.store.settled;
+  await load()({ local: L.store }).settled();
 });

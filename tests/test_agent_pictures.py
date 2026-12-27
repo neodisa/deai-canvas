@@ -109,6 +109,17 @@ class FilesTest(unittest.TestCase):
         agent_pictures.prune(self.d, cap=450)
         self.assertEqual([n[:18] for n in self.left()], ['chg-t-000000000002'] * 2 + ['chg-t-000000000003'] * 2)
 
+    def test_the_pairs_of_cards_are_outside_both_limits_and_have_their_own(self):
+        for turn in (1, 2, 3, 4):
+            self.put(turn, 1000 + turn, size=100)
+            self.put(turn, 1000 + turn, size=100, side='a0')
+        self.put(5, 1005, size=100)                                        # на картці, але пари ще нема: звичайні межі
+        kept = {f't-{n:012x}' for n in (1, 2, 5)}
+        agent_pictures.prune(self.d, keep=1, cap=250, kept=kept, kept_cap=500)
+        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (1, 1, 2, 2, 4, 4)])
+        agent_pictures.prune(self.d, kept=kept, kept_cap=399)             # понад свою межу йде найстаріша пара карток
+        self.assertEqual([n[:18] for n in self.left()], [f'chg-t-{n:012x}' for n in (2, 2, 4, 4)])
+
 
 class HubTest(Base):
     def turn(self, stamps=((1.5, 2.5),), pins=()):
@@ -143,6 +154,78 @@ class HubTest(Base):
             self.hub.picture('s', 't', *args)
         self.assertEqual(got.exception.code, code)
 
+    def test_a_space_context_and_a_picture_pair_live_in_one_turn(self):
+        """Контекст простору (D2) і картинки ходу (C2) разом: відбитки є на обох кінцях ходу, картка лягає після його кінця, а зміна
+        контексту між ходами (процес перезапускається) не заважає ні пізній картці, ні запамʼятованому про контекст."""
+        def pack(path):
+            snap = {'folders': [{'path': path, 'state': 'ok', 'claudeMd': None}], 'skills': [], 'pipeline': None}
+            return {'snap': snap, 'folders': [path], 'answered': [path], 'held': [path], 'allow': [f'Read(/{path}/**)'], 'deny': []}
+        hub = self.make('turn_text', log=True)
+        now, stamp = [pack('/w/a')], [1.5]
+        self.host.context = lambda space: now[0]
+        self.host.stamps = lambda space, task: {'v1': stamp[0]}
+        self.host.autosync = lambda space, task: stamp.__setitem__(0, stamp[0] + 1)     # хід щось змінив: відбиток у кінці інший
+        first = hub.send('s', 't', 'go')['id']
+        self.assertTrue(self.finished('s', 't', first))
+        cid = hub.current_chat('s', 't')
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        told = hub.index.get(cid)['ctx']
+        self.held(first)
+        now[0] = pack('/w/b')
+        second = hub.send('s', 't', 'again')['id']
+        self.assertTrue(self.finished('s', 't', second))
+        self.assertTrue(wait_for(lambda: hub.index.get(cid)['ctx'] != told))
+        launches = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        self.assertEqual(['--resume' in a for a in launches], [False, True], 'другий хід — у новому процесі, з тією самою розмовою')
+        hub.picture('s', 't', cid, first, 'after', url(), self.META)
+        self.assertTrue(wait_for(lambda: self.rows(hub, cid)))
+        seen = [(ev['type'], ev.get('phase'), ev.get('stamps'), ev.get('id') or ev.get('turn'))
+                for ev in hub.journal.replay(cid) if ev.get('type') in ('turn', 'picture')]
+        self.assertEqual(seen, [('turn', 'start', {'v1': 1.5}, first), ('turn', 'end', {'v1': 2.5}, first),
+                                ('turn', 'start', {'v1': 2.5}, second), ('turn', 'end', {'v1': 3.5}, second),
+                                ('picture', None, None, first)])
+
+    def test_a_turn_that_waited_in_the_queue_while_the_context_changed(self):
+        """Повідомлення, надіслане до зміни контексту, а почате після: хід дістає той контекст, що є на його старті, розмові про це
+        кажуть і памʼятають, відбитки в нього свої, і картка лягає."""
+        def pack(path):
+            snap = {'folders': [{'path': path, 'state': 'ok', 'claudeMd': None}], 'skills': [], 'pipeline': None}
+            return {'snap': snap, 'folders': [path], 'answered': [path], 'held': [path], 'allow': [f'Read(/{path}/**)'], 'deny': []}
+        hub = self.make('turn_text', log=True)
+        now, stamp, gate = [pack('/w/a')], [1.5], threading.Event()
+        self.addCleanup(gate.set)
+        self.host.context = lambda space: now[0]
+        self.host.stamps = lambda space, task: {'v1': stamp[0]}
+
+        def autosync(space, task):
+            self.host.syncs.append((space, task))
+            gate.wait(20)
+            stamp[0] += 1
+        self.host.autosync = autosync
+        first = hub.send('s', 't', 'go')['id']
+        self.assertTrue(wait_for(lambda: len(self.host.syncs) == 1))       # перший хід ще тримає задачу
+        second = hub.send('s', 't', 'waits')
+        self.assertEqual(second['state'], 'queued')
+        cid = hub.current_chat('s', 't')
+        now[0] = pack('/w/b')
+        gate.set()
+        second = second['id']
+        self.assertTrue(self.finished('s', 't', second))
+        self.assertTrue(wait_for(lambda: self.chat_of('s', 't').state == 'idle'))
+        launches = [m['msg'] for m in self.log_lines() if m['kind'] == 'argv']
+        rules = [a[a.index('--settings') + 1] for a in launches]
+        self.assertEqual(['Read(//w/a/**)' in r for r in rules], [True, False])
+        self.assertEqual(['Read(//w/b/**)' in r for r in rules], [False, True])
+        said = [m['msg'] for m in self.log_lines() if m['kind'] == 'user']
+        self.assertIn('/w/b', said[-1], 'відновленій розмові про зміну кажуть повідомленням')
+        self.assertIn('waits', said[-1])
+        view = self.chat_of('s', 't').context_state()
+        self.assertTrue(wait_for(lambda: hub.index.get(cid)['ctx'] == view['told'] == view['used']))
+        hub.store(self.host.task_dir('s', 't'))
+        self.held(second)
+        hub.picture('s', 't', cid, second, 'after', url(), dict(self.META, before=2.5, after=3.5))
+        self.assertEqual([r['turn'] for r in self.rows(hub, cid)], [second])
+
     def test_a_running_turn_is_pending_for_pruning(self):
         hub = self.make('long_perm')
         t = self.running('s', 't')
@@ -150,7 +233,7 @@ class HubTest(Base):
         seen = []
         with mock.patch.object(agent_pictures, 'prune', lambda d, **kw: seen.append(kw)):
             hub.picture('s', 't', cid, t['id'], 'before', url())
-        self.assertEqual(seen, [{'pending': {t['id']}}])
+        self.assertEqual(seen, [{'pending': {t['id']}, 'kept': set()}])
 
     def test_the_last_finished_turn_of_each_conversation_is_pending_until_it_has_a_card(self):
         hub, cid, first = self.turn()
@@ -165,7 +248,7 @@ class HubTest(Base):
         with mock.patch.object(agent_pictures, 'prune', lambda d, **kw: seen.append(kw)):
             self.held(first)
             hub.picture('s', 't', cid, first, 'after', url(), self.META)
-        self.assertEqual(seen, [{'pending': {second, third}}])
+        self.assertEqual(seen, [{'pending': {second, third}, 'kept': set()}])
 
     def test_the_turn_records_the_stamp_of_each_iteration_at_its_start_and_at_its_end(self):
         hub, cid, _tid = self.turn()

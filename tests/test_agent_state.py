@@ -270,7 +270,7 @@ class Collect(SpaceCase):
         _write(os.path.join(self.task_dir, '.dc-local-comments.json'),
                [{'id': 'a1', 'status': 'open', 'text': 'x'}, {'id': 'b2', 'status': 'open', 'text': 'y'}, {'id': 'c3', 'status': 'open', 'text': 'z'}])
         _write(os.path.join(self.task_dir, '.dc-agent-batch.json'),
-               {'v': 1, 'pending': ['a1'], 'turns': [{'id': 't-1', 'chat': 'a-1', 'pins': ['b2'], 'text': '', 'at': 1, 'state': 'running', 'results': {}, 'hashes': {}}]})
+               {'v': 2, 'pending': ['a1'], 'turns': [{'id': 't-1', 'chat': 'a-1', 'pins': ['b2'], 'text': '', 'at': 1, 'state': 'running', 'results': {}, 'hashes': {}}]})
         d = st.collect(self.entry, version='0.44.0', view=None, team=self.team)
         self.assertEqual(d['waiting']['local'], 1)             # лишився лише c3: a1 у пачці, b2 у ході, що йде
 

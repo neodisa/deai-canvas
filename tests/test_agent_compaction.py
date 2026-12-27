@@ -15,6 +15,7 @@ import agent_routes  # noqa: E402
 import agent_store  # noqa: E402
 import agent_stream  # noqa: E402
 import test_agent_hub as th  # noqa: E402
+import scenarios  # noqa: E402
 
 OFF = '{"disableAllHooks":true,"autoCompactEnabled":false}'
 
@@ -102,7 +103,7 @@ class Own(unittest.TestCase):
 
 class Conversation(th.Base):
     def argvs(self):
-        return [ln['msg'] for ln in self.log_lines() if ln['kind'] == 'argv']
+        return [scenarios.without_standing_rule(ln['msg']) for ln in self.log_lines() if ln['kind'] == 'argv']
 
     def turn(self, hub, text, cid=None):
         t = hub.send('s', 't', text, cid)

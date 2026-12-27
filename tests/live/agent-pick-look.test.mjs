@@ -1,8 +1,8 @@
 /**
  * Вигляд композера з вибраними елементами (B3b, після огляду в браузері): лише те, що бачить лише браузер.
- *   1 у панелі рядок із кнопкою місця стоїть НАД чипами, чипи — на всю ширину, по два в ряд; без чипів композер такий самий заввишки; над острівцем нічого не змінено
+ *   1 кнопка місця стоїть у смузі під полем (U1); у панелі чипи — на всю ширину, по два в ряд; без чипів шапки нема взагалі
  *   2 список чипів, довший за коробку, обрізаний посеред ряду (три з половиною ряди): видно, що він триває — у панелі й над острівцем
- *   3 вузьке вікно: капсула острівця не накриває кнопку вибору в панелі — кнопка стоїть праворуч, перед «Модель»; у широкому вікні — ліворуч
+ *   3 вузьке вікно: капсула острівця не накриває кнопку вибору в панелі — кнопка лишається ліворуч, а відступає острівець (U1)
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -42,15 +42,15 @@ async function pickAll(page) {
     await page.locator('[data-agm-act="pick"]:visible').click();
     const b = await page.frameLocator("#frame").locator(sel).boundingBox();
     await page.mouse.click(b.x + Math.min(12, b.width / 2), b.y + b.height / 2);
-    await page.waitForFunction(([s, n]) => document.querySelectorAll(`${s} .ds-chip--item`).length === n, [PANEL, i + 1]);
+    await page.waitForFunction(([s, n]) => document.querySelectorAll(`${s} .ds-chip--item:not(.ds-chip--ro)`).length === n, [PANEL, i + 1]);
   }
 }
 const geometry = (page, scope) => page.evaluate((s) => {
   const root = document.querySelector(s);
   const r = (el) => el && el.getBoundingClientRect();
-  const box = root.querySelector(".ds-composer__chips"), head = root.querySelector(".ds-composer__head"), top = root.querySelector(".ds-composer__top");
+  const box = root.querySelector(".ds-composer__chips"), head = root.querySelector(".ds-composer__head");
   const chips = box ? [...box.children].map(r) : [];
-  return { head: r(head), top: r(top), box: r(box), chips, client: box?.clientHeight, scroll: box?.scrollHeight, height: r(root).height };
+  return { head: r(head), box: r(box), chips, client: box?.clientHeight, scroll: box?.scrollHeight, height: r(root).height, place: r(root.querySelector('[data-agm-act="place"]')), field: r(root.querySelector(".ds-reply__ta")) };
 }, scope);
 const toIsland = async (page) => {
   await page.locator('[data-agm-act="place"][data-place="island"]:visible').click();
@@ -58,20 +58,17 @@ const toIsland = async (page) => {
   await page.waitForTimeout(400);
 };
 
-test("1: у панелі кнопка місця над чипами, чипи на всю ширину по два; без чипів і над острівцем — як було", async (t) => {
+test("1: кнопка місця — під полем; у панелі чипи на всю ширину по два; без вибраного — лише чип екрана", async (t) => {
   const page = await open(t, 50100);
   const empty = await geometry(page, PANEL);
-  assert.ok(Math.abs(empty.head.height - empty.top.height) < 0.5, `без чипів шапка заввишки з кнопку: ${empty.head.height} і ${empty.top.height}`);
+  assert.equal(empty.chips.length, 1, "крок 6: у шапці завжди чип екрана — і лише він");
+  assert.ok(empty.place.top >= empty.field.bottom - 0.5, "кнопка місця — під полем");
   await pickAll(page);
   const g = await geometry(page, PANEL);
-  assert.ok(g.top.bottom <= g.box.top + 0.5, "рядок із кнопкою місця — над чипами");
-  assert.ok(Math.abs(g.top.right - g.head.right) < 0.5, "кнопка місця лишається праворуч");
+  assert.ok(g.place.top >= g.field.bottom - 0.5, "з чипами кнопка місця там само");
   assert.ok(Math.abs(g.box.width - g.head.width) < 0.5, "чипи на всю ширину");
   for (let i = 0; i < 4; i += 2) assert.ok(Math.abs(g.chips[i].top - g.chips[i + 1].top) < 0.5, `чипи ${i + 1} і ${i + 2} в одному ряду`);
   assert.ok(g.chips.every((c) => c.bottom <= g.box.bottom + 0.5), "усі пʼять видно");
-  await toIsland(page);
-  const up = await geometry(page, ISLAND);
-  assert.ok(up.top.left >= up.box.right - 0.5 && up.top.top < up.box.bottom, "над острівцем кнопки місця лишаються поруч із чипами");
 });
 
 test("2: довший за коробку список чипів обрізаний посеред ряду — у панелі й над острівцем", async (t) => {
@@ -94,12 +91,12 @@ test("2: довший за коробку список чипів обрізан
   assert.ok(island.scroll > island.height && island.shown === 12, JSON.stringify(island));
 });
 
-test("3: у вузькому вікні кнопка вибору в панелі стоїть праворуч, перед «Модель», і капсула її не накриває", async (t) => {
+test("3: у вузькому вікні кнопка вибору в панелі лишається на місці: відступає острівець, і капсула її не накриває", async (t) => {
   const page = await open(t, 50300);
   const at = () => page.evaluate((s) => {
     const root = document.querySelector(s);
     const b = root.querySelector('[data-agm-act="pick"]').getBoundingClientRect();
-    const model = root.querySelector(".ds-composer__r > *").getBoundingClientRect();
+    const model = root.querySelector('[data-agm-menu="mode"]').getBoundingClientRect();
     const c = root.getBoundingClientRect();
     const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
     return { own: !!hit?.closest('[data-agm-act="pick"]'), fromLeft: b.left - c.left, toModel: model.left - b.right };
@@ -111,7 +108,7 @@ test("3: у вузькому вікні кнопка вибору в панел�
     await page.waitForTimeout(400);
     const n = await at();
     assert.ok(n.own, `${width}: точка в центрі кнопки належить кнопці`);
-    assert.ok(n.fromLeft > 40 && n.toModel >= 0 && n.toModel < 16, `${width}: праворуч, перед «Модель»: ${JSON.stringify(n)}`);
+    assert.ok(n.fromLeft < 16, `${width}: ліворуч, як і в широкому: ${JSON.stringify(n)}`);
   }
   await toIsland(page);
   const up = await page.evaluate((s) => { const root = document.querySelector(s); return root.querySelector('[data-agm-act="pick"]').getBoundingClientRect().left - root.getBoundingClientRect().left; }, ISLAND);

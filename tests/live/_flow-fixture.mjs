@@ -108,12 +108,14 @@ async function newPage(env, viewport = VIEW) {
  * @param {string[]} [o.pages] прості сторінки (`<body>id</body>`) замість t45 — для тестів, яким потрібні лише імена (`FLOW_V3`: welcome, home, signup); знімків тоді нема.
  * @param {boolean} [o.shoot=true] зняти кадри t45 (потрібні `openFlow`/`elementPoint`).
  * @param {boolean} [o.git=false] `git init` у теці задачі (для `commitRawFlow`).
+ * @param {boolean} [o.spaces=false] сервер із шаром просторів (як працюють дизайнери): лише там панель «Агент» — перелік карток.
  */
-export async function setupFlowFixture({ portBase, pages = null, shoot = true, git = false } = {}) {
+export async function setupFlowFixture({ portBase, pages = null, shoot = true, git = false, spaces = false } = {}) {
   if (!Number.isInteger(portBase)) throw new Error("_flow-fixture: потрібен `portBase`");
   const fx = pages ? taskFixture({ html: (id) => `<!doctype html><meta charset="utf-8"><title>${id}</title><body>${id}</body>`, pages }) : t45Task();
   if (git) execFileSync("git", ["init", "-q"], { cwd: fx.dir });
-  const server = await startServer(fx.dir, { portBase, title: "Флоу В" });
+  const server = await startServer(fx.dir, { portBase, title: "Флоу В",
+    ...(spaces ? { spaces: [{ name: "Studio", id: "studio", color: "space-2", tasks: { fixture: { dir: fx.dir, title: "Флоу В" } } }] } : {}) });
   const env = { kind: "main", portBase, dir: fx.dir, url: server.url, child: server.child, pages, memo: null };
   envs.push(env);
   CUR = env;

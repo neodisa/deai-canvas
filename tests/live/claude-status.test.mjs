@@ -22,7 +22,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { armAim, CMT_TRIGGER } from "./_island-pill.mjs";
+import { armAim, openCmtMenu, CMT_MENU, CMT_TRIGGER } from "./_island-pill.mjs";
 import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -355,7 +355,9 @@ test("G: з озброєним прицілом коментування (0.42) 
   await page.waitForFunction(() => document.getElementById("canvas").classList.contains("cv-commenting"));
   await page.waitForTimeout(450);
   assert.equal(await gap(), rest, "в «Огляді» острівець змістився");
-  assert.equal(await page.locator(CMT_TRIGGER).count(), 0, "«Огляд»: режим один і заморозки нема — меню нема");
+  /* Шар просторів вимкнено — простір має команду, тож меню є й на «Огляді» (B2b, 5a: інакше до списку команди не дістатись), але в ньому лише список: режим один, заморозки нема. Без команди меню нема — це тримають unit-тести `island`. */
+  await openCmtMenu(page);
+  assert.deepEqual(await page.$$eval(`${CMT_MENU} [data-cmt]`, (els) => els.map((e) => e.dataset.cmt)), ["team"], "«Огляд»: у меню лише список команди");
 });
 
 test("H: острівець по центру ВІКНА за згорнутої панелі й відкритого інспектора", async (t) => {

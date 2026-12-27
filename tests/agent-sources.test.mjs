@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { t, setLang } from "../app/i18n.js";
-import { commentItems, tunerItems, panelForPin, panelForPins, stampMs } from "../app/agent-sources.js";
+import { commentItems, teamItemOf, tunerItems, panelForPin, panelForPins, stampMs } from "../app/agent-sources.js";
 
 setLang("uk");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -45,10 +45,13 @@ test("where, вузли, нитка, last, прапорці дій", () => {
   assert.equal(p.where, "#3 · Екран welcome");
   assert.deepEqual([p.flow, p.nodes], ["f1", ["n1"]]);
   assert.deepEqual(p.thread.map((x) => [x.who, x.name, x.text]), [["agent", t("agTitle"), "Питання?"], ["other", "Анна", "я теж"]]);
+  assert.deepEqual(p.thread.map((x) => x.id), ["r1", "r2"], "за id картка не показує репліку двічі");
   assert.deepEqual([p.canClose, p.canReopen, p.canTakeBack, p.canUndo, p.canHistory, p.canReset], [true, false, false, false, false, false]);
   const [tm] = run(C({ id: "b", author: "Анна", _aud: "project", meta: { version: "1/welcome", assignee: "claude" } })).team;
   assert.equal(tm.where, "Анна · Екран welcome");
   assert.equal(tm.canTakeBack, true);
+  /* Картка команди малюється тим самим елементом і для недорученого коментаря — «Забрати» там нема чого. */
+  assert.equal(teamItemOf(C({ id: "c", author: "Анна", _aud: "project", meta: { version: "1/welcome" } }), { t }).canTakeBack, false);
   assert.match(p.haystack, /#3.*кнопка мала.*екран welcome/);
   assert.equal(p.page, "welcome");
   assert.equal(p.at, stampMs("28.11.2026 10:00"));

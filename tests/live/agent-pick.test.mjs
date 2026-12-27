@@ -78,7 +78,7 @@ test("1: вибір дає чип без піна й форми; повідом�
   assert.equal(await OUTLINE(page).evaluate((e) => getComputedStyle(e).outlineColor), "rgb(251, 188, 85)", "обвідка коментатора");
   await page.mouse.click(x, y);
   await page.waitForSelector(CHIP, { timeout: 10000 });
-  assert.match(await page.locator(`${P} .ds-chip__label`).innerText(), /^h1 «holovna»$/);
+  assert.match(await page.locator(`${P} .ds-chip:not(.ds-chip--ro) .ds-chip__label`).innerText(), /^h1 «holovna»$/);   // поруч стоїть чип екрана (крок 6)
   assert.equal(await comments(page), 0, "піна нема");
   assert.equal(await page.locator("#frame").contentFrame().locator("[data-comment-layer] .compose").count(), 0, "форми нема");
   assert.equal(await page.locator(PICK).getAttribute("aria-pressed"), "false");
@@ -89,7 +89,7 @@ test("1: вибір дає чип без піна й форми; повідом�
   await page.waitForSelector(CHIP, { state: "detached" });
   for (let i = 0; i < 200 && !contents(a.log).length; i++) await page.waitForTimeout(50);   // репліка в чаті зʼявляється раніше, ніж підробка прочитає свій рядок
   const [blocks] = contents(a.log);
-  assert.match(blocks.at(-1).text, /^Context elements the designer picked[\s\S]*Context element 1: \{.*"selector": "body > h1".*<h1>holovna<\/h1>/);
+  assert.match(blocks.findLast((b) => b.text?.startsWith("Context elements")).text, /^Context elements the designer picked[\s\S]*Context element 1: \{.*"selector": "body > h1".*<h1>holovna<\/h1>/);
   assert.deepEqual(page.__errors, []);
 });
 
